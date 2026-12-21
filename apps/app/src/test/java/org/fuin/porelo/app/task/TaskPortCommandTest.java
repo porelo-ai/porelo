@@ -47,7 +47,8 @@ class TaskPortCommandTest {
                 new org.fuin.porelo.runtime.container.TaskPid(42, java.time.Instant.EPOCH);
         final var processes = new TaskProcessFixture(process, () -> false);
         final var command = new TaskPortCommand();
-        command.setContext(processes.on(context));
+        final var fixed = processes.on(context);
+        command.setContext(fixed);
         final List<Long> entered = new java.util.ArrayList<>();
         command.namespace =
                 (pid, arguments) -> {
@@ -58,11 +59,13 @@ class TaskPortCommandTest {
         assertThatThrownBy(
                         () ->
                                 command.startRelay(
-                                        process, List.of("relay"), dir.resolve("port.log")))
+                                        processes.entry(fixed),
+                                        List.of("relay"),
+                                        dir.resolve("port.log")))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("no longer");
         assertThat(entered).isEmpty();
-        assertThat(processes.calls).containsExactly("holds");
+        assertThat(processes.calls).containsExactly("ask");
     }
 
     @Test
@@ -71,7 +74,8 @@ class TaskPortCommandTest {
                 new org.fuin.porelo.runtime.container.TaskPid(42, java.time.Instant.EPOCH);
         final var processes = new TaskProcessFixture(process, () -> true);
         final var command = new TaskPortCommand();
-        command.setContext(processes.on(context));
+        final var fixed = processes.on(context);
+        command.setContext(fixed);
         final List<Long> entered = new java.util.ArrayList<>();
         command.namespace =
                 (pid, arguments) -> {
@@ -79,10 +83,15 @@ class TaskPortCommandTest {
                     return List.of("true");
                 };
 
-        assertThat(command.startRelay(process, List.of("relay"), dir.resolve("port.log")).waitFor())
+        assertThat(
+                        command.startRelay(
+                                        processes.entry(fixed),
+                                        List.of("relay"),
+                                        dir.resolve("port.log"))
+                                .waitFor())
                 .isZero();
         assertThat(entered).containsExactly(42L);
-        assertThat(processes.calls).containsExactly("holds");
+        assertThat(processes.calls).containsExactly("ask");
     }
 
     private static final String CONTAINER = "porelo-default_birch";
@@ -212,7 +221,9 @@ class TaskPortCommandTest {
         Files.writeString(TaskPortCommand.hostRecord(state, 8080), pid + " 1");
         Files.writeString(TaskPortCommand.taskRecord(state, 8080), pid + " 1");
 
-        final Ran next = run(context, "task", "port", CONTAINER, "8080");
+        // A task Porelo holds no container id for has no run: what ends the forward there.
+        final PoreloContext machine = context.recognizingTasks();
+        final Ran next = run(machine, "task", "port", CONTAINER, "8080");
 
         assertThat(next.err()).as("it got as far as the task").contains("is not running");
         assertThat(Files.readAllLines(journal))
@@ -229,7 +240,7 @@ class TaskPortCommandTest {
         assertThat(TaskPortCommand.hostRecord(state, 8080)).doesNotExist();
         assertThat(TaskPortCommand.taskRecord(state, 8080)).doesNotExist();
 
-        run(context, "task", "port", CONTAINER, "8080");
+        run(machine, "task", "port", CONTAINER, "8080");
         assertThat(Files.readAllLines(journal)).as("closed once, not again").hasSize(2);
     }
 
@@ -240,6 +251,26 @@ class TaskPortCommandTest {
 
         assertThat(ran.code()).as("said: %s", ran.err()).isEqualTo(69);
         assertThat(ran.err()).contains(CONTAINER + " is not running");
+    }
+
+    @Test
+    void aRuntimeThatCannotBeAskedIsSaidSoRatherThanCallTheTaskStopped() {
+        final var runtime = new org.fuin.porelo.runtime.recording.RecordingRuntime();
+        final var task =
+                new org.fuin.porelo.runtime.recording.RecordingRuntime.Task(
+                        CONTAINER, "a".repeat(64));
+        task.running = true;
+        runtime.state().tasks.put(CONTAINER, task);
+        runtime.state().refusing.put("markOf", "runtime is offline");
+
+        final Ran ran =
+                run(context.withRuntimes(settings -> runtime), "task", "port", CONTAINER, "8080");
+
+        assertThat(ran.code()).as("said: %s", ran.err()).isEqualTo(69);
+        assertThat(ran.err())
+                .contains("could not be asked of the runtime")
+                .contains("runtime is offline")
+                .doesNotContain("is not running");
     }
 
     @Test

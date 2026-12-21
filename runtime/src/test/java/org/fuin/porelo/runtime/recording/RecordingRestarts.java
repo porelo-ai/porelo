@@ -20,7 +20,10 @@ public final class RecordingRestarts implements TaskRestarts {
     @Override
     public void startAgain(final String container) {
         state.ask("restarts.startAgain " + container);
-        HeldTasks.of(state, container).running = true;
+        final RecordingRuntime.Task task = HeldTasks.of(state, container);
+        task.running = true;
+        // Another run of the same container: a mark of the earlier one answers that it ended.
+        task.run++;
     }
 
     @Override

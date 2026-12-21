@@ -6806,19 +6806,30 @@ public final class TaskLaunch {
      * <p>Only when no container is running: a start that failed fires no poststop hook, and the
      * helpers of one that runs belong to it.
      *
+     * <p>A task the runtime could not be asked about keeps them, as a running one does: stopped,
+     * their pid files would be gone while its container may still run.
+     *
      * @param context Where the task's state and podman come from.
      * @param container The task.
+     * @return What the runtime answered; the helpers were stopped only for {@link
+     *     org.fuin.porelo.runtime.container.RunAnswer#ENDED}.
      */
-    public static void reapOrphans(PoreloContext context, String container) {
+    public static org.fuin.porelo.runtime.container.RunAnswer reapOrphans(
+            PoreloContext context, String container) {
         // A task whose removal took its record runs nothing of Porelo's, and podman is asked about
         // a task by its recorded id alone: asking by the name refuses it as no task Porelo made.
-        if (context.recordedId(container) != null && context.containers().running(container)) {
-            return;
+        final org.fuin.porelo.runtime.container.RunAnswer answer =
+                context.recordedId(container) == null
+                        ? org.fuin.porelo.runtime.container.RunAnswer.ENDED
+                        : context.containers().runs(container);
+        if (answer != org.fuin.porelo.runtime.container.RunAnswer.ENDED) {
+            return answer;
         }
         TaskLifecycle.stopHelpers(context.paths().tasks().containerState(container));
         // Its porelo-mcp went with the helpers; the daemon socket opened for it lives in porelod,
         // which no pid file reaches. Before the state goes: the stop finds porelo-mcp by its file.
         McpWiring.stop(context, container);
+        return answer;
     }
 
     static boolean reportStop(TaskControl.Stopped stopped, StartNotices notices) {

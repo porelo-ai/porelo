@@ -176,7 +176,9 @@ public class TaskRemoveCommand implements Callable<Integer>, PoreloFactory.Conte
             final java.util.Set<TaskControl.Outcome> offered =
                     java.util.EnumSet.noneOf(TaskControl.Outcome.class);
             String next;
-            while (offered.add(result.outcome())
+            // Nothing a person settles here answers a runtime that could not be asked.
+            while (!result.unasked()
+                    && offered.add(result.outcome())
                     && (next =
                                     nextTry(
                                             result.outcome(),
@@ -239,6 +241,11 @@ public class TaskRemoveCommand implements Callable<Integer>, PoreloFactory.Conte
             }
             case NOTHING_KNOWS -> {
                 err.println("porelo: refusing to remove " + container + ": " + result.why());
+                if (result.unasked()) {
+                    // Force changes nothing here: whether it runs is asked all the same.
+                    err.flush();
+                    return 69;
+                }
                 // Not "start it to see": after a restart the record this needs is the one that is
                 // gone, so that advice would name a way out that does not exist in this state.
                 err.println("       --force discards it unseen.");
@@ -290,13 +297,19 @@ public class TaskRemoveCommand implements Callable<Integer>, PoreloFactory.Conte
         }
         err.flush();
         if (result.removed()) out.println("removed   " + container);
-        if (result.discarded() > 0) {
+        final Long discarded = result.discarded();
+        if (result.removed() && discarded == null) {
+            // Said, never left out: a count that could not be read is no count of zero.
+            out.println(
+                    "discarded an unknown number of files the agent added inside the container -"
+                            + " the runtime could not count them");
+        } else if (discarded != null && discarded > 0) {
             // The other half of what a removal costs. The workspace has the gate to arrive in; what
             // the agent installed in the container has nowhere at all, and nothing else records
             // that it existed.
             out.println(
                     "discarded "
-                            + result.discarded()
+                            + discarded
                             + " files the agent added inside the"
                             + " container - packages, caches, a built toolchain");
         }

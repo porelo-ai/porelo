@@ -237,8 +237,23 @@ public final class RunningClearance {
                     "",
                     "no verified identity recorded for " + container);
         }
-        final java.util.Optional<org.fuin.porelo.runtime.container.TaskPid> process =
-                context.processes().processOf(container);
+        java.util.Optional<org.fuin.porelo.shield.TaskEntry> process;
+        try {
+            process =
+                    org.fuin.porelo.shield.TaskEntry.current(
+                            context.containers(), context.processes(), container);
+        } catch (final org.fuin.porelo.runtime.RuntimeUnreachable ex) {
+            if (!"off".equals(mode)) {
+                // Not "not running": the container may well run, and nothing about it is known.
+                return new Result(
+                        Outcome.FAILED,
+                        was,
+                        "",
+                        container + ": " + TaskControl.UNASKED + ": " + ex.getMessage());
+            }
+            // Turning it off never needs the container.
+            process = java.util.Optional.empty();
+        }
         if (!"off".equals(mode) && process.isEmpty()) {
             // Turning it off never needs the container: it is stopping a process. Turning it on
             // does, because the watcher enters the container's network namespace.
@@ -287,9 +302,9 @@ public final class RunningClearance {
                                 process.get(),
                                 container,
                                 mode);
-                if (!context.processes().holds(process.get())) {
-                    // Checked right before the start: a pid the kernel gave to another process
-                    // after the task ended is never entered, and the old mode cannot run either.
+                if (process.get().ask() != org.fuin.porelo.runtime.container.RunAnswer.RUNS) {
+                    // Checked right before the start: a run that ended, or one the runtime cannot
+                    // answer for, is never entered, and the old mode cannot run either.
                     out.flush();
                     return new Result(
                             Outcome.NOT_RUNNING,
@@ -345,7 +360,7 @@ public final class RunningClearance {
             String container,
             Path state,
             String was,
-            java.util.Optional<org.fuin.porelo.runtime.container.TaskPid> process,
+            java.util.Optional<org.fuin.porelo.shield.TaskEntry> process,
             @org.jspecify.annotations.Nullable ProcessHandle started,
             java.util.Optional<String> helpersBefore,
             java.util.Optional<String> profileBefore,
@@ -376,7 +391,7 @@ public final class RunningClearance {
                 said.append("; no watcher was started in ")
                         .append(was)
                         .append(" mode again: the container reports no process");
-            } else if (!context.processes().holds(process.get())) {
+            } else if (process.get().ask() != org.fuin.porelo.runtime.container.RunAnswer.RUNS) {
                 said.append("; no watcher was started in ")
                         .append(was)
                         .append(" mode again: the container's process is no longer the task's");

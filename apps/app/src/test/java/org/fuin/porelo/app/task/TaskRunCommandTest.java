@@ -1583,7 +1583,9 @@ public class TaskRunCommandTest {
                 .contains("--builds-only")
                 .as(
                         "told its builds come from the host's file, so a missing entry names its command")
-                .contains("--from-host");
+                .contains("--from-host")
+                .as("bound to the run it was started for, as the runtime read it then")
+                .anyMatch(word -> word.startsWith("--run=0123456789abcdef/" + RUNNING + "/"));
     }
 
     @ParameterizedTest
@@ -1713,6 +1715,8 @@ public class TaskRunCommandTest {
             throws Exception {
         final PoreloContext context =
                 context(dir, true).asking(shown -> "test-passphrase".toCharArray());
+        // The container runs once started: the builds helper follows that run by its mark.
+        runner.answering("{{.State.Pid}}", RUNNING + " 0123456789abcdef");
         final var held = new java.util.LinkedHashMap<String, org.fuin.porelo.vault.VaultEntry>();
         for (final var each : stored.entrySet()) {
             if (each.getKey().equals("host-builds")) {
@@ -5708,7 +5712,7 @@ public class TaskRunCommandTest {
         final PoreloContext context = countingContext(dir);
         Files.writeString(
                 context.paths().xdg().data().resolve("adapters/preview.yaml.setup-fails"), "");
-        runner.answering("{{.State.Pid}}", RUNNING);
+        runner.answering("{{.State.Pid}}", RUNNING + " a1b2c3d4e5f6");
         anEarlierAttemptOfTheTask(context);
         final Path state =
                 Files.createDirectories(context.paths().tasks().containerState("porelo-uc_shell"));
@@ -5754,7 +5758,7 @@ public class TaskRunCommandTest {
         final PoreloContext context = countingContext(dir);
         Files.writeString(
                 context.paths().xdg().data().resolve("adapters/preview.yaml.setup-fails"), "");
-        runner.answering("{{.State.Pid}}", RUNNING);
+        runner.answering("{{.State.Pid}}", RUNNING + " a1b2c3d4e5f6");
 
         final int started =
                 execute(
@@ -5770,7 +5774,7 @@ public class TaskRunCommandTest {
         assertThat(out.toString())
                 .as("kept, and named for removal: %s", out)
                 .contains("discard with 'porelo task remove porelo-uc_shell'");
-        runner.answering("{{.State.Pid}}", "0");
+        runner.answering("{{.State.Pid}}", "0 a1b2c3d4e5f6");
         runner.answering("{{.State.Status}}", "exited");
 
         assertThat(new TaskControl(context).remove("porelo-uc_shell", false, false).outcome())
@@ -5787,7 +5791,7 @@ public class TaskRunCommandTest {
         final PoreloContext context = countingContext(dir);
         Files.writeString(
                 context.paths().xdg().data().resolve("adapters/preview.yaml.setup-fails"), "");
-        runner.answering("{{.State.Pid}}", RUNNING);
+        runner.answering("{{.State.Pid}}", RUNNING + " a1b2c3d4e5f6");
 
         final int started =
                 execute(
@@ -5909,7 +5913,7 @@ public class TaskRunCommandTest {
         Files.writeString(podman, "#!/bin/sh\necho \"$@\"\nexit " + exit + "\n");
         Files.setPosixFilePermissions(
                 podman, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
-        runner.answering("{{.State.Pid}}", "4711\n");
+        runner.answering("{{.State.Pid}}", "4711 a1b2c3d4e5f6\n");
         runner.answering("container inspect", "c0ffee\n");
         final List<String> arguments = new ArrayList<>(List.of("task", "start"));
         if (reading) {
@@ -5983,7 +5987,7 @@ public class TaskRunCommandTest {
         Files.writeString(podman, "#!/bin/sh\necho \"$@\"\nexit 0\n");
         Files.setPosixFilePermissions(
                 podman, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
-        runner.answering("{{.State.Pid}}", "4711\n");
+        runner.answering("{{.State.Pid}}", "4711 a1b2c3d4e5f6\n");
         runner.answering("container inspect", "c0ffee\n");
         final List<String> arguments = new ArrayList<>(List.of("task", "start"));
         if (reading) {
@@ -6157,7 +6161,7 @@ public class TaskRunCommandTest {
         final PoreloContext context = countingContext(dir);
         runner.failing("podman build", 125, "the image does not build");
         runner.answering("{{.Id}}", "0123456789ab");
-        runner.answering("{{.State.Pid}}", RUNNING);
+        runner.answering("{{.State.Pid}}", RUNNING + " a1b2c3d4e5f6");
         final Path state =
                 Files.createDirectories(context.paths().tasks().containerState("porelo-uc-shell"));
         final Process helper = new ProcessBuilder("sleep", "60").start();
@@ -6769,6 +6773,8 @@ public class TaskRunCommandTest {
     private String saidWhenHandOverFailsWith(final Path dir, final RuntimeException failure)
             throws IOException {
         final PoreloContext context = countingContext(dir);
+        // Asked first: the answer below is no process id, and an answer that names none is none.
+        runner.answering("{{.State.Pid}}", "0 a1b2c3d4e5f6\n");
         runner.answering("container inspect", "c0ffee\n");
         final String said =
                 saidOnOneStream(
@@ -6890,7 +6896,7 @@ public class TaskRunCommandTest {
         // One stream for both, as a terminal shows them: the cause first, then what the clean-up
         // did with the task, each line as it is said.
         final PoreloContext context = countingContext(dir);
-        runner.answering("{{.State.Pid}}", "4711\n");
+        runner.answering("{{.State.Pid}}", "4711 a1b2c3d4e5f6\n");
         runner.answering("container inspect", "c0ffee\n");
 
         final String said =
@@ -6918,6 +6924,7 @@ public class TaskRunCommandTest {
     void aStartWhoseContainerDoesNotStartSaysItsCauseAndThenItsCleanUp(@TempDir Path dir)
             throws IOException {
         final PoreloContext context = countingContext(dir);
+        runner.answering("{{.State.Pid}}", "0 a1b2c3d4e5f6\n");
         runner.answering("container inspect", "c0ffee\n");
         runner.failing("start", 125, "hook failed");
 
@@ -7505,7 +7512,7 @@ public class TaskRunCommandTest {
         Files.setPosixFilePermissions(
                 podman, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         final Path helpers = helperStandIns(dir);
-        runner.answering("{{.State.Pid}}", RUNNING);
+        runner.answering("{{.State.Pid}}", RUNNING + " a1b2c3d4e5f6");
         final String standIn = System.getProperty(org.fuin.porelo.runtime.Podman.NAMED);
         final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
         System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, podman.toString());
@@ -8010,7 +8017,7 @@ public class TaskRunCommandTest {
                         + HelperStandIn.lines(HelperStandIn.registry(directory), true));
         Files.setPosixFilePermissions(
                 helpers, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
-        runner.answering("{{.State.Pid}}", RUNNING);
+        runner.answering("{{.State.Pid}}", RUNNING + " a1b2c3d4e5f6");
         final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
         System.setProperty(PoreloBinary.NAMED, helpers.toString());
         try {
@@ -8057,7 +8064,7 @@ public class TaskRunCommandTest {
                 "#!/bin/sh\n" + HelperStandIn.lines(HelperStandIn.registry(directory), true));
         Files.setPosixFilePermissions(
                 helpers, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
-        runner.answering("{{.State.Pid}}", RUNNING);
+        runner.answering("{{.State.Pid}}", RUNNING + " a1b2c3d4e5f6");
         final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
         System.setProperty(PoreloBinary.NAMED, helpers.toString());
         try {
@@ -13122,7 +13129,7 @@ public class TaskRunCommandTest {
         // keep branch is unreachable, and the test would pass however the verdict is computed.
         // It is read before the container goes: an answer nobody can read keeps the task.
         final PoreloContext prepared = context(dir, true);
-        runner.answering("{{.State.Pid}}", "4711\n");
+        runner.answering("{{.State.Pid}}", "4711 a1b2c3d4e5f6\n");
         runner.answering("container inspect", "c0ffee\n");
         runner.answering("git status --porcelain", "0 0\n");
 
@@ -13156,7 +13163,7 @@ public class TaskRunCommandTest {
         // fixture registers - reading a container with no session as one somebody had detached
         // from, so nothing would ever be torn down.
         final PoreloContext prepared = context(dir, true);
-        runner.answering("{{.State.Pid}}", "4711\n");
+        runner.answering("{{.State.Pid}}", "4711 a1b2c3d4e5f6\n");
         runner.answering("container inspect", "c0ffee\n");
         // What the container answers when asked: one changed file, two commits nobody pushed.
         runner.answering("exec", "1 2\n");
@@ -13258,7 +13265,7 @@ public class TaskRunCommandTest {
                                 upstream.toString(),
                                 mirror.toString())
                         .withEnvironment(git));
-        runner.answering("{{.State.Pid}}", "4711\n");
+        runner.answering("{{.State.Pid}}", "4711 a1b2c3d4e5f6\n");
         runner.answering("container inspect", "c0ffee\n");
         // What the census says of a workspace holding work: a task that only read holds none.
         runner.answering("exec", "1 2\n");
@@ -13906,7 +13913,7 @@ public class TaskRunCommandTest {
         final PoreloContext context = context(dir, true);
         final String project = projectFile(dir, WITH_BACKEND);
         backendMain(context, dir);
-        runner.answering("{{.State.Pid}}", RUNNING + "\n");
+        runner.answering("{{.State.Pid}}", RUNNING + " a1b2c3d4e5f6\n");
         runner.answering("container inspect", "c0ffee\n");
         runner.answering("exec", "1 2\n");
 
@@ -14006,7 +14013,7 @@ public class TaskRunCommandTest {
         final String project = projectFile(dir, WITH_BACKEND);
         backendMain(context, dir);
         final Path file = Files.writeString(dir.resolve("note.md"), "echo marker\n");
-        runner.answering("{{.State.Pid}}", "4711\n");
+        runner.answering("{{.State.Pid}}", "4711 a1b2c3d4e5f6\n");
         runner.answering("container inspect", "c0ffee\n");
         runner.answering("exec", "1 2\n");
         final java.util.List<String> all =
@@ -14092,7 +14099,7 @@ public class TaskRunCommandTest {
         final String project = projectFile(dir, WITH_BACKEND);
         backendMain(context, dir);
         final Path item = Files.writeString(dir.resolve("item.md"), "# The item as planned now\n");
-        runner.answering("{{.State.Pid}}", "4711\n");
+        runner.answering("{{.State.Pid}}", "4711 a1b2c3d4e5f6\n");
         runner.answering("container inspect", "c0ffee\n");
         runner.answering("exec", "1 2\n");
 
@@ -14331,7 +14338,7 @@ public class TaskRunCommandTest {
         Files.createDirectories(
                 context.paths().tasks().repositories("porelo-uc-shell").resolve("uc"));
         existing(RUNNING_SHELL);
-        runner.answering("{{.State.Pid}}", "4711\n");
+        runner.answering("{{.State.Pid}}", "4711 a1b2c3d4e5f6\n");
 
         final int code = startNamingNoRepository(context, true, "-p", projectFile(dir, MINIMAL));
 
@@ -14360,7 +14367,7 @@ public class TaskRunCommandTest {
         Files.writeString(podman, "#!/bin/sh\necho \"$@\"\nexit " + exit + "\n");
         Files.setPosixFilePermissions(
                 podman, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
-        runner.answering("{{.State.Pid}}", "4711\n");
+        runner.answering("{{.State.Pid}}", "4711 a1b2c3d4e5f6\n");
         runner.answering("container inspect", "c0ffee\n");
         final String standIn = System.getProperty(org.fuin.porelo.runtime.Podman.NAMED);
         System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, podman.toString());
@@ -14404,7 +14411,7 @@ public class TaskRunCommandTest {
         Files.writeString(podman, "#!/bin/sh\necho \"$@\"\nexit 0\n");
         Files.setPosixFilePermissions(
                 podman, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
-        runner.answering("{{.State.Pid}}", "4711\n");
+        runner.answering("{{.State.Pid}}", "4711 a1b2c3d4e5f6\n");
         runner.answering("container inspect", "c0ffee\n");
         final String standIn = System.getProperty(org.fuin.porelo.runtime.Podman.NAMED);
         System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, podman.toString());
@@ -14530,7 +14537,7 @@ public class TaskRunCommandTest {
         final PoreloContext prepared = context(dir, true).recognizingTasks();
         runner.answering("{{.State.Status}}", "running");
         runner.failing("podman stop", 125, "runtime refused");
-        runner.answering("{{.State.Pid}}", "4711\n");
+        runner.answering("{{.State.Pid}}", "4711 a1b2c3d4e5f6\n");
         runner.answering("container inspect", "c0ffee\n");
         // What the container answers when asked: one changed file, two commits nobody pushed.
         runner.answering("exec", "1 2\n");
@@ -14596,6 +14603,8 @@ public class TaskRunCommandTest {
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of)
                         .recognizingTasks();
+        // podman names no process, as for a container that is not running.
+        runner.answering("{{.State.Pid}}", "0 0123456789abcdef");
         runner.answering("container inspect", "0123456789abcdef");
         final int exit =
                 execute(
@@ -14626,7 +14635,7 @@ public class TaskRunCommandTest {
         // the fixture registers - reading a container with no session as one somebody had detached
         // from, so nothing would ever be torn down.
         final PoreloContext prepared = context(dir, true);
-        runner.answering("{{.State.Pid}}", "4711\n");
+        runner.answering("{{.State.Pid}}", "4711 a1b2c3d4e5f6\n");
         runner.answering("container inspect", "c0ffee\n");
         runner.answering("exec", "0 0\n");
 
@@ -15371,7 +15380,7 @@ public class TaskRunCommandTest {
         // has no session left, which together say the work is over.
         final PoreloContext prepared = context(dir, true);
         runner.answering("test -f", "");
-        runner.answering("{{.State.Pid}}", "4711\n");
+        runner.answering("{{.State.Pid}}", "4711 a1b2c3d4e5f6\n");
         runner.answering("container inspect", "c0ffee\n");
         runner.answering("exec", "0 0\n");
 
@@ -16663,7 +16672,7 @@ public class TaskRunCommandTest {
                 "#!/bin/sh\necho \"$@\"\ncase \"$*\" in *\"/usr/local/bin/preview work\"*) exit 69 ;; esac\nexit 0\n");
         Files.setPosixFilePermissions(
                 podman, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
-        runner.answering("{{.State.Pid}}", "4711\n");
+        runner.answering("{{.State.Pid}}", "4711 a1b2c3d4e5f6\n");
         runner.answering("container inspect", "c0ffee\n");
         final String standIn = System.getProperty(org.fuin.porelo.runtime.Podman.NAMED);
         System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, podman.toString());

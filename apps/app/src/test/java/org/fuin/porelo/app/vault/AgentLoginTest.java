@@ -40,7 +40,9 @@ class AgentLoginTest {
 
     private static final char[] PASSPHRASE = "correct horse battery staple".toCharArray();
 
-    private final FakeCommandRunner runner = new FakeCommandRunner();
+    /** Podman as it answers for a login container that has exited: no process. */
+    private final FakeCommandRunner runner =
+            new FakeCommandRunner().answering("{{.State.Pid}}", "0 a1b2c3d4e5f6\n");
 
     private final StringWriter out = new StringWriter();
 
@@ -127,10 +129,13 @@ class AgentLoginTest {
                 events.add("stop");
                 stopped.countDown();
             }
-            if (arguments.contains("{{.State.Pid}}")) {
+            if (arguments.contains("{{.State.Pid}} {{.ID}}")) {
                 // Running until stopped.
                 return new org.fuin.porelo.core.process.CommandResult(
-                        command, 0, stopped.getCount() == 0 ? "0\n" : "4242\n", "");
+                        command,
+                        0,
+                        (stopped.getCount() == 0 ? "0" : "4242") + " a1b2c3d4e5f6\n",
+                        "");
             }
             return runner.run(command);
         }
@@ -815,7 +820,7 @@ class AgentLoginTest {
         // in the terminal ended the login. Porelo's own detach key ends 'podman run' with 0 while
         // the container still runs - the credential the agent wrote is not kept, since the person
         // walked away from the login.
-        runner.answering("{{.State.Pid}}", "4242\n");
+        runner.answering("{{.State.Pid}}", "4242 a1b2c3d4e5f6\n");
         final java.util.concurrent.atomic.AtomicReference<List<String>> ran =
                 new java.util.concurrent.atomic.AtomicReference<>(List.of());
         final PoreloContext context =
@@ -870,7 +875,7 @@ class AgentLoginTest {
         // reporting and a hidden cursor on when it is detached from; the 'cancelled' line said
         // after it was printed into that screen and lost. The finished login reset the terminal,
         // the cancelled one did not.
-        runner.answering("{{.State.Pid}}", "4242\n");
+        runner.answering("{{.State.Pid}}", "4242 a1b2c3d4e5f6\n");
         final PoreloContext context =
                 new PoreloContext(runner, context(dir).paths(), command -> 0)
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
@@ -907,7 +912,7 @@ class AgentLoginTest {
                 new java.util.concurrent.CountDownLatch(1);
         final java.util.concurrent.atomic.AtomicBoolean returned =
                 new java.util.concurrent.atomic.AtomicBoolean();
-        runner.answering("{{.State.Pid}}", "4242\n");
+        runner.answering("{{.State.Pid}}", "4242 a1b2c3d4e5f6\n");
         final org.fuin.porelo.core.process.CommandRunner watched =
                 command -> {
                     final String line = command.describe();

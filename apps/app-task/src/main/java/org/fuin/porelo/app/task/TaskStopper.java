@@ -32,6 +32,7 @@ import org.fuin.porelo.gate.review.HoldJournal;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.runtime.ContainerSummary;
 import org.fuin.porelo.runtime.container.ContainerState;
+import org.fuin.porelo.runtime.container.RunAnswer;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -134,10 +135,17 @@ final class TaskStopper {
                                     null,
                                     0);
                         }
+                        // Asked before anything changes: the state goes below, and with it the
+                        // only record of the helpers' processes, which a task that may still run
+                        // keeps for a removal that tries again.
+                        final Stopped kept = keptRunning(context.containers().runs(container));
+                        if (kept != null) return kept;
                         // First, before anything is forgotten: a record that cannot be kept
                         // leaves the task as it was, for a removal that tries again.
                         archive.keepRecord(container);
-                        TaskRunner.of(context).reapOrphans(container);
+                        final Stopped still =
+                                keptRunning(TaskRunner.of(context).reapOrphans(container));
+                        if (still != null) return still;
                         new TaskConversations(context)
                                 .retire(context, container, pending.project());
                         TaskRecordArchive.deleteTree(
@@ -153,6 +161,31 @@ final class TaskStopper {
         } catch (java.io.IOException ex) {
             throw new java.io.UncheckedIOException("Cannot remove an unfinished task", ex);
         }
+    }
+
+    /**
+     * Refuses a removal of a task the runtime did not say has ended, changing nothing more.
+     *
+     * @param answer What the runtime said of its run.
+     * @return The refusal, or {@code null} when the task has ended.
+     */
+    private static @Nullable Stopped keptRunning(final RunAnswer answer) {
+        return switch (answer) {
+            case ENDED -> null;
+            case RUNS -> refused(Outcome.STILL_RUNNING, null);
+            case UNANSWERED ->
+                    new Stopped(
+                            Outcome.NOTHING_KNOWS,
+                            null,
+                            null,
+                            false,
+                            0,
+                            List.of(),
+                            null,
+                            TaskControl.UNASKED
+                                    + ", so nothing was removed; removing it again asks once more",
+                            0);
+        };
     }
 
     /**
@@ -555,8 +588,10 @@ final class TaskStopper {
                     .forEach(started::addAll);
         }
 
-        // Counted before the container goes, because afterwards there is nothing left to ask.
-        final long discarded = purge ? context.processes().addedPaths(container) : 0;
+        // Counted before the container goes, because afterwards there is nothing left to ask; a
+        // count the runtime could not give is unknown, never zero.
+        final java.util.OptionalLong discarded =
+                purge ? context.processes().addedPaths(container) : java.util.OptionalLong.of(0);
 
         @Nullable String refused = null;
         if (purge) {
@@ -568,6 +603,18 @@ final class TaskStopper {
             context.containers().stop(id);
         }
 
+        // What became of the container decides what happens to its helpers: only one the runtime
+        // confirms stopped or gone gives them up. One that may still run, because the stop failed
+        // or the runtime could not be asked, keeps them and the pid files that name them, for a
+        // later stop.
+        final Removal removal =
+                purge
+                        ? awaitRemoval(id, refused)
+                        : new Removal(context.containers().stateOf(id), null);
+        final ContainerState observed = removal.state();
+        final boolean gone = observed == ContainerState.ABSENT;
+        final boolean ended = gone || observed == ContainerState.TERMINAL;
+
         // Taken again: a helper may have started another process while the container went. Only
         // of a helper that is still the one counted: the poststop hook may have reaped it by now,
         // and asked of its id, the runtime lists the children of whatever holds that id next.
@@ -576,10 +623,12 @@ final class TaskStopper {
                     .map(org.fuin.porelo.wire.HelperPid::descendants)
                     .forEach(started::addAll);
         }
-        TaskLifecycle.stopHelpers(state);
-        // Its porelo-mcp went with the helpers; the daemon socket opened for it and the socket it
-        // bound go here, which no hook knows of.
-        McpWiring.stop(context, container);
+        if (ended) {
+            TaskLifecycle.stopHelpers(state);
+            // Its porelo-mcp went with the helpers; the daemon socket opened for it and the socket
+            // it bound go here, which no hook knows of.
+            McpWiring.stop(context, container);
+        }
 
         if (!known) {
             return new Stopped(
@@ -588,8 +637,11 @@ final class TaskStopper {
 
         // Waited for first: termination is asynchronous, so checking straight away reports live
         // processes that are already on their way out.
-        final List<ProcessHandle> signalled = new ArrayList<>(started);
-        signalled.addAll(helpers);
+        final List<ProcessHandle> signalled = new ArrayList<>();
+        if (ended) {
+            signalled.addAll(started);
+            signalled.addAll(helpers);
+        }
         awaitEnd(signalled, context.limits());
         if (force) {
             // What ignored SIGTERM gets SIGKILL, which it cannot ignore.
@@ -603,12 +655,6 @@ final class TaskStopper {
                 .filter(TaskLifecycle::living)
                 .map(alive -> alive.pid() + " " + alive.info().command().orElse("?"))
                 .forEach(surviving::add);
-        final Removal removal =
-                purge
-                        ? awaitRemoval(id, refused)
-                        : new Removal(context.containers().stateOf(id), null);
-        final ContainerState observed = removal.state();
-        final boolean gone = observed == ContainerState.ABSENT;
         if (!gone && (purge || observed != ContainerState.TERMINAL)) {
             surviving.add(
                     "container "
@@ -750,7 +796,7 @@ final class TaskStopper {
                 List.copyOf(surviving),
                 removed || !Files.isDirectory(state) ? null : state,
                 surviving.isEmpty() ? null : "still running: " + String.join(", ", surviving),
-                removed ? discarded : 0,
+                removed ? (discarded.isPresent() ? discarded.getAsLong() : null) : Long.valueOf(0),
                 unrecorded);
     }
 

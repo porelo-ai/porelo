@@ -38,14 +38,14 @@ public class ShieldDnsCommand implements Callable<Integer>, PoreloFactory.Contex
     private String projectName;
 
     @Option(
-            names = "--pid",
+            names = org.fuin.porelo.shield.TaskEntry.PID,
             paramLabel = "<n>",
             required = true,
             description = "Host process id of the container's init process.")
     private long containerPid;
 
     @Option(
-            names = "--pid-started",
+            names = org.fuin.porelo.shield.TaskEntry.PID_STARTED,
             paramLabel = "<instant>",
             required = true,
             description = "Start instant of the container's process, in ISO-8601 form.")
@@ -133,15 +133,15 @@ public class ShieldDnsCommand implements Callable<Integer>, PoreloFactory.Contex
     }
 
     Process startResolver(final Path config) throws IOException {
-        final var process =
-                org.fuin.porelo.runtime.container.TaskPid.parse(containerPid, pidStarted);
-        if (!context.processes().holds(process)) {
-            throw new IOException(
-                    "the container's process is no longer the task's; the resolver was not"
-                            + " started");
-        }
-        return new ProcessBuilder(resolver.apply(process.pid(), config.toString()))
-                .inheritIO()
-                .start();
+        final List<String> command =
+                org.fuin.porelo.shield.TaskEntry.given(
+                                context.processes(), containerPid, pidStarted)
+                        .enter(pid -> resolver.apply(pid, config.toString()))
+                        .orElseThrow(
+                                () ->
+                                        new IOException(
+                                                "the container's process is no longer the task's;"
+                                                        + " the resolver was not started"));
+        return new ProcessBuilder(command).inheritIO().start();
     }
 }

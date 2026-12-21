@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.fuin.porelo.runtime.container.ProbeResult;
+import org.fuin.porelo.runtime.container.RunMark;
 import org.fuin.porelo.runtime.container.TaskNetwork;
 
 /**
@@ -54,6 +55,17 @@ public interface EgressEnforcement {
      * @throws EnforcementException If the container runs but its process cannot be found.
      */
     Optional<Enforced> enforced(String container);
+
+    /**
+     * Rebuilds the handle of one run of a task, by its mark: never of another run of the same name,
+     * so what was decided for a run that ended applies to nothing.
+     *
+     * @param container The task's container, as what is said names it.
+     * @param run The mark of the run.
+     * @return The handle, or empty when that run has ended, which leaves nothing to change.
+     * @throws EnforcementException If the runtime cannot say whether the run goes on.
+     */
+    Optional<Enforced> enforced(String container, RunMark run);
 
     /**
      * Returns where what the task's block refused is recorded, one event per line, as this

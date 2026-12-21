@@ -50,6 +50,10 @@ class ReachTest {
     /** A running guarded task with the files a live widening touches. */
     private Path task(PoreloContext context, String clearance) throws IOException {
         runner.answering("ps", TASK + "\tUp 4 minutes\t1788500000\t0\n");
+        // As podman answers for a running container: its id, and its process, a live one here.
+        runner.answering("{{.Id}}", "a".repeat(64) + "\n");
+        runner.answering(
+                "{{.State.Pid}}", ProcessHandle.current().pid() + " " + "a".repeat(64) + "\n");
         final Path state = context.paths().tasks().containerState(TASK);
         Files.createDirectories(state);
         new Sidecar(

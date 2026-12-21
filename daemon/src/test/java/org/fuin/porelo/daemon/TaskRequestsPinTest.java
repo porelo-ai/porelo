@@ -748,4 +748,38 @@ class TaskRequestsPinTest {
         changed.putAll(fields(pairs));
         return changed;
     }
+
+    @Test
+    void aRemovalWhoseCountCouldNotBeReadLeavesTheCountOut() {
+        // Harm: a count the runtime could not give shown to the window as nothing discarded.
+        final org.fuin.porelo.app.task.TaskControl.Stopped uncounted =
+                new org.fuin.porelo.app.task.TaskControl.Stopped(
+                        org.fuin.porelo.app.task.TaskControl.Outcome.STOPPED,
+                        null,
+                        null,
+                        true,
+                        0,
+                        List.of(),
+                        null,
+                        null,
+                        null,
+                        null);
+        final org.fuin.porelo.app.task.TaskControl.Stopped counted =
+                new org.fuin.porelo.app.task.TaskControl.Stopped(
+                        org.fuin.porelo.app.task.TaskControl.Outcome.STOPPED,
+                        null,
+                        null,
+                        true,
+                        0,
+                        List.of(),
+                        null,
+                        null,
+                        0L,
+                        null);
+
+        assertThat(TaskLifecycleMethods.removeAnswer(uncounted))
+                .containsEntry("removed", true)
+                .doesNotContainKey("discarded");
+        assertThat(TaskLifecycleMethods.removeAnswer(counted)).containsEntry("discarded", 0L);
+    }
 }

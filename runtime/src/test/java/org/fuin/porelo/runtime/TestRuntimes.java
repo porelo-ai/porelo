@@ -1,11 +1,17 @@
 package org.fuin.porelo.runtime;
 
 import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.runtime.container.ContainerRuntime;
+import org.fuin.porelo.runtime.container.ContainerState;
 import org.fuin.porelo.runtime.container.Guarantee;
+import org.fuin.porelo.runtime.container.IdentityState;
 import org.fuin.porelo.runtime.container.ProbeResult;
+import org.fuin.porelo.runtime.container.RunAnswer;
+import org.fuin.porelo.runtime.container.RunMark;
 import org.fuin.porelo.runtime.container.RuntimeFactory;
 import org.fuin.porelo.runtime.container.RuntimeFacts;
 import org.fuin.porelo.runtime.container.RuntimeHost;
@@ -17,6 +23,7 @@ import org.fuin.porelo.runtime.container.TaskNetwork;
 import org.fuin.porelo.runtime.container.TaskProcesses;
 import org.fuin.porelo.runtime.container.TaskRestarts;
 import org.fuin.porelo.runtime.container.TaskSessions;
+import org.jspecify.annotations.Nullable;
 
 /** The container runtimes a test outside the runtime hands its context. */
 public final class TestRuntimes {
@@ -32,6 +39,14 @@ public final class TestRuntimes {
      */
     public static final RuntimeFactory PODMAN = probing(HOLDING);
 
+    /**
+     * Podman over the context's own runner, its network probe holding, whose containers answer
+     * every run as ended, as podman does for a container that has exited: for a test of what
+     * follows a container's end, its answer given here rather than stubbed in the test's runner.
+     */
+    public static final RuntimeFactory ENDED =
+            settings -> new Probed(started(settings), HOLDING, true, Set.of(), true);
+
     private TestRuntimes() {}
 
     /**
@@ -41,7 +56,7 @@ public final class TestRuntimes {
      * @return The factory.
      */
     public static RuntimeFactory probing(final TaskNetwork network) {
-        return settings -> new Probed(Podman.of(settings), network, true, Set.of());
+        return settings -> new Probed(started(settings), network, true, Set.of(), false);
     }
 
     /**
@@ -52,7 +67,20 @@ public final class TestRuntimes {
      * @return The factory.
      */
     public static RuntimeFactory lacking(final Guarantee guarantee) {
-        return settings -> new Probed(Podman.of(settings), HOLDING, true, Set.of(guarantee));
+        return settings -> new Probed(started(settings), HOLDING, true, Set.of(guarantee), false);
+    }
+
+    /**
+     * When each process a test's runner names started: the host has none of them, so one instant
+     * stands for each, and a run's mark is read the same each time it is asked.
+     */
+    private static final java.time.Instant STARTED =
+            java.time.Instant.parse("2026-01-01T00:00:00Z");
+
+    /** Podman over the context's own runner, reading process starts as {@link #STARTED} says. */
+    private static ContainerRuntime started(
+            final org.fuin.porelo.runtime.container.RuntimeSettings settings) {
+        return ((Podman) Podman.of(settings)).startedBy(pid -> java.util.Optional.of(STARTED));
     }
 
     /**
@@ -63,7 +91,7 @@ public final class TestRuntimes {
      * @return The factory.
      */
     public static RuntimeFactory withoutRestarts(final TaskNetwork network) {
-        return settings -> new Probed(Podman.of(settings), network, false, Set.of());
+        return settings -> new Probed(started(settings), network, false, Set.of(), false);
     }
 
     /**
@@ -73,17 +101,19 @@ public final class TestRuntimes {
      * @param network The probe.
      * @param restarting Whether it has the runtime's restarts or none.
      * @param lacking The guarantees its facts leave out of the runtime's own.
+     * @param ended Whether its containers answer every run as ended.
      */
     private record Probed(
             ContainerRuntime runtime,
             TaskNetwork network,
             boolean restarting,
-            Set<Guarantee> lacking)
+            Set<Guarantee> lacking,
+            boolean ended)
             implements ContainerRuntime {
 
         @Override
         public TaskContainers containers() {
-            return runtime.containers();
+            return ended ? new Ended(runtime.containers()) : runtime.containers();
         }
 
         @Override
@@ -124,6 +154,85 @@ public final class TestRuntimes {
         @Override
         public RuntimeHost host() {
             return runtime.host();
+        }
+    }
+
+    /**
+     * A runtime's containers whose every run has ended: no container has a run's mark, and every
+     * mark asked about is over. Everything else is the runtime's own.
+     *
+     * @param containers The runtime's own containers.
+     */
+    private record Ended(TaskContainers containers) implements TaskContainers {
+
+        @Override
+        public List<ContainerSummary> poreloTasks() {
+            return containers.poreloTasks();
+        }
+
+        @Override
+        public List<ContainerSummary> taskCandidates() {
+            return containers.taskCandidates();
+        }
+
+        @Override
+        public List<String> poreloContainers() {
+            return containers.poreloContainers();
+        }
+
+        @Override
+        public List<IdentityState> containerStates() {
+            return containers.containerStates();
+        }
+
+        @Override
+        public ContainerState stateOf(final String id) {
+            return containers.stateOf(id);
+        }
+
+        @Override
+        public Optional<String> idOf(final String container) {
+            return containers.idOf(container);
+        }
+
+        @Override
+        public Map<String, String> loginContainers(final String label) {
+            return containers.loginContainers(label);
+        }
+
+        @Override
+        public String create(final ContainerDescription description) {
+            return containers.create(description);
+        }
+
+        @Override
+        public void start(final String container) {
+            containers.start(container);
+        }
+
+        @Override
+        public boolean stop(final String container) {
+            return containers.stop(container);
+        }
+
+        @Override
+        public @Nullable String remove(final String container) {
+            return containers.remove(container);
+        }
+
+        @Override
+        public @Nullable String forceRemove(final String container) {
+            return containers.forceRemove(container);
+        }
+
+        @Override
+        public Optional<RunMark> markOf(final String container) {
+            return Optional.empty();
+        }
+
+        @Override
+        public RunAnswer ask(final RunMark mark) {
+            return RunAnswer.ENDED;
         }
     }
 

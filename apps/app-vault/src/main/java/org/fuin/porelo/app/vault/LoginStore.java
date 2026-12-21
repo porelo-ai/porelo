@@ -312,22 +312,54 @@ final class LoginStore {
      */
     static final class Ending {
 
+        /** What ended a terminal login, as {@link #detach} decided it. */
+        enum Left {
+
+            /** The login ended by itself, or the watch took its credential first. */
+            STAYED,
+
+            /** The person detached from a login that still ran. */
+            LEFT,
+
+            /**
+             * The runtime could not say whether the login still ran: taken as a detach, so nothing
+             * is stored, but said as a failed sign-in.
+             */
+            UNASKED
+        }
+
         private boolean detached;
 
         private boolean taken;
 
         /**
-         * Records a detach when the container still runs and the watch has not taken the
-         * credential.
+         * Records a detach when the container still runs, or the runtime cannot say, and the watch
+         * has not taken the credential.
          *
          * @param running Whether the container still runs, asked under the decision.
-         * @return {@code true} when the person detached: nothing the watch finds is taken after.
+         * @return What ended it: after {@link Left#LEFT} or {@link Left#UNASKED} nothing the watch
+         *     finds is taken.
          */
-        synchronized boolean detach(final java.util.function.BooleanSupplier running) {
-            if (!taken && running.getAsBoolean()) {
-                detached = true;
+        synchronized Left detach(
+                final java.util.function.Supplier<org.fuin.porelo.runtime.container.RunAnswer>
+                        running) {
+            if (taken) {
+                return Left.STAYED;
             }
-            return detached;
+            if (detached) {
+                return Left.LEFT;
+            }
+            return switch (running.get()) {
+                case RUNS -> {
+                    detached = true;
+                    yield Left.LEFT;
+                }
+                case UNANSWERED -> {
+                    detached = true;
+                    yield Left.UNASKED;
+                }
+                case ENDED -> Left.STAYED;
+            };
         }
 
         /**

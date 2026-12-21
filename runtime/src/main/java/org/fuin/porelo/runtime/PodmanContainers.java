@@ -1,5 +1,6 @@
 package org.fuin.porelo.runtime;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -9,7 +10,10 @@ import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.runtime.container.ContainerState;
 import org.fuin.porelo.runtime.container.IdentityState;
+import org.fuin.porelo.runtime.container.RunAnswer;
+import org.fuin.porelo.runtime.container.RunMark;
 import org.fuin.porelo.runtime.container.TaskContainers;
+import org.fuin.porelo.runtime.container.TaskPid;
 import org.fuin.porelo.wire.Sidecar;
 import org.jspecify.annotations.Nullable;
 
@@ -18,8 +22,6 @@ final class PodmanContainers implements TaskContainers {
 
     private final PodmanSettings settings;
 
-    private final Podman podman;
-
     /**
      * Constructor with the settings of the runtime it lists for.
      *
@@ -27,7 +29,6 @@ final class PodmanContainers implements TaskContainers {
      */
     PodmanContainers(final PodmanSettings settings) {
         this.settings = settings;
-        this.podman = new Podman(settings);
     }
 
     /**
@@ -188,14 +189,156 @@ final class PodmanContainers implements TaskContainers {
                         .orElse("");
     }
 
+    /**
+     * Reads the mark of a container's run: its live id and process id, when that process started as
+     * the host's process table says, and the id and process id asked again, so neither a process id
+     * reused nor a container made again under the same name between the two reads yields a mark.
+     * The container is asked by the id Porelo recorded for a task, by its name otherwise, and the
+     * mark holds the live id either way.
+     *
+     * @param container Container name.
+     * @return The mark, or empty when it does not run, does not exist or is a task without a
+     *     record.
+     */
     @Override
-    public boolean running(final String container) {
+    public Optional<RunMark> markOf(final String container) {
+        final String target;
         try {
-            return podman.pidOf(container).isPresent();
+            target = settings.target(container);
         } catch (final NotATaskException ex) {
             // A task name Porelo has no record of runs nothing of Porelo's.
-            return false;
+            return Optional.empty();
         }
+        final Optional<Run> first = runOf(target);
+        if (first.isEmpty() || first.get().pid() <= 0) {
+            return Optional.empty();
+        }
+        final Optional<Instant> started = settings.starts().apply(first.get().pid());
+        if (!runOf(target).equals(first)) {
+            throw new RuntimeUnreachable("The run of " + container + " changed while it was read");
+        }
+        if (started.isEmpty()) {
+            throw new RuntimeUnreachable(
+                    "When the process of " + container + " started cannot be read");
+        }
+        return Optional.of(
+                new RunMark(
+                        first.get().id()
+                                + MARK_SEPARATOR
+                                + first.get().pid()
+                                + MARK_SEPARATOR
+                                + started.get()));
+    }
+
+    /**
+     * Asks whether the run a mark names goes on: the container of the id it holds still exists,
+     * still has the process it had, and that process started when it did then.
+     *
+     * @param mark A mark {@link #markOf} gave.
+     * @return The answer; unanswered for a mark of another runtime, a failed call or a timeout.
+     */
+    @Override
+    public RunAnswer ask(final RunMark mark) {
+        final Optional<TaskPid> process = processOf(mark);
+        if (process.isEmpty()) {
+            return RunAnswer.UNANSWERED;
+        }
+        final String id = mark.value().substring(0, mark.value().indexOf(MARK_SEPARATOR));
+        final Optional<Run> now;
+        try {
+            now = runOf(id);
+        } catch (final RuntimeUnreachable ex) {
+            return RunAnswer.UNANSWERED;
+        }
+        if (now.isEmpty() || !now.get().equals(new Run(id, process.get().pid()))) {
+            // Gone, stopped, or started again as another run with another process.
+            return RunAnswer.ENDED;
+        }
+        return settings.starts()
+                .apply(process.get().pid())
+                .map(
+                        start ->
+                                start.equals(process.get().started())
+                                        ? RunAnswer.RUNS
+                                        : RunAnswer.ENDED)
+                .orElse(RunAnswer.UNANSWERED);
+    }
+
+    /**
+     * Reads the init process a mark of this runtime names, from the mark alone.
+     *
+     * @param mark A mark {@link #markOf} gave.
+     * @return The process, or empty for a mark of another form.
+     */
+    static Optional<TaskPid> processOf(final RunMark mark) {
+        final String[] parts = mark.value().split(MARK_SEPARATOR, -1);
+        if (parts.length != 3 || parts[0].isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(new TaskPid(Long.parseLong(parts[1]), Instant.parse(parts[2])));
+        } catch (final NumberFormatException | java.time.format.DateTimeParseException ex) {
+            return Optional.empty();
+        }
+    }
+
+    /** Separates the parts of a mark; no container name, id, number or instant holds it. */
+    private static final String MARK_SEPARATOR = "/";
+
+    /**
+     * A container as one question about its run found it.
+     *
+     * @param id Its live id.
+     * @param pid Its init process's id, zero when it does not run.
+     */
+    private record Run(String id, long pid) {}
+
+    /**
+     * Asks the live id and process id of a container in one question, within the question's limit.
+     *
+     * @param target The container, by an id or by its name.
+     * @return Its id and process id, the latter zero when it does not run; empty when it does not
+     *     exist.
+     * @throws RuntimeUnreachable If the runtime cannot be asked, fails or does not answer in time.
+     */
+    private Optional<Run> runOf(final String target) {
+        final CommandResult result;
+        try {
+            result =
+                    settings.runner()
+                            .run(
+                                    settings.podman(
+                                                    "container",
+                                                    "inspect",
+                                                    "--format",
+                                                    "{{.State.Pid}} {{.ID}}",
+                                                    target)
+                                            .withTimeout(
+                                                    settings.limits()
+                                                            .get()
+                                                            .machines(QUESTION_LIMIT)));
+        } catch (final CommandException ex) {
+            throw new RuntimeUnreachable(
+                    "Cannot ask whether " + target + " runs: " + ex.getMessage(), ex);
+        }
+        if (!result.successful()) {
+            // The same words idOf tells absence by: any other failure is no answer.
+            if (result.standardError().contains("no such container")) {
+                return Optional.empty();
+            }
+            final CommandException failure = new CommandException(result.command(), result);
+            throw new RuntimeUnreachable(
+                    "Cannot ask whether " + target + " runs: " + failure.getMessage(), failure);
+        }
+        final String[] words = result.trimmedOutput().split(" ", -1);
+        try {
+            if (words.length == 2 && !words[1].isEmpty()) {
+                return Optional.of(new Run(words[1], Long.parseLong(words[0])));
+            }
+        } catch (final NumberFormatException ex) {
+            // Said below, as any other answer that names no process and no id.
+        }
+        throw new RuntimeUnreachable("The runtime named no process and id for " + target);
     }
 
     /**

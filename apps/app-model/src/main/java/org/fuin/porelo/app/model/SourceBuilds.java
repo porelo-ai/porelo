@@ -24,6 +24,8 @@ import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.gate.SubtreeRelease;
+import org.fuin.porelo.runtime.RuntimeUnreachable;
+import org.fuin.porelo.runtime.container.RunMark;
 import org.fuin.porelo.wire.HelperPid;
 import org.jspecify.annotations.Nullable;
 
@@ -114,10 +116,19 @@ public final class SourceBuilds {
         }
         final TaskSources sources = TaskSources.recorded(context, identity.container());
         // Work released after its task is gone, or after another task took the name, has no task to
-        // tell.
-        if (sources.all().contains(source)
-                && context.processes().processOf(identity.container()).isPresent()) {
-            start(context, known, identity.container(), sources, source);
+        // tell. The helper follows the run asked about here, and ends with it.
+        if (!sources.all().contains(source)) {
+            return;
+        }
+        final RunMark mark;
+        try {
+            mark = context.containers().markOf(identity.container()).orElse(null);
+        } catch (final RuntimeUnreachable ex) {
+            // Nothing says it runs: its next push or start follows them.
+            return;
+        }
+        if (mark != null) {
+            start(context, known, identity.container(), sources, source, mark);
         }
     }
 
@@ -148,10 +159,21 @@ public final class SourceBuilds {
         final Map<String, SourceReleases.Push> pushes =
                 SourceReleases.kept(
                         GateSupport.mirror(context, project, repository), task, sources);
+        // Read once, right after the run began: a helper started without it would follow
+        // whatever run the name has when it looks, another one too.
+        final RunMark mark;
+        try {
+            mark = context.containers().markOf(container).orElse(null);
+        } catch (final RuntimeUnreachable ex) {
+            return;
+        }
+        if (mark == null) {
+            return;
+        }
         for (final TaskSources.Source source : sources.all()) {
             final SourceReleases.Push push = pushes.get(source.directory());
             if (push != null && push.held()) {
-                start(context, known, container, sources, source);
+                start(context, known, container, sources, source, mark);
             }
         }
     }
@@ -161,7 +183,8 @@ public final class SourceBuilds {
             final Project project,
             final String container,
             final TaskSources sources,
-            final TaskSources.Source source) {
+            final TaskSources.Source source,
+            final RunMark mark) {
         final Path state = context.paths().tasks().containerState(container);
         final String name = helper(sources, source);
         final Path pid = state.resolve(name + ".pid");
@@ -200,7 +223,7 @@ public final class SourceBuilds {
                         unread(read.adapter(), problem(missing), missing));
                 return;
             }
-            final List<String> command = command(context, container, name, source, read);
+            final List<String> command = command(context, container, name, source, read, mark);
             FileLocks.holdingInside(
                     state.resolve(LOCK),
                     () -> {
@@ -435,7 +458,8 @@ public final class SourceBuilds {
             final String container,
             final String name,
             final TaskSources.Source source,
-            final Builds builds) {
+            final Builds builds,
+            final RunMark mark) {
         final List<String> command =
                 new ArrayList<>(
                         List.of(
@@ -470,6 +494,8 @@ public final class SourceBuilds {
             command.add("--credential");
             command.add(builds.credential());
         }
+        // The run it follows: a task stopped and started again under the name is another.
+        command.add("--run=" + mark.value());
         return List.copyOf(command);
     }
 

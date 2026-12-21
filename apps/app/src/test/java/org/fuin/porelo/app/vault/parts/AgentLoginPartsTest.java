@@ -64,7 +64,8 @@ class AgentLoginPartsTest {
                                     executed.add(List.copyOf(command));
                                     return 0;
                                 })
-                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                        // The login has exited: the runtime answers its run as ended.
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.ENDED)
                         .withLimits(LimitFactors.parse("polling=0.1"));
         context.vault().write(new LinkedHashMap<>(), PASSPHRASE.clone());
         final VaultFile.Opener opener = VaultFile.Opener.passphrase(PASSPHRASE.clone());

@@ -889,6 +889,9 @@
           "name": "pidFile"
         },
         {
+          "name": "run"
+        },
+        {
           "name": "source"
         },
         {

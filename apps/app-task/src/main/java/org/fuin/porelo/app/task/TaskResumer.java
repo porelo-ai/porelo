@@ -27,8 +27,9 @@ import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.runtime.RuntimeUnreachable;
-import org.fuin.porelo.runtime.container.TaskPid;
+import org.fuin.porelo.runtime.container.RunAnswer;
 import org.fuin.porelo.runtime.container.TaskRestarts;
+import org.fuin.porelo.shield.TaskEntry;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
@@ -467,11 +468,22 @@ final class TaskResumer {
             TaskRunner.of(context).trustCertificates(container);
             TaskRunner.of(context).startScreenWriter(container);
 
-            // The process id, not only whether it runs: the helpers after the start enter its
-            // namespace by it.
-            final TaskPid process = context.processes().processOf(container).orElse(null);
+            // The run, not only whether it runs: the helpers after the start enter its namespace.
+            TaskEntry process;
+            String unasked = null;
+            try {
+                process =
+                        TaskEntry.current(context.containers(), context.processes(), container)
+                                .orElse(null);
+            } catch (final org.fuin.porelo.runtime.RuntimeUnreachable ex) {
+                process = null;
+                unasked = ex.getMessage();
+            }
             if (process == null) {
-                problems.add("the container did not come up; see " + state);
+                problems.add(
+                        unasked == null
+                                ? "the container did not come up; see " + state
+                                : "whether the container came up could not be asked: " + unasked);
                 return new Resumed(
                         unwind(container, state, own, true, problems)
                                 ? Outcome.HELPERS_INCOMPLETE
@@ -759,7 +771,17 @@ final class TaskResumer {
             final List<ProcessHandle> own,
             final boolean containerStarted,
             final List<String> problems) {
-        boolean clean =
+        // Checked: a stop podman refused was reported as done, and the resume said nothing of the
+        // task was left running while its container was. Stopped first: a container that may
+        // still run keeps its helpers and the pid files that name them, for a later stop.
+        if (containerStarted && !context.containers().stop(container)) {
+            problems.add(
+                    container
+                            + " could not be stopped and may still run; its helpers are left"
+                            + " with it");
+            return false;
+        }
+        final boolean clean =
                 TaskLifecycle.endHelpers(
                         state,
                         own,
@@ -767,12 +789,6 @@ final class TaskResumer {
                         context.limits());
         if (!clean) {
             problems.add("a helper of " + container + " could not be ended and may still run");
-        }
-        // Checked: a stop podman refused was reported as done, and the resume said nothing of the
-        // task was left running while its container was.
-        if (containerStarted && !context.containers().stop(container)) {
-            problems.add(container + " could not be stopped and may still run");
-            clean = false;
         }
         McpWiring.stop(context, container);
         return clean;
@@ -860,45 +876,41 @@ final class TaskResumer {
         return new TaskHelpers(List.copyOf(helpers));
     }
 
-    /**
-     * Replaces the container pid a helper was started with, which belongs to the previous run.
-     *
-     * <p>The watcher takes it as {@code --pid}; the relay enters the container's network namespace
-     * with {@code nsenter --target}, and binds a socket agent's socket through its root with {@code
-     * --bind-in}. A relay resumed with the old pid entered a namespace that no longer existed.
-     *
-     * @param command The recorded command.
-     * @param option The option the pid follows.
-     * @param process The identity the container has now, taken once for the resume.
-     * @return The command to start.
-     */
-    static List<String> withPid(List<String> command, String option, TaskPid process) {
-        if (!hasStartInstant(command)) {
-            throw new IllegalArgumentException(NO_PROCESS_START);
-        }
-        final List<String> updated = new ArrayList<>(command);
-        final int flag = updated.indexOf(option);
-        if (flag >= 0 && flag + 1 < updated.size()) {
-            updated.set(flag + 1, String.valueOf(process.pid()));
-        }
-        updated.set(updated.indexOf("--pid-started") + 1, process.format());
-        return updated;
-    }
-
-    private static boolean hasStartInstant(final List<String> command) {
-        final int flag = command.indexOf("--pid-started");
-        return flag >= 0 && flag + 1 < command.size() && !command.get(flag + 1).startsWith("--");
-    }
-
     private static boolean lacksStartInstant(final TaskHelpers helpers) {
         return helpers.helpers().stream()
-                .anyMatch(helper -> needsProcess(helper) && !hasStartInstant(helper.command()));
+                .anyMatch(
+                        helper ->
+                                needsProcess(helper) && !TaskEntry.carriesStart(helper.command()));
     }
 
     private static boolean needsProcess(final TaskHelpers.Helper helper) {
         return "watcher".equals(helper.name())
                 || "relay".equals(helper.name())
                 || CredentialWiring.REPOSITORY_RELAY.equals(helper.name());
+    }
+
+    /**
+     * Gives the build watch's saved command the run it follows now, in the joined form its starter
+     * writes, wherever the command named an earlier one, and adds it to one that named none.
+     *
+     * @param command The recorded command.
+     * @param run The mark of this run.
+     * @return The command to start.
+     */
+    static List<String> withRun(
+            final List<String> command, final org.fuin.porelo.runtime.container.RunMark run) {
+        final List<String> updated = new ArrayList<>();
+        for (int at = 0; at < command.size(); at++) {
+            final String word = command.get(at);
+            if ("--run".equals(word)) {
+                // The split form: its value goes with it.
+                at++;
+            } else if (!word.startsWith("--run=")) {
+                updated.add(word);
+            }
+        }
+        updated.add("--run=" + run.value());
+        return List.copyOf(updated);
     }
 
     /**
@@ -931,7 +943,7 @@ final class TaskResumer {
     private int start(
             TaskHelpers recorded,
             String phase,
-            @Nullable TaskPid process,
+            @Nullable TaskEntry process,
             Path state,
             List<String> problems,
             List<ProcessHandle> own,
@@ -976,10 +988,24 @@ final class TaskResumer {
                             "the " + helper.name() + " needs the task's process after its start");
                     continue;
                 }
-                command = withPid(command, "--pid", process);
-                command = withPid(command, "--target", process);
-                // Its socket in the task is bound through the root of the container's new process.
-                command = withPid(command, "--bind-in", process);
+                // Every place the saved command names the earlier run's process: the watcher's
+                // option, the relay's namespace prefix and the root its socket is bound through.
+                try {
+                    command = process.rewrite(command);
+                } catch (final IllegalArgumentException ex) {
+                    problems.add(NO_PROCESS_START);
+                    continue;
+                }
+            }
+            if (TaskBuilds.HELPER.equals(helper.name())) {
+                // It follows a run, not a name: the earlier run's mark answers that it ended.
+                final java.util.Optional<org.fuin.porelo.runtime.container.RunMark> run =
+                        process == null ? java.util.Optional.empty() : process.mark();
+                if (run.isEmpty()) {
+                    problems.add("the " + helper.name() + " needs the task's run after its start");
+                    continue;
+                }
+                command = withRun(command, run.get());
             }
             if ("vault".equals(helper.name())) {
                 command = reusingToken(command);
@@ -1000,7 +1026,7 @@ final class TaskResumer {
                                         ProcessBuilder.Redirect.appendTo(
                                                 state.resolve(helper.name() + ".log").toFile()));
                 builder.environment().putAll(helper.environment());
-                if (process != null && !context.processes().holds(process)) {
+                if (process != null && process.ask() != RunAnswer.RUNS) {
                     problems.add(
                             "the container's process is no longer the task's; the "
                                     + helper.name()

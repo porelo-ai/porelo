@@ -14,11 +14,16 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.runtime.Podman;
 import org.fuin.porelo.runtime.container.TaskPid;
+import org.fuin.porelo.runtime.recording.RecordingRuntime;
+import org.fuin.porelo.shield.TaskEntry;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** A clearance watcher ends with the container whose process it was given. */
+/**
+ * A clearance watcher ends with the run of its task it was given, and with nothing else: not for a
+ * look the runtime could not answer, and never by following the task into its next run.
+ */
 class ShieldWatchEndsWithItsContainerTest {
 
     @TempDir Path dir;
@@ -94,7 +99,75 @@ class ShieldWatchEndsWithItsContainerTest {
         return new TaskPid(process.pid(), process.toHandle().info().startInstant().orElseThrow());
     }
 
+    /** Whether a watcher told only the process, without its container, sees it ended. */
     private static java.util.function.BooleanSupplier gone(final TaskPid process) {
-        return ShieldWatchCommand.gone(process, new Podman(new FakeCommandRunner()).processes());
+        return ShieldWatchCommand.ended(
+                TaskEntry.given(
+                        new Podman(new FakeCommandRunner()).processes(),
+                        process.pid(),
+                        process.format()));
+    }
+
+    @Test
+    void aWatcherOfTheEarlierRunEndsOnceTheTaskWasStartedAgain() {
+        final RecordingRuntime runtime = running();
+        final java.util.function.BooleanSupplier ended =
+                ShieldWatchCommand.ended(watcherOf(runtime));
+        assertThat(ended.getAsBoolean()).as("while its run goes on").isFalse();
+
+        // Stopped and started again under the same name: another run, another process.
+        runtime.containers().stop(CONTAINER);
+        runtime.state().tasks.get(CONTAINER).pid = 4343;
+        runtime.state().tasks.get(CONTAINER).started = Instant.parse("2026-06-01T00:00:00Z");
+        runtime.containers().start(CONTAINER);
+
+        assertThat(ended.getAsBoolean()).as("once the task runs another run").isTrue();
+    }
+
+    @Test
+    void aWatcherStartedForARunThatWasAlreadyReplacedEndsAtItsFirstLook() {
+        final RecordingRuntime runtime = running();
+        final TaskEntry earlier = watcherOf(runtime);
+        runtime.containers().stop(CONTAINER);
+        runtime.state().tasks.get(CONTAINER).started = Instant.parse("2026-06-01T00:00:00Z");
+        runtime.containers().start(CONTAINER);
+
+        assertThat(ShieldWatchCommand.ended(earlier).getAsBoolean()).isTrue();
+        assertThat(earlier.mark()).as("it is bound to no run").isEmpty();
+        assertThat(earlier.inNetwork(List.of("true"))).as("nothing enters the new run").isEmpty();
+    }
+
+    @Test
+    void aRuntimeThatDoesNotAnswerOnceEndsNoWatcher() {
+        final RecordingRuntime runtime = running();
+        final java.util.function.BooleanSupplier ended =
+                ShieldWatchCommand.ended(watcherOf(runtime));
+        runtime.state().refusing.put("markOf", "runtime is offline");
+
+        assertThat(ended.getAsBoolean()).as("before the run was bound").isFalse();
+
+        runtime.state().refusing.remove("markOf");
+        assertThat(ended.getAsBoolean()).as("the run bound at the next look").isFalse();
+        runtime.state().refusing.put("ask", "runtime is offline");
+        assertThat(ended.getAsBoolean()).as("a bound run the runtime cannot answer for").isFalse();
+    }
+
+    private static final String CONTAINER = "porelo-uc-shell-1";
+
+    /** A runtime whose task runs its first run, with the process the starter names. */
+    private static RecordingRuntime running() {
+        final RecordingRuntime runtime = new RecordingRuntime();
+        final RecordingRuntime.Task task = new RecordingRuntime.Task(CONTAINER, "c0ffee");
+        task.running = true;
+        task.pid = 4242;
+        task.started = Instant.parse("2026-01-01T00:00:00Z");
+        runtime.state().tasks.put(CONTAINER, task);
+        return runtime;
+    }
+
+    /** The run a watcher reads from its options, as its starter wrote them for the first run. */
+    private static TaskEntry watcherOf(final RecordingRuntime runtime) {
+        return TaskEntry.given(
+                runtime.containers(), runtime.processes(), CONTAINER, 4242, "2026-01-01T00:00:00Z");
     }
 }

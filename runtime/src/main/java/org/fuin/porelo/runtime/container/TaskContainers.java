@@ -1,5 +1,6 @@
 package org.fuin.porelo.runtime.container;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -125,12 +126,44 @@ public interface TaskContainers {
     @Nullable String forceRemove(String container);
 
     /**
-     * Tells whether a container runs: a stopped one, or one that is not there, does not. A refused
-     * query answers {@code false}; a runtime that cannot be run throws {@link
-     * org.fuin.porelo.core.process.CommandException}.
+     * How long one question about a run may take before it counts as unanswered, under the
+     * machine's factor.
+     */
+    Duration QUESTION_LIMIT = Duration.ofSeconds(10);
+
+    /**
+     * Returns the mark of a container's current run, read so that it names that run alone: asked
+     * twice around what binds it, and refused when the two answers differ. Never cached.
      *
      * @param container Container name.
-     * @return {@code true} while it runs.
+     * @return The mark, or empty when the container does not run, does not exist, or is a task name
+     *     without a record.
+     * @throws RuntimeUnreachable If the runtime cannot be asked, does not answer within {@link
+     *     #QUESTION_LIMIT}, or the run changed while it was read.
      */
-    boolean running(String container);
+    Optional<RunMark> markOf(String container);
+
+    /**
+     * Asks whether the run a mark names still goes on, within {@link #QUESTION_LIMIT}; never
+     * cached. A container that does not exist has ended, told apart from a call that failed.
+     *
+     * @param mark A mark this runtime gave.
+     * @return The answer; {@link RunAnswer#UNANSWERED} for a failed call or a timeout.
+     */
+    RunAnswer ask(RunMark mark);
+
+    /**
+     * Asks whether a container runs, by the mark of its current run.
+     *
+     * @param container Container name.
+     * @return {@link RunAnswer#RUNS} when it has a run, {@link RunAnswer#ENDED} when it has none or
+     *     does not exist, {@link RunAnswer#UNANSWERED} when the runtime could not be asked.
+     */
+    default RunAnswer runs(final String container) {
+        try {
+            return markOf(container).isPresent() ? RunAnswer.RUNS : RunAnswer.ENDED;
+        } catch (final RuntimeUnreachable ex) {
+            return RunAnswer.UNANSWERED;
+        }
+    }
 }

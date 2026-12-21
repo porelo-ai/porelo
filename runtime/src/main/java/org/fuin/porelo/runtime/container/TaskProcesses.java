@@ -7,31 +7,17 @@ import java.util.Optional;
 public interface TaskProcesses {
 
     /**
-     * Returns the host process id of a running container's init process.
+     * Returns the init process of the run a mark names, as the runtime read it when it gave the
+     * mark: whether that run still goes on is {@link TaskContainers#ask}'s, asked right before the
+     * process is used.
      *
-     * @param container Container name or id.
-     * @return Process id, or empty if the container is not running.
+     * @param mark A mark this runtime gave.
+     * @return The process, or empty for a mark this runtime did not give.
      */
-    Optional<Long> pidOf(String container);
+    Optional<TaskPid> processOf(RunMark mark);
 
     /**
-     * Returns a running container's init process with the instant it started, the process id asked
-     * of the runtime as {@link #pidOf} asks it, and never read from a file.
-     *
-     * @param container Container name or id.
-     * @return The process, or empty if the container is not running or its process cannot be read.
-     */
-    default Optional<TaskPid> processOf(final String container) {
-        return pidOf(container)
-                .flatMap(
-                        pid ->
-                                ProcessHandle.of(pid)
-                                        .flatMap(handle -> handle.info().startInstant())
-                                        .map(started -> new TaskPid(pid, started)));
-    }
-
-    /**
-     * Tells whether a process found by {@link #processOf} is still the one it was: alive, with the
+     * Tells whether a process a starter named to a helper is still the one it was: alive, with the
      * start instant it had. A container that ended and a process id reused since both answer {@code
      * false}.
      *
@@ -59,7 +45,7 @@ public interface TaskProcesses {
      * Returns how many paths the container has that its image does not.
      *
      * @param container Container name or id.
-     * @return How many paths were added, or zero when the runtime cannot say.
+     * @return How many paths were added, or empty when the runtime cannot say.
      */
-    long addedPaths(String container);
+    java.util.OptionalLong addedPaths(String container);
 }

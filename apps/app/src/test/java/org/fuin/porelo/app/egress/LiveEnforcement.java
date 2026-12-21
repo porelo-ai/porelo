@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.fuin.porelo.runtime.container.ProbeResult;
+import org.fuin.porelo.runtime.container.RunMark;
 import org.fuin.porelo.runtime.container.TaskNetwork;
 import org.fuin.porelo.shield.Destination;
 import org.fuin.porelo.shield.EgressEnforcement;
@@ -33,38 +34,46 @@ record LiveEnforcement(RecordingEnforcement recorded, Set<String> live)
     }
 
     @Override
+    public Optional<Enforced> enforced(String container, RunMark run) {
+        return tracked(recorded.enforced(container, run));
+    }
+
+    @Override
     public Optional<Enforced> enforced(String container) {
-        return recorded.enforced(container)
-                .map(
-                        handle ->
-                                new Enforced() {
-                                    @Override
-                                    public String container() {
-                                        return handle.container();
-                                    }
+        return tracked(recorded.enforced(container));
+    }
 
-                                    @Override
-                                    public void allow(Destination destination) {
-                                        handle.allow(destination);
-                                        live.add(destination.address());
-                                    }
+    private Optional<Enforced> tracked(Optional<Enforced> found) {
+        return found.map(
+                handle ->
+                        new Enforced() {
+                            @Override
+                            public String container() {
+                                return handle.container();
+                            }
 
-                                    @Override
-                                    public void withdraw(Destination destination) {
-                                        handle.withdraw(destination);
-                                        live.remove(destination.address());
-                                    }
+                            @Override
+                            public void allow(Destination destination) {
+                                handle.allow(destination);
+                                live.add(destination.address());
+                            }
 
-                                    @Override
-                                    public List<String> verify(EgressRules rules) {
-                                        return handle.verify(rules);
-                                    }
+                            @Override
+                            public void withdraw(Destination destination) {
+                                handle.withdraw(destination);
+                                live.remove(destination.address());
+                            }
 
-                                    @Override
-                                    public List<String> verify(Path recordedRules) {
-                                        return handle.verify(recordedRules);
-                                    }
-                                });
+                            @Override
+                            public List<String> verify(EgressRules rules) {
+                                return handle.verify(rules);
+                            }
+
+                            @Override
+                            public List<String> verify(Path recordedRules) {
+                                return handle.verify(recordedRules);
+                            }
+                        });
     }
 
     @Override

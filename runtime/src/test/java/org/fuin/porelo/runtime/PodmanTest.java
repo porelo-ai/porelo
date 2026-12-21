@@ -275,7 +275,6 @@ class PodmanTest {
         runner.failing("inspect", 125, "no such container");
 
         assertThat(podman.idOf("porelo-uc-shell-1")).isEmpty();
-        assertThat(podman.pidOf("porelo-uc-shell-1")).isEmpty();
     }
 
     @Test
@@ -304,21 +303,38 @@ class PodmanTest {
     }
 
     @Test
-    void readsTheContainerPid() {
+    void theProcessOfAMarkIsTheOneTheMarkWasReadWith() {
 
-        runner.answering("State.Pid", "48213");
+        runner.answering("State.Pid", "48213 a1b2c3");
+        final java.time.Instant started = java.time.Instant.parse("2026-01-01T00:00:00.5Z");
+        final Podman marking =
+                new Podman(runner)
+                        .recognizing(name -> "a1b2c3")
+                        .startedBy(pid -> java.util.Optional.of(started));
 
-        assertThat(podman.pidOf("porelo-uc-shell-1")).contains(48213L);
+        final org.fuin.porelo.runtime.container.RunMark mark =
+                marking.containers().markOf("porelo-uc-shell-1").orElseThrow();
+
+        assertThat(marking.processOf(mark))
+                .contains(new org.fuin.porelo.runtime.container.TaskPid(48213, started));
+        assertThat(marking.processOf(new org.fuin.porelo.runtime.container.RunMark("other")))
+                .as("a mark of another form names no process")
+                .isEmpty();
     }
 
     @Test
-    void treatsAStoppedContainersZeroPidAsAbsent() {
+    void treatsAStoppedContainersZeroPidAsNoRun() {
 
-        // podman reports 0 for a created-but-not-running container. Returning that as a pid would
-        // have a caller enter the namespaces of process 0.
-        runner.answering("State.Pid", "0");
+        // podman reports 0 for a created-but-not-running container. A mark of that would have a
+        // caller enter the namespaces of process 0.
+        runner.answering("State.Pid", "0 a1b2c3");
 
-        assertThat(podman.pidOf("porelo-uc-shell-1")).isEmpty();
+        assertThat(
+                        new Podman(runner)
+                                .recognizing(name -> "a1b2c3")
+                                .containers()
+                                .markOf("porelo-uc-shell-1"))
+                .isEmpty();
     }
 
     @Test
@@ -1604,7 +1620,7 @@ class PodmanTest {
                         java.util.Arrays.stream(Podman.class.getMethods())
                                 .map(java.lang.reflect.Method::getName))
                 .as("the public methods of Podman")
-                .contains("pidOf")
+                .contains("processOf")
                 .doesNotContain(
                         "asRootArguments",
                         "asRootDetachedArguments",

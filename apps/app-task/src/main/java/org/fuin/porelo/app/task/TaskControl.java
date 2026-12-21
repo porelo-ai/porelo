@@ -170,6 +170,9 @@ public final class TaskControl {
         EGRESS_RULES_DIFFER
     }
 
+    /** How a removal refused because the runtime could not say whether the task runs begins. */
+    static final String UNASKED = "whether it still runs could not be asked of the runtime";
+
     /**
      * What stopping a task did.
      *
@@ -185,7 +188,8 @@ public final class TaskControl {
      *     pushes straight to its upstream, and a push that did not arrive.
      * @param discarded How many paths the container had that its image did not - what the agent
      *     installed inside it - counted only when it was removed, because that is when they stopped
-     *     existing. Zero otherwise.
+     *     existing. Zero otherwise, and {@code null} for a removal whose runtime could not count
+     *     them.
      * @param unrecorded Why the end of the task's work record could not be written, or {@code null}
      *     when it was, or none had to be.
      */
@@ -198,8 +202,18 @@ public final class TaskControl {
             List<String> surviving,
             @Nullable Path state,
             @Nullable String detail,
-            long discarded,
+            @Nullable Long discarded,
             @Nullable String unrecorded) {
+
+        /**
+         * Tells a removal refused because the runtime could not say whether the task still runs:
+         * nothing was changed, and nothing but asking again settles it.
+         *
+         * @return Whether that is why it was refused.
+         */
+        public boolean unasked() {
+            return outcome == Outcome.NOTHING_KNOWS && detail != null && detail.startsWith(UNASKED);
+        }
 
         /**
          * @return Whether nothing is left running that should not be; says nothing of the work

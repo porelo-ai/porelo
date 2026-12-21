@@ -12,6 +12,8 @@ import org.fuin.porelo.runtime.ContainerSummary;
 import org.fuin.porelo.runtime.RuntimeUnreachable;
 import org.fuin.porelo.runtime.container.ContainerState;
 import org.fuin.porelo.runtime.container.IdentityState;
+import org.fuin.porelo.runtime.container.RunAnswer;
+import org.fuin.porelo.runtime.container.RunMark;
 import org.fuin.porelo.runtime.container.TaskContainers;
 import org.fuin.porelo.wire.Sidecar;
 import org.jspecify.annotations.Nullable;
@@ -122,7 +124,9 @@ public final class RecordingContainers implements TaskContainers {
     public void start(final String container) {
         state.ask("start " + container);
         refuse("start");
-        HeldTasks.of(state, container).running = true;
+        final RecordingRuntime.Task task = HeldTasks.of(state, container);
+        task.running = true;
+        task.run++;
     }
 
     @Override
@@ -149,10 +153,45 @@ public final class RecordingContainers implements TaskContainers {
         return take(container);
     }
 
+    /**
+     * Gives the mark of a running container's run: its id, which of its runs this is, and its
+     * process with the instant that process started. A test that names {@code markOf} among the
+     * refused calls has the runtime answer nothing.
+     */
     @Override
-    public boolean running(final String container) {
-        state.ask("running " + container);
-        return HeldTasks.find(state, container).map(task -> task.running).orElse(false);
+    public Optional<RunMark> markOf(final String container) {
+        state.ask("markOf " + container);
+        final Optional<RecordingRuntime.Task> task = HeldTasks.find(state, container);
+        if (ContainerName.isTask(container) && task.isEmpty()) {
+            return Optional.empty();
+        }
+        final String refused = state.refusing.get("markOf");
+        if (refused != null) {
+            throw new RuntimeUnreachable(refused);
+        }
+        return task.filter(held -> held.running).map(RecordingContainers::mark);
+    }
+
+    /**
+     * Answers whether the run a mark names goes on; a test that names {@code ask} among the refused
+     * calls has the runtime answer nothing, and one that sets {@code asking} decides each answer's
+     * refusal itself.
+     */
+    @Override
+    public RunAnswer ask(final RunMark mark) {
+        state.ask("ask " + mark);
+        final java.util.function.BooleanSupplier asking = state.asking;
+        if (state.refusing.containsKey("ask") || asking != null && !asking.getAsBoolean()) {
+            return RunAnswer.UNANSWERED;
+        }
+        return HeldTasks.all(state).stream()
+                        .anyMatch(task -> task.running && mark(task).equals(mark))
+                ? RunAnswer.RUNS
+                : RunAnswer.ENDED;
+    }
+
+    private static RunMark mark(final RecordingRuntime.Task task) {
+        return new RunMark(task.id + "/" + task.run + "/" + task.pid + "/" + task.started);
     }
 
     /**

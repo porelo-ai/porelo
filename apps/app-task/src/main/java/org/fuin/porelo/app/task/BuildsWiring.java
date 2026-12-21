@@ -198,6 +198,31 @@ public final class BuildsWiring {
             said(container, builds.adapter(), String.valueOf(ex.getMessage()));
             return false;
         }
+        // The run it follows, read now the container runs: one the helper read itself could be
+        // a later run under the same name.
+        final java.util.Optional<org.fuin.porelo.runtime.container.RunMark> mark;
+        try {
+            mark = context.containers().markOf(container);
+        } catch (final org.fuin.porelo.runtime.RuntimeUnreachable ex) {
+            final String problem =
+                    "the helper that follows them was not started, since "
+                            + TaskControl.UNASKED
+                            + ": "
+                            + ex.getMessage();
+            err.println("porelo: " + problem + "; the task is not told what its builds did");
+            err.flush();
+            said(container, selected.adapter(), problem);
+            return false;
+        }
+        if (mark.isEmpty()) {
+            final String problem =
+                    "the helper that follows them was not started, since the task does not run";
+            err.println("porelo: " + problem + "; the task is not told what its builds did");
+            err.flush();
+            said(container, selected.adapter(), problem);
+            return false;
+        }
+        command.add("--run=" + mark.get().value());
         final Path state = context.paths().tasks().containerState(container);
         try {
             starter.start(

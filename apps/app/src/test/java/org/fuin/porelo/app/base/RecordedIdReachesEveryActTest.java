@@ -1,7 +1,6 @@
 package org.fuin.porelo.app.base;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -29,13 +28,13 @@ class RecordedIdReachesEveryActTest {
     @TempDir private Path dir;
 
     private final FakeCommandRunner runner =
-            new FakeCommandRunner().answering("{{.State.Pid}}", "4242");
+            new FakeCommandRunner().answering("{{.State.Pid}}", "4242 a1b2c3d4e5f6");
 
     @Test
     void theTaskRunnerActsOnTheRecordedIdAndNeverOnTheName() throws IOException {
         final PoreloContext context = context();
 
-        context.processes().processOf(TASK);
+        context.containers().runs(TASK);
         TaskRunner.of(context).remove(TASK);
 
         assertThat(runner.lines())
@@ -75,8 +74,9 @@ class RecordedIdReachesEveryActTest {
     void aTaskPoreloHoldsNoIdForIsRefusedAndNothingIsAsked() throws IOException {
         final PoreloContext context = context();
 
-        assertThatThrownBy(() -> context.processes().processOf("porelo-p-unrecorded"))
-                .isInstanceOf(org.fuin.porelo.runtime.NotATaskException.class);
+        assertThat(context.containers().markOf("porelo-p-unrecorded"))
+                .as("no run for a task Porelo holds no id for")
+                .isEmpty();
         assertThat(runner.lines()).as("nothing is asked by the name").isEmpty();
     }
 

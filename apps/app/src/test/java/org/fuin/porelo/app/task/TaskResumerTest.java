@@ -84,6 +84,8 @@ class TaskResumerTest {
                         dir);
         runner.answering("ps", CONTAINER + "\t" + state + "\t\t\tuc\tguarded\t\t\t" + ID + "\n");
         runner.answering("{{.Id}}", ID);
+        // No process, as podman answers for a container that is not running.
+        runner.answering("{{.State.Pid}}", "0 a1b2c3d4e5f6");
         final PoreloContext context =
                 new PoreloContext(asked, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
                         .withRuntimes(runtimes)
@@ -608,6 +610,40 @@ class TaskResumerTest {
     }
 
     @Test
+    void aResumeWhoseContainerCannotBeStoppedAgainLeavesItsHelpersWithIt() throws Exception {
+        // Harm: helpers ended, and the pid files that name them forgotten, while the container
+        // the resume started may still run: it runs without them, and no stop finds them after.
+        final PoreloContext context = task("Exited (0)");
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "watch",
+                                        List.of("sleep", "1"),
+                                        java.util.Map.of(),
+                                        TaskHelpers.AFTER)))
+                .writeTo(state);
+        // A helper of the task its pid file names, as one still up from before.
+        final Process helper = new ProcessBuilder("sleep", "600").start();
+        try {
+            org.fuin.porelo.wire.HelperPid.record(state.resolve("relay.pid"), helper.toHandle());
+            // Started, but no process is named for it, and the stop that takes it down is refused.
+            runner.failing("podman stop", 125, "runtime refused");
+
+            final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+            assertThat(resumed.problems())
+                    .anyMatch(problem -> problem.contains("could not be stopped"));
+            assertThat(helper.isAlive())
+                    .as("the helper stays with a container that may still run")
+                    .isTrue();
+            assertThat(state.resolve("relay.pid")).exists();
+        } finally {
+            helper.destroyForcibly();
+        }
+    }
+
+    @Test
     void aResumedTaskWhoseProbeShowsNothingIsStoppedAndRefusedAsUnreadable() throws Exception {
         final PoreloContext context =
                 task(
@@ -881,52 +917,199 @@ class TaskResumerTest {
     }
 
     @Test
-    void theContainerIdentityReplacesThePidAndItsStartInstantTogether() {
-        final TaskPid process = new TaskPid(42, java.time.Instant.EPOCH.plusNanos(123456789));
-        assertThat(
-                        TaskResumer.withPid(
-                                List.of(
-                                        "watch",
-                                        "--pid",
-                                        "11",
-                                        "--pid-started",
-                                        "old",
-                                        "--log",
-                                        "x"),
-                                "--pid",
-                                process))
-                .containsExactly(
-                        "watch", "--pid", "42", "--pid-started", process.format(), "--log", "x");
-        final List<String> relay =
+    void aSavedWatcherAndRelaysOfTodaysFormResumeWithEveryValueReplaced() throws Exception {
+        final PoreloContext base = task("Exited (0)");
+        final TaskPid now = new TaskPid(4242, java.time.Instant.parse("2026-02-02T00:00:00.123Z"));
+        final var processes = new TaskProcessFixture(now, () -> true);
+        final PoreloContext context = processes.on(base);
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        final Path helpers = dir.resolve("helpers");
+        HelperStandIn.write(helpers, true);
+        // Writes the words it was started with, then is the stand-in: a helper's own words are
+        // gone once it runs, since the stand-in execs.
+        final Path standIn = helpers.resolve("telling-stand-in");
+        Files.writeString(
+                standIn,
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.$$.words\"\n"
+                        + HelperStandIn.lines(HelperStandIn.registry(helpers), true));
+        Files.setPosixFilePermissions(
+                standIn, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        final String before = "2026-01-01T00:00:00Z";
+        // Each as its writer saves it today, with the stand-in for the program it starts.
+        final List<String> watcher =
                 List.of(
-                        "wrapper",
-                        "--target",
-                        "11",
-                        "relay",
-                        "--bind-in",
+                        standIn.toString(),
+                        "shield",
+                        "watch",
+                        "--project",
+                        "uc",
+                        "--task",
+                        "shell-1",
+                        "--pid",
                         "11",
                         "--pid-started",
-                        "old");
-        assertThat(
-                        TaskResumer.withPid(
-                                TaskResumer.withPid(relay, "--target", process),
-                                "--bind-in",
-                                process))
-                .containsExactly(
-                        "wrapper",
+                        before,
+                        "--container",
+                        CONTAINER,
+                        "--events",
+                        state.resolve("events.jsonl").toString(),
+                        "--socket",
+                        state.resolve("clearance.sock").toString(),
+                        "--journal",
+                        dir.resolve("clearance.jsonl").toString(),
+                        "--pid-file",
+                        state.resolve("watcher.pid").toString(),
+                        "--deny-all");
+        final List<String> tcpRelay =
+                List.of(
+                        standIn.toString(),
+                        "unshare",
+                        "/usr/bin/nsenter",
                         "--target",
-                        "42",
+                        "11",
+                        "--net",
+                        "/usr/bin/porelo",
+                        "vault",
                         "relay",
-                        "--bind-in",
-                        "42",
                         "--pid-started",
-                        process.format());
-        assertThatThrownBy(
-                        () ->
-                                TaskResumer.withPid(
-                                        List.of("watch", "--pid", "11"), "--pid", process))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("fresh start");
+                        before,
+                        "--listen",
+                        "8",
+                        "--socket",
+                        state.resolve("repository.sock").toString(),
+                        "--pid-file",
+                        state.resolve("repository-relay.pid").toString());
+        final List<String> socketRelay =
+                List.of(
+                        standIn.toString(),
+                        "unshare",
+                        "/usr/bin/nsenter",
+                        "--target",
+                        "11",
+                        "--net",
+                        "/usr/bin/porelo",
+                        "vault",
+                        "relay",
+                        "--pid-started",
+                        before,
+                        "--bind-in",
+                        "11",
+                        "--at",
+                        "/run/porelo/vault.sock",
+                        "--socket",
+                        state.resolve("vault.sock").toString(),
+                        "--pid-file",
+                        state.resolve("relay.pid").toString());
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "watcher", watcher, Map.of(), TaskHelpers.AFTER),
+                                new TaskHelpers.Helper(
+                                        "repository-relay", tcpRelay, Map.of(), TaskHelpers.AFTER),
+                                new TaskHelpers.Helper(
+                                        "relay", socketRelay, Map.of(), TaskHelpers.AFTER)))
+                .writeTo(state);
+        try {
+            final var resumed = new TaskResumer(context).resume(CONTAINER);
+
+            assertThat(resumed.outcome())
+                    .as("%s", resumed.problems())
+                    .isEqualTo(TaskControl.Outcome.RESUMED);
+            final List<List<String>> started = new java.util.ArrayList<>();
+            try (var words = Files.list(helpers)) {
+                for (final Path each :
+                        words.filter(path -> path.toString().endsWith(".words")).toList()) {
+                    started.add(Files.readAllLines(each));
+                }
+            }
+            assertThat(started).hasSize(3);
+            assertThat(started)
+                    .as("no word of the earlier run is left, the namespace prefix included")
+                    .allSatisfy(
+                            words ->
+                                    assertThat(words)
+                                            .doesNotContain("11", before)
+                                            .containsSequence("--pid-started", now.format()));
+            assertThat(started)
+                    .anySatisfy(
+                            words ->
+                                    assertThat(words)
+                                            .containsSequence("--pid", "4242")
+                                            .containsSequence("--container", CONTAINER))
+                    .anySatisfy(
+                            words ->
+                                    assertThat(words)
+                                            .containsSequence("--target", "4242")
+                                            .containsSequence("--listen", "8"))
+                    .anySatisfy(
+                            words ->
+                                    assertThat(words)
+                                            .containsSequence("--target", "4242")
+                                            .containsSequence("--bind-in", "4242"));
+        } finally {
+            HelperStandIn.stop(helpers);
+        }
+    }
+
+    @Test
+    void aSavedBuildWatchResumesFollowingTheNewRunAndNotTheEarlierOne() throws Exception {
+        final PoreloContext base = task("Exited (0)");
+        final TaskPid now = new TaskPid(4242, java.time.Instant.parse("2026-02-02T00:00:00.123Z"));
+        final var processes = new TaskProcessFixture(now, () -> true);
+        final PoreloContext context = processes.on(base);
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        final Path helpers = dir.resolve("helpers");
+        HelperStandIn.write(helpers, true);
+        final Path standIn = helpers.resolve("telling-stand-in");
+        Files.writeString(
+                standIn,
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.$$.words\"\n"
+                        + HelperStandIn.lines(HelperStandIn.registry(helpers), true));
+        Files.setPosixFilePermissions(
+                standIn, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        final String earlier = "--run=" + ID + "/11/2026-01-01T00:00:00Z";
+        // As the start saves it, bound to the run it was started for.
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        org.fuin.porelo.app.model.TaskBuilds.HELPER,
+                                        List.of(
+                                                standIn.toString(),
+                                                "task",
+                                                "watch-builds",
+                                                CONTAINER,
+                                                "--branch",
+                                                "porelo/shell-1",
+                                                earlier,
+                                                "--pid-file",
+                                                state.resolve("builds.pid").toString()),
+                                        Map.of(),
+                                        TaskHelpers.AFTER)))
+                .writeTo(state);
+        try {
+            final var resumed = new TaskResumer(context).resume(CONTAINER);
+
+            assertThat(resumed.outcome())
+                    .as("%s", resumed.problems())
+                    .isEqualTo(TaskControl.Outcome.RESUMED);
+            final List<List<String>> started = new java.util.ArrayList<>();
+            try (var words = Files.list(helpers)) {
+                for (final Path each :
+                        words.filter(path -> path.toString().endsWith(".words")).toList()) {
+                    started.add(Files.readAllLines(each));
+                }
+            }
+            assertThat(started)
+                    .singleElement()
+                    .satisfies(
+                            words ->
+                                    assertThat(words)
+                                            .doesNotContain(earlier)
+                                            .contains("--run=" + processes.mark.value())
+                                            .containsSequence("--branch", "porelo/shell-1"));
+        } finally {
+            HelperStandIn.stop(helpers);
+        }
     }
 
     @Test
@@ -1028,8 +1211,7 @@ class TaskResumerTest {
                                     ? TaskControl.Outcome.RESUMED
                                     : TaskControl.Outcome.HELPERS_INCOMPLETE);
             assertThat(HelperStandIn.started(helpers)).isEqualTo(holding ? 3 : 0);
-            assertThat(processes.calls)
-                    .containsExactly("processOf " + CONTAINER, "holds", "holds", "holds");
+            assertThat(processes.calls).containsExactly("markOf " + CONTAINER, "ask", "ask", "ask");
             if (!holding) {
                 assertThat(resumed.problems()).anyMatch(problem -> problem.contains("no longer"));
             }

@@ -175,7 +175,7 @@ class NftEgressEnforcementTest {
     @Test
     void theHandleIsRebuiltFromTheRuntimesAnswerAboutTheContainer() {
         assertThat(handle().container()).isEqualTo("c0ffee");
-        assertThat(runtime.state().asked).contains("processOf c0ffee");
+        assertThat(runtime.state().asked).contains("markOf c0ffee");
     }
 
     @Test
@@ -187,8 +187,63 @@ class NftEgressEnforcementTest {
 
         assertThatThrownBy(() -> handle.allow(Destination.host("1.1.1.1")))
                 .isInstanceOf(EnforcementException.class)
-                .hasMessageContaining("not the one that started at 2026-01-01T00:00:00Z");
+                .hasMessageContaining("this handle was made for has ended");
         assertThat(runner.invocations()).as("nothing reached the firewall").isEmpty();
+    }
+
+    @Test
+    void aTaskTheRuntimeCannotSayHasEndedIsAnEnforcementFailureNotAMissingBlock() {
+        // "No block" would let a withdrawal take a name out of the records while the firewall of
+        // a task that still runs lets it reach that name.
+        runtime.state().tasks.get(CONTAINER).running = false;
+        runtime.state().refusing.put("markOf", "runtime is offline");
+
+        assertThatThrownBy(() -> enforcement.enforced(CONTAINER))
+                .isInstanceOf(EnforcementException.class)
+                .hasMessageContaining("could not be asked");
+        assertThat(runner.invocations()).isEmpty();
+    }
+
+    @Test
+    void anAnswerForARunThatEndedAppliesToNothingInTheRunAfterIt() {
+        final org.fuin.porelo.runtime.container.RunMark earlier =
+                runtime.containers().markOf(CONTAINER).orElseThrow();
+        // Stopped and started again under the same name: another run, with another process.
+        runtime.containers().stop(CONTAINER);
+        runtime.state().tasks.get(CONTAINER).pid = 4712;
+        runtime.state().tasks.get(CONTAINER).started = Instant.parse("2026-06-01T00:00:00Z");
+        runtime.containers().start(CONTAINER);
+
+        assertThat(enforcement.enforced(CONTAINER, earlier))
+                .as("the earlier run's handle")
+                .isEmpty();
+        assertThat(runner.invocations()).as("nothing reached the firewall").isEmpty();
+        assertThat(enforcement.enforced(CONTAINER, runtime.containers().markOf(CONTAINER).get()))
+                .as("the run that goes on has its handle")
+                .isPresent();
+    }
+
+    @Test
+    void aRunTheRuntimeCannotAnswerForIsAnEnforcementFailureNotAnEndedRun() {
+        final org.fuin.porelo.runtime.container.RunMark run =
+                runtime.containers().markOf(CONTAINER).orElseThrow();
+        runtime.state().refusing.put("ask", "runtime is offline");
+
+        assertThatThrownBy(() -> enforcement.enforced(CONTAINER, run))
+                .isInstanceOf(EnforcementException.class)
+                .hasMessageContaining("could not be asked");
+        assertThat(runner.invocations()).isEmpty();
+    }
+
+    @Test
+    void aContainerTheRuntimeSaysIsGoneIsNotLookedUpAgainByItsName() {
+        runtime.state().tasks.remove(CONTAINER);
+
+        assertThat(enforcement.enforced(CONTAINER)).isEmpty();
+        assertThat(runtime.state().asked)
+                .as("asked once, for its id, and never again by the name")
+                .containsExactly("idOf " + CONTAINER);
+        assertThat(runner.invocations()).isEmpty();
     }
 
     @Test
@@ -263,7 +318,7 @@ class NftEgressEnforcementTest {
 
         assertThatThrownBy(() -> handle.allow(Destination.host("198.51.100.7")))
                 .isInstanceOf(EnforcementException.class)
-                .hasMessageContaining("not the one that started at 2026-01-01T00:00:00Z");
+                .hasMessageContaining("this handle was made for has ended");
         assertThat(restarting.only("nft").describe()).contains("add element");
     }
 
@@ -373,7 +428,7 @@ class NftEgressEnforcementTest {
 
         assertThatThrownBy(() -> handle.verify(recorded))
                 .isInstanceOf(EnforcementException.class)
-                .hasMessageContaining("not the one that started at 2026-01-01T00:00:00Z");
+                .hasMessageContaining("this handle was made for has ended");
         assertThat(runner.invocations()).as("nothing entered the task").isEmpty();
     }
 

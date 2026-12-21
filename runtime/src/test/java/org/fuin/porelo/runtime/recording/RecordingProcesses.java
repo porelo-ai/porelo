@@ -2,6 +2,7 @@ package org.fuin.porelo.runtime.recording;
 
 import java.util.List;
 import java.util.Optional;
+import org.fuin.porelo.runtime.container.RunMark;
 import org.fuin.porelo.runtime.container.TaskPid;
 import org.fuin.porelo.runtime.container.TaskProcesses;
 
@@ -14,18 +15,20 @@ final class RecordingProcesses implements TaskProcesses {
         this.state = state;
     }
 
+    /** Reads the process a mark of {@link RecordingContainers} names, from the mark alone. */
     @Override
-    public Optional<Long> pidOf(final String container) {
-        state.ask("pidOf " + container);
-        return HeldTasks.find(state, container).filter(task -> task.running).map(task -> task.pid);
-    }
-
-    @Override
-    public Optional<TaskPid> processOf(final String container) {
-        state.ask("processOf " + container);
-        return HeldTasks.find(state, container)
-                .filter(task -> task.running)
-                .map(task -> new TaskPid(task.pid, task.started));
+    public Optional<TaskPid> processOf(final RunMark mark) {
+        state.ask("processOf " + mark);
+        final String[] parts = mark.value().split("/", -1);
+        if (parts.length != 4) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(
+                    new TaskPid(Long.parseLong(parts[2]), java.time.Instant.parse(parts[3])));
+        } catch (final NumberFormatException | java.time.format.DateTimeParseException ex) {
+            return Optional.empty();
+        }
     }
 
     @Override
@@ -48,8 +51,12 @@ final class RecordingProcesses implements TaskProcesses {
     }
 
     @Override
-    public long addedPaths(final String container) {
+    public java.util.OptionalLong addedPaths(final String container) {
         state.ask("addedPaths " + container);
-        return HeldTasks.find(state, container).map(task -> task.added).orElse(0L);
+        if (state.refusing.containsKey("addedPaths")) {
+            return java.util.OptionalLong.empty();
+        }
+        return java.util.OptionalLong.of(
+                HeldTasks.find(state, container).map(task -> task.added).orElse(0L));
     }
 }

@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Optional;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.runtime.container.ProbeResult;
+import org.fuin.porelo.runtime.container.RunMark;
 import org.fuin.porelo.runtime.container.TaskNetwork;
 import org.fuin.porelo.shield.Destination;
 import org.fuin.porelo.shield.EgressEnforcement;
@@ -68,6 +69,11 @@ public final class RulesLoadedAsPrepared implements EgressEnforcement {
     @Override
     public Prepared prepare(final Path state, final EgressRules rules) throws IOException {
         return nft.prepare(state, rules);
+    }
+
+    @Override
+    public Optional<Enforced> enforced(final String container, final RunMark run) {
+        return nft.enforced(container, run);
     }
 
     @Override

@@ -49,7 +49,7 @@ public class VaultRelayCommand implements Callable<Integer>, PoreloFactory.Conte
     private @Nullable Integer listen;
 
     @Option(
-            names = "--bind-in",
+            names = org.fuin.porelo.shield.TaskEntry.BIND_IN,
             paramLabel = "<pid>",
             description =
                     "Container process whose root the socket of --at is bound in, reached through"
@@ -59,7 +59,7 @@ public class VaultRelayCommand implements Callable<Integer>, PoreloFactory.Conte
     // Read only with --bind-in. Without it nothing is entered here: the relay's network namespace
     // is the nsenter prefix it was started in, whose process its starter checks right before.
     @Option(
-            names = "--pid-started",
+            names = org.fuin.porelo.shield.TaskEntry.PID_STARTED,
             paramLabel = "<instant>",
             description = "Start instant of --bind-in's process, required with --bind-in.")
     private @Nullable String pidStarted;
@@ -146,15 +146,18 @@ public class VaultRelayCommand implements Callable<Integer>, PoreloFactory.Conte
 
     java.nio.channels.ServerSocketChannel bindInTask(final long pid, final String at)
             throws java.io.IOException {
-        final var process =
-                org.fuin.porelo.runtime.container.TaskPid.parse(
-                        pid,
-                        java.util.Objects.requireNonNull(
-                                pidStarted, "--bind-in requires --pid-started"));
-        if (!context.processes().holds(process)) {
-            throw new java.io.IOException(
-                    "the container's process is no longer the task's; its root was not opened");
-        }
-        return bind.bind(Path.of("/proc", String.valueOf(pid), "root"), at);
+        final Path root =
+                org.fuin.porelo.shield.TaskEntry.given(
+                                context.processes(),
+                                pid,
+                                java.util.Objects.requireNonNull(
+                                        pidStarted, "--bind-in requires --pid-started"))
+                        .root()
+                        .orElseThrow(
+                                () ->
+                                        new java.io.IOException(
+                                                "the container's process is no longer the task's;"
+                                                        + " its root was not opened"));
+        return bind.bind(root, at);
     }
 }

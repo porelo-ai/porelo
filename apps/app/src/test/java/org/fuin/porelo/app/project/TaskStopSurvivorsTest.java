@@ -869,6 +869,32 @@ class TaskStopSurvivorsTest {
                 .noneMatch(TaskStopSurvivorsTest::running);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aStopTheRuntimeCannotConfirmKeepsTheHelpersAndTheirPidFiles(
+            boolean purge, @TempDir Path dir) throws IOException {
+        // Harm: helpers stopped and their pid files forgotten while the container may still run:
+        // it runs without them, and no later stop finds them.
+        final PoreloContext context = context(dir);
+        final Process helper = new ProcessBuilder("sleep", "600").start();
+        started.add(helper.toHandle());
+        record(context, helper.toHandle());
+        runner.failing("podman stop", 125, "runtime refused");
+        runner.failing("podman rm", 125, "runtime refused");
+        runner.failing("{{.State.Status}} a1b2c3d4e5f6", 125, "runtime socket is offline");
+
+        final TaskControl.Stopped result =
+                purge
+                        ? new TaskControl(context).remove(CONTAINER, false, true)
+                        : new TaskControl(context).stop(CONTAINER);
+
+        assertThat(result.clean()).isFalse();
+        assertThat(helper.isAlive()).as("the helper of a task that may still run").isTrue();
+        assertThat(context.paths().tasks().containerState(CONTAINER).resolve("watch.pid"))
+                .as("the pid file a later stop finds it by")
+                .exists();
+    }
+
     @Test
     void aStopWithoutForceStillNamesAHelperThatIgnoresSigterm(@TempDir Path dir)
             throws IOException {

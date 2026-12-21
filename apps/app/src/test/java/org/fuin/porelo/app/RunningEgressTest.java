@@ -49,6 +49,9 @@ class RunningEgressTest {
     /** A running task with the two files a live widening touches. */
     private Path task(String container, String securityClass) throws IOException {
         runner.answering("ps", container + "\tUp 4 minutes\t1788500000\t0\n");
+        // As podman answers for a running container: its id, and its process, a live one here.
+        runner.answering("{{.Id}}", ID + "\n");
+        runner.answering("{{.State.Pid}}", RESOLVER + " " + ID + "\n");
         final Path state = root.resolve("run/porelo").resolve(container);
         Files.createDirectories(state);
         new Sidecar(
@@ -291,6 +294,7 @@ class RunningEgressTest {
         org.fuin.porelo.wire.GrantedAddresses.add(state, "example.test", "203.0.113.8");
         org.fuin.porelo.wire.GrantedAddresses.add(state, "other.test", "198.51.100.1");
         // A live process: the firewall is changed only while the task's process is the one found.
+        runner.answering("{{.State.Pid}}", ProcessHandle.current().pid() + " a1b2c3d4e5f6");
         runner.answering("inspect", ProcessHandle.current().pid() + "\n");
 
         final RunningEgress.Withdrawal taken = narrow(context, "example.test");
@@ -325,6 +329,7 @@ class RunningEgressTest {
         org.fuin.porelo.wire.GrantedAddresses.add(state, "example.test", "203.0.113.7");
         org.fuin.porelo.wire.GrantedAddresses.add(state, "api.example.test", "203.0.113.9");
         // A live process: the firewall is changed only while the task's process is the one found.
+        runner.answering("{{.State.Pid}}", ProcessHandle.current().pid() + " a1b2c3d4e5f6");
         runner.answering("inspect", ProcessHandle.current().pid() + "\n");
 
         final RunningEgress.Withdrawal taken = narrow(context, "example.test");

@@ -77,21 +77,21 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
     private String task = "";
 
     @Option(
-            names = "--pid",
+            names = org.fuin.porelo.shield.TaskEntry.PID,
             paramLabel = "<n>",
             required = true,
             description = "Host process id of the container's init process.")
     private long containerPid;
 
     @Option(
-            names = "--pid-started",
+            names = org.fuin.porelo.shield.TaskEntry.PID_STARTED,
             paramLabel = "<instant>",
             required = true,
             description = "Start instant of the container's process, in ISO-8601 form.")
     private String pidStarted;
 
-    /** The process --pid and --pid-started name, read once. */
-    private org.fuin.porelo.runtime.container.@Nullable TaskPid given;
+    /** The run --pid and --pid-started name, read once, or as a test hands it. */
+    private org.fuin.porelo.shield.@Nullable TaskEntry given;
 
     /** Wraps the reader's command in the task's namespace; a test supplies its reader. */
     java.util.function.BiFunction<Long, List<String>, List<String>> namespace =
@@ -188,31 +188,47 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
     }
 
     /**
-     * Lets the task reach one address more, through a handle rebuilt from the runtime's answer
-     * about its container: the process id this watcher was started with is its reader's, never the
-     * firewall's.
+     * Follows the run a test hands, instead of the one --pid and --pid-started name.
      *
-     * @param address The address decided.
-     * @return What was allowed, its address as the firewall holds it.
-     * @throws RuntimeException If it is not one address, or the change did not take effect.
+     * @param run The run.
+     * @return This command.
      */
-    private org.fuin.porelo.shield.Destination allow(final String address) {
-        final org.fuin.porelo.shield.Destination destination =
-                org.fuin.porelo.shield.Destination.host(address);
+    ShieldWatchCommand following(final org.fuin.porelo.shield.TaskEntry run) {
+        this.given = run;
+        return this;
+    }
+
+    /**
+     * Returns the block of the run this watcher follows, rebuilt by its mark: never by the
+     * container's name again, so an answer that comes after the task was started again under the
+     * same name applies to nothing.
+     *
+     * @return The handle an allow goes through.
+     * @throws RuntimeException If the run ended or cannot be confirmed.
+     */
+    private org.fuin.porelo.shield.Enforced confirmed() {
         final String task = container;
         if (task == null) {
             throw new org.fuin.porelo.shield.EnforcementException(
                     "this watcher was not told its task's container");
         }
+        final org.fuin.porelo.runtime.container.RunMark run =
+                process()
+                        .mark()
+                        .orElseThrow(
+                                () ->
+                                        new org.fuin.porelo.shield.EnforcementException(
+                                                "the run of "
+                                                        + task
+                                                        + " this watcher follows has ended or"
+                                                        + " cannot be confirmed"));
         final org.fuin.porelo.shield.EgressEnforcement by =
                 enforcement == null ? context.enforcement() : enforcement;
-        by.enforced(task)
+        return by.enforced(task, run)
                 .orElseThrow(
                         () ->
                                 new org.fuin.porelo.shield.EnforcementException(
-                                        task + " is not running"))
-                .allow(destination);
-        return destination;
+                                        "the run of " + task + " this watcher follows has ended"));
     }
 
     /**
@@ -296,8 +312,15 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
                         final PrintWriter out = spec.commandLine().getOut();
                         final PrintWriter err = spec.commandLine().getErr();
                         try {
-                            final String allowed = allow(address).address();
-                            // Written down at the one moment both are known. Resolving the name
+                            final org.fuin.porelo.shield.Destination destination =
+                                    org.fuin.porelo.shield.Destination.host(address);
+                            // First the run: a late answer for one that ended writes nothing, and
+                            // a pair written for it would hold a later run's withdrawal back.
+                            final org.fuin.porelo.shield.Enforced handle = confirmed();
+                            // Written down before the allow, at the one moment both are known,
+                            // and kept when the allow or its check afterwards fails: an allow that
+                            // reached the firewall but could not be confirmed may be open, and a
+                            // withdrawal removes only what the record names. Resolving the name
                             // again later to find out what to withdraw was rejected: a CDN, GeoDNS
                             // or plain round-robin answers Porelo and the container differently,
                             // and the addresses that differ are exactly the ones left open.
@@ -305,25 +328,21 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
                             // otherwise grow with every restart.
                             if (name != null
                                     && !org.fuin.porelo.wire.GrantedAddresses.forName(state, name)
-                                            .contains(allowed)) {
+                                            .contains(destination.address())) {
                                 try {
-                                    org.fuin.porelo.wire.GrantedAddresses.add(state, name, allowed);
+                                    org.fuin.porelo.wire.GrantedAddresses.add(
+                                            state, name, destination.address());
                                 } catch (IOException ex) {
-                                    // NOT the same failure as the allow not taking effect: the
-                                    // host IS open. What is lost is the pair a withdrawal needs.
-                                    err.println(
-                                            "porelo: allowed "
-                                                    + address
-                                                    + " but could not record that it is "
+                                    // Not allowed then: an address no record names is one a
+                                    // withdrawal of the name would leave open.
+                                    throw new org.fuin.porelo.shield.EnforcementException(
+                                            "could not record that it is "
                                                     + name
-                                                    + ": "
-                                                    + ex.getMessage()
-                                                    + " - withdrawing "
-                                                    + name
-                                                    + " will not remove it");
-                                    err.flush();
+                                                    + ", so a withdrawal could not remove it: "
+                                                    + ex.getMessage());
                                 }
                             }
+                            handle.allow(destination);
                             out.println("allowed   " + address);
                             out.flush();
                         } catch (RuntimeException ex) {
@@ -758,15 +777,11 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
 
         final Path file =
                 java.util.Objects.requireNonNull(events, "followed only when --events names one");
-        if (followUntil(
-                file,
-                line -> handle(hub, service, line, err),
-                gone(process(), context.processes()),
-                enough)) {
+        if (followUntil(file, line -> handle(hub, service, line, err), ended(process()), enough)) {
             out.println(
-                    "the container's process "
-                            + containerPid
-                            + " is gone; this watcher ends with it");
+                    "the task's run this watcher follows ("
+                            + process()
+                            + ") has ended; this watcher ends with it");
             out.flush();
         }
     }
@@ -781,9 +796,9 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
      *
      * @param file The events file.
      * @param handle What each whole line is given to.
-     * @param gone Whether the container's process has ended.
+     * @param gone Whether the task's run has ended.
      * @param enough Counted down once enough was decided.
-     * @return {@code true} when it ended because the container's process was gone.
+     * @return {@code true} when it ended because the task's run was over.
      * @throws IOException If the file cannot be read.
      * @throws InterruptedException If interrupted while waiting.
      */
@@ -810,17 +825,15 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
     }
 
     /**
-     * Returns whether a process that started at a given instant has ended.
+     * Returns whether the run a watcher follows has ended, asked anew at each look.
      *
-     * @param process The identity passed to the watcher by its starter.
-     * @param processes The host's processes.
-     * @return {@code true} once no live process has the id, or the one that has it started at
-     *     another instant - a pid reused after the container ended is not the container.
+     * @param run The run its starter named.
+     * @return {@code true} only once the runtime answers that the run ended - stopped, gone, or
+     *     started again as another run; a look the runtime could not answer is asked again at the
+     *     next one.
      */
-    static java.util.function.BooleanSupplier gone(
-            final org.fuin.porelo.runtime.container.TaskPid process,
-            final org.fuin.porelo.runtime.container.TaskProcesses processes) {
-        return () -> !processes.holds(process);
+    static java.util.function.BooleanSupplier ended(final org.fuin.porelo.shield.TaskEntry run) {
+        return () -> run.ask() == org.fuin.porelo.runtime.container.RunAnswer.ENDED;
     }
 
     /**
@@ -870,15 +883,26 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
     }
 
     /**
-     * Returns the process --pid and --pid-started name, read the first time it is asked.
+     * Returns the run --pid and --pid-started name, read the first time it is asked: the run of
+     * --container whose process it is, or without --container that process alone.
      *
-     * @return The process the starter found.
+     * @return The run the starter found.
      * @throws java.time.DateTimeException If --pid-started is no instant.
      */
-    private org.fuin.porelo.runtime.container.TaskPid process() {
-        org.fuin.porelo.runtime.container.TaskPid found = given;
+    private org.fuin.porelo.shield.TaskEntry process() {
+        org.fuin.porelo.shield.TaskEntry found = given;
         if (found == null) {
-            found = org.fuin.porelo.runtime.container.TaskPid.parse(containerPid, pidStarted);
+            final String task = container;
+            found =
+                    task == null
+                            ? org.fuin.porelo.shield.TaskEntry.given(
+                                    context.processes(), containerPid, pidStarted)
+                            : org.fuin.porelo.shield.TaskEntry.given(
+                                    context.containers(),
+                                    context.processes(),
+                                    task,
+                                    containerPid,
+                                    pidStarted);
             given = found;
         }
         return found;
@@ -893,33 +917,37 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
                         .command()
                         .orElseThrow(
                                 () -> new IOException("Cannot determine the path of this binary"));
-        final var process = process();
-        final var processes = context.processes();
-        if (!processes.holds(process)) {
-            throw new IOException(
-                    "the container's process is no longer the task's; the reader was not started");
-        }
+        final org.fuin.porelo.shield.TaskEntry run = process();
         final List<String> command =
-                namespace.apply(
-                        containerPid,
-                        List.of(
-                                self,
-                                "shield",
-                                "read",
-                                "--group",
-                                String.valueOf(group),
-                                "--report-to",
-                                clearanceSocket.toString()));
+                run.enter(
+                                pid ->
+                                        namespace.apply(
+                                                pid,
+                                                List.of(
+                                                        self,
+                                                        "shield",
+                                                        "read",
+                                                        "--group",
+                                                        String.valueOf(group),
+                                                        "--report-to",
+                                                        clearanceSocket.toString())))
+                        .orElseThrow(
+                                () ->
+                                        new IOException(
+                                                "the task's run is no longer the one this watcher"
+                                                        + " follows, or cannot be confirmed; the"
+                                                        + " reader was not started"));
         final Process reader = new ProcessBuilder(command).inheritIO().start();
-        if (!processes.holds(process)) {
+        if (run.ask() != org.fuin.porelo.runtime.container.RunAnswer.RUNS) {
             if (!org.fuin.porelo.wire.HelperPid.end(
                     reader.toHandle(), Duration.ZERO, context.limits())) {
                 throw new IOException(
-                        "the container's process is no longer the task's; the reader could not be"
-                                + " stopped");
+                        "the task's run is no longer the one this watcher follows, or cannot be"
+                                + " confirmed; the reader could not be stopped");
             }
             throw new IOException(
-                    "the container's process is no longer the task's; the reader was stopped");
+                    "the task's run is no longer the one this watcher follows, or cannot be"
+                            + " confirmed; the reader was stopped");
         }
         return reader;
     }

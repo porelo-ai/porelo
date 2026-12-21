@@ -64,7 +64,8 @@ public abstract class TaskContainersContract {
     /** The label the login listing is asked for. */
     protected static final String LOGIN_LABEL = "porelo.agent";
 
-    private static final Row REAL = new Row("porelo-p-real", "a1b2c3", true, "p", true);
+    /** The running task the run questions ask about. */
+    protected static final Row REAL = new Row("porelo-p-real", "a1b2c3", true, "p", true);
 
     private static final Row STOPPED = new Row("porelo-p-stopped", "d4e5f6", false, "p", true);
 
@@ -159,13 +160,147 @@ public abstract class TaskContainersContract {
                 .containsExactly(Map.entry("porelo-login-1700000000000", "an-agent"));
     }
 
+    /**
+     * Stops a container of the machine {@link #given} made last, as its runtime would.
+     *
+     * @param row The container.
+     */
+    protected abstract void stopped(Row row);
+
+    /**
+     * Starts a stopped container of the machine {@link #given} made last again: the same container,
+     * another run of it.
+     *
+     * @param row The container.
+     */
+    protected abstract void startedAgain(Row row);
+
+    /**
+     * Takes a container of the machine {@link #given} made last away, as its runtime would.
+     *
+     * @param row The container.
+     */
+    protected abstract void removed(Row row);
+
+    /**
+     * Takes a container of the machine {@link #given} made last away and makes another under the
+     * same name, running with the same process id and start instant, with another id; a recorded
+     * task's record names the new id, as a start records it.
+     *
+     * @param row The container taken away.
+     * @param id The new container's id.
+     */
+    protected abstract void madeAgain(Row row, String id);
+
+    /**
+     * Has the runtime of the machine {@link #given} made last answer no question about a run.
+     *
+     * @param problem What the runtime says.
+     */
+    protected abstract void unanswering(String problem);
+
+    /**
+     * Has the runtime of the machine {@link #given} made last never finish a question about a run.
+     */
+    protected abstract void timingOut();
+
     @Test
-    void tellsARunningTaskFromAStoppedOneAndFromANameWithoutARecord() {
+    void aRunningTaskHasAMarkThatAnswersItRunsAndNothingElseHasOne() {
         final TaskContainers machine = machine();
 
-        assertThat(machine.running("porelo-p-real")).isTrue();
-        assertThat(machine.running("porelo-p-stopped")).as("a stopped one runs nothing").isFalse();
-        assertThat(machine.running("porelo-p-fake")).as("not Porelo's to ask about").isFalse();
+        final RunMark mark = machine.markOf("porelo-p-real").orElseThrow();
+
+        assertThat(machine.ask(mark)).isEqualTo(RunAnswer.RUNS);
+        assertThat(machine.runs("porelo-p-real")).isEqualTo(RunAnswer.RUNS);
+        assertThat(machine.markOf("porelo-p-stopped")).as("a stopped one runs nothing").isEmpty();
+        assertThat(machine.markOf("porelo-p-fake")).as("not Porelo's to ask about").isEmpty();
+        assertThat(machine.runs("porelo-p-stopped")).isEqualTo(RunAnswer.ENDED);
+    }
+
+    @Test
+    void aRunThatStoppedHasEndedAndTheAnswerIsNeverKept() {
+        final TaskContainers machine = machine();
+        final RunMark mark = machine.markOf("porelo-p-real").orElseThrow();
+        assertThat(machine.ask(mark)).isEqualTo(RunAnswer.RUNS);
+
+        stopped(REAL);
+
+        assertThat(machine.ask(mark)).isEqualTo(RunAnswer.ENDED);
+    }
+
+    @Test
+    void aTaskStoppedAndStartedAgainIsANewRun() {
+        final TaskContainers machine = machine();
+        final RunMark earlier = machine.markOf("porelo-p-real").orElseThrow();
+        stopped(REAL);
+
+        startedAgain(REAL);
+
+        final RunMark later = machine.markOf("porelo-p-real").orElseThrow();
+        assertThat(later).isNotEqualTo(earlier);
+        assertThat(machine.ask(earlier))
+                .as("the earlier run is over, though the same container runs again")
+                .isEqualTo(RunAnswer.ENDED);
+        assertThat(machine.ask(later)).isEqualTo(RunAnswer.RUNS);
+    }
+
+    @Test
+    void aContainerThatDoesNotExistHasEnded() {
+        final TaskContainers machine = machine();
+        final RunMark mark = machine.markOf("porelo-p-real").orElseThrow();
+
+        removed(REAL);
+
+        assertThat(machine.ask(mark)).isEqualTo(RunAnswer.ENDED);
+        assertThat(machine.markOf("porelo-p-real")).isEmpty();
+        assertThat(machine.runs("porelo-p-real")).isEqualTo(RunAnswer.ENDED);
+    }
+
+    @Test
+    void aContainerRemovedAndMadeAgainUnderTheSameNameIsANewRun() {
+        final TaskContainers machine = machine();
+        final RunMark task = machine.markOf(REAL.name()).orElseThrow();
+        final RunMark other = machine.markOf(FOREIGN.name()).orElseThrow();
+
+        madeAgain(REAL, "b9b9b9");
+        madeAgain(FOREIGN, "c8c8c8");
+
+        assertThat(machine.ask(task))
+                .as("the recorded task's earlier container is gone, whatever runs under its name")
+                .isEqualTo(RunAnswer.ENDED);
+        assertThat(machine.ask(other))
+                .as("a container with no record, as a login container, is bound by its id too")
+                .isEqualTo(RunAnswer.ENDED);
+        assertThat(machine.ask(machine.markOf(FOREIGN.name()).orElseThrow()))
+                .isEqualTo(RunAnswer.RUNS);
+    }
+
+    @Test
+    void aRuntimeThatCannotBeAskedLeavesTheRunUnanswered() {
+        final TaskContainers machine = machine();
+        final RunMark mark = machine.markOf("porelo-p-real").orElseThrow();
+
+        unanswering("runtime is offline");
+
+        assertThat(machine.ask(mark)).isEqualTo(RunAnswer.UNANSWERED);
+        assertThat(machine.runs("porelo-p-real")).isEqualTo(RunAnswer.UNANSWERED);
+        assertThatThrownBy(() -> machine.markOf("porelo-p-real"))
+                .isInstanceOf(RuntimeUnreachable.class)
+                .hasMessageContaining("runtime is offline");
+        assertThat(machine.markOf("porelo-p-fake"))
+                .as("a task name without a record needs no runtime question")
+                .isEmpty();
+    }
+
+    @Test
+    void aQuestionThatTakesTooLongIsUnanswered() {
+        final TaskContainers machine = machine();
+        final RunMark mark = machine.markOf("porelo-p-real").orElseThrow();
+
+        timingOut();
+
+        assertThat(machine.ask(mark)).isEqualTo(RunAnswer.UNANSWERED);
+        assertThat(machine.runs("porelo-p-real")).isEqualTo(RunAnswer.UNANSWERED);
     }
 
     @Test

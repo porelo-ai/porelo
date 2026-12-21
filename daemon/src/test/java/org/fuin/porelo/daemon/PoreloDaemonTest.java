@@ -6095,7 +6095,7 @@ class PoreloDaemonTest {
                         .withEnvironment(environment));
         runner.answering("podman version", "5.8.1");
         runner.answering(" create ", "0123456789abcdef");
-        runner.answering("{{.State.Pid}}", "4711\n");
+        runner.answering("{{.State.Pid}}", "4711 a1b2c3d4e5f6\n");
         runner.answering("container inspect", "c0ffee\n");
 
         servingContext(

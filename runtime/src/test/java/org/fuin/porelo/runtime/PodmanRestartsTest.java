@@ -32,7 +32,10 @@ class PodmanRestartsTest extends TaskRestartsContract {
     @Override
     protected ContainerRuntime given() {
         podman.running = true;
-        return new Podman(podman).recognizing(Map.of(TASK, ID)::get);
+        // The stand-in's process is no process of this host: its start is read as one instant.
+        return new Podman(podman)
+                .recognizing(Map.of(TASK, ID)::get)
+                .startedBy(pid -> java.util.Optional.of(java.time.Instant.EPOCH));
     }
 
     @Override
@@ -89,8 +92,9 @@ class PodmanRestartsTest extends TaskRestartsContract {
             if (asked.equals(List.of("container", "inspect", "--format", "{{.Id}}", ID))) {
                 return answered(command, ID);
             }
-            if (asked.equals(List.of("container", "inspect", "--format", "{{.State.Pid}}", ID))) {
-                return answered(command, running ? "4242" : "0");
+            if (asked.equals(
+                    List.of("container", "inspect", "--format", "{{.State.Pid}} {{.ID}}", ID))) {
+                return answered(command, (running ? "4242 " : "0 ") + ID);
             }
             if (asked.size() == 4 && asked.get(0).equals("stop") && asked.get(3).equals(ID)) {
                 running = false;

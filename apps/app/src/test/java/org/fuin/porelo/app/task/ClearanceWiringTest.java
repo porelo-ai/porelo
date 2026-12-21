@@ -38,6 +38,65 @@ class ClearanceWiringTest {
         watcherStarts(true);
     }
 
+    @Test
+    void aRuntimeThatCannotBeAskedRefusesTheStartRatherThanGoOnWithoutAWatcher() throws Exception {
+        final String container = "porelo-uc-example";
+        final RecordingRuntime runtime = new RecordingRuntime();
+        final RecordingRuntime.Task task = new RecordingRuntime.Task(container, "a".repeat(64));
+        task.running = true;
+        runtime.state().tasks.put(container, task);
+        runtime.state().refusing.put("markOf", "runtime is offline");
+        final var paths =
+                new PoreloPaths(
+                        XdgPaths.of(org.fuin.porelo.app.TaskProcessFixture.inside(dir)::apply, dir),
+                        dir.resolve("bin"));
+        final var context =
+                new PoreloContext(new FakeCommandRunner(), paths, args -> 0)
+                        .withRuntimes(settings -> runtime);
+        final List<List<String>> recorded = new ArrayList<>();
+        final List<List<String>> started = new ArrayList<>();
+        final var wiring =
+                new ClearanceWiring(
+                        context,
+                        (name, command, environment, phase) -> recorded.add(command),
+                        "example",
+                        "deny",
+                        builder -> {
+                            started.add(builder.command());
+                            throw new java.io.IOException("no watcher may start");
+                        });
+        final var err = new StringWriter();
+
+        final boolean went =
+                wiring.startClearance(
+                        TaskRunner.of(context),
+                        project(),
+                        container,
+                        new PrintWriter(java.io.Writer.nullWriter()),
+                        new PrintWriter(err, true));
+
+        assertThat(went).as("%s", err).isFalse();
+        assertThat(err.toString())
+                .contains("could not be asked of the runtime")
+                .contains("runtime is offline")
+                .doesNotContain("reports no process");
+        assertThat(started).isEmpty();
+        assertThat(recorded).isEmpty();
+    }
+
+    private static org.fuin.porelo.core.project.Project project() throws Exception {
+        return ProjectReader.read(
+                new StringReader(
+                        """
+                        project:
+                          name: uc
+                          security_class: guarded
+                        image:
+                          from: ubuntu:24.04
+                        """),
+                "test");
+    }
+
     private void watcherStarts(final boolean holding) throws Exception {
         final TaskPid process = new TaskPid(4242, Instant.EPOCH.plusNanos(123456789));
         final var processes = new TaskProcessFixture(process, () -> holding);
@@ -104,7 +163,7 @@ class ClearanceWiringTest {
                     .as("%s", err)
                     .isEqualTo(holding);
             assertThat(HelperStandIn.started(helpers)).isEqualTo(holding ? 1 : 0);
-            assertThat(processes.calls).containsExactly("processOf " + container, "holds");
+            assertThat(processes.calls).containsExactly("markOf " + container, "ask");
             if (holding) {
                 assertThat(recorded).hasSize(1);
                 assertThat(recorded.getFirst())

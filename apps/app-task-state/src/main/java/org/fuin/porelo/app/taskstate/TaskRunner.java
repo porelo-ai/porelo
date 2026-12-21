@@ -18,6 +18,7 @@ import org.fuin.porelo.runtime.ContainerDescription;
 import org.fuin.porelo.runtime.ContainerDescription.Volume.Purpose;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.runtime.container.ContainerRuntime;
+import org.fuin.porelo.runtime.container.RunAnswer;
 import org.fuin.porelo.runtime.container.Terminal;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.Sidecar;
@@ -850,15 +851,19 @@ public class TaskRunner {
      * before it then outlive the run with nobody to stop them. Measured: they hold their sockets,
      * and the next run fails for a reason that has nothing to do with what changed.
      *
+     * <p>Only once the runtime says the task has ended: one still running, with or without an
+     * attached shell, keeps its helpers, and so does one the runtime could not be asked about,
+     * since the helpers' pid files are all that would stop them later.
+     *
      * @param container Container name.
+     * @return What the runtime answered; the helpers were stopped only for {@link RunAnswer#ENDED}.
      */
-    public void reapOrphans(String container) {
-
-        if (podman.containers().running(container)) {
-            // Still running, with or without an attached shell. Its helpers belong to it.
-            return;
+    public RunAnswer reapOrphans(String container) {
+        final RunAnswer answer = podman.containers().runs(container);
+        if (answer == RunAnswer.ENDED) {
+            TaskLifecycle.stopHelpers(paths.tasks().containerState(container));
         }
-        TaskLifecycle.stopHelpers(paths.tasks().containerState(container));
+        return answer;
     }
 
     /**

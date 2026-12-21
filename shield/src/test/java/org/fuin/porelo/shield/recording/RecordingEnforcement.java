@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.fuin.porelo.runtime.container.ProbeResult;
+import org.fuin.porelo.runtime.container.RunMark;
 import org.fuin.porelo.runtime.container.TaskNetwork;
 import org.fuin.porelo.shield.Destination;
 import org.fuin.porelo.shield.EgressEnforcement;
@@ -40,6 +41,9 @@ public final class RecordingEnforcement implements EgressEnforcement {
      * that could not answer, or {@code null} when it does not.
      */
     public @Nullable RuntimeException failing;
+
+    /** What runs as a handle allows a destination, after it is recorded; may throw. */
+    public @Nullable Runnable allowing;
 
     /** What runs as a handle takes a destination back, after it is recorded; may throw. */
     public @Nullable Runnable withdrawing;
@@ -79,9 +83,25 @@ public final class RecordingEnforcement implements EgressEnforcement {
         return new Prepared(state.resolve("ruleset.nft"), state.resolve("dns.conf"), rules);
     }
 
+    /** Which runs go on, by their marks; a handle is rebuilt by a mark only for one that does. */
+    public java.util.function.Predicate<RunMark> runs = run -> true;
+
+    @Override
+    public Optional<Enforced> enforced(final String container, final RunMark run) {
+        calls.add("enforced " + container + " run " + run);
+        if (!runs.test(run)) {
+            return Optional.empty();
+        }
+        return handle(container);
+    }
+
     @Override
     public Optional<Enforced> enforced(final String container) {
         calls.add("enforced " + container);
+        return handle(container);
+    }
+
+    private Optional<Enforced> handle(final String container) {
         final String why = lost;
         if (why != null) {
             throw new EnforcementException(why);
@@ -103,6 +123,10 @@ public final class RecordingEnforcement implements EgressEnforcement {
                     @Override
                     public void allow(final Destination destination) {
                         calls.add("allow " + destination.address());
+                        final Runnable then = allowing;
+                        if (then != null) {
+                            then.run();
+                        }
                     }
 
                     @Override

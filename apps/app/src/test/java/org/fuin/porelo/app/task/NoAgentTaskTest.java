@@ -276,7 +276,7 @@ class NoAgentTaskTest {
         existing(context);
         runner.answering("ps", TASK + "\tExited (0)\t\t\tp\tguarded\tr\t\ta1b2c3d4e5f6\n");
         runner.answering("{{.Id}}", "a1b2c3d4e5f6");
-        runner.answering("{{.State.Pid}}", "123");
+        runner.answering("{{.State.Pid}}", "123 a1b2c3d4e5f6");
         new TaskHelpers(
                         List.of(
                                 new TaskHelpers.Helper(

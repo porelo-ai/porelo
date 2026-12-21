@@ -1,10 +1,12 @@
 package org.fuin.porelo.runtime;
 
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.LongFunction;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import org.fuin.porelo.core.process.Command;
@@ -27,6 +29,8 @@ import org.jspecify.annotations.Nullable;
  *     null}; absent, nothing is checked.
  * @param taskProfile The AppArmor profile an agent's start enters, or {@code null}.
  * @param limits The factors the time limits follow, asked for only when a limit is used.
+ * @param starts When the host's process of an id started, as its process table says; empty where
+ *     there is no such process or its start cannot be read.
  */
 record PodmanSettings(
         CommandRunner runner,
@@ -35,7 +39,24 @@ record PodmanSettings(
         UnaryOperator<String> environment,
         @Nullable Function<String, @Nullable String> recorded,
         @Nullable String taskProfile,
-        Supplier<LimitFactors> limits) {
+        Supplier<LimitFactors> limits,
+        LongFunction<Optional<Instant>> starts) {
+
+    /** The host's own process table. */
+    static final LongFunction<Optional<Instant>> PROCESS_TABLE =
+            pid -> ProcessHandle.of(pid).flatMap(handle -> handle.info().startInstant());
+
+    PodmanSettings withStarts(final LongFunction<Optional<Instant>> table) {
+        return new PodmanSettings(
+                runner,
+                executable,
+                networkConfiguration,
+                environment,
+                recorded,
+                taskProfile,
+                limits,
+                table);
+    }
 
     PodmanSettings withLimits(final Supplier<LimitFactors> factors) {
         return new PodmanSettings(
@@ -45,7 +66,8 @@ record PodmanSettings(
                 environment,
                 recorded,
                 taskProfile,
-                factors);
+                factors,
+                starts);
     }
 
     PodmanSettings withRecorded(final Function<String, @Nullable String> records) {
@@ -56,12 +78,20 @@ record PodmanSettings(
                 environment,
                 records,
                 taskProfile,
-                limits);
+                limits,
+                starts);
     }
 
     PodmanSettings withTaskProfile(final @Nullable String profile) {
         return new PodmanSettings(
-                runner, executable, networkConfiguration, environment, recorded, profile, limits);
+                runner,
+                executable,
+                networkConfiguration,
+                environment,
+                recorded,
+                profile,
+                limits,
+                starts);
     }
 
     /**

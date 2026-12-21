@@ -35,6 +35,142 @@ class ShieldWatchEnforcementTest {
 
     private final RecordingEnforcement enforcement = new RecordingEnforcement(Path.of("states"));
 
+    /** The runtime whose task the watcher follows: its first run goes on. */
+    private final org.fuin.porelo.runtime.recording.RecordingRuntime runtime = running();
+
+    /** The mark of the run the watcher follows, as the enforcement is asked for it. */
+    private final org.fuin.porelo.runtime.container.RunMark followed =
+            runtime.containers().markOf(CONTAINER).orElseThrow();
+
+    private static org.fuin.porelo.runtime.recording.RecordingRuntime running() {
+        final org.fuin.porelo.runtime.recording.RecordingRuntime held =
+                new org.fuin.porelo.runtime.recording.RecordingRuntime();
+        final org.fuin.porelo.runtime.recording.RecordingRuntime.Task task =
+                new org.fuin.porelo.runtime.recording.RecordingRuntime.Task(CONTAINER, "c0ffee");
+        task.running = true;
+        held.state().tasks.put(CONTAINER, task);
+        return held;
+    }
+
+    /** The run the watcher follows, as its options name it. */
+    private org.fuin.porelo.shield.TaskEntry run() {
+        return org.fuin.porelo.shield.TaskEntry.of(
+                        runtime.containers(), runtime.processes(), followed)
+                .orElseThrow();
+    }
+
+    /** The enforcement's line for a handle of the followed run. */
+    private String enforced() {
+        return "enforced " + CONTAINER + " run " + followed;
+    }
+
+    @Test
+    void anAllowanceAnsweredAfterTheTaskWasStartedAgainAppliesToNothing() throws Exception {
+        enforcement.runs =
+                mark ->
+                        runtime.containers().ask(mark)
+                                == org.fuin.porelo.runtime.container.RunAnswer.RUNS;
+        final StringWriter err = new StringWriter();
+        final ShieldWatchCommand command = allowanceCommand(dir, err);
+        final long raised = command.grantSequence();
+        // Stopped and started again under the same name while the question was open.
+        runtime.containers().stop(CONTAINER);
+        runtime.containers().start(CONTAINER);
+
+        command.applyAllowance("198.51.100.7", "new.test", raised);
+
+        assertThat(enforcement.calls)
+                .as("asked for the earlier run's handle alone, and nothing allowed")
+                .containsExactly(enforced());
+        assertThat(org.fuin.porelo.wire.GrantedAddresses.forName(dir, "new.test"))
+                .as("no pair the later run's withdrawals would be held back by")
+                .isEmpty();
+        assertThat(err.toString())
+                .contains("DECIDED ALLOW BUT COULD NOT APPLY IT for 198.51.100.7");
+    }
+
+    @Test
+    void anAllowanceAnsweredAfterARestartAppliesToNothingForAWatcherBoundByItsOptions()
+            throws Exception {
+        // Bound as a started watcher binds: by the process and the container its options name.
+        final org.fuin.porelo.runtime.recording.RecordingRuntime.Task task =
+                runtime.state().tasks.get(CONTAINER);
+        task.pid = ProcessHandle.current().pid();
+        task.started = ProcessHandle.current().info().startInstant().orElseThrow();
+        enforcement.runs =
+                mark ->
+                        runtime.containers().ask(mark)
+                                == org.fuin.porelo.runtime.container.RunAnswer.RUNS;
+        final StringWriter err = new StringWriter();
+        final ShieldWatchCommand command = new ShieldWatchCommand().enforcedBy(enforcement);
+        command.setContext(
+                new PoreloContext(
+                                new FakeCommandRunner(),
+                                new PoreloPaths(
+                                        XdgPaths.of(
+                                                name ->
+                                                        "XDG_RUNTIME_DIR".equals(name)
+                                                                ? dir.resolve("run").toString()
+                                                                : null,
+                                                dir),
+                                        dir.resolve("bin")),
+                                args -> 0)
+                        .withRuntimes(settings -> runtime));
+        final CommandLine line = new CommandLine(command);
+        line.setOut(new PrintWriter(new StringWriter()));
+        line.setErr(new PrintWriter(err, true));
+        line.parseArgs(
+                "--project",
+                "uc",
+                "--pid",
+                Long.toString(task.pid),
+                "--pid-started",
+                task.started.toString(),
+                "--container",
+                CONTAINER,
+                "--socket",
+                dir.resolve("clearance.sock").toString());
+        // An answer while its run goes on binds the watcher to that run.
+        command.applyAllowance("198.51.100.8", "first.test", command.grantSequence());
+        assertThat(enforcement.calls).contains("allow 198.51.100.8");
+        enforcement.calls.clear();
+        final long raised = command.grantSequence();
+        // Stopped and started again under the same name while the question was open.
+        runtime.containers().stop(CONTAINER);
+        runtime.containers().start(CONTAINER);
+
+        command.applyAllowance("198.51.100.7", "new.test", raised);
+
+        assertThat(enforcement.calls)
+                .as("nothing allowed in the later run")
+                .doesNotContain("allow 198.51.100.7");
+        assertThat(org.fuin.porelo.wire.GrantedAddresses.forName(dir, "new.test")).isEmpty();
+        assertThat(err.toString())
+                .contains("DECIDED ALLOW BUT COULD NOT APPLY IT for 198.51.100.7");
+    }
+
+    @Test
+    void anAllowWhoseCheckAfterwardsCannotBeAnsweredKeepsThePair() throws Exception {
+        // The allow reached the firewall, and whether the run still goes on could not be asked:
+        // the address may be open, so a withdrawal of the name must still find it.
+        enforcement.allowing =
+                () -> {
+                    throw new org.fuin.porelo.shield.EnforcementException(
+                            "whether the run still goes on could not be asked");
+                };
+        final StringWriter err = new StringWriter();
+        final ShieldWatchCommand command = allowanceCommand(dir, err);
+
+        command.applyAllowance("198.51.100.7", "new.test", command.grantSequence());
+
+        assertThat(enforcement.calls).containsExactly(enforced(), "allow 198.51.100.7");
+        assertThat(org.fuin.porelo.wire.GrantedAddresses.forName(dir, "new.test"))
+                .containsExactly("198.51.100.7");
+        assertThat(err.toString())
+                .contains("DECIDED ALLOW BUT COULD NOT APPLY IT for 198.51.100.7")
+                .contains("could not be asked");
+    }
+
     @Test
     void aGrantedAllowWaitingOnWithdrawalAppliesNothing() throws Exception {
         org.fuin.porelo.wire.GrantedNames.add(dir, "example.test");
@@ -74,8 +210,7 @@ class ShieldWatchEnforcementTest {
 
         assertThat(command.applyAllowance("198.51.100.7", "new.test", raised))
                 .isEqualTo(org.fuin.porelo.clearance.ClearanceHub.AllowResult.APPLIED);
-        assertThat(enforcement.calls)
-                .containsExactly("enforced " + CONTAINER, "allow 198.51.100.7");
+        assertThat(enforcement.calls).containsExactly(enforced(), "allow 198.51.100.7");
         assertThat(org.fuin.porelo.wire.GrantedAddresses.forName(dir, "new.test"))
                 .containsExactly("198.51.100.7");
     }
@@ -253,10 +388,16 @@ class ShieldWatchEnforcementTest {
 
     /** A watcher whose task's state directory, where its socket lies, is the one given. */
     private ShieldWatchCommand allowanceCommand(Path state) {
-        final ShieldWatchCommand command = new ShieldWatchCommand().enforcedBy(enforcement);
+        return allowanceCommand(state, new StringWriter());
+    }
+
+    /** A watcher of the followed run that says its failures into the writer given. */
+    private ShieldWatchCommand allowanceCommand(Path state, StringWriter err) {
+        final ShieldWatchCommand command =
+                new ShieldWatchCommand().enforcedBy(enforcement).following(run());
         final CommandLine line = new CommandLine(command);
         line.setOut(new PrintWriter(new StringWriter()));
-        line.setErr(new PrintWriter(new StringWriter()));
+        line.setErr(new PrintWriter(err, true));
         line.parseArgs(
                 "--project",
                 "uc",
@@ -391,7 +532,7 @@ class ShieldWatchEnforcementTest {
 
         assertThat(enforcement.calls)
                 .as("the other connection is allowed through the rebuilt handle, the probe's never")
-                .containsExactly("enforced " + CONTAINER, "allow 198.51.100.7");
+                .containsExactly(enforced(), "allow 198.51.100.7");
         assertThat(out).contains("allowed   198.51.100.7");
     }
 
@@ -447,6 +588,9 @@ class ShieldWatchEnforcementTest {
                                 args -> 0)
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final ShieldWatchCommand command = new ShieldWatchCommand().enforcedBy(enforcement);
+        if (container != null) {
+            command.following(run());
+        }
         command.setContext(context);
         final StringWriter out = new StringWriter();
         final CommandLine line = new CommandLine(command);

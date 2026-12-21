@@ -320,10 +320,10 @@ final class LoginRun {
             if (finished != null) {
                 exited.compareAndSet(null, finished);
             }
-            final boolean cancelled =
-                    detached == null
-                            && finished == null
-                            && ending.detach(() -> podman.containers().running(container));
+            final LoginStore.Ending.Left left =
+                    detached == null && finished == null
+                            ? ending.detach(() -> podman.containers().runs(container))
+                            : LoginStore.Ending.Left.STAYED;
 
             // Let the watch finish before looking ourselves: a watch still asking the agent for the
             // credential while this asks it too made the second call fail now and then ("Call to
@@ -338,14 +338,21 @@ final class LoginRun {
             // What the agent wrote is not copied out - the person ended the login. The terminal is
             // given back first: a full-screen login page detached from leaves its own screen on,
             // and the line that says it was cancelled was lost in it.
-            if (cancelled) {
+            if (left != LoginStore.Ending.Left.STAYED) {
                 podman.containers().remove(container);
                 out.print(TERMINAL_RESET);
                 out.flush();
-                return failed(
-                        Outcome.CANCELLED,
-                        "the login was ended from this terminal; its container is removed and"
-                                + " nothing was stored");
+                // A runtime that cannot say whether the login still ran stores nothing, as if the
+                // person had left, but is no ending of theirs.
+                return left == LoginStore.Ending.Left.LEFT
+                        ? failed(
+                                Outcome.CANCELLED,
+                                "the login was ended from this terminal; its container is removed"
+                                        + " and nothing was stored")
+                        : failed(
+                                Outcome.FAILED,
+                                "whether the login still ran could not be asked of the runtime;"
+                                        + " its container is removed and nothing was stored");
             }
 
             return store.collected(

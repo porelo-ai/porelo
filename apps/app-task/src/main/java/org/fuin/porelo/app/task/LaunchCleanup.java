@@ -379,14 +379,33 @@ final class LaunchCleanup {
         // those: a stop only asks, and a broker that came up and ignores SIGTERM outlived the
         // start that failed after it. The state's only when the name's record is this start's.
         final java.util.Set<ProcessHandle> helpers = new java.util.LinkedHashSet<>(ownHelpers());
-        if (made != null || onDisk == null) {
+        final boolean named = made != null || onDisk == null;
+        if (named) {
             helpers.addAll(
                     TaskLifecycle.running(context.paths().tasks().containerState(container)));
         }
         try {
             return cleanUpRecorded(container, code, keep, notices);
         } finally {
-            if (!org.fuin.porelo.wire.HelperPid.endAll(
+            // Asked once its clean-up is over, of a container this start made: only one the runtime
+            // confirms has ended loses its helpers; one that still runs, or that it cannot say has
+            // ended, keeps them rather than lose them.
+            final org.fuin.porelo.runtime.container.RunAnswer answer =
+                    made == null
+                            ? org.fuin.porelo.runtime.container.RunAnswer.ENDED
+                            : context.containers().runs(container);
+            if (answer != org.fuin.porelo.runtime.container.RunAnswer.ENDED) {
+                port.cleanUpFailed();
+                TaskLaunch.warn(
+                        notices,
+                        StartLines.PREFIX
+                                + "still running: the helpers of "
+                                + container
+                                + ", since "
+                                + (answer == org.fuin.porelo.runtime.container.RunAnswer.RUNS
+                                        ? "it still runs"
+                                        : TaskControl.UNASKED));
+            } else if (!org.fuin.porelo.wire.HelperPid.endAll(
                     helpers,
                     context.limits().machines(GateWiring.HELPER_GRACE),
                     context.limits())) {
@@ -416,6 +435,28 @@ final class LaunchCleanup {
             final boolean unrecorded,
             final int code,
             final StartNotices notices) {
+        context.containers().remove(made);
+        final org.fuin.porelo.runtime.container.ContainerState left =
+                context.containers().stateOf(made);
+        if (left != org.fuin.porelo.runtime.container.ContainerState.ABSENT) {
+            notices.notice(
+                    Notice.warning(
+                            StartLines.PREFIX
+                                    + "still running: container "
+                                    + container
+                                    + " ("
+                                    + made
+                                    + ")"));
+        }
+        if (left == org.fuin.porelo.runtime.container.ContainerState.UNCONFIRMED) {
+            // It may still run, or the runtime could not say: its helpers and the state that
+            // names them stay with it, for a removal that tries again.
+            notices.notice(
+                    Notice.warning(
+                            StartLines.PREFIX + "still running: the helpers of " + container));
+            notices.flush();
+            return code;
+        }
         final boolean ended =
                 unrecorded
                         ? TaskLifecycle.endHelpers(
@@ -427,18 +468,6 @@ final class LaunchCleanup {
                                 ownHelpers(),
                                 context.limits().machines(GateWiring.HELPER_GRACE),
                                 context.limits());
-        context.containers().remove(made);
-        if (context.containers().stateOf(made)
-                != org.fuin.porelo.runtime.container.ContainerState.ABSENT) {
-            notices.notice(
-                    Notice.warning(
-                            StartLines.PREFIX
-                                    + "still running: container "
-                                    + container
-                                    + " ("
-                                    + made
-                                    + ")"));
-        }
         if (!ended) {
             notices.notice(
                     Notice.warning(StartLines.PREFIX + "still running: a helper of " + container));
@@ -638,8 +667,18 @@ final class LaunchCleanup {
             // And the daemon socket opened for its MCP endpoint, which no stop of a container
             // closes when there is none.
             McpWiring.stop(context, container);
-        } else {
-            TaskLaunch.reapOrphans(context, container);
+        } else if (TaskLaunch.reapOrphans(context, container)
+                == org.fuin.porelo.runtime.container.RunAnswer.UNANSWERED) {
+            // Kept with their pid files: the container may still run, and a later stop reaps them.
+            port.cleanUpFailed();
+            TaskLaunch.warn(
+                    notices,
+                    StartLines.PREFIX
+                            + "still running: the helpers of "
+                            + container
+                            + ", since "
+                            + TaskControl.UNASKED);
+            return failedIfZero(code);
         }
         if (unmade) {
             // After the reaping, which finds the helpers by the pid files in its state.

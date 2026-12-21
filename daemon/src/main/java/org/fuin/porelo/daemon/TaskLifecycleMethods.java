@@ -816,14 +816,28 @@ final class TaskLifecycleMethods {
         final TaskControl.Stopped result =
                 control.remove(request.task(), request.rescued(), request.forced());
         ended(reviews, request.task(), result);
+        replies.last(removeAnswer(result));
+    }
+
+    /**
+     * Returns the answer of {@code Remove} for what the removal did.
+     *
+     * @param result What the removal did.
+     * @return The answer's fields.
+     */
+    static Map<String, Object> removeAnswer(final TaskControl.Stopped result) {
         final Map<String, Object> answer = new LinkedHashMap<>();
         answer.put("outcome", result.outcome().name());
         answer.put("work", result.work() == null ? "" : result.work());
         answer.put("rescuedRef", result.rescuedRef() == null ? "" : result.rescuedRef());
         answer.put("removed", result.removed());
         answer.put("detail", result.detail() == null ? "" : result.detail());
-        answer.put("discarded", result.discarded());
-        replies.last(answer);
+        // Left out where the runtime could not count them: absent is unknown, never zero.
+        final Long discarded = result.discarded();
+        if (discarded != null) {
+            answer.put("discarded", discarded);
+        }
+        return answer;
     }
 
     /** Answers {@code Label}. */

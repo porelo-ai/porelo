@@ -81,9 +81,11 @@ class SourceBuildsTest {
 
     private final Map<String, SubtreeRelease.State> ends = new LinkedHashMap<>();
 
+    /** The runtime the task runs on. */
+    private final RecordingRuntime runtime = new RecordingRuntime();
+
     @BeforeEach
     void aRunningTaskOnThreeSources() throws Exception {
-        final RecordingRuntime runtime = new RecordingRuntime();
         final RecordingRuntime.Task running = new RecordingRuntime.Task(TASK, ID);
         running.running = true;
         running.labels.putAll(
@@ -256,6 +258,41 @@ class SourceBuildsTest {
         SourceBuilds.resumed(context, "demo", "demo", "fix", TASK);
 
         assertThat(TaskLifecycle.running(state)).hasSize(2);
+    }
+
+    @Test
+    void aHelperFollowsTheRunItWasStartedForAndAResumedOneTheRunAfterIt() throws Exception {
+        release();
+        final String first = "--run=" + context.containers().markOf(TASK).orElseThrow().value();
+        assertThat(command(SPACED)).as("bound to the run its release found").contains(first);
+        TaskLifecycle.stopHelpers(state);
+        try (Stream<Path> files = Files.list(dir)) {
+            for (final Path file :
+                    files.filter(each -> each.getFileName().toString().startsWith("called-"))
+                            .toList()) {
+                Files.delete(file);
+            }
+        }
+        // Stopped and started again under the same name: another run.
+        context.containers().stop(TASK);
+        context.containers().start(TASK);
+
+        SourceBuilds.resumed(context, "demo", "demo", "fix", TASK);
+
+        final String later = "--run=" + context.containers().markOf(TASK).orElseThrow().value();
+        assertThat(later).isNotEqualTo(first);
+        assertThat(command(SPACED)).contains(later).doesNotContain(first);
+    }
+
+    @Test
+    void aResumeWhoseRunCannotBeReadStartsNoHelper() throws Exception {
+        release();
+        TaskLifecycle.stopHelpers(state);
+        runtime.state().refusing.put("markOf", "runtime is offline");
+
+        SourceBuilds.resumed(context, "demo", "demo", "fix", TASK);
+
+        assertThat(helpers()).as("none follows a run it could not be told").isEmpty();
     }
 
     @Test

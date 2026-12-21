@@ -13,7 +13,7 @@ import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.app.taskstate.TaskWiring;
 import org.fuin.porelo.app.vault.CredentialChoice;
-import org.fuin.porelo.runtime.container.TaskPid;
+import org.fuin.porelo.shield.TaskEntry;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
@@ -369,7 +369,12 @@ public final class CredentialWiring {
             PrintWriter out,
             PrintWriter err) {
 
-        final java.util.Optional<TaskPid> process = context.processes().processOf(container);
+        java.util.Optional<TaskEntry> process;
+        try {
+            process = TaskEntry.current(context.containers(), context.processes(), container);
+        } catch (final org.fuin.porelo.runtime.RuntimeUnreachable ex) {
+            process = java.util.Optional.empty();
+        }
         if (process.isEmpty()) {
             err.println(
                     "porelo: the container reports no process, so nothing can listen in it and"
@@ -380,16 +385,15 @@ public final class CredentialWiring {
         final java.nio.file.Path state = context.paths().tasks().containerState(container);
         final java.util.List<String> relay =
                 new java.util.ArrayList<>(java.util.List.of(PoreloBinary.path(), "vault", "relay"));
-        relay.addAll(java.util.List.of("--pid-started", process.get().format()));
+        relay.addAll(process.get().option(TaskEntry.PID_STARTED));
         if (port > 0) {
             relay.addAll(java.util.List.of("--listen", String.valueOf(port)));
         }
         if (inTask != null) {
             // Through the container's root, so the socket lies in the task's own filesystem and
             // the relay still reaches the broker's socket on the host.
-            relay.addAll(
-                    java.util.List.of(
-                            "--bind-in", String.valueOf(process.get().pid()), "--at", inTask));
+            relay.addAll(process.get().option(TaskEntry.BIND_IN));
+            relay.addAll(java.util.List.of("--at", inTask));
         }
         relay.addAll(
                 java.util.List.of(
@@ -397,21 +401,24 @@ public final class CredentialWiring {
                         socket.toString(),
                         "--pid-file",
                         state.resolve(helper + ".pid").toString()));
-        final java.util.List<String> command = namespace.apply(process.get().pid(), relay);
         try {
-            final ProcessBuilder builder =
-                    new ProcessBuilder(
-                                    org.fuin.porelo.core.process.Scope.helper(
-                                            "porelo " + container + " " + helper, command))
-                            .redirectErrorStream(true)
-                            .redirectOutput(RunLog.into(state.resolve(helper + ".log")));
-            if (!context.processes().holds(process.get())) {
+            // Entered only once the run is confirmed right before the start.
+            final java.util.Optional<java.util.List<String>> entered =
+                    process.get().enter(pid -> namespace.apply(pid, relay));
+            if (entered.isEmpty()) {
                 err.println(
                         "porelo: the container's process is no longer the task's; no endpoint relay"
                                 + " was started");
                 err.flush();
                 return false;
             }
+            final java.util.List<String> command = entered.get();
+            final ProcessBuilder builder =
+                    new ProcessBuilder(
+                                    org.fuin.porelo.core.process.Scope.helper(
+                                            "porelo " + container + " " + helper, command))
+                            .redirectErrorStream(true)
+                            .redirectOutput(RunLog.into(state.resolve(helper + ".log")));
             final Process started = starter.start(builder);
             record(helper, command, java.util.Map.of(), TaskHelpers.AFTER);
             // Without its pid nothing that cleans up finds it, and the task has no endpoint.

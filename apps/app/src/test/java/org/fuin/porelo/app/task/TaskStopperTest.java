@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -316,7 +317,7 @@ class TaskStopperTest {
     @Test
     void aSessionsEndKeepsATaskWhoseWorkGitCannotCount() throws Exception {
         final PoreloContext context = running();
-        runner.answering("{{.State.Pid}}", "4711");
+        runner.answering("{{.State.Pid}}", "4711 a1b2c3d4e5f6");
         runner.failing("git status --porcelain", 3, "");
 
         assertKept(context, sessionEnded(context));
@@ -341,7 +342,7 @@ class TaskStopperTest {
     @Test
     void aSessionsEndRemovesATaskThatHoldsNothing() throws Exception {
         final PoreloContext context = running();
-        runner.answering("{{.State.Pid}}", "4711");
+        runner.answering("{{.State.Pid}}", "4711 a1b2c3d4e5f6");
         runner.answering("git status --porcelain", "0 0");
 
         final String said = sessionEnded(context);
@@ -350,6 +351,200 @@ class TaskStopperTest {
                 .as("removed as ever: %s", said)
                 .anyMatch(line -> line.startsWith("podman rm "));
         assertThat(said).doesNotContain("kept ");
+    }
+
+    private final List<Process> helpers = new java.util.ArrayList<>();
+
+    @org.junit.jupiter.api.AfterEach
+    void endTheHelpers() {
+        helpers.forEach(Process::destroyForcibly);
+    }
+
+    /** Starts a helper and records it in the task's state, as a start does. */
+    private Path helper(final PoreloContext context) throws Exception {
+        final Process helper = new ProcessBuilder("sleep", "600").start();
+        helpers.add(helper);
+        final Path file = context.paths().tasks().containerState(CONTAINER).resolve("watch.pid");
+        org.fuin.porelo.wire.HelperPid.record(file, helper.toHandle());
+        return file;
+    }
+
+    /** Ends a start that failed before it was handed on, and returns what is said. */
+    private String startFailed(final PoreloContext context, final String made) {
+        final java.io.StringWriter said = new java.io.StringWriter();
+        final java.io.PrintWriter out = new java.io.PrintWriter(said, true);
+        final LaunchCleanup cleanup = new LaunchCleanup(context, new Removing());
+        cleanup.begin();
+        cleanup.created(made);
+        cleanup.cleanUp(CONTAINER, 1, false, new PrintedNotices(out, out));
+        out.flush();
+        return said.toString();
+    }
+
+    // Harm in the three below: helpers stopped, and the pid files that name them forgotten, while
+    // a container the runtime cannot say has ended may still run, without them and with nothing
+    // to stop them later.
+
+    @Test
+    void aSessionsEndWhileTheRuntimeDoesNotAnswerStopsNoHelper() throws Exception {
+        final PoreloContext context = running();
+        final Path file = helper(context);
+        failingFrom = 1;
+
+        final String said = sessionEnded(context);
+
+        assertThat(helpers.getFirst().isAlive()).as("kept: %s", said).isTrue();
+        assertThat(file).exists();
+    }
+
+    @Test
+    void aFailedStartWhoseRuntimeDoesNotAnswerStopsNoHelper() throws Exception {
+        final PoreloContext context = running();
+        final Path file = helper(context);
+        failingFrom = 1;
+
+        final String said = startFailed(context, ID);
+
+        assertThat(helpers.getFirst().isAlive()).as("kept: %s", said).isTrue();
+        assertThat(file).exists();
+        assertThat(said).contains("still running: the helpers of " + CONTAINER);
+    }
+
+    @Test
+    void aFailedStartsUnrecordedContainerTheRuntimeCannotSayIsGoneKeepsItsHelpers()
+            throws Exception {
+        final PoreloContext context = running();
+        final Path file = helper(context);
+        // The id record failed after the create: no record names the container it made.
+        Files.delete(
+                context.paths().tasks().containerState(CONTAINER).resolve(Sidecar.RECORDED_ID));
+        Files.delete(context.paths().tasks().taskRecord(CONTAINER).resolve(Sidecar.RECORDED_ID));
+        failingFrom = 1;
+
+        final String said = startFailed(context, "b2c3d4e5f6a1");
+
+        assertThat(helpers.getFirst().isAlive()).as("kept: %s", said).isTrue();
+        assertThat(file).exists();
+        assertThat(said).contains("still running: the helpers of " + CONTAINER);
+    }
+
+    @Test
+    void aFailedStartWhoseContainerStillRunsStopsNoHelper() throws Exception {
+        final PoreloContext context = running();
+        final Path file = helper(context);
+        // The stop failed, and the runtime says the container runs: its helpers serve it still.
+        runner.failing("podman stop", 125, "Error: the container would not stop");
+        runner.failing("podman rm", 125, "Error: the container would not go");
+        runner.answering("{{.State.Pid}}", ProcessHandle.current().pid() + " " + ID);
+
+        final String said = startFailed(context, ID);
+
+        assertThat(helpers.getFirst().isAlive()).as("kept: %s", said).isTrue();
+        assertThat(file).exists();
+        assertThat(said).contains("still running: the helpers of " + CONTAINER + ", since it");
+    }
+
+    @Test
+    void aSessionsEndWhoseStopSucceededButWhoseRunCannotBeAskedIsNoCleanEnd() throws Exception {
+        final PoreloContext context = running();
+        runner.answering("ps", CONTAINER + "\tExited (0)\t\t\tuc\tguarded\t\t\t" + ID + "\n");
+        for (final Path folder :
+                java.util.List.of(
+                        context.paths().tasks().containerState(CONTAINER),
+                        context.paths().tasks().taskRecord(CONTAINER))) {
+            org.fuin.porelo.app.model.UnhandedWork.note(
+                    folder, new org.fuin.porelo.app.model.UnhandedWork.Held(true, 3, 2, null));
+        }
+        // Every question before it is answered; only the one the reaping asks fails.
+        runner.failing("{{.State.Pid}}", 125, "Error: the runtime does not answer");
+        final java.io.StringWriter said = new java.io.StringWriter();
+        final java.io.PrintWriter out = new java.io.PrintWriter(said, true);
+        final LaunchCleanup cleanup = new LaunchCleanup(context, new Removing());
+        cleanup.begin();
+        cleanup.created(ID);
+        cleanup.handOver();
+
+        final int code = cleanup.cleanUp(CONTAINER, 0, false, new PrintedNotices(out, out));
+
+        out.flush();
+        assertThat(said.toString())
+                .as("kept and stopped")
+                .contains("kept      " + CONTAINER)
+                .contains("go back in with");
+        assertThat(said.toString())
+                .contains(
+                        "still running: the helpers of "
+                                + CONTAINER
+                                + ", since "
+                                + TaskControl.UNASKED);
+        assertThat(code).as("no clean end: %s", said).isNotZero();
+        assertThat(context.paths().tasks().containerState(CONTAINER)).isDirectory();
+    }
+
+    /**
+     * A start that reserved its name and made no container, on a runtime that asks of a task by its
+     * name.
+     */
+    private PoreloContext unmade() throws Exception {
+        final XdgPaths xdg =
+                XdgPaths.of(
+                        name ->
+                                switch (name) {
+                                    case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    case "XDG_STATE_HOME" -> dir.resolve("state").toString();
+                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
+                                    default -> null;
+                                },
+                        dir);
+        final PoreloContext context =
+                new PoreloContext(
+                                gitIsReal, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+        new TaskReservations(context).reserve("uc", "shell-1", CONTAINER, "first").close();
+        return context;
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.CsvSource({
+        "the runtime does not answer, NOTHING_KNOWS, true",
+        "it runs, STILL_RUNNING, false"
+    })
+    void aRemovalOfAnUnmadeTaskTheRuntimeDoesNotSayHasEndedChangesNothing(
+            final String runtime, final String outcome, final boolean unasked) throws Exception {
+        final PoreloContext context = unmade();
+        if (unasked) {
+            runner.failing("{{.State.Pid}}", 125, "Error: the runtime does not answer");
+        } else {
+            runner.answering("{{.State.Pid}}", "4711 " + ID);
+        }
+        final Map<Path, String> before = files();
+
+        final TaskControl.Stopped refused = stopper(context).remove(CONTAINER, false, false);
+
+        assertThat(refused.outcome().name()).as(String.valueOf(refused.why())).isEqualTo(outcome);
+        assertThat(refused.unasked()).isEqualTo(unasked);
+        assertThat(refused.removed()).isFalse();
+        assertThat(files()).as("every file of the start, as it was").isEqualTo(before);
+    }
+
+    @Test
+    void aRemoveCommandSaysTheRuntimeCouldNotBeAskedAndExitsUnavailable() throws Exception {
+        final PoreloContext context = unmade();
+        runner.failing("{{.State.Pid}}", 125, "Error: the runtime does not answer");
+        final java.io.StringWriter err = new java.io.StringWriter();
+        final java.io.StringWriter out = new java.io.StringWriter();
+
+        final int code =
+                org.fuin.porelo.app.PoreloCli.commandLine(context)
+                        .setOut(new java.io.PrintWriter(out, true))
+                        .setErr(new java.io.PrintWriter(err, true))
+                        .execute("task", "remove", CONTAINER, "--force", "--no-input");
+
+        assertThat(code).as("said: %s", err).isEqualTo(69);
+        assertThat(err.toString())
+                .contains("refusing to remove " + CONTAINER + ": " + TaskControl.UNASKED)
+                .as("force changes nothing here, so it is not offered")
+                .doesNotContain("--force discards");
     }
 
     /** A launch asked to remove its task at the session's end. */

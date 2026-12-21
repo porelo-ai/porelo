@@ -142,7 +142,12 @@ class RunningClearanceTest {
                                                 context,
                                                 "demo",
                                                 "shell-1",
-                                                new TaskPid(123, java.time.Instant.EPOCH),
+                                                new TaskProcessFixture(
+                                                                new TaskPid(
+                                                                        123,
+                                                                        java.time.Instant.EPOCH),
+                                                                () -> true)
+                                                        .entry(),
                                                 CONTAINER,
                                                 "prompt"),
                                         Map.of(),
@@ -208,7 +213,7 @@ class RunningClearanceTest {
         // This runner acknowledges kill without ending the process, and the process ignores the
         // signal besides: only the kill after the grace ends it.
         final FakeCommandRunner commands = new FakeCommandRunner();
-        commands.answering("{{.State.Pid}}", "123");
+        commands.answering("{{.State.Pid}}", "123 a1b2c3d4e5f6");
         final PoreloContext context = context(dir, commands);
         recorded(context, state);
         final Process old = new ProcessBuilder("sh", "-c", "trap '' TERM; exec sleep 120").start();
@@ -242,7 +247,7 @@ class RunningClearanceTest {
             throws Exception {
         final Path state = task(dir, "prompt");
         final PoreloContext context = running(dir);
-        runner.answering("{{.State.Pid}}", "123");
+        runner.answering("{{.State.Pid}}", "123 a1b2c3d4e5f6");
         recorded(context, state);
         final List<String> before = records(context, state);
         final Path directory = dir.resolve("helpers");
@@ -274,7 +279,7 @@ class RunningClearanceTest {
     @Test
     void aTaskRemovedWhileAChangeWaitsForItsLockIsNotMadeAgain(@TempDir Path dir) throws Exception {
         final Path state = task(dir, "prompt");
-        runner.answering("{{.State.Pid}}", "123");
+        runner.answering("{{.State.Pid}}", "123 a1b2c3d4e5f6");
         final CountDownLatch started = new CountDownLatch(1);
         try (var threads = Executors.newSingleThreadExecutor()) {
             final var pending =
@@ -319,7 +324,7 @@ class RunningClearanceTest {
             boolean listens, boolean recordsItsPid, @TempDir Path dir) throws Exception {
         final Path state = task(dir, "prompt");
         final PoreloContext context = running(dir);
-        runner.answering("{{.State.Pid}}", "123");
+        runner.answering("{{.State.Pid}}", "123 a1b2c3d4e5f6");
         recorded(context, state);
         final List<String> before = records(context, state);
         // Neither a socket nor a pid file left by an earlier watcher proves the new one came up.
@@ -348,7 +353,7 @@ class RunningClearanceTest {
 
     @Test
     void racingChangesLeaveOneWatcherInTheRecordedMode(@TempDir Path dir) throws Exception {
-        runner.answering("{{.State.Pid}}", "123");
+        runner.answering("{{.State.Pid}}", "123 a1b2c3d4e5f6");
         final String own = System.getProperty(PoreloBinary.NAMED);
         try {
             for (int attempt = 0; attempt < 20; attempt++) {
@@ -421,7 +426,7 @@ class RunningClearanceTest {
     @Test
     void aChangeWaitsForTheTaskLockAndReadsTheModeAgain(@TempDir Path dir) throws Exception {
         final Path state = task(dir, "prompt");
-        runner.answering("{{.State.Pid}}", "123");
+        runner.answering("{{.State.Pid}}", "123 a1b2c3d4e5f6");
         final CountDownLatch started = new CountDownLatch(1);
         try (var threads = Executors.newSingleThreadExecutor()) {
             final var pending =
@@ -459,7 +464,7 @@ class RunningClearanceTest {
     @Test
     void aChangeWaitsForAResumeOfTheTask(@TempDir Path dir) throws Exception {
         final Path state = task(dir, "prompt");
-        runner.answering("{{.State.Pid}}", "123");
+        runner.answering("{{.State.Pid}}", "123 a1b2c3d4e5f6");
         final String before = Files.readString(state.resolve(TaskProfile.FILE));
         final CountDownLatch started = new CountDownLatch(1);
         try (var threads = Executors.newSingleThreadExecutor()) {
@@ -503,7 +508,7 @@ class RunningClearanceTest {
         final TaskPid process = new TaskPid(123, java.time.Instant.EPOCH.plusNanos(123456789));
         final var processes = new TaskProcessFixture(process, () -> false);
         final var context = processes.on(context(dir));
-        runner.answering("{{.State.Pid}}", "123");
+        runner.answering("{{.State.Pid}}", "123 a1b2c3d4e5f6");
 
         final var result =
                 RunningClearance.set(
@@ -511,8 +516,24 @@ class RunningClearanceTest {
 
         assertThat(result.outcome()).isEqualTo(RunningClearance.Outcome.NOT_RUNNING);
         assertThat(result.detail()).contains("no longer");
-        assertThat(processes.calls).containsExactly("processOf " + CONTAINER, "holds");
+        assertThat(processes.calls).containsExactly("markOf " + CONTAINER, "ask");
         assertThat(TaskHelpers.readFrom(state).helpers()).isEmpty();
+        assertThat(TaskProfile.readFrom(state).clearance()).isEqualTo("allow");
+        assertThat(state.resolve("watcher.pid")).doesNotExist();
+    }
+
+    @Test
+    void aRuntimeThatCannotBeAskedFailsTheChangeRatherThanCallTheTaskStopped(@TempDir Path dir)
+            throws Exception {
+        final Path state = task(dir, "allow");
+        runner.failing("{{.State.Pid}}", 125, "Error: the runtime does not answer");
+
+        final var result = set(dir, "deny", false);
+
+        assertThat(result.outcome()).isEqualTo(RunningClearance.Outcome.FAILED);
+        assertThat(result.detail())
+                .contains("could not be asked of the runtime")
+                .doesNotContain("reports no process");
         assertThat(TaskProfile.readFrom(state).clearance()).isEqualTo("allow");
         assertThat(state.resolve("watcher.pid")).doesNotExist();
     }
@@ -641,7 +662,10 @@ class RunningClearanceTest {
                                 context(dir),
                                 "demo",
                                 "shell",
-                                new TaskPid(42, java.time.Instant.EPOCH),
+                                new TaskProcessFixture(
+                                                new TaskPid(42, java.time.Instant.EPOCH),
+                                                () -> true)
+                                        .entry(),
                                 CONTAINER,
                                 "deny"))
                 .as("the watcher is started knowing the host")
@@ -654,7 +678,7 @@ class RunningClearanceTest {
         final TaskPid process = new TaskPid(123, java.time.Instant.EPOCH.plusNanos(123456789));
         final var processes = new TaskProcessFixture(process, () -> true);
         final var context = processes.on(context(dir));
-        runner.answering("{{.State.Pid}}", "123");
+        runner.answering("{{.State.Pid}}", "123 a1b2c3d4e5f6");
         for (String actual :
                 java.util.List.of("porelo-my-app-review-1", "porelo-my-app_review-1")) {
             final Path state = context.paths().tasks().containerState(actual);
@@ -706,7 +730,7 @@ class RunningClearanceTest {
         }
         assertThat(processes.calls)
                 .containsExactly(
-                        "processOf porelo-my-app-review-1", "holds",
-                        "processOf porelo-my-app_review-1", "holds");
+                        "markOf porelo-my-app-review-1", "ask",
+                        "markOf porelo-my-app_review-1", "ask");
     }
 }

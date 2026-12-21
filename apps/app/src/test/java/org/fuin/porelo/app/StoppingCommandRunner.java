@@ -167,6 +167,16 @@ public final class StoppingCommandRunner extends FakeCommandRunner {
                     ? new CommandResult(command, 125, "", "Error: no such container " + id)
                     : new CommandResult(command, 0, state, "");
         }
+        if (line.contains("{{.State.Pid}}")
+                && result.successful()
+                && result.trimmedOutput().isEmpty()) {
+            // Unless a test names a process, none runs: podman answers 0 for a container that is
+            // not running and fails for one that is gone; an empty answer is no answer at all.
+            final String id = command.arguments().getLast();
+            return removed.contains(id)
+                    ? new CommandResult(command, 125, "", "Error: no such container " + id)
+                    : new CommandResult(command, 0, "0 " + id + "\n", "");
+        }
         if (line.startsWith("podman ps ")) {
             final String output =
                     result.standardOutput()

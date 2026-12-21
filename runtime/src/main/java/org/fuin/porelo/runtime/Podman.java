@@ -123,7 +123,8 @@ public class Podman
                         environment,
                         null,
                         null,
-                        () -> org.fuin.porelo.wire.LimitFactors.DEFAULT));
+                        () -> org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                        PodmanSettings.PROCESS_TABLE));
     }
 
     /**
@@ -348,6 +349,17 @@ public class Podman
      */
     public Podman recognizing(java.util.function.Function<String, @Nullable String> records) {
         return new Podman(settings.withRecorded(records));
+    }
+
+    /**
+     * Returns this runtime reading when a process started from the table given instead of the
+     * host's: for a test, whose runner names processes the host does not have.
+     *
+     * @param table When the process of an id started, or empty where there is none.
+     * @return The runtime that reads it.
+     */
+    Podman startedBy(final java.util.function.LongFunction<Optional<java.time.Instant>> table) {
+        return new Podman(settings.withStarts(table));
     }
 
     /**
@@ -619,17 +631,26 @@ public class Podman
      * and therefore means nothing.
      *
      * @param container Container name or id.
-     * @return How many paths were added, or zero when podman cannot say.
+     * @return How many paths were added: zero for a container that is not there, empty when podman
+     *     cannot say.
      */
     @Override
-    public long addedPaths(String container) {
-        final CommandResult result = runner.run(podman("diff", target(container)));
-        if (!result.successful()) {
-            // Not an error: this is a nicety on the way to removing something, and a container that
-            // is already gone answers nothing.
-            return 0;
+    public java.util.OptionalLong addedPaths(String container) {
+        final CommandResult result;
+        try {
+            result = runner.run(podman("diff", target(container)));
+        } catch (final org.fuin.porelo.core.process.CommandException ex) {
+            return java.util.OptionalLong.empty();
         }
-        return result.standardOutput().lines().filter(line -> line.startsWith("A ")).count();
+        if (!result.successful()) {
+            // A container that is already gone added nothing that is still there; any other
+            // failure is a number nobody knows, never a zero.
+            return result.standardError().contains("no such container")
+                    ? java.util.OptionalLong.of(0)
+                    : java.util.OptionalLong.empty();
+        }
+        return java.util.OptionalLong.of(
+                result.standardOutput().lines().filter(line -> line.startsWith("A ")).count());
     }
 
     /**
@@ -663,30 +684,16 @@ public class Podman
     }
 
     /**
-     * Returns the host process id of a running container's init process.
+     * Returns the init process of the run a mark of this runtime names, read from the mark itself:
+     * whether that run still goes on is asked of {@link #containers()}.
      *
-     * @param container Container name or id.
-     * @return Process id, or empty if the container is not running.
+     * @param mark A mark {@code markOf} gave.
+     * @return The process, or empty for a mark of another runtime.
      */
     @Override
-    public Optional<Long> pidOf(String container) {
-        final CommandResult result =
-                runner.run(
-                        podman(
-                                "container",
-                                "inspect",
-                                "--format",
-                                "{{.State.Pid}}",
-                                target(container)));
-        if (!result.successful()) {
-            return Optional.empty();
-        }
-        try {
-            final long pid = Long.parseLong(result.trimmedOutput());
-            return pid > 0 ? Optional.of(pid) : Optional.empty();
-        } catch (NumberFormatException ex) {
-            return Optional.empty();
-        }
+    public Optional<org.fuin.porelo.runtime.container.TaskPid> processOf(
+            final org.fuin.porelo.runtime.container.RunMark mark) {
+        return PodmanContainers.processOf(mark);
     }
 
     /**

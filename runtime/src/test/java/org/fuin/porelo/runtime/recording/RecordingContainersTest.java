@@ -21,6 +21,43 @@ import org.junit.jupiter.api.Test;
  */
 class RecordingContainersTest extends TaskContainersContract {
 
+    /** The runtime of the machine given last. */
+    private RecordingRuntime last = new RecordingRuntime();
+
+    @Override
+    protected void stopped(final Row row) {
+        last.state().tasks.get(row.name()).running = false;
+    }
+
+    @Override
+    protected void startedAgain(final Row row) {
+        last.restarts().orElseThrow().startAgain(row.name());
+    }
+
+    @Override
+    protected void removed(final Row row) {
+        last.state().tasks.remove(row.name());
+    }
+
+    @Override
+    protected void madeAgain(final Row row, final String id) {
+        final RecordingRuntime.Task again = new RecordingRuntime.Task(row.name(), id);
+        again.running = true;
+        again.recorded = row.recorded();
+        last.state().tasks.put(row.name(), again);
+    }
+
+    @Override
+    protected void unanswering(final String problem) {
+        last.state().refusing.put("markOf", problem);
+        last.state().refusing.put("ask", problem);
+    }
+
+    @Override
+    protected void timingOut() {
+        unanswering("timed out");
+    }
+
     @Override
     protected TaskContainers givenRuntimeUnreachable(final Row row, final String problem) {
         final RecordingRuntime runtime = new RecordingRuntime();
@@ -32,6 +69,7 @@ class RecordingContainersTest extends TaskContainersContract {
     @Override
     protected TaskContainers given(final List<Row> rows, final Map<String, String> logins) {
         final RecordingRuntime runtime = new RecordingRuntime();
+        last = runtime;
         final RecordingRuntime.State state = runtime.state();
         for (final Row row : rows) {
             final RecordingRuntime.Task task = new RecordingRuntime.Task(row.name(), row.id());
@@ -76,7 +114,7 @@ class RecordingContainersTest extends TaskContainersContract {
                             assertThat(task.running()).isTrue();
                         });
         assertThat(stopped).isTrue();
-        assertThat(containers.running("porelo-p-one")).isFalse();
+        assertThat(containers.markOf("porelo-p-one")).isEmpty();
         assertThat(runtime.state().tasks.get("porelo-p-one").image).isEqualTo("porelo/p");
         assertThat(runtime.state().asked)
                 .containsExactly(
@@ -84,7 +122,7 @@ class RecordingContainersTest extends TaskContainersContract {
                         "start porelo-p-one",
                         "poreloTasks",
                         "stop porelo-p-one",
-                        "running porelo-p-one");
+                        "markOf porelo-p-one");
     }
 
     @Test

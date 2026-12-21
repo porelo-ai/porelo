@@ -53,12 +53,12 @@ public abstract class TaskRestartsContract {
         final String id = runtime.containers().idOf(TASK).orElseThrow();
         agentWrites(OUTSIDE, "marker\n");
         assertThat(runtime.containers().stop(TASK)).as("stopped").isTrue();
-        assertThat(runtime.containers().running(TASK)).as("stopped").isFalse();
+        assertThat(runtime.containers().runs(TASK)).as("stopped").isEqualTo(RunAnswer.ENDED);
 
         final TaskRestarts restarts = runtime.restarts().orElseThrow();
         restarts.startAgain(TASK);
 
-        assertThat(runtime.containers().running(TASK)).as("it runs again").isTrue();
+        assertThat(runtime.containers().runs(TASK)).as("it runs again").isEqualTo(RunAnswer.RUNS);
         assertThat(runtime.containers().idOf(TASK)).as("as the same container").contains(id);
         runtime.files().copyOut(TASK, OUTSIDE, directory.resolve("kept"));
         assertThat(directory.resolve("kept"))
@@ -76,7 +76,7 @@ public abstract class TaskRestartsContract {
         runtime.restarts().orElseThrow().copyOut(TASK, OUTSIDE, directory.resolve("kept"));
 
         assertThat(directory.resolve("kept")).content().isEqualTo("marker\n");
-        assertThat(runtime.containers().running(TASK)).as("still stopped").isFalse();
+        assertThat(runtime.containers().runs(TASK)).as("still stopped").isEqualTo(RunAnswer.ENDED);
     }
 
     @Test

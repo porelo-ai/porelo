@@ -27,7 +27,10 @@ import org.fuin.porelo.build.api.InstalledReviewReader;
 import org.fuin.porelo.build.api.PullRequest;
 import org.fuin.porelo.build.api.Target;
 import org.fuin.porelo.core.project.Builds;
-import org.fuin.porelo.runtime.container.TaskPid;
+import org.fuin.porelo.runtime.RuntimeUnreachable;
+import org.fuin.porelo.runtime.container.RunAnswer;
+import org.fuin.porelo.runtime.container.RunMark;
+import org.fuin.porelo.runtime.container.TaskContainers;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
@@ -130,6 +133,14 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
     private @Nullable String credential;
 
     @Option(
+            names = "--run",
+            paramLabel = "<mark>",
+            description =
+                    "The run of the task this follows, as its starter read it; without it, the run"
+                            + " the task has when this starts.")
+    private @Nullable String run;
+
+    @Option(
             names = "--pid-file",
             paramLabel = "<file>",
             description = "Writes this process's id here, so the poststop hook can reap it.")
@@ -150,8 +161,16 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
     @Override
     public Integer call() {
         final PrintWriter err = spec.commandLine().getErr();
+        final RunMark mark;
+        try {
+            mark = run == null ? null : new RunMark(run);
+        } catch (final IllegalArgumentException ex) {
+            err.println("porelo: --run '" + run + "' is no run's mark: " + ex.getMessage());
+            err.flush();
+            return 64;
+        }
         if (source.isEmpty()) {
-            return watch(err, "builds", () -> true);
+            return watch(err, "builds", running(context.containers(), container, mark));
         }
         final Path state = context.paths().tasks().containerState(container);
         final TaskSources.Source recorded;
@@ -174,8 +193,9 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
             err.println("porelo: the task's start recorded no such source");
             return 1;
         }
-        final TaskPid process = context.processes().processOf(container).orElse(null);
-        if (process == null || !Files.isDirectory(state)) {
+        final java.util.function.BooleanSupplier runs =
+                running(context.containers(), container, mark);
+        if (!runs.getAsBoolean() || !Files.isDirectory(state)) {
             // The task ended while this helper came up.
             return 0;
         }
@@ -185,12 +205,46 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
             return FileLocks.holdingIfFree(
                             state.resolve(name + ".lock"),
                             context.limits(),
-                            () -> watch(err, name, () -> context.processes().holds(process)))
+                            () -> watch(err, name, runs))
                     .orElse(0);
         } catch (IOException ex) {
             err.println("porelo: " + ex.getMessage());
             return 1;
         }
+    }
+
+    /**
+     * Tells, at each look, whether the run this watcher follows goes on: only an answer that it
+     * ended ends the watcher, and one the runtime could not give is asked again at the next look.
+     * Without a mark, the first run the runtime names is the one followed; a task without one has
+     * ended.
+     *
+     * @param containers Where the run is asked.
+     * @param container The task.
+     * @param given The run's mark, or {@code null} to read it at the first look.
+     * @return Whether to look again.
+     */
+    static java.util.function.BooleanSupplier running(
+            final TaskContainers containers,
+            final String container,
+            final @Nullable RunMark given) {
+        final RunMark[] followed = {given};
+        return () -> {
+            final RunMark mark = followed[0];
+            if (mark == null) {
+                try {
+                    final java.util.Optional<RunMark> found = containers.markOf(container);
+                    if (found.isEmpty()) {
+                        return false;
+                    }
+                    followed[0] = found.get();
+                    return true;
+                } catch (final RuntimeUnreachable ex) {
+                    return true;
+                }
+            }
+            return containers.ask(mark) != RunAnswer.ENDED;
+        };
     }
 
     /**

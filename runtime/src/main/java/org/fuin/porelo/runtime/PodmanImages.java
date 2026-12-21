@@ -69,7 +69,8 @@ final class PodmanImages implements TaskImages {
                         System::getenv,
                         null,
                         null,
-                        () -> LimitFactors.DEFAULT));
+                        () -> LimitFactors.DEFAULT,
+                        PodmanSettings.PROCESS_TABLE));
     }
 
     /**

@@ -1,0 +1,2 @@
+title: "A runtime that cannot say whether a task still runs no longer counts as one that ended: no task is removed, no helper stopped and no state deleted on that answer, and a removal whose count of added files could not be read now says `discarded an unknown number of files the agent added inside the container` and leaves `discarded` out of the daemon's answer; a clearance watcher ends only when its task's run has ended, and an answer given after the task was started again under the same name opens nothing in the new run"
+type: fixed

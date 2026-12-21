@@ -6,7 +6,8 @@ import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.project.Project;
-import org.fuin.porelo.runtime.container.TaskPid;
+import org.fuin.porelo.runtime.container.RunAnswer;
+import org.fuin.porelo.shield.TaskEntry;
 
 /**
  * The watcher that asks about a connection the firewall dropped.
@@ -68,7 +69,7 @@ public final class ClearanceWiring {
      * @param context The machine.
      * @param project Project name, which is what a prompt shows.
      * @param task Task name, likewise.
-     * @param process The container's process, whose network namespace the watcher enters.
+     * @param run The container's run, whose network namespace the watcher enters.
      * @param container The container.
      * @param mode prompt, allow or deny. Never "off" - that is the absence of a watcher.
      * @return Command and arguments.
@@ -77,7 +78,7 @@ public final class ClearanceWiring {
             PoreloContext context,
             String project,
             String task,
-            TaskPid process,
+            TaskEntry run,
             String container,
             String mode) {
 
@@ -94,26 +95,26 @@ public final class ClearanceWiring {
                                 "--project",
                                 project,
                                 "--task",
-                                task,
-                                // The reader's and the end's: the firewall is changed through
-                                // the container, whose process is asked of the runtime anew.
-                                "--pid",
-                                String.valueOf(process.pid()),
-                                "--pid-started",
-                                process.format(),
-                                "--container",
-                                container,
-                                "--events",
-                                state.resolve(org.fuin.porelo.wire.ReaderEvents.FILE).toString(),
-                                "--socket",
-                                state.resolve("clearance.sock").toString(),
-                                // Outside the state directory on purpose: this one has to survive
-                                // the task it records, and a resumed watcher reads it back so
-                                // nothing is asked twice.
-                                "--journal",
-                                context.paths().tasks().clearanceJournal(container).toString(),
-                                "--pid-file",
-                                state.resolve("watcher.pid").toString()));
+                                task));
+        // The run the watcher follows, read back with --container: its reader enters it, its end
+        // is that run's, and the firewall is changed through that run alone.
+        command.addAll(run.option(TaskEntry.PID));
+        command.addAll(run.option(TaskEntry.PID_STARTED));
+        command.addAll(
+                java.util.List.of(
+                        "--container",
+                        container,
+                        "--events",
+                        state.resolve(org.fuin.porelo.wire.ReaderEvents.FILE).toString(),
+                        "--socket",
+                        state.resolve("clearance.sock").toString(),
+                        // Outside the state directory on purpose: this one has to survive
+                        // the task it records, and a resumed watcher reads it back so
+                        // nothing is asked twice.
+                        "--journal",
+                        context.paths().tasks().clearanceJournal(container).toString(),
+                        "--pid-file",
+                        state.resolve("watcher.pid").toString()));
         final java.nio.file.Path host = state.resolve(TaskRunner.HOST_ADDRESS_FILE);
         try {
             if (java.nio.file.Files.isRegularFile(host)) {
@@ -148,7 +149,20 @@ public final class ClearanceWiring {
         // The watcher edits the container's live nftables set, which means entering its network
         // namespace, which means knowing its pid. Starting one without it produces a watcher that
         // reaches a verdict and cannot act on it - which reads exactly like a working watcher.
-        final java.util.Optional<TaskPid> process = context.processes().processOf(container);
+        final java.util.Optional<TaskEntry> process;
+        try {
+            process = TaskEntry.current(context.containers(), context.processes(), container);
+        } catch (final org.fuin.porelo.runtime.RuntimeUnreachable ex) {
+            // Refused, not gone on without a watcher: the container may well run, and a start that
+            // went on would leave it guarded by a watcher that is not there.
+            err.println(
+                    "porelo: no clearance watcher was started, since "
+                            + TaskControl.UNASKED
+                            + ": "
+                            + ex.getMessage());
+            err.flush();
+            return false;
+        }
         if (process.isEmpty()) {
             // Said, not failed: a container that started has a process, and one without any is
             // a start that fails where its container is asked for it, not here.
@@ -169,7 +183,7 @@ public final class ClearanceWiring {
                     org.fuin.porelo.app.base.FileLocks.holdingInside(
                             state.resolve(LOCK),
                             () -> {
-                                if (!context.processes().holds(process.get())) {
+                                if (process.get().ask() != RunAnswer.RUNS) {
                                     return Boolean.FALSE;
                                 }
                                 startWatcher(context, container, command, starter);

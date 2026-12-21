@@ -92,6 +92,12 @@ public final class RecordingRuntime implements ContainerRuntime {
         public final List<org.fuin.porelo.runtime.ContainerDescription> described =
                 new ArrayList<>();
 
+        /**
+         * Decides, for each question about a run, whether the runtime answers it; {@code null}
+         * answers each one.
+         */
+        public java.util.function.@Nullable BooleanSupplier asking;
+
         /** Records a call. */
         void ask(final String line) {
             asked.add(line);
@@ -130,6 +136,9 @@ public final class RecordingRuntime implements ContainerRuntime {
 
         /** The id of the image it was made from, or {@code null}. */
         public @Nullable String imageId;
+
+        /** Which run of it this is: each start counts one more. */
+        public int run;
 
         /** The host's process id of its init process while it runs. */
         public long pid = 4242;

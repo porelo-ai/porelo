@@ -33,7 +33,8 @@ class CredentialWiringTest {
                                 4242, java.time.Instant.EPOCH),
                         () -> false);
         final var runner =
-                new org.fuin.porelo.testing.FakeCommandRunner().answering("{{.State.Pid}}", "4242");
+                new org.fuin.porelo.testing.FakeCommandRunner()
+                        .answering("{{.State.Pid}}", "4242 a1b2c3d4e5f6");
         final var paths =
                 new PoreloPaths(
                         org.fuin.porelo.core.config.XdgPaths.of(
@@ -74,7 +75,7 @@ class CredentialWiringTest {
             assertThat(err.toString()).contains("no longer");
             assertThat(recorded).isEmpty();
             assertThat(HelperStandIn.started(helpers)).isZero();
-            assertThat(processes.calls).containsExactly("processOf porelo-uc-example", "holds");
+            assertThat(processes.calls).containsExactly("markOf porelo-uc-example", "ask");
         } finally {
             HelperStandIn.stop(helpers);
         }
@@ -378,7 +379,8 @@ class CredentialWiringTest {
                                 },
                         dir);
         final org.fuin.porelo.testing.FakeCommandRunner runner =
-                new org.fuin.porelo.testing.FakeCommandRunner().answering("{{.State.Pid}}", "4242");
+                new org.fuin.porelo.testing.FakeCommandRunner()
+                        .answering("{{.State.Pid}}", "4242 a1b2c3d4e5f6");
         final PoreloPaths paths = new PoreloPaths(xdg, dir.resolve("bin"));
         final TaskProcessFixture processes =
                 new TaskProcessFixture(
@@ -434,7 +436,7 @@ class CredentialWiringTest {
             assertThat(commands.getFirst())
                     .containsSequence("--pid-started", processes.process.format())
                     .containsSequence("--bind-in", "4242", "--at", TaskWiring.VAULT_SOCKET);
-            assertThat(processes.calls).containsExactly("processOf " + container, "holds");
+            assertThat(processes.calls).containsExactly("markOf " + container, "ask");
         } finally {
             if (before == null) {
                 System.clearProperty(PoreloBinary.NAMED);

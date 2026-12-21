@@ -18,6 +18,7 @@ import org.fuin.porelo.agent.api.Credential;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.runtime.container.RunAnswer;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultFile;
 import org.fuin.porelo.wire.LimitFactors;
@@ -140,7 +141,7 @@ class LoginStoreTest {
     @Test
     void detachAndCollectionKeepTheirSingleSynchronizedDecision() {
         final var ending = new LoginStore.Ending();
-        assertThat(ending.detach(() -> true)).isTrue();
+        assertThat(ending.detach(() -> RunAnswer.RUNS)).isEqualTo(LoginStore.Ending.Left.LEFT);
         ending.take(
                 () -> {
                     throw new AssertionError("a detached sign-in must store nothing");
@@ -148,7 +149,28 @@ class LoginStoreTest {
         final var taken = new LoginStore.Ending();
         final var found = new AtomicBoolean();
         taken.take(() -> found.set(true));
-        assertThat(taken.detach(() -> true)).isFalse();
+        assertThat(taken.detach(() -> RunAnswer.RUNS)).isEqualTo(LoginStore.Ending.Left.STAYED);
         assertThat(found).isTrue();
+    }
+
+    @Test
+    void aLoginTheRuntimeCannotSayStillRunsStoresNothingNewAndIsNoDetach() {
+        // Harm: a credential stored from a login whose end nobody could see, or a failed question
+        // said as the person's own leaving.
+        final var ending = new LoginStore.Ending();
+
+        assertThat(ending.detach(() -> RunAnswer.UNANSWERED))
+                .isEqualTo(LoginStore.Ending.Left.UNASKED);
+        ending.take(
+                () -> {
+                    throw new AssertionError("nothing found after the question is stored");
+                });
+        final var taken = new LoginStore.Ending();
+        final var kept = new AtomicBoolean();
+        taken.take(() -> kept.set(true));
+        assertThat(taken.detach(() -> RunAnswer.UNANSWERED))
+                .as("a credential taken before the question is kept")
+                .isEqualTo(LoginStore.Ending.Left.STAYED);
+        assertThat(kept).isTrue();
     }
 }

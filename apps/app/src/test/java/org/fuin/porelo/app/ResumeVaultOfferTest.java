@@ -112,6 +112,8 @@ class ResumeVaultOfferTest {
         runner.answering("ps", TASK + "\tExited (0)\t\t\tuc\tguarded\tuc\t\tc0ffeec0ffee\n");
         runner.answering("container inspect --format {{.Id}}", "c0ffeec0ffee");
         // A live process: a resume takes the container's process with its start instant.
+        runner.answering(
+                "{{.State.Pid}}", String.valueOf(ProcessHandle.current().pid()) + " a1b2c3d4e5f6");
         runner.answering("container inspect", String.valueOf(ProcessHandle.current().pid()));
         return context;
     }

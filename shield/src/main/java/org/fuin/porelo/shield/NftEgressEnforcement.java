@@ -14,8 +14,9 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.runtime.container.ContainerRuntime;
 import org.fuin.porelo.runtime.container.ProbeResult;
+import org.fuin.porelo.runtime.container.RunAnswer;
+import org.fuin.porelo.runtime.container.RunMark;
 import org.fuin.porelo.runtime.container.TaskNetwork;
-import org.fuin.porelo.runtime.container.TaskPid;
 import org.fuin.porelo.wire.ReaderEvents;
 import org.fuin.porelo.wire.SystemProgram;
 
@@ -24,10 +25,10 @@ import org.fuin.porelo.wire.SystemProgram;
  * loads as the container starts, a resolver that adds each address it answers to the allow sets,
  * and the reader hook's record of what the ruleset logged before it dropped it.
  *
- * <p>It alone holds the container's process id, asked of the runtime each time a handle is rebuilt
- * and checked against the instant that process started before every {@code nsenter} and again as
- * soon as each {@code nft} command returns: a process replaced meanwhile fails the change, which
- * may have reached the replacement's namespace.
+ * <p>A handle holds the {@link TaskEntry} of the run it was made for, asked of the runtime each
+ * time a handle is rebuilt, and asks whether that run still goes on before every {@code nsenter}
+ * and again as soon as each {@code nft} command returns: a run replaced meanwhile, or one the
+ * runtime cannot answer for, fails the change, which may have reached the replacement's namespace.
  *
  * <p>Its allow sets hold addresses, each opened over TCP on every port the task's rules open: a
  * handle takes only a destination of {@link Destination#host} form, and refuses one with another
@@ -116,28 +117,57 @@ public final class NftEgressEnforcement implements EgressEnforcement {
     public Optional<Enforced> enforced(final String container) {
         // One runtime answers for the handle from here on, however the supplier builds it.
         final ContainerRuntime asked = runtime.get();
-        final String id;
+        final Optional<String> id;
+        final Optional<TaskEntry> entry;
         try {
-            id = asked.containers().idOf(container).orElse(container);
+            id = asked.containers().idOf(container);
+            // Confirmed absent, or a task name with no record: nothing of that name is asked again.
+            entry =
+                    id.isEmpty()
+                            ? Optional.empty()
+                            : TaskEntry.current(asked.containers(), asked.processes(), id.get());
         } catch (final org.fuin.porelo.runtime.RuntimeUnreachable ex) {
+            // No "no block" for a task that may still run: a withdrawal would take a name out of
+            // the records while the firewall still lets the task reach it.
             final EnforcementException failure =
                     new EnforcementException(
-                            java.util.Objects.requireNonNullElse(
-                                    ex.getMessage(), "runtime did not answer"));
+                            "whether "
+                                    + container
+                                    + " still runs could not be asked of the runtime, so its"
+                                    + " block cannot be changed: "
+                                    + java.util.Objects.requireNonNullElse(
+                                            ex.getMessage(), "runtime did not answer"));
             failure.initCause(ex);
             throw failure;
         }
-        final Optional<TaskPid> process = asked.processes().processOf(id);
-        if (process.isPresent()) {
-            return Optional.of(new Handle(asked, id, process.get()));
-        }
-        if (!asked.containers().running(id)) {
+        if (id.isEmpty() || entry.isEmpty()) {
             return Optional.empty();
         }
-        throw new EnforcementException(
-                "the process of "
-                        + container
-                        + " cannot be found though it runs, so its block cannot be changed");
+        return Optional.of(new Handle(container, id.get(), entry.get()));
+    }
+
+    @Override
+    public Optional<Enforced> enforced(final String container, final RunMark run) {
+        final ContainerRuntime asked = runtime.get();
+        final TaskEntry entry =
+                TaskEntry.of(asked.containers(), asked.processes(), run)
+                        .orElseThrow(
+                                () ->
+                                        new EnforcementException(
+                                                "the run of "
+                                                        + container
+                                                        + " is not one this runtime named, so its"
+                                                        + " block cannot be changed"));
+        return switch (entry.ask()) {
+            case ENDED -> Optional.empty();
+            case RUNS -> Optional.of(new Handle(container, container, entry));
+            case UNANSWERED ->
+                    throw new EnforcementException(
+                            "whether the run of "
+                                    + container
+                                    + " still goes on could not be asked of the runtime, so its"
+                                    + " block cannot be changed");
+        };
     }
 
     @Override
@@ -210,20 +240,20 @@ public final class NftEgressEnforcement implements EgressEnforcement {
         return (int) line.chars().filter(c -> c == wanted).count();
     }
 
-    /** A running task's block, bound to the process its handle was made for. */
+    /** A running task's block, bound to the run its handle was made for. */
     private final class Handle implements Enforced {
 
-        private final ContainerRuntime asked;
+        /** The task as it was named, for what is said. */
+        private final String named;
 
         private final String container;
 
-        private final TaskPid process;
+        private final TaskEntry entry;
 
-        private Handle(
-                final ContainerRuntime asked, final String container, final TaskPid process) {
-            this.asked = asked;
+        private Handle(final String named, final String container, final TaskEntry entry) {
+            this.named = named;
             this.container = container;
-            this.process = process;
+            this.entry = entry;
         }
 
         @Override
@@ -316,19 +346,18 @@ public final class NftEgressEnforcement implements EgressEnforcement {
 
         /** Lists the loaded rules in the task's namespace and names how they differ. */
         private List<String> compared(final List<String> expected) {
+            final List<String> listing =
+                    entered(
+                            pid ->
+                                    NamespaceRunner.inNamespace(
+                                            pid,
+                                            List.of(
+                                                    programs.apply("nft").toString(),
+                                                    "list",
+                                                    "ruleset"),
+                                            programs));
             final List<String> loaded =
-                    decided(
-                            runner.runOrFail(
-                                            Command.of(
-                                                    NamespaceRunner.inNamespace(
-                                                            checked(),
-                                                            List.of(
-                                                                    programs.apply("nft")
-                                                                            .toString(),
-                                                                    "list",
-                                                                    "ruleset"),
-                                                            programs)))
-                                    .standardOutput());
+                    decided(runner.runOrFail(Command.of(listing)).standardOutput());
             // What was listed is that process's only while it still runs.
             stillHeld();
             if (loaded.isEmpty()) {
@@ -348,36 +377,36 @@ public final class NftEgressEnforcement implements EgressEnforcement {
         }
 
         private EgressPolicy policy() {
-            return new EgressPolicy(runner, checked(), programs);
+            return entered(pid -> new EgressPolicy(runner, pid, programs));
         }
 
         /**
-         * Fails a change once {@code nft} returned when the process is no longer the one this
-         * handle has: the change may have reached the namespace of the one that took its place.
+         * Fails a change once {@code nft} returned when the run is no longer the one this handle
+         * has, or the runtime cannot say it is: the change may have reached the namespace of
+         * another run.
          */
         private void stillHeld() {
-            if (!asked.processes().holds(process)) {
+            if (entry.ask() != RunAnswer.RUNS) {
                 throw new EnforcementException(
-                        "the process of "
-                                + container
-                                + " is not the one that started at "
-                                + process.started()
-                                + " any more, so the change just made may have reached"
-                                + " another process");
+                        "the run of "
+                                + named
+                                + " this handle was made for has ended or cannot be confirmed any"
+                                + " more, so the change just made may have reached another"
+                                + " process");
             }
         }
 
-        /** The process id, once the runtime confirmed it is still the process this handle has. */
-        private long checked() {
-            if (!asked.processes().holds(process)) {
-                throw new EnforcementException(
-                        "the process of "
-                                + container
-                                + " is not the one that started at "
-                                + process.started()
-                                + " any more, so its block is not changed");
-            }
-            return process.pid();
+        /** Builds the way into the run, once the runtime confirmed it is still the handle's. */
+        private <T> T entered(final java.util.function.LongFunction<T> how) {
+            return entry.enter(how)
+                    .orElseThrow(
+                            () ->
+                                    new EnforcementException(
+                                            "the run of "
+                                                    + named
+                                                    + " this handle was made for has ended or"
+                                                    + " cannot be confirmed any more, so its block"
+                                                    + " is not changed"));
         }
     }
 }
