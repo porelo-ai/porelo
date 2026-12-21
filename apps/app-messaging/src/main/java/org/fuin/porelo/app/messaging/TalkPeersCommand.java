@@ -85,9 +85,7 @@ public class TalkPeersCommand implements Callable<Integer>, PoreloFactory.Contex
                             ? peer.conversation()
                                     ? "the project's own conversation"
                                     : peer.destination().startsWith("@")
-                                            ? "the room, mentioning "
-                                                    + peer.destination()
-                                                    + "; with \"via\": \"direct\", their direct chat"
+                                            ? "the room, mentioning " + peer.destination()
                                             : peer.destination()
                             : "no '" + peer.transport() + "' transport on this machine");
         }

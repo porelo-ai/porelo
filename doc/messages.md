@@ -1,7 +1,7 @@
 # Messages between tasks
 
-You want to talk with the tasks of one piece of work. Join their conversation and write in the room or in a
-direct chat. Tasks exchange messages through a mailbox inside each task.
+You want to talk with the tasks of one piece of work. Join their conversation and write in the room. Tasks
+exchange messages through a mailbox inside each task.
 
 In detail: [Messages between tasks in detail](messages-details.md).
 
@@ -14,16 +14,14 @@ You want to join a conversation in your chat client. A task is in the conversati
 2. Use the login printed by the command in your client.
 3. Run `porelo talk members --project PROJECT --conversation NAME` to see who joined and their accounts.
 
-A transport connects Porelo to the chat service. For Matrix, each conversation is one room.
-An administrator can name it under `mail.transports` in the [project file](project-file.md):
+A transport connects Porelo to the chat service. For Matrix, each conversation is one room, on this machine's own
+homeserver: the one its host runs, else your own. The [project file](project-file.md) chooses the transport under
+`mail.transports` and names no server; a project file that declares settings there is refused:
 
 ```yaml
 mail:
   transports:
-    matrix:                                    # handed to the transport as written
-      homeserver: https://matrix.example.org   # absent: your own homeserver on this machine
-      ca_file: certs/intranet-ca.pem           # a CA the server's certificate is signed by
-      tls_verify: on                           # off only for development
+    matrix: {}
 ```
 
 Use `porelo talk remove --project PROJECT --conversation NAME PERSON` to remove a member. After the transport removes the account,
@@ -36,10 +34,9 @@ See [room setup, names and membership](messages-details.md#where-the-conversatio
 You want one task to answer your message.
 
 - In the room, write `@` followed by the task's name. Your words reach every task; the name says who should answer.
-- In a direct chat with the task, write your message there. Only that task receives it.
 - To ask every agent in the room, write without naming anyone, or begin with "All agents:".
 
-The agent answers in the same room or direct chat. A task's message reaches only the task it names;
+The agent answers in the room. A task's message reaches only the task it names;
 people still see every message in the room.
 
 ## Move waiting messages
@@ -88,18 +85,15 @@ reach them.
   answer it in the room.** It has `"via": "room"` and an empty `metadata.to`. So is one that
   begins "All agents:", whomever else it names: it has `"all": true` in its `metadata`.
 - A person's message that names another is not yours to answer.
-- **A person can also write to you directly**, in a chat with you alone. Such a message has
-  `"via": "direct"` in its `metadata` and is always meant for you.
 - **Answer where you were asked.** A person who types in your terminal is answered in your
-  terminal, never with a message. A message is answered with a message, by copying `via`
-  from the message you answer into yours.
-  A person's message from the room is answered to them by name with `"via": "room"`: it goes
-  into the room and mentions them. A direct message is answered to them by name with
-  `"via": "direct"`: it goes into your direct chat with them. A task's message is answered to
-  that task.
-- **A note from `person` or from `porelo` is never answered with a message**, though it has
-  `"via": "direct"`: neither is on your card, and Porelo refuses both as an address. The person who
-  wrote a note reads your answer in your own output.
+  terminal, never with a message. A message is answered with a message in the room, with
+  `"via": "room"`. A person's message is answered to them by name: it goes into the room and
+  mentions them. A task's message is answered to that task.
+- **A note Porelo wrote to you has `"via": "host"`.** Only Porelo writes that route: a
+  message of yours that names it, or any route but `"room"`, is refused.
+- **A note from `person` or from `porelo` is never answered with a message**: neither is
+  on your card, and Porelo refuses both as an address. The person who wrote a note
+  reads your answer in your own output.
 - When a message for you arrives while you wait at your prompt, a line may appear there saying
   so; not every agent is given one.
 
@@ -109,9 +103,8 @@ reach them.
 while you work, as other tasks start and stop. Use only the names it lists in `metadata.to`:
 container and room display names are accepted on arrival, but are not outgoing peer names.
 - `people` is the persons in your room. No other task reads what you send there.
-- A person's own name (as `metadata.from` shows it on their messages) reaches them: in the
-  room, mentioned, or with `"via": "direct"` in your direct chat with them. Write to them
-  directly only to answer a direct message, or when you are asked to.
+- A person's own name (as `metadata.from` shows it on their messages) reaches them in the
+  room, mentioned.
 - Another task's name reaches that task, and the conversation sees it too. The card lists only
   tasks of your conversation.
 
@@ -166,8 +159,7 @@ A message is one JSON object (A2A 1.0):
 - `role`: always `"ROLE_AGENT"`, spelled exactly so.
 - `metadata.to`: exactly one name from `/run/porelo/mail/agent-card.json`. A message to nobody, or to more than one, is
   held.
-- `metadata.via`: `"room"` or `"direct"`, as in the message you answer; `"room"` when you
-  write first.
+- `metadata.via`: `"room"`, or none; any other route is refused.
 - `contextId` is optional: keep the one of the message you answer, to keep a conversation
   together.
 - Nothing else is needed: no `extensions`, no `kind` at the top level.

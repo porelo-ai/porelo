@@ -110,7 +110,6 @@ class OrganizationProjectsHostTest {
                         "https://central.example/demo.git",
                         null,
                         List.of(),
-                        null,
                         null));
         hostFile(
                 Map.of(
@@ -165,7 +164,6 @@ class OrganizationProjectsHostTest {
                         "https://central.example/demo.git",
                         null,
                         List.of(),
-                        null,
                         null,
                         List.of(),
                         builds));

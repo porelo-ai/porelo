@@ -17,13 +17,11 @@ import org.jspecify.annotations.Nullable;
  * for the agents.
  *
  * <p>The transport states what the conversation states and reads no meaning into the text: who
- * wrote it, the accounts it named with {@code @agentname} or answered, whether it was said in a
- * direct chat, and the words. This turns the accounts into the names agents address - a task's
- * short name, a person's plain name - and the words into the message an agent reads, {@code
- * ROLE_USER} from that person.
+ * wrote it, the accounts it named with {@code @agentname} or answered, and the words. This turns
+ * the accounts into the names agents address - a task's short name, a person's plain name - and the
+ * words into the message an agent reads, {@code ROLE_USER} from that person.
  *
- * @param readers The tasks that read it: every task of the project, or in a direct chat the one it
- *     is with.
+ * @param readers The tasks that read it: every task of the project.
  * @param person Who wrote it, by the plain name they joined with.
  * @param message The message, as the agents get it.
  * @param refused Why nobody gets it, or {@code null}.
@@ -145,6 +143,16 @@ record PersonsWords(
             person = account;
             learned = sender;
         }
+        if (said.containsKey("direct") && !Boolean.FALSE.equals(said.get("direct"))) {
+            // Porelo has no direct chat: what a transport says was said in one is never read as
+            // the room's talk, which every task would get.
+            return refused("it was said in a direct chat, which Porelo does not read");
+        }
+        if (said.get("via") != null && !VIA_ROOM.equals(said.get("via"))) {
+            // The room is the one route a transport names; the host's is Porelo's own, on its
+            // notes alone, and one a transport hands in is never taken for it.
+            return refused("it names an unknown via");
+        }
         if (person == null) {
             // Only somebody let into the project's conversation: the room is how a person reaches
             // its agents, and an account the transport admitted is not yet somebody the project let
@@ -155,12 +163,10 @@ record PersonsWords(
             return new PersonsWords(List.of(), person, null, null, sender, learned);
         }
         final List<String> to = new ArrayList<>();
-        final List<TransportConversations.Member> named = new ArrayList<>();
         if (said.get("to") instanceof List<?> accountsNamed) {
             for (final Object account : accountsNamed) {
                 for (final TransportConversations.Member member : members) {
                     if (String.valueOf(account).equals(accounts.get(member.container()))) {
-                        named.add(member);
                         final String task = member.task();
                         to.add(task != null ? task : member.container());
                     }
@@ -173,17 +179,12 @@ record PersonsWords(
                         });
             }
         }
-        final boolean direct = Boolean.TRUE.equals(said.get("direct"));
         final Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("from", person);
         metadata.put("to", to);
-        // Where it was said, so it is answered there: a room message in the room, a direct one in
-        // the direct chat (the operator in walk 10, 2026-10-04: "a private answer only when he was
-        // written to privately").
-        metadata.put("via", direct ? VIA_DIRECT : VIA_ROOM);
-        if (direct) {
-            metadata.put("direct", true);
-        } else if (Boolean.TRUE.equals(said.get(ALL))
+        // Where it was said, so it is answered there: in the room.
+        metadata.put("via", VIA_ROOM);
+        if (Boolean.TRUE.equals(said.get(ALL))
                 && said.get("account") instanceof String account
                 && account.equals(person)
                 && persons.contains(account)) {
@@ -207,7 +208,7 @@ record PersonsWords(
                 List.of(new LinkedHashMap<>(Map.of("text", body, "mediaType", "text/plain"))));
         message.put("metadata", metadata);
         return new PersonsWords(
-                direct ? named : members,
+                members,
                 person,
                 Json.write(message).getBytes(StandardCharsets.UTF_8),
                 null,
@@ -221,8 +222,8 @@ record PersonsWords(
     /** Said in the project's conversation, where everybody reads it. */
     static final String VIA_ROOM = "room";
 
-    /** Said in a direct chat with the one task. */
-    static final String VIA_DIRECT = "direct";
+    /** A note Porelo wrote itself on this machine; never a route a transport or a task gives. */
+    static final String VIA_HOST = "host";
 
     /** What every event is hashed after, so the id names a person's message and nothing else. */
     private static final String ID_NAMESPACE = "porelo-person-message:";

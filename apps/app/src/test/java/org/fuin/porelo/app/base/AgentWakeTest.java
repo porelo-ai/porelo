@@ -214,15 +214,20 @@ class AgentWakeTest {
     }
 
     @Test
-    void onlyAMessageThatNamesTheTaskOrIsSaidToItDirectlyWakesIt() throws IOException {
+    void onlyAMessageThatNamesTheTaskOrIsAHostNoteToItWakesIt() throws IOException {
         final Path named =
                 Files.writeString(dir.resolve("a.json"), "{\"metadata\":{\"to\":[\"writer\"]}}");
         final Path other =
                 Files.writeString(dir.resolve("b.json"), "{\"metadata\":{\"to\":[\"review\"]}}");
-        final Path direct =
+        final Path note =
                 Files.writeString(
                         dir.resolve("c.json"),
-                        "{\"role\":\"ROLE_USER\",\"metadata\":{\"to\":[],\"direct\":true}}");
+                        "{\"role\":\"ROLE_USER\",\"metadata\":{\"from\":\"person\",\"via\":\"host\"}}");
+        final Path direct =
+                Files.writeString(
+                        dir.resolve("c-direct.json"),
+                        "{\"role\":\"ROLE_USER\",\"metadata\":{\"to\":[],\"direct\":true,"
+                                + "\"via\":\"direct\"}}");
         final Path single =
                 Files.writeString(dir.resolve("d.json"), "{\"metadata\":{\"to\":\"writer\"}}");
 
@@ -230,7 +235,12 @@ class AgentWakeTest {
         assertThat(AgentWake.namesIt(other, "porelo-p-writer", "writer", answers()))
                 .as("the room's talk")
                 .isFalse();
-        assertThat(AgentWake.namesIt(direct, "porelo-p-writer", "writer", answers())).isTrue();
+        assertThat(AgentWake.namesIt(note, "porelo-p-writer", "writer", answers()))
+                .as("a host note to it")
+                .isTrue();
+        assertThat(AgentWake.namesIt(direct, "porelo-p-writer", "writer", answers()))
+                .as("no direct chat any more")
+                .isFalse();
         assertThat(AgentWake.namesIt(single, "porelo-p-writer", "writer", answers()))
                 .as("a task's message to it")
                 .isTrue();
@@ -281,15 +291,15 @@ class AgentWakeTest {
         assertThat(AgentWake.namesIt(aTasks, "porelo-p-writer", "writer", answers())).isFalse();
     }
 
-    // The wake's reading: a task's room message marked direct, or to nobody in the room, woke
-    // every other task. Only a person's message is direct or for everybody.
+    // The wake's reading: a task's room message marked as the host's, or to nobody in the room,
+    // woke every other task. Only a person-role note is the host's, or for everybody.
     @Test
-    void aTasksMessageMarkedDirectOrToNobodyInTheRoomWakesNoOtherTask() throws IOException {
+    void aTasksMessageMarkedAsTheHostsOrToNobodyInTheRoomWakesNoOtherTask() throws IOException {
         final Path direct =
                 Files.writeString(
                         dir.resolve("t-direct.json"),
                         "{\"role\":\"ROLE_AGENT\",\"metadata\":{\"from\":\"review\",\"to\":[\"review\"],"
-                                + "\"direct\":true,\"via\":\"direct\"}}");
+                                + "\"via\":\"host\"}}");
         final Path room =
                 Files.writeString(
                         dir.resolve("t-room.json"),
@@ -526,7 +536,7 @@ class AgentWakeTest {
         mailbox.create();
         Files.writeString(
                 mailbox.inboxNew().resolve("m-1.json"),
-                "{\"role\":\"ROLE_USER\",\"metadata\":{\"via\":\"direct\"}}");
+                "{\"role\":\"ROLE_USER\",\"metadata\":{\"via\":\"host\"}}");
         final Path state = dir.resolve("run").resolve("porelo").resolve("porelo-p-writer");
         final PoreloContext context = context();
         Files.createDirectories(context.paths().tasks().containerState("porelo-p-writer"));
@@ -644,7 +654,7 @@ class AgentWakeTest {
                 .isZero();
         Files.writeString(
                 mailbox.inboxNew().resolve("m-1.json"),
-                "{\"role\":\"ROLE_USER\",\"metadata\":{\"via\":\"direct\"}}");
+                "{\"role\":\"ROLE_USER\",\"metadata\":{\"via\":\"host\"}}");
         final AgentWake waker = new AgentWake(context());
         final java.util.concurrent.atomic.AtomicBoolean announced =
                 new java.util.concurrent.atomic.AtomicBoolean();
@@ -681,7 +691,7 @@ class AgentWakeTest {
         mailbox.create();
         Files.writeString(
                 mailbox.inboxNew().resolve("m-1.json"),
-                "{\"role\":\"ROLE_USER\",\"metadata\":{\"via\":\"direct\"}}");
+                "{\"role\":\"ROLE_USER\",\"metadata\":{\"via\":\"host\"}}");
         final AgentWake waker = new AgentWake(context());
         final java.util.concurrent.atomic.AtomicInteger typed =
                 new java.util.concurrent.atomic.AtomicInteger();
@@ -709,7 +719,7 @@ class AgentWakeTest {
         }
         Files.writeString(
                 mailbox.inboxNew().resolve("m-2.json"),
-                "{\"role\":\"ROLE_USER\",\"metadata\":{\"via\":\"direct\"}}");
+                "{\"role\":\"ROLE_USER\",\"metadata\":{\"via\":\"host\"}}");
 
         assertThat(waker.announce(mailbox, "porelo-p-writer", "p", atRest))
                 .as("within the quiet")
@@ -719,14 +729,14 @@ class AgentWakeTest {
 
     @Test
     void aFileInTheInboxThatPoreloDidNotDeliverWakesNobody() throws IOException {
-        // Harm: a file a process in the container wrote, looking like a person's direct line, would
+        // Harm: a file a process in the container wrote, looking like a host note, would
         // type into the agent as if a person had written.
         final PoreloContext context = context();
         final Path root = dir.resolve("mail/porelo-p-review");
         new Mailbox(root).create();
         Files.writeString(
                 root.resolve("box/inbox/new/m.json"),
-                "{\"role\":\"" + MessageSay.ROLE + "\",\"metadata\":{\"direct\":true}}");
+                "{\"role\":\"" + MessageSay.ROLE + "\",\"metadata\":{\"via\":\"host\"}}");
 
         assertThat(
                         new AgentWake(context)

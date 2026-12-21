@@ -301,11 +301,10 @@ final class TransportRun {
         final List<String> arguments = new java.util.ArrayList<>();
         arguments.add(adapter.toString());
         arguments.addAll(List.of(verb));
-        // The person's login, to a transport that takes it: every account it makes on a shared
-        // server is suffixed by it, so two persons' tasks of the same name never share one.
+        // The person's login, to a transport that takes it: every account it makes is suffixed by
+        // it, so two persons' tasks of the same name never share one.
         // Never what setup answered, and never a machine's name: a person reaches the host from any
         // machine, and their Porelo runs once, in their own account there.
-        // admit and dismiss name the other machine themselves, so no login is added.
         if ("members".equals(verb[0])
                 && (!described.offers("members") || !described.takes(TransportInput.INPUT))) {
             throw new Refused(
@@ -314,11 +313,7 @@ final class TransportRun {
         final Map<String, String> borrowed = borrowed(scheme, described, verb[0], settings);
         final Map<String, String> secrets = new LinkedHashMap<>(kept);
         secrets.putAll(borrowed);
-        if (!"settings".equals(verb[0])
-                && !"part".equals(verb[0])
-                && !"admit".equals(verb[0])
-                && !"dismiss".equals(verb[0])
-                && described.takes(LOGIN)) {
+        if (!"settings".equals(verb[0]) && !"part".equals(verb[0]) && described.takes(LOGIN)) {
             arguments.add("--" + LOGIN);
             arguments.add(login());
         }

@@ -228,8 +228,10 @@ mail:
   # Optional, default blocking. 'reporting' has the filter only report what it finds in a task's
   # outgoing message, never refuse it; a person holding it is shown what it would have refused.
   # outgoing_filter: blocking
-  # Optional. Each transport's own settings, by scheme. A transport named here gives the project its
-  # conversation, through which its tasks reach each other; a peer is needed only for someone else.
+  # Optional. The transports, by scheme, each with no settings: a conversation is kept on this
+  # machine's own homeserver, and a project file that declares settings here is refused. A transport
+  # named here gives the project its conversation, through which its tasks reach each other; a peer
+  # is needed only for someone else.
   # transports:
   #   chat: {}
 

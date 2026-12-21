@@ -494,8 +494,6 @@ Here TASK is the container name shown by `porelo task list`.
 | `porelo talk join --project PROJECT --conversation NAME PERSON` | Creates a person’s conversation account. |
 | `porelo talk members --project PROJECT --conversation NAME` | Lists people in the conversation. |
 | `porelo talk remove --project PROJECT --conversation NAME PERSON` | Removes a person from the conversation. |
-| `porelo talk admit PROJECT MACHINE --into FILE` | Writes a private admission file for another machine. |
-| `porelo talk dismiss PROJECT MACHINE` | Removes another machine from the conversation server. |
 
 [Options and behavior](commands-details.md#talk).
 

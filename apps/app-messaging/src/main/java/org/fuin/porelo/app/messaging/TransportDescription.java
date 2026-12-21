@@ -317,11 +317,10 @@ public record TransportDescription(
                 if (TransportInput.ON_INPUT.equals(said.get("secrets"))) {
                     takes.add(TransportInput.INPUT);
                 }
-                // And a person's words in the room, and a task's direct chats.
+                // And a person's words in the room.
                 for (final String flag :
                         List.of(
                                 TransportConversations.PERSONS,
-                                TransportConversations.DIRECT,
                                 TransportSend.MENTION,
                                 TransportConversations.WAITS,
                                 TransportConversations.CONVERSATIONS,

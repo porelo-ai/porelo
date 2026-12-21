@@ -507,7 +507,7 @@ class HostFollowPeopleTest {
         f.override =
                 argv -> {
                     if (argv.contains("--add-subgids") && argv.getLast().equals("bob")) {
-                        f.missing.add(Path.of(FollowRooms.TRANSPORT).getFileName().toString());
+                        f.missing.add(Path.of(FollowPeople.TRANSPORT).getFileName().toString());
                         throw new HostRefusal(69, "fixture subordinate allocation failure");
                     }
                     return null;

@@ -142,6 +142,33 @@ class MessageDispatchTest {
         assertThat(mailbox.accepted()).isEmptyDirectory();
     }
 
+    /**
+     * Only Porelo writes the host's route, and the direct chat is gone: a task's message naming
+     * either is refused as an unknown route, never sent as the room's talk.
+     */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"host", "direct"})
+    void refuses_a_message_that_names_a_route_other_than_the_room(
+            final String via, @TempDir final Path dir) throws IOException {
+        final Mailbox mailbox =
+                accepted(
+                        dir,
+                        "m-9.json",
+                        "{\"messageId\":\"m-9\",\"metadata\":{\"to\":\"reviewer\",\"via\":\""
+                                + via
+                                + "\"}}");
+
+        final MessageDispatch.Outcome outcome =
+                atOwnWork(NO_REVIEW, NO_SUBMISSIONS, NO_TASKS)
+                        .dispatch(mailbox, mail, allowing(mailbox));
+
+        assertThat(outcome.queued()).isEmpty();
+        assertThat(outcome.refused())
+                .singleElement()
+                .satisfies(refusal -> assertThat(refusal.reason()).contains("unknown via"));
+        assertThat(mailbox.queueActive("local").resolve("m-9.json")).doesNotExist();
+    }
+
     /** The default, and the largest thing a person controls: nothing they have not read leaves. */
     @Test
     void holds_a_message_for_a_peer_nobody_has_decided_about(@TempDir final Path dir)

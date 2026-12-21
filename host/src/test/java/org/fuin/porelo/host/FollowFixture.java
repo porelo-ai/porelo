@@ -39,7 +39,7 @@ final class FollowFixture {
                             "optional",
                             "repositories",
                             new LinkedHashMap<String, Object>()));
-    int fetchCode, readKeyCode, verifyCode, roomCode;
+    int fetchCode, readKeyCode, verifyCode;
     String fetchErrors = "", advanceState = "up-to-date";
     @org.jspecify.annotations.Nullable String centralDiff;
     boolean noReadKeyAddedAnswer, noSigners, noForge;
@@ -773,12 +773,6 @@ final class FollowFixture {
         }
         if (name.equals("systemctl") || name.equals("groupadd")) {
             return new HostPrograms.Result(0, "");
-        }
-        if (argv.contains("keep-room")) {
-            return new HostPrograms.Result(roomCode, "{\"room\":\"!alpha:host\",\"removed\":[]}");
-        }
-        if (argv.contains("drop-room")) {
-            return new HostPrograms.Result(roomCode, "");
         }
         if (argv.contains("cat") && argv.getLast().endsWith("admin-token")) {
             return new HostPrograms.Result(0, "matrix-private-token\n");

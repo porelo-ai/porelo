@@ -15,8 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * A person's words in the room reach every task, a direct chat reaches one task, and a task's
- * message to the persons reaches no task.
+ * A person's words in the room reach every task, a direct chat reaches none, and a task's message
+ * to the persons reaches no task.
  */
 class EveryoneReadsTheRoomTest {
 
@@ -90,7 +90,7 @@ class EveryoneReadsTheRoomTest {
     }
 
     @Test
-    void aDirectChatReachesOnlyTheTaskItIsWith() throws IOException {
+    void aLineATransportSaysWasSaidInADirectChatReachesNoTask() throws IOException {
         final Mailbox writer = mailbox("porelo-p-writer");
         final Mailbox review = mailbox("porelo-p-review");
         final Path inbound = dir.resolve("inbound");
@@ -100,19 +100,13 @@ class EveryoneReadsTheRoomTest {
                 "{\"sender\":\"@alice:localhost\",\"direct\":true,"
                         + "\"to\":[\"@porelo-p-writer:localhost\"],\"body\":\"just between us\",\"eventId\":\"$e2\"}");
 
+        final java.util.List<String> said = new java.util.ArrayList<>();
         TransportConversations.handOut(
-                inbound,
-                members(writer, review),
-                ACCOUNTS,
-                PEOPLE,
-                new LinkedHashMap<>(),
-                new java.util.ArrayList<>());
+                inbound, members(writer, review), ACCOUNTS, PEOPLE, new LinkedHashMap<>(), said);
 
-        assertThat(writer.inbound().resolve("t2--chat-person-b.json"))
-                .content()
-                .contains("\"direct\":true")
-                .contains("\"via\":\"direct\"");
+        assertThat(writer.inbound().resolve("t2--chat-person-b.json")).doesNotExist();
         assertThat(review.inbound().resolve("t2--chat-person-b.json")).doesNotExist();
+        assertThat(said).anySatisfy(each -> assertThat(each).contains("direct chat"));
     }
 
     @Test

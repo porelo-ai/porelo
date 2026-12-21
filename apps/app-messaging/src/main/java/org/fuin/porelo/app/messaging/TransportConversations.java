@@ -322,13 +322,6 @@ public final class TransportConversations {
                                         secrets,
                                         conversation,
                                         transport.project(verbs, scheme, project, false)));
-                if (described.takes(DIRECT)) {
-                    for (final Member member : group) {
-                        if (!WAITING.contains(key(member.scheme(), member.container()))) {
-                            dropped += direct(adapter, member, handed, failures, 0);
-                        }
-                    }
-                }
                 if ("read".equals(TransportDescription.of(verbs, adapter).confirms())) {
                     for (final Member member : group) {
                         try {
@@ -402,10 +395,7 @@ public final class TransportConversations {
     /** What a transport announces when its poll hands over a person's words in the room. */
     static final String PERSONS = "persons";
 
-    /**
-     * The conversations, and the tasks' direct chats, whose polls wait on the server now, by {@link
-     * #key}.
-     */
+    /** The conversations whose polls wait on the server now, by {@link #key}. */
     static final Set<String> WAITING = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /** How long a waiting poll holds the server's answer open, at most. */
@@ -498,9 +488,9 @@ public final class TransportConversations {
     }
 
     /**
-     * Fetches a conversation and its tasks' direct chats once, each poll waiting on the server up
-     * to {@link #waitSeconds} for something to arrive, and hands out what came - for a loop that
-     * keeps a person's word seconds from the task rather than a pass's minute.
+     * Fetches a conversation once, its poll waiting on the server up to {@link #waitSeconds} for
+     * something to arrive, and hands out what came - for a loop that keeps a person's word seconds
+     * from the task rather than a pass's minute.
      *
      * @param group The project's tasks on this machine that take part in it.
      * @return What happened.
@@ -571,30 +561,6 @@ public final class TransportConversations {
     }
 
     /**
-     * Fetches what people said to one task in its direct chats, waiting on the server for it, and
-     * hands it to that task: a loop of its own per task, so no other poll of its account runs
-     * beside it (2026-10-04).
-     *
-     * @param member The task.
-     * @return What happened.
-     */
-    Outcome waitDirect(final Member member) {
-        final Map<String, String> handed = new LinkedHashMap<>();
-        final List<String> failures = new ArrayList<>();
-        final Path adapter = transports.find(member.scheme());
-        if (adapter != null) {
-            try {
-                direct(adapter, member, handed, failures, waitSeconds());
-            } catch (IOException ex) {
-                failures.add(String.valueOf(ex.getMessage()));
-            } catch (final CommandException ex) {
-                failures.add(unfenced(member.scheme(), member.project(), ex));
-            }
-        }
-        return new Outcome(handed, 0, List.of(), failures);
-    }
-
-    /**
      * Says why a project's verb was refused before it ran, as one failure of the pass; a verb that
      * ran and failed is not this pass's to judge.
      */
@@ -613,84 +579,6 @@ public final class TransportConversations {
     /** What a transport announces when it keeps several conversations of one project apart. */
     static final String CONVERSATIONS = "conversations";
 
-    /** What a transport announces when it reads a task's direct chats and sends into them. */
-    static final String DIRECT = "direct";
-
-    /**
-     * Fetches what people said to one task in its direct chats, with the task's own account, and
-     * hands it to that task alone.
-     */
-    private int direct(
-            final Path adapter,
-            final Member member,
-            final Map<String, String> handed,
-            final List<String> failures,
-            final int wait)
-            throws IOException {
-        final Map<String, String> secrets =
-                lifecycle.secrets(member.scheme(), "task/" + member.container());
-        if (secrets.isEmpty()) {
-            return 0;
-        }
-        final Path into =
-                transport
-                        .paths()
-                        .get()
-                        .xdg()
-                        .state()
-                        .resolve("transport")
-                        .resolve(member.scheme())
-                        .resolve("direct")
-                        .resolve(member.container());
-        Directories.create(into);
-        final List<String> poll =
-                new ArrayList<>(
-                        List.of(
-                                adapter.toString(),
-                                "poll",
-                                "--into",
-                                into.toString(),
-                                "--" + DIRECT));
-        if (wait > 0) {
-            poll.addAll(List.of("--wait", String.valueOf(wait)));
-        }
-        final CommandResult polled =
-                transport
-                        .project(verbs, member.scheme(), member.project(), false)
-                        .run(
-                                TransportInput.handed(
-                                        Command.of(poll),
-                                        TransportDescription.of(verbs, adapter),
-                                        null,
-                                        secrets));
-        said(
-                polled,
-                "what was said to " + member.container() + " directly",
-                member.scheme(),
-                failures);
-        // Who is heard, and which accounts are tasks', are read after the poll: a wait may outlast
-        // a join, a remembered person, a reading that dropped one or a task enrolled.
-        final Map<String, String> accounts = lifecycle.addresses(member.scheme(), member.chat());
-        final java.util.Set<String> persons = lifecycle.persons(member.scheme(), member.project());
-        final TransportLifecycle.Conversation conversation =
-                lifecycle.conversation(member.scheme(), member.chat());
-        return handOut(
-                into,
-                withDisplays(List.of(member)),
-                accounts,
-                lifecycle.heard(member.scheme(), member.chat(), persons),
-                persons,
-                ours(conversation),
-                (person, user) -> lifecycle.remember(member.scheme(), member.chat(), person, user),
-                handed,
-                failures,
-                new HelperAnswer(
-                        adapter,
-                        lifecycle.secrets(member.scheme(), member.chat().scope()),
-                        conversation,
-                        transport.project(verbs, member.scheme(), member.project(), false)));
-    }
-
     /**
      * A person's words as a transport hands them over: {@code
      * <time>--<transport>-person-<id>.json}, unsigned.
@@ -707,7 +595,7 @@ public final class TransportConversations {
      * <p>The container name, short task name and {@code Agent <Name>} display name match exactly. A
      * message to {@code people}, or to nobody here, reaches no task; the persons still see it in
      * the room. A message never goes back to its posting account. A person's words in the room
-     * still go to every task, and in a direct chat to the one task it is with, without filtering.
+     * still go to every task, without filtering.
      *
      * @param inbound Where the transport put them.
      * @param members The project's tasks on this machine.

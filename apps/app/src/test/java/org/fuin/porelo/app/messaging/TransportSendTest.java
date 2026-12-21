@@ -292,7 +292,7 @@ class TransportSendTest {
     @Test
     void the_line_a_person_reads_is_the_text_and_nothing_else() {
 
-        // The operator in walk 10, 2026-10-04: "porelo-…-writer to alice:" in front of a direct
+        // The operator in walk 10, 2026-10-04: "porelo-…-writer to alice:" in front of an
         // answer "makes no sense". The account that posts it says who wrote it, and a mention says
         // whom it is for.
         assertThat(
@@ -306,23 +306,15 @@ class TransportSendTest {
     }
 
     @Test
-    void anAnswerToAPersonsRoomMessageGoesIntoTheRoomMentioningThemAndADirectOneIntoTheirChat(
-            @TempDir final Path dir) throws IOException {
+    void anAnswerToAPersonsRoomMessageGoesIntoTheRoomMentioningThem(@TempDir final Path dir)
+            throws IOException {
 
-        // The operator in walk 10, 2026-10-04: in the room "with the correct @", and "a private
-        // answer only when he was written to privately".
+        // The operator in walk 10, 2026-10-04: in the room "with the correct @".
         final Mailbox mailbox = queued(dir);
         Files.writeString(
                 mailbox.queueActive("local").resolve("m-1.json"),
                 "{\"messageId\":\"m-1\",\"metadata\":{\"to\":\"alice\",\"via\":\"room\"}}");
         Files.writeString(mailbox.queueActive("local").resolve("m-1.json.to"), "@alice:localhost");
-        Files.writeString(
-                mailbox.queueActive("local").resolve("m-2.json"),
-                "{\"messageId\":\"m-2\",\"metadata\":{\"to\":\"alice\",\"via\":\"direct\"}}");
-        Files.writeString(
-                mailbox.queueActive("local").resolve("m-2.json.sig"),
-                "-----BEGIN SSH SIGNATURE-----");
-        Files.writeString(mailbox.queueActive("local").resolve("m-2.json.to"), "@alice:localhost");
         runner.answering(
                 "describe",
                 "{" + TransportFixture.SERVICES + "\"scheme\":\"local\",\"mention\":true}");
@@ -349,12 +341,6 @@ class TransportSendTest {
                                 assertThat(line)
                                         .contains("m-1.json.sig --to !room:localhost")
                                         .contains("--mention @alice:localhost"));
-        assertThat(sends)
-                .anySatisfy(
-                        line ->
-                                assertThat(line)
-                                        .contains("m-2.json.sig --to @alice:localhost")
-                                        .doesNotContain("--mention"));
     }
 
     @Test
@@ -388,16 +374,15 @@ class TransportSendTest {
     }
 
     @Test
-    void aMessageToAPersonGoesToThemAndOneToTheRoomToTheRoom(@TempDir final Path dir)
+    void aMessageToAPersonAndOneToTheRoomBothGoIntoTheRoom(@TempDir final Path dir)
             throws IOException {
 
-        // A direct chat (2026-10-04): the room is what the task acts in, and a person is a
-        // destination of their own, which the host queued from the project's peer; an empty one is
-        // the room's.
+        // The room is what the task acts in: a person, whom the host queued from the project's
+        // peer, is reached there too, and an empty destination is the room's.
         final Mailbox mailbox = queued(dir);
         Files.writeString(
                 mailbox.queueActive("local").resolve("m-1.json"),
-                "{\"messageId\":\"m-1\",\"metadata\":{\"via\":\"direct\"}}");
+                "{\"messageId\":\"m-1\",\"metadata\":{\"via\":\"room\"}}");
         Files.writeString(mailbox.queueActive("local").resolve("m-1.json.to"), "@alice:localhost");
         Files.writeString(
                 mailbox.queueActive("local").resolve("m-2.json"), "{\"messageId\":\"m-2\"}");
@@ -420,7 +405,7 @@ class TransportSendTest {
                 .filteredOn(command -> command.arguments().contains("send"))
                 .extracting(
                         command -> command.arguments().get(command.arguments().indexOf("--to") + 1))
-                .containsExactlyInAnyOrder("@alice:localhost", "!room:localhost");
+                .containsExactly("!room:localhost", "!room:localhost");
     }
 
     @Test

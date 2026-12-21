@@ -654,15 +654,9 @@ an organization named over https are used as filed.
 
 ### Missing homeserver
 
-A start never needs a homeserver unless it names a conversation. Where it names one and neither the project's file nor
-this host says where its homeserver is, the conversation is kept on this machine's own homeserver, so only people and
-tasks of this machine reach it.
-
-A project admin shares the project's conversations between machines by naming
-`mail.transports.chat.homeserver` in `project.yml` and signing that change; they are
-then kept there, with the vault holding a registration token for the homeserver, as a credential, where its tasks register
-(see [a transport that keeps a conversation](transports.md#a-transport-that-keeps-a-conversation)). A project of this
-machine alone keeps the account's own homeserver.
+A start never needs a homeserver unless it names a conversation. Where it names one and this host does not say where
+its homeserver is, the conversation is kept on this machine's own homeserver, so only people and tasks of this machine
+reach it. A project file names no homeserver: one that declares settings under `mail.transports` is refused.
 
 ### Certifier refresh
 
@@ -731,8 +725,8 @@ The refusal names each key's line and replacement. Rewrite the file using the su
 
 A name under `credentials` is lower-case letters, digits, `_` and `-`, a letter or digit first, at most 31, and its
 destination lower-case letters, digits and `-`; two names that become one variable in a task (`a-b` and `a_b`) are
-refused, both named. Porelo does not check what a transport takes under `mail.transports.<scheme>` (the transport
-checks that).
+refused, both named. A transport under `mail.transports.<scheme>` takes no settings from the project file: one that
+declares any is refused when a conversation is kept or a person admitted.
 
 ## Reaching a private repository
 

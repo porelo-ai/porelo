@@ -36,10 +36,10 @@ import org.jspecify.annotations.Nullable;
  * secrets.
  *
  * <p>Cleared by hand, the vault left a transport's server knowing an account Porelo held no token
- * for any more, and the next start of a project with messages was refused. So a transport clears a
- * project's account on a server elsewhere while the vault still holds its secrets, and its
+ * for any more, and the next start of a project with messages was refused. So a transport's
  * account-wide {@code clear} runs once the vault is gone - for the account's own vault only, not
- * for one {@code PORELO_VAULT} names.
+ * for one {@code PORELO_VAULT} names. A conversation is kept on this machine's own server alone, so
+ * no project's account elsewhere has to be cleared first.
  *
  * <p><strong>A running task that holds a token from the vault stops it, even with force:</strong>
  * its proxy holds what it read, and a task that cannot come back after a reboot is not what a
@@ -74,17 +74,10 @@ public final class VaultClearing {
     }
 
     /**
-     * A project whose conversation is on a server it names itself, and what it says to the
-     * transport.
-     */
-    private record Elsewhere(String project, String scheme, Map<String, Object> settings) {}
-
-    /**
      * Clears the vault.
      *
      * @param dryRun Whether to only say what would go.
-     * @param force Whether to clear a vault that is locked, or whose transports could not clear a
-     *     project's account.
+     * @param force Whether to clear a vault that is locked.
      * @return What it did; no items for an account with nothing to clear.
      */
     public Clearing.Result clear(final boolean dryRun, final boolean force) {
@@ -154,74 +147,9 @@ public final class VaultClearing {
         final List<Clearing.Item> held =
                 entries == null ? List.of() : held(entries, projects, keys);
 
-        boolean failed = false;
         final TransportLifecycle lifecycle =
                 new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()));
         if (!dryRun) lifecycle.retainAccountReaches();
-        for (final Elsewhere each : elsewhere(projects)) {
-            final String what =
-                    "the "
-                            + each.scheme()
-                            + " account of "
-                            + each.project()
-                            + " on the server the project names";
-            if (dryRun) {
-                items.add(
-                        new Clearing.Item(
-                                "conversation",
-                                what,
-                                Clearing.Status.WOULD_REMOVE,
-                                "",
-                                each.scheme(),
-                                each.project()));
-                continue;
-            }
-            try {
-                lifecycle
-                        .clear(each.scheme(), each.project(), each.settings())
-                        .forEach(
-                                said ->
-                                        items.add(
-                                                new Clearing.Item(
-                                                        "conversation",
-                                                        said,
-                                                        Clearing.Status.REMOVED,
-                                                        "",
-                                                        each.scheme(),
-                                                        each.project())));
-                items.add(
-                        new Clearing.Item(
-                                "conversation",
-                                what,
-                                Clearing.Status.REMOVED,
-                                "",
-                                each.scheme(),
-                                each.project()));
-            } catch (final TransportLifecycle.Refused ex) {
-                items.add(
-                        new Clearing.Item(
-                                "conversation",
-                                what,
-                                Clearing.Status.NOT_REMOVED,
-                                String.valueOf(ex.getMessage()),
-                                each.scheme(),
-                                each.project()));
-                failed = true;
-            }
-        }
-        if (failed && !force) {
-            if (!dryRun) hostShare(false, items);
-            // Without the vault nobody could clear that account later: its token goes with it.
-            items.add(
-                    new Clearing.Item(
-                            "vault",
-                            vault.path().toString(),
-                            Clearing.Status.NOT_REMOVED,
-                            "a transport could not clear an account it keeps with the vault's secrets; nothing of the vault"
-                                    + " was removed - clear it with --force to remove it all the same, and that account stays"));
-            return new Clearing.Result(
-                    List.copyOf(items), List.copyOf(keys), "", true, Clearing.Kept.TRANSPORTS);
-        }
 
         if (!keyring(dryRun, items)) {
             return new Clearing.Result(
@@ -333,28 +261,6 @@ public final class VaultClearing {
             }
         }
         return projects;
-    }
-
-    /**
-     * Every project whose conversation is configured with settings of its own: a server elsewhere,
-     * whose account the vault holds the token for. What the settings mean is the transport's; a
-     * project that says nothing is on the account's own server, which the account-wide clear
-     * removes.
-     */
-    private List<Elsewhere> elsewhere(final List<Project> projects) {
-        final List<Elsewhere> found = new ArrayList<>();
-        for (final Project project : projects) {
-            project.mail()
-                    .transports()
-                    .forEach(
-                            (scheme, said) -> {
-                                if (said instanceof Map<?, ?> settings && !settings.isEmpty()) {
-                                    found.add(
-                                            new Elsewhere(project.name(), scheme, cast(settings)));
-                                }
-                            });
-        }
-        return found;
     }
 
     /**
@@ -581,10 +487,5 @@ public final class VaultClearing {
                 // Nothing was there, so nothing is named.
             }
         }
-    }
-
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> cast(final Map<?, ?> said) {
-        return (Map<String, Object>) said;
     }
 }

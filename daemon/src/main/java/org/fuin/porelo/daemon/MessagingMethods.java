@@ -7,8 +7,6 @@ import static org.fuin.porelo.daemon.PoreloDaemon.projectFile;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.messaging.AdmitMachineRequest;
-import org.fuin.porelo.app.messaging.DismissMachineRequest;
 import org.fuin.porelo.app.messaging.HeldRequest;
 import org.fuin.porelo.app.messaging.JoinMessagesRequest;
 import org.fuin.porelo.app.messaging.MessageMembersRequest;
@@ -172,19 +170,6 @@ final class MessagingMethods {
     }
 
     private static void registerMessagesAndModeration(VarlinkServer server, PoreloContext context) {
-
-        // Answered once: the admitted machine's secret is in this reply and nowhere else.
-        TypedMethods.register(
-                server,
-                MessagingRequests.ADMIT_MACHINE,
-                Allowed.OWNER,
-                (caller, request, replies) -> replies.last(admitMachine(context, request)));
-
-        TypedMethods.register(
-                server,
-                MessagingRequests.DISMISS_MACHINE,
-                Allowed.OWNER,
-                (caller, request, replies) -> replies.last(dismissMachine(context, request)));
 
         TypedMethods.register(
                 server,
@@ -544,51 +529,6 @@ final class MessagingMethods {
     }
 
     /**
-     * Lets another machine in, answering its admission and its secrets apart, once.
-     *
-     * @param context The machine.
-     * @param request The call, read.
-     * @return {@code admission} and {@code secrets}.
-     */
-    static Map<String, Object> admitMachine(PoreloContext context, AdmitMachineRequest request) {
-        final org.fuin.porelo.core.project.Project project = talking(context, request.project());
-        final Map<?, ?> said;
-        try {
-            said =
-                    org.fuin.porelo.app.messaging.MachineTransports.admit(
-                            context, project, request.machine());
-        } catch (org.fuin.porelo.app.messaging.Conversations.Refused ex) {
-            throw MessagingRefusals.refused(ex);
-        }
-        return Map.of(
-                "admission",
-                strings(said.get("admission")),
-                "secrets",
-                strings(said.get("secrets")));
-    }
-
-    /**
-     * Takes another machine out.
-     *
-     * @param context The machine.
-     * @param request The call, read.
-     * @return {@code removed}.
-     */
-    static Map<String, Object> dismissMachine(
-            PoreloContext context, DismissMachineRequest request) {
-        final org.fuin.porelo.core.project.Project project = talking(context, request.project());
-        final Map<?, ?> said;
-        try {
-            said =
-                    org.fuin.porelo.app.messaging.MachineTransports.dismiss(
-                            context, project, request.machine());
-        } catch (org.fuin.porelo.app.messaging.Conversations.Refused ex) {
-            throw MessagingRefusals.refused(ex);
-        }
-        return Map.of("removed", list(said.get("removed")));
-    }
-
-    /**
      * Returns the mailbox of the task a call names, refusing a name that is no task's or a task
      * without one.
      *
@@ -647,26 +587,5 @@ final class MessagingMethods {
         }
         event.put("mark", line.get("mark") instanceof String mark ? mark : "");
         return event;
-    }
-
-    /** A map of strings from a transport's answer, empty when absent; other values dropped. */
-    private static Map<String, String> strings(@org.jspecify.annotations.Nullable Object given) {
-        final Map<String, String> found = new LinkedHashMap<>();
-        if (given instanceof Map<?, ?> map) {
-            map.forEach(
-                    (key, value) -> {
-                        if (value instanceof String text) {
-                            found.put(String.valueOf(key), text);
-                        }
-                    });
-        }
-        return found;
-    }
-
-    /** A list of strings from a transport's answer, empty when absent. */
-    private static java.util.List<String> list(@org.jspecify.annotations.Nullable Object given) {
-        return given instanceof java.util.List<?> each
-                ? each.stream().map(String::valueOf).toList()
-                : java.util.List.of();
     }
 }

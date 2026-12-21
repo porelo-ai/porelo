@@ -867,6 +867,51 @@ final class FollowPeople {
         }
     }
 
+    /** The message transport the host expels a purged person's identities with. */
+    static final String TRANSPORT = "/usr/libexec/porelo/adapters/matrix/adapter";
+
+    /**
+     * Expels a person's identities through the transport, as porelo-matrix with the homeserver
+     * administrator's token on standard input alone; nothing where no porelo-matrix account is.
+     */
+    static void expel(FollowContext c, String login) throws IOException {
+        if (c.runtime.find("porelo-matrix") == null) {
+            return;
+        }
+        final byte[] input = administrator(c);
+        try {
+            final List<String> argv =
+                    new ArrayList<>(
+                            List.of(
+                                    TRANSPORT,
+                                    org.fuin.porelo.wire.LimitFactors.OPTION,
+                                    c.runtime.limits().line()));
+            argv.addAll(List.of("expel", login));
+            if (c.as("porelo-matrix", argv, input).exitCode() != 0) {
+                throw new HostRefusal(69, "the transport could not expel the person");
+            }
+        } finally {
+            java.util.Arrays.fill(input, (byte) 0);
+        }
+    }
+
+    private static byte[] administrator(FollowContext c) throws IOException {
+        final var account = c.runtime.required("porelo-matrix");
+        final String path = account.home() + "/.config/porelo/matrix/gate/admin-token";
+        final var result = c.as(account.login(), List.of("cat", "--", path), new byte[0]);
+        final String token = result.output().replaceFirst("\n$", "");
+        if (result.exitCode() != 0) {
+            throw new HostRefusal(
+                    69, "the homeserver administrator's token could not be read from " + path);
+        }
+        if (!token.matches("[!-~]{1,4096}")) {
+            throw new HostRefusal(69, path + " holds no homeserver administrator's token");
+        }
+        return ProjectRecords.pythonJson(
+                        fields("secrets", fields("PORELO_MATRIX_ADMIN_TOKEN", token)), false)
+                .getBytes(StandardCharsets.UTF_8);
+    }
+
     void purge(String login) throws IOException {
         purgePreflight(login);
         final var record =
@@ -874,7 +919,7 @@ final class FollowPeople {
                         records().get(login), "Only a recorded person can be purged");
         lock(login, record, "membership", field(record, "locked_on"));
         c.host.writePerson(login, true, true);
-        FollowRooms.expel(c, login);
+        expel(c, login);
         forgeDrop(login, true);
         c.host.remove("/etc/tmpfiles.d/porelo-person-" + login + ".conf");
         c.host.removeDelivery(login, c.runtime);
@@ -911,11 +956,8 @@ final class FollowPeople {
                                                 "porelo", "vault", "clear", "--yes", "--force",
                                                 "--json"),
                                         new byte[0]);
-                        if (clear.exitCode() != 0
-                                && !(clear.exitCode() == 1 && onlyTransports(clear.output()))) {
-                            throw new HostRefusal(
-                                    69,
-                                    "porelo vault clear kept more than the accounts a transport keeps elsewhere");
+                        if (clear.exitCode() != 0) {
+                            throw new HostRefusal(69, "porelo vault clear kept part of the vault");
                         }
                     } finally {
                         finishCleanup(login, account.uid());
@@ -1044,34 +1086,6 @@ final class FollowPeople {
             }
             c.command(List.of("systemctl", "stop", unit));
         }
-    }
-
-    private static boolean onlyTransports(String json) {
-        final Object parsed =
-                ProjectRecords.json(json, "porelo vault clear answered no valid JSON", 69);
-        if (!(parsed instanceof Map<?, ?> map)
-                || !Boolean.FALSE.equals(map.get("refused"))
-                || !(map.get("items") instanceof List<?> items)) {
-            return false;
-        }
-        final List<?> kept =
-                items.stream()
-                        .filter(
-                                value ->
-                                        value instanceof Map<?, ?> row
-                                                && "NOT_REMOVED".equals(row.get("status")))
-                        .toList();
-        return !kept.isEmpty()
-                && kept.stream()
-                        .allMatch(
-                                value ->
-                                        value instanceof Map<?, ?> row
-                                                && (java.util.Arrays.asList(
-                                                                        "transport", "conversation")
-                                                                .contains(row.get("kind"))
-                                                        || row.get("transport")
-                                                                        instanceof String transport
-                                                                && !transport.isEmpty()));
     }
 
     private void groups() throws IOException {

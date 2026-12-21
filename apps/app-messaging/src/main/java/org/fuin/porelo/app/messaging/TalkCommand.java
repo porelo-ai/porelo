@@ -26,8 +26,6 @@ import picocli.CommandLine.Command;
             TalkMachineCommand.class,
             TalkJoinCommand.class,
             TalkMembersCommand.class,
-            TalkRemoveCommand.class,
-            TalkAdmitCommand.class,
-            TalkDismissCommand.class
+            TalkRemoveCommand.class
         })
 public class TalkCommand {}

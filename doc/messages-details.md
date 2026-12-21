@@ -10,7 +10,6 @@ The [user page](messages.md#what-the-agent-is-told) reproduces the agent's instr
 | Task, `metadata.to` names a task here | Only the named task, after the delivery checks. Exact container and room display names also match on arrival. |
 | Task, `people` or a name identifying no local task of the project | No task here receives it; no answer goes to the sender. People still see it in the room. |
 | Person in the room | Every local task of the project; `@` and a task's name identifies the intended task. |
-| Person in a direct chat | Only that task. |
 
 An agent may send only the peer names its card lists in `metadata.to`. The host does not filter a person's
 words; it filters an agent's outgoing messages. A task's own room message is never delivered back to it.
@@ -28,8 +27,8 @@ A person can hold a peer's messages; no other watching choice is made per task.
   pass alone.
 
   The journal names the directory and reason as `message watch: not watching ...`.
-- An agent resting at its prompt is woken by a message naming it, a direct message, or a person's room
-  message naming nobody. Porelo types one fixed line into the terminal, never while the agent asks a person a question.
+- An agent resting at its prompt is woken by a message naming it, a note Porelo wrote to it (`via` `host`), or a
+  person's room message naming nobody. Porelo types one fixed line into the terminal, never while the agent asks a person a question.
 - Only agents declaring both a resting screen and a screen asking a person a question can be woken.
 
   Otherwise the agent checks its mailbox as its guide requires.
@@ -60,41 +59,20 @@ The transport is the one named under `mail.transports` in the [project file](pro
 none, it is the one installed transport that keeps conversations; with none installed, or several, a start that names
 a conversation is refused before anything is made.
 
-### Organization names and retries
-
-On a host following an organization, each admitted person's chosen name comes from their verified
-organization card. The host pairs names only with the logins admitted after card locks, and passes
-them as `settings.names` on `keep-room`'s JSON stdin beside the administrator credential. Names never
-grant admission or change the login that owns an account. Person rows without names remain
-readable; the host invents no name from a login.
-
-The transport makes a named missing account with that name and names an existing account only if it
-has no name. Any nonempty name the person sets in their Matrix client survives subsequent follows. A display name must contain 1 to 64 characters after trimming, without control or format characters,
-`@` or `:`; commas, equals signs, quotes and backslashes are ordinary name characters.
-
-The host
-reports invalid names by login without printing their values and reconciles membership with the
-remaining names. If the transport refuses names with exit 64, the host reports the refusal and
-reconciles the same admitted logins without names. Later follows keep reconciling membership and
-retry those names only after the supplied name map changes.
-
-A transport configuration refusal
-(exit 78) still leaves the room alone; a transient refusal (exit 75) is retried on the next follow.
-
 ### Homeservers and task accounts
 
 [Matrix configuration example](messages.md#where-the-conversation-lives).
 
-- **Without `homeserver`**, the conversation is on a homeserver of your own account, run as a user unit on a
+- **Where no host names a homeserver**, the conversation is on a homeserver of your own account, run as a user unit on a
   port the transport picks and keeps. It needs no root, and no other user on the machine shares it.
 - **A task of an `offline` project takes part in no conversation**: the project's messages never leave this machine.
   A start that names one says so and goes on without it.
 
 - Sending, polling and every other verb except `setup` run behind the
   [transport's network fence](security.md#a-transports-network), with only the saved loopback ports mapped.
-- **On a shared homeserver every account is a person's**, named by their login, whatever machine they sit at: the
-  transport is given this account's login and suffixes each account it makes with it, so two people's tasks of the
-  same name never meet on one name.
+- **Every account is a person's**, named by their login, whatever machine they sit at: the transport is given this
+  account's login and suffixes each account it makes with it, so two people's tasks of the same name never meet on
+  one name.
 - **Each task gets an account of its own** when it starts, and the account is deactivated when the task is
   removed.
 
@@ -125,7 +103,7 @@ A transport is a package on the host; [writing a transport](transports.md) says 
 The daemon's `RoomMembers(project, conversation)` reads the room's current membership through the transport. It returns the
 room and each member's `id`, `shown` name, `state` (`join` or `invite`) and `kind` (`task`, `person`, `helper` or
 `other`). Only a task carries `task`, the container name checked against this project's tasks on this machine;
-on a shared server only this account's own task members are included. These are transport claims for display,
+only this account's own task members are included. These are transport claims for display,
 not permission to deliver a message. `MessageMembers` and `porelo talk members` read the host's admitted people.
 
 | Answer | Meaning |

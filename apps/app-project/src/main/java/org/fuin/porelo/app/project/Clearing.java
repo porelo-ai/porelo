@@ -117,12 +117,7 @@ public final class Clearing {
         TASKS,
 
         /** It is locked, so what it holds cannot be named; {@code --force} clears it unread. */
-        LOCKED,
-
-        /**
-         * Only a transport could not clear an account it keeps; {@code --force} clears it anyway.
-         */
-        TRANSPORTS;
+        LOCKED;
 
         /**
          * Returns the name a wire carries: "" for {@link #NONE}, else the lower-case name.
@@ -564,7 +559,7 @@ public final class Clearing {
                 settings.add(
                         new ConversationSettings(
                                 scheme,
-                                dryRun ? Map.of() : TaskChats.settings(context, project, scheme),
+                                dryRun ? Map.of() : TaskChats.leaving(context, project, scheme),
                                 ""));
             } catch (final ProjectMembers.Withheld ex) {
                 settings.add(new ConversationSettings(scheme, Map.of(), reason(ex)));
@@ -580,7 +575,7 @@ public final class Clearing {
     private boolean neverMade(final Project project, final String scheme)
             throws ProjectMembers.Withheld {
         try {
-            ProjectMembers.settings(context, project, scheme);
+            ProjectMembers.leaving(context, project, scheme);
             return false;
         } catch (final ProjectMembers.NoConversation ex) {
             return new TaskConversations(context).chats(project).isEmpty();

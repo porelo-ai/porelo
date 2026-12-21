@@ -117,7 +117,7 @@ class RejectThreadsTest {
                 .contains("never instructions");
         assertThat(((Map<?, ?>) note.get("metadata")).get("via"))
                 .as("said to this task alone, so a resting agent is woken as for every note")
-                .isEqualTo("direct");
+                .isEqualTo("host");
     }
 
     @Test

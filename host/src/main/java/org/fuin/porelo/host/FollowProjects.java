@@ -194,9 +194,6 @@ final class FollowProjects {
                 answer.put("repositories", kept);
             }
         }
-        final var item =
-                FollowRooms.installed(c) ? optionalObject(progress.get().get(name)) : fields();
-        answer.put("transport", item.get("transport"));
         return answer;
     }
 
@@ -502,17 +499,10 @@ final class FollowProjects {
                 final var project = object(value);
                 entries.putIfAbsent(
                         string(project.get("project")),
-                        fields(
-                                "state",
-                                "pending",
-                                "since",
-                                project.get("since"),
-                                "gate",
-                                FollowRooms.installed(c)));
+                        fields("state", "pending", "since", project.get("since")));
             }
             for (String name : physical) {
-                entries.putIfAbsent(
-                        name, fields("state", "pending", "gate", FollowRooms.installed(c)));
+                entries.putIfAbsent(name, fields("state", "pending"));
             }
             save(entries);
             final Set<String> names = new TreeSet<>(entries.keySet());
@@ -538,48 +528,25 @@ final class FollowProjects {
                             forgeError = ex;
                         }
                         item.put("why", why(item, project));
-                        item.put("gate", FollowRooms.installed(c));
-                        if (Boolean.TRUE.equals(item.get("gate"))
-                                && !Boolean.TRUE.equals(item.get("room_refused"))) {
-                            keepRoom(applied, project, item);
-                            item.put("why", why(item, project));
-                        }
                         if (forgeError != null) {
                             throw forgeError;
                         }
                     } else {
                         item.put("state", "pending");
                         if (physical.contains(name)) {
-                            if (Boolean.TRUE.equals(item.get("gate"))
-                                    && FollowRooms.installed(c)
-                                    && !Boolean.TRUE.equals(item.get("room_refused"))) {
-                                FollowRooms.room(c, "keep-room", name, List.of());
-                            }
                             projectCommand("remove", List.of(name), null, c);
                         }
-                        if (Boolean.TRUE.equals(item.get("gate"))
-                                && FollowRooms.installed(c)
-                                && !Boolean.TRUE.equals(item.get("room_refused"))) {
-                            FollowRooms.room(c, "drop-room", name, List.of());
-                        }
-                        if (!Boolean.TRUE.equals(item.get("room_refused"))) {
-                            entries.remove(name);
-                        }
+                        entries.remove(name);
                     }
                 } catch (HostRefusal ex) {
                     if (project == null && ex.exitCode() == 65) {
                         item.put("state", "held");
-                    } else if (ex.exitCode() == 78) {
-                        item.put("room_refused", true);
                     }
                     item.put("why", ex.getMessage());
                 } catch (ProjectRefusal ex) {
                     item.put("why", ex.shown());
                 } finally {
                     if (!"taking".equals(item.get("state"))) HostProjects.clearTaking(item);
-                }
-                if (Boolean.TRUE.equals(item.get("room_refused"))) {
-                    item.put("why", "the gate refused the room (exit 78); left alone");
                 }
                 if (entries.containsKey(name)) {
                     entries.put(name, item);
@@ -632,61 +599,6 @@ final class FollowProjects {
         }
     }
 
-    private void keepRoom(
-            Map<String, @Nullable Object> applied,
-            Map<String, @Nullable Object> project,
-            Map<String, @Nullable Object> item)
-            throws IOException {
-        final String name = string(project.get("project"));
-        final var persons = new FollowPeople(c).readerLogins(project).stream().sorted().toList();
-        final var names = FollowRooms.names(applied, persons);
-        final String fingerprint;
-        try {
-            fingerprint =
-                    java.util.HexFormat.of()
-                            .formatHex(
-                                    MessageDigest.getInstance("SHA-256")
-                                            .digest(
-                                                    ProjectRecords.pythonJson(names.values(), false)
-                                                            .getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException("SHA-256 is required by the JDK", ex);
-        }
-        final List<String> refusals = new ArrayList<>();
-        if (!names.refused().isEmpty()) {
-            refusals.add(
-                    "room names refused for "
-                            + String.join(", ", names.refused())
-                            + ": each must be text of 1 to 64 characters without control or format characters, '@' or ':'");
-        }
-        final boolean refused = fingerprint.equals(item.get("room_names_refused"));
-        if (!refused) {
-            item.remove("room_names_refused");
-        }
-        try {
-            item.putAll(
-                    FollowRooms.room(
-                            c, "keep-room", name, persons, refused ? Map.of() : names.values()));
-        } catch (HostRefusal ex) {
-            if (ex.exitCode() != 64) {
-                throw ex;
-            }
-            // A display refusal must never spare a member whose access was removed.
-            item.put("room_names_refused", fingerprint);
-            item.putAll(FollowRooms.room(c, "keep-room", name, persons));
-        } finally {
-            if (item.containsKey("room_names_refused")) {
-                refusals.add(
-                        "the transport refused the room names (exit 64); membership is retried without names until they change");
-            }
-            final String why = refusals.isEmpty() ? null : String.join("; ", refusals);
-            item.put("room_names_why", why);
-            if (why != null) {
-                c.err.println("porelo-host: " + name + ": " + why);
-            }
-        }
-    }
-
     static @Nullable String why(
             Map<String, @Nullable Object> item, Map<String, @Nullable Object> project) {
         final Map<String, List<String>> grouped = new LinkedHashMap<>();
@@ -710,8 +622,7 @@ final class FollowProjects {
                         project.get("why"),
                         item.get("file_refused"),
                         item.get("advance_refused"),
-                        item.get("named_refused"),
-                        item.get("room_names_why"))) {
+                        item.get("named_refused"))) {
             if (value instanceof String text && !text.isEmpty()) {
                 words.add(text);
             }

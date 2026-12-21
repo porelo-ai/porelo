@@ -253,7 +253,6 @@ class RepositorySettingsSignatureTest {
                                                 LocalDate.of(2026, 1, 1),
                                                 LocalDate.of(2099, 1, 1),
                                                 null)),
-                                null,
                                 null));
     }
 

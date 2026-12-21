@@ -153,7 +153,9 @@ public final class PersonNote {
         note.put("contextId", "c-" + UUID.randomUUID());
         note.put("parts", parts);
         // Said to this task alone: it names it, so its agent at rest is told it is there.
-        note.put("metadata", new LinkedHashMap<>(Map.of("from", FROM, "via", "direct")));
+        note.put(
+                "metadata",
+                new LinkedHashMap<>(Map.of("from", FROM, "via", PersonsWords.VIA_HOST)));
         return new Note(id, Json.write(note));
     }
 
@@ -393,7 +395,9 @@ public final class PersonNote {
         note.put("role", MessageIntake.AGENT);
         note.put("contextId", "c-" + UUID.randomUUID());
         note.put("parts", parts);
-        note.put("metadata", new LinkedHashMap<>(Map.of("from", HostBounce.TOOL, "via", "direct")));
+        note.put(
+                "metadata",
+                new LinkedHashMap<>(Map.of("from", HostBounce.TOOL, "via", PersonsWords.VIA_HOST)));
         try {
             deliver(mailbox, id, Json.write(note));
         } catch (final java.nio.file.NoSuchFileException ex) {
@@ -511,7 +515,9 @@ public final class PersonNote {
         note.put("role", MessageIntake.AGENT);
         note.put("contextId", "c-" + UUID.randomUUID());
         note.put("parts", parts);
-        note.put("metadata", new LinkedHashMap<>(Map.of("from", principal, "via", "direct")));
+        note.put(
+                "metadata",
+                new LinkedHashMap<>(Map.of("from", principal, "via", PersonsWords.VIA_HOST)));
         return new Note(id, Json.write(note));
     }
 

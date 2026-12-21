@@ -122,8 +122,8 @@ public final class AgentWake {
 
     /**
      * Says whether a message in a task's inbox is for that task's agent to act on: it names the
-     * task, or was said to it in a direct chat. Every other message there is the room's
-     * conversation, read when the agent next looks.
+     * task, or is a note Porelo wrote to it. Every other message there is the room's conversation,
+     * read when the agent next looks.
      *
      * @param message The message, in the inbox.
      * @param container The task.
@@ -168,12 +168,11 @@ public final class AgentWake {
             // A filter answer whose message id the detectors flagged may carry no metadata at all.
             final Map<?, ?> metadata =
                     document.get("metadata") instanceof Map<?, ?> given ? given : Map.of();
-            // Only a person writes a direct chat or to everybody in the room: a task cannot write a
-            // person's role, so its message marked so wakes nobody it does not name.
+            // Only a host note in a person's role, or a person writing to everybody in the room:
+            // a task cannot write a person's role, so its message marked so wakes nobody it does
+            // not name.
             final boolean person = MessageSay.ROLE.equals(document.get("role"));
-            if (person
-                    && (Boolean.TRUE.equals(metadata.get("direct"))
-                            || "direct".equals(metadata.get("via")))) {
+            if (person && PersonsWords.VIA_HOST.equals(metadata.get("via"))) {
                 return true;
             }
             if ((metadata.get("inReplyToMessageId") != null || decided(document))
@@ -270,8 +269,8 @@ public final class AgentWake {
      *
      * @param mailbox The task's mailbox.
      * @param container The task.
-     * @param project Its project's name, or {@code null} when it is not known: then only a direct
-     *     word counts.
+     * @param project Its project's name, or {@code null} when it is not known: then only a host
+     *     note counts.
      * @return Whether the line was typed.
      */
     public boolean announce(

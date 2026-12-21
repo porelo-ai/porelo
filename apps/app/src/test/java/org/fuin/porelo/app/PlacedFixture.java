@@ -45,7 +45,6 @@ public final class PlacedFixture {
                                 "https://forge.example/" + name + ".git",
                                 null,
                                 List.of(keys),
-                                null,
                                 null));
     }
 

@@ -1,50 +1,7 @@
 {
   "reflection": [
     {
-      "type": "org.fuin.porelo.app.messaging.TalkAdmitCommand",
-      "fields": [
-        {
-          "name": "into"
-        },
-        {
-          "name": "machine"
-        },
-        {
-          "name": "projectName"
-        },
-        {
-          "name": "spec"
-        }
-      ],
-      "methods": [
-        {
-          "name": "<init>",
-          "parameterTypes": []
-        }
-      ]
-    },
-    {
       "type": "org.fuin.porelo.app.messaging.TalkCommand",
-      "methods": [
-        {
-          "name": "<init>",
-          "parameterTypes": []
-        }
-      ]
-    },
-    {
-      "type": "org.fuin.porelo.app.messaging.TalkDismissCommand",
-      "fields": [
-        {
-          "name": "machine"
-        },
-        {
-          "name": "projectName"
-        },
-        {
-          "name": "spec"
-        }
-      ],
       "methods": [
         {
           "name": "<init>",

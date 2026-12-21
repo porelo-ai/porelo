@@ -56,7 +56,6 @@ class DefaultNamedMethodsTest {
                                 "https://forge.example/acme.git",
                                 null,
                                 List.of(),
-                                null,
                                 null));
         final Path clone =
                 Files.createDirectories(context.paths().projects().organizationClone("acme"));

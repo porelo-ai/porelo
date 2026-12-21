@@ -196,8 +196,7 @@ public final class ProjectTaking {
                         forge,
                         // A push at this moment can take the token back: one more with a new one.
                         forge.asksFor(from) ? 2 : 1,
-                        host.keys(),
-                        host.transport());
+                        host.keys());
                 return;
             }
             fromTheOrganization(name);
@@ -267,7 +266,7 @@ public final class ProjectTaking {
         } catch (final IdentityChange.Refused ex) {
             // Settings that do not read say nothing of the form: the address as filed.
         }
-        place(name, address, reached, access, 1, keys, null);
+        place(name, address, reached, access, 1, keys);
     }
 
     private boolean isLocal(final String name) {
@@ -280,8 +279,7 @@ public final class ProjectTaking {
             final String from,
             final FetchAccess fetching,
             final int tries,
-            final List<OrganizationProjects.Key> keys,
-            final OrganizationProjects.@Nullable Transport transport)
+            final List<OrganizationProjects.Key> keys)
             throws Refused, IOException {
         final ProjectFiles file =
                 OrganizationKeeping.found()
@@ -321,7 +319,6 @@ public final class ProjectTaking {
                                                 address,
                                                 null,
                                                 List.copyOf(keys),
-                                                transport,
                                                 null));
                             }
                             return judged;

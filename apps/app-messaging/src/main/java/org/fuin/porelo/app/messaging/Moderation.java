@@ -101,7 +101,7 @@ public final class Moderation {
      *
      * @param file Where the holds are kept.
      * @param project The project, whose file says each peer's mode; {@code null} when it is gone.
-     * @param persons The people in its conversation, each reached in a direct chat.
+     * @param persons The people in its conversation, each mentioned in the room.
      */
     Moderation(
             final Path file,
@@ -171,7 +171,7 @@ public final class Moderation {
         if (project == null) {
             mode = DEFAULT;
         } else if (persons.contains(name) && project.mail().peer(name) == null) {
-            // A person, reached in a direct chat: the message leaves the machine as one to the room
+            // A person, mentioned in the room: the message leaves the machine as one to the room
             // does.
             mode = project.mail().roomMode();
         } else {

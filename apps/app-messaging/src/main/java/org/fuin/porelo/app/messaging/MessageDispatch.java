@@ -175,12 +175,19 @@ public final class MessageDispatch {
         final boolean reader = readers.readsAnothersWork(mailbox.root().getFileName().toString());
         for (final Path message : accepted(mailbox.accepted())) {
             final String name = message.getFileName().toString();
-            final List<String> addressed;
+            final @org.jspecify.annotations.Nullable Object parsed;
             try {
-                addressed = addressees(message);
+                parsed = Json.parse(Files.readString(message, StandardCharsets.UTF_8));
             } catch (final JsonException ex) {
                 // One message no reader here takes must not stop every later one of the mailbox.
                 reject(mailbox, message, name, UNREADABLE, refused);
+                continue;
+            }
+            final List<String> addressed = addressees(parsed);
+            if (!roomRouted(parsed)) {
+                // Only Porelo writes the host's route, and there is no direct chat: sent on, it
+                // would read as the room's talk.
+                reject(mailbox, message, name, UNKNOWN_VIA, refused);
                 continue;
             }
             if (reader && !List.of(Mail.REVIEW).equals(addressed)) {
@@ -411,6 +418,21 @@ public final class MessageDispatch {
     static final String READER_REFUSED =
             ReadingTasks.SENDS_TO_REVIEW_ONLY + "; it was not sent, and nothing of it is kept";
 
+    /** Said of a task's message that names a route other than the room's. */
+    static final String UNKNOWN_VIA =
+            "it names an unknown via: a message goes into the room, with \"via\": \"room\" or"
+                    + " none";
+
+    /** Whether a message, as read, names the room's route, or none. */
+    private static boolean roomRouted(final @org.jspecify.annotations.Nullable Object parsed) {
+        if (!(parsed instanceof Map<?, ?> document)
+                || !(document.get("metadata") instanceof Map<?, ?> metadata)) {
+            return true;
+        }
+        final Object via = metadata.get("via");
+        return via == null || PersonsWords.VIA_ROOM.equals(via);
+    }
+
     /** Said of a message no JSON reader here takes, whatever it holds. */
     static final String UNREADABLE =
             "it cannot be read as a message: its JSON is not one Porelo reads";
@@ -624,10 +646,6 @@ public final class MessageDispatch {
         private static Reply refused(final String why) {
             return new Reply("", "", why);
         }
-    }
-
-    private List<String> addressees(final Path message) throws IOException {
-        return addressees(Json.parse(Files.readString(message, StandardCharsets.UTF_8)));
     }
 
     private static List<String> addressees(final @org.jspecify.annotations.Nullable Object parsed) {

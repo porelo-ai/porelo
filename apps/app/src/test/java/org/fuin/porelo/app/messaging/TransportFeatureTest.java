@@ -222,8 +222,7 @@ class TransportFeatureTest {
                           from: "ubuntu:24.04"
                         mail:
                           transports:
-                            chat:
-                              homeserver: "own"
+                            chat: {}
                         """),
                 "project.yml");
     }

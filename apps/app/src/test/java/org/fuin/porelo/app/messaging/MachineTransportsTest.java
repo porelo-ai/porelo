@@ -9,7 +9,6 @@ import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,7 +28,6 @@ import org.fuin.porelo.app.model.StartStep;
 import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.app.testsupport.TransportLogin;
 import org.fuin.porelo.core.config.XdgPaths;
-import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.KernelKeyring;
@@ -43,8 +41,8 @@ import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
 
 /**
- * Tests for the machines a machine admits: only the machine let in is named, an offline project
- * admits nobody, and a secret never lands where a person or a log can read it.
+ * Tests for whom a machine's conversation takes: only a person the members admit is heard, and a
+ * secret never lands where a person or a log can read it.
  */
 @org.junit.jupiter.api.extension.ExtendWith(TransportLogin.class)
 class MachineTransportsTest {
@@ -152,7 +150,7 @@ class MachineTransportsTest {
                         + securityClass
                         + "\"\n"
                         + "image:\n  from: \"ubuntu:24.04\"\n"
-                        + "mail:\n  transports:\n    room:\n      homeserver: \"https://project.example\"\n",
+                        + "mail:\n  transports:\n    room: {}\n",
                 StandardCharsets.UTF_8);
         Files.writeString(
                 dir.resolve("data/porelo/projects").resolve("p"),
@@ -661,35 +659,6 @@ class MachineTransportsTest {
     }
 
     @Test
-    void aPersonsWordsInADirectChatAreHeardUntilTheAccessFileDropsThem() throws Exception {
-        final PoreloContext context = unlockedVault();
-        personsTransport("{\"invited\":[],\"removed\":[]}");
-        final Mailbox review = conversation(context);
-        runner.answering(
-                " describe",
-                "{"
-                        + TransportFixture.SERVICES
-                        + "\"scheme\":\"room\",\"poll\":true,"
-                        + "\"conversations\":true,\"lifecycle\":[\"setup\",\"settings\",\"members\",\"enroll\"],"
-                        + "\"takes\":[\"login\",\"persons\",\"direct\"]}");
-        runner.answering(
-                " enroll", "{\"secrets\":{\"T\":\"t-1\"},\"address\":\"@porelo-p-review:hs\"}");
-        final TransportLifecycle lifecycle =
-                new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()));
-        lifecycle.enroll("room", new Chat("p", "plan-1"), "porelo-p-review", Map.of());
-        saidDirectly(context, "t1--room-person-one.json", "@bob:hs", "bob");
-
-        conversations(context).pass(group(review));
-        withoutBob(context);
-        saidDirectly(context, "t2--room-person-two.json", "@bob:hs", null);
-        final var outcome = conversations(context).waitDirect(group(review).getFirst());
-
-        assertThat(fromIn(review)).as("only the words from before").containsExactly("bob");
-        assertThat(outcome.failures())
-                .anySatisfy(each -> assertThat(each).contains("t2--room-person-two.json"));
-    }
-
-    @Test
     void aMachineThatDidNotMakeTheRoomTakesAPersonToo() throws Exception {
         final PoreloContext context = unlockedVault();
         personsTransport("{\"invited\":[],\"removed\":[]}");
@@ -767,20 +736,6 @@ class MachineTransportsTest {
                                         .contains("not in the project's conversation"));
     }
 
-    @Test
-    void onATransportOtherThanChatTheHostsFileTakesNoPerson() throws Exception {
-        // Scenario: the host placed the project with its homeserver, but the room is on another
-        // transport that hands over persons' words without a members verb; the host keeps no room
-        // there, so nobody is taken by their account.
-        final PoreloContext context = unlockedVault();
-        final Mailbox review = hostsRoom(context, null, "room", true);
-        saidIn(context, "room", "t1--room-person-one.json", "@bob:hs", "bob");
-
-        conversations(context).pass(List.of(member("porelo-p-review", review, "p", "room")));
-
-        assertThat(fromIn(review)).isEmpty();
-    }
-
     /**
      * A project placed by a host that runs its homeserver, with a chat transport that hands over
      * persons' words and offers no members verb; the project names a homeserver of its own when one
@@ -826,13 +781,6 @@ class MachineTransportsTest {
                         "https://forge.example/p.git",
                         null,
                         List.of(row("bob", BOB), row("alice", ALICE)),
-                        new OrganizationProjects.Transport(
-                                "chat",
-                                Map.of(
-                                        "homeserver",
-                                        "unix:/run/porelo-chat/client.sock",
-                                        "room",
-                                        "!r")),
                         null);
         OrganizationProjects.of(context).write(placed);
         if (hostWrote) {
@@ -885,28 +833,6 @@ class MachineTransportsTest {
                         + "\",\"account\":\""
                         + account
                         + "\",\"body\":\"hi\",\"to\":[]}");
-    }
-
-    /** A person's words in a direct chat with the review task, as the transport left them. */
-    private static void saidDirectly(
-            final PoreloContext context,
-            final String name,
-            final String sender,
-            final @Nullable String account)
-            throws IOException {
-        final Path into =
-                Files.createDirectories(
-                        context.paths()
-                                .xdg()
-                                .state()
-                                .resolve("transport/room/direct/porelo-p-review"));
-        Files.writeString(
-                into.resolve(name),
-                "{\"sender\":\""
-                        + sender
-                        + "\""
-                        + (account == null ? "" : ",\"account\":\"" + account + "\"")
-                        + ",\"direct\":true,\"body\":\"hi\",\"to\":[\"@porelo-p-review:hs\"]}");
     }
 
     /** The project's room made here, and the one task that reads it. */
@@ -1003,104 +929,11 @@ class MachineTransportsTest {
                 : Map.of();
     }
 
-    private Command only(final String verb) {
-        final List<Command> found =
-                runner.invocations().stream()
-                        .filter(each -> each.arguments().contains(verb))
-                        .toList();
-        assertThat(found).as("exactly one '%s' was run", verb).hasSize(1);
-        return found.getFirst();
-    }
-
     private int execute(final PoreloContext context, final String... arguments) {
         final CommandLine command = PoreloCli.commandLine(context);
         command.setOut(new PrintWriter(out, true));
         command.setErr(new PrintWriter(err, true));
         return command.execute(arguments);
-    }
-
-    @Test
-    void aMachinesNameThatReadsAsAnOptionIsRefused() throws Exception {
-        final PoreloContext context = unlockedVault();
-        transport();
-        final Project project = project(context, "guarded");
-
-        assertThatThrownBy(() -> MachineTransports.admit(context, project, "--help"))
-                .isInstanceOf(Conversations.Refused.class)
-                .hasMessageContaining("not a machine's name");
-        assertThatThrownBy(() -> MachineTransports.dismiss(context, project, "-x"))
-                .isInstanceOf(Conversations.Refused.class);
-        assertThat(runner.lines())
-                .noneMatch(line -> line.contains(" admit") || line.contains(" dismiss"));
-    }
-
-    @Test
-    void anOfflineProjectAdmitsNobody() throws Exception {
-
-        // An offline project's messages never leave this machine.
-        final PoreloContext context = context();
-        transport();
-        final Project project = project(context, "offline");
-
-        assertThatThrownBy(() -> MachineTransports.admit(context, project, "host2"))
-                .isInstanceOf(Conversations.Refused.class)
-                .hasMessageContaining("offline");
-        assertThatThrownBy(() -> MachineTransports.dismiss(context, project, "host2"))
-                .isInstanceOf(Conversations.Refused.class)
-                .hasMessageContaining("offline");
-        assertThat(runner.lines()).noneMatch(line -> line.contains(" admit"));
-    }
-
-    @Test
-    void admitNamesOnlyTheMachineLetInAndWritesItsSecretToANewFileOfTheOwners() throws Exception {
-
-        // This machine's own name appended after it would let this machine in instead; a token
-        // printed to the terminal would sit in its scrollback.
-        final PoreloContext context = unlockedVault();
-        transport();
-        runner.answering(
-                " admit",
-                "{\"admission\":{\"machine\":\"host2\",\"room\":\"!r\"},"
-                        + "\"secrets\":{\"registration_token\":\""
-                        + TOKEN
-                        + "\"}}");
-        project(context, "guarded");
-        final Path into = dir.resolve("admission.json");
-
-        final int code = execute(context, "talk", "admit", "p", "host2", "--into", into.toString());
-
-        assertThat(code).as(err.toString()).isZero();
-        final List<String> arguments = only("admit").arguments();
-        assertThat(arguments.subList(arguments.indexOf("admit"), arguments.size()))
-                .as("the admitted machine, and no other --machine")
-                .containsExactly("admit", "--project", "p", "--machine", "host2");
-        assertThat(out.toString() + err).as("no secret on the terminal").doesNotContain(TOKEN);
-        assertThat(Files.readString(into)).as("the secret in the file").contains(TOKEN);
-        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(into)))
-                .isEqualTo("rw-------");
-        assertThat(execute(context, "talk", "admit", "p", "host2", "--into", into.toString()))
-                .as("an existing file is never replaced")
-                .isEqualTo(73);
-        only("admit");
-        assertThat(
-                        execute(
-                                context,
-                                "talk",
-                                "admit",
-                                "p",
-                                "host3",
-                                "--into",
-                                dir.resolve("none/a.json").toString()))
-                .as("nowhere to write it")
-                .isEqualTo(73);
-        assertThat(runner.lines())
-                .as("no token is minted that nobody could keep")
-                .noneMatch(line -> line.contains("host3"));
-        try (var left = Files.list(dir)) {
-            assertThat(left.map(each -> each.getFileName().toString()))
-                    .as("nothing staged is left behind")
-                    .noneMatch(name -> name.startsWith(".admission"));
-        }
     }
 
     @Test
@@ -1161,46 +994,6 @@ class MachineTransportsTest {
                                     .doesNotContain("SECRET")
                                     .doesNotContain("\u001b");
                         });
-    }
-
-    @Test
-    void aTransportThatCannotRunIsARefusalAndAdmitSaysItNeedsTheVault() throws Exception {
-        final PoreloContext shut = context();
-        transport();
-        final Project project = project(shut, "guarded");
-
-        assertThatThrownBy(() -> MachineTransports.admit(shut, project, "host2"))
-                .isInstanceOf(Conversations.Refused.class)
-                .hasMessageContaining("needs the secrets it keeps");
-
-        final PoreloContext context = unlockedVault();
-        runner.timingOut(" dismiss ");
-        assertThatThrownBy(() -> MachineTransports.dismiss(context, project, "host2"))
-                .isInstanceOf(Conversations.Refused.class)
-                .hasMessageContaining("could not dismiss");
-    }
-
-    @Test
-    void aNameTheFileSystemRefusesIsFoundBeforeATokenIsMinted() throws Exception {
-        final PoreloContext context = unlockedVault();
-        transport();
-        project(context, "guarded");
-
-        assertThat(
-                        execute(
-                                context,
-                                "talk",
-                                "admit",
-                                "p",
-                                "host2",
-                                "--into",
-                                dir.resolve("x".repeat(300) + ".json").toString()))
-                .isEqualTo(73);
-        assertThat(runner.lines()).noneMatch(line -> line.contains(" admit"));
-        try (var left = Files.list(dir)) {
-            assertThat(left.map(each -> each.getFileName().toString()))
-                    .noneMatch(name -> name.startsWith(".admission"));
-        }
     }
 
     private static TransportConversations.Member member(

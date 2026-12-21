@@ -281,7 +281,7 @@ class ProjectTakingTest {
         file.put("address", "git@forge.example.org:acme/demo.git");
         file.put("fetch_from", fetchFrom);
         file.put("signing_keys", List.of(row));
-        if (homeserver != null) {
+        if (!homeserver.isEmpty()) {
             final Map<String, Object> settings = new java.util.LinkedHashMap<>();
             settings.put("homeserver", homeserver);
             if (room != null) {
@@ -705,8 +705,7 @@ class ProjectTakingTest {
                 new OrganizationProjects(
                                 context.paths().projects().organizationProjects(), hostFiles)
                         .find("demo");
-        assertThat(placed.transport().settings())
-                .containsEntry("homeserver", "unix:/run/porelo-chat/client.sock");
+        // An older host file still names a transport: it is read without refusal, and ignored.
         assertThat(placed.address()).isEqualTo("git@forge.example.org:acme/demo.git");
     }
 
@@ -727,6 +726,42 @@ class ProjectTakingTest {
     }
 
     @Test
+    void a_project_a_host_places_without_a_recorded_transport_gets_a_conversation()
+            throws Exception {
+        // The transport's own setup makes the room on this machine's homeserver: the host records
+        // no transport for it.
+        hostFile("", "");
+        organization.outOfReach();
+        taking().taken("demo");
+        final Path placedByTheHost =
+                Files.createDirectories(
+                                context.paths().hostDirectory().resolve("organization/projects"))
+                        .resolve("demo.json");
+        Files.copy(hostFiles.resolve("demo.json"), placedByTheHost);
+
+        assertThat(ProjectMembers.settings(context, GateSupport.byName(context, "demo"), "chat"))
+                .as("the transport answers on this machine's own homeserver")
+                .isEmpty();
+    }
+
+    @Test
+    void a_hosts_key_admits_without_a_recorded_transport() throws Exception {
+        hostFile("", "");
+        organization.outOfReach();
+        taking().taken("demo");
+
+        assertThat(
+                        ProjectMembers.admittedOnTheHost(
+                                new OrganizationProjects(
+                                        context.paths().projects().organizationProjects(),
+                                        hostFiles),
+                                GateSupport.byName(context, "demo"),
+                                "chat"))
+                .as("the host's placement and its keys admit, with no transport recorded")
+                .containsExactly("michael");
+    }
+
+    @Test
     void an_empty_chat_transport_with_no_homeserver_starts_with_no_conversation() throws Exception {
         commit("michael", FILE + "mail:\n  transports:\n    chat: {}\n");
 
@@ -734,16 +769,44 @@ class ProjectTakingTest {
     }
 
     @Test
-    void a_homeserver_in_the_project_file_wins_over_the_hosts() throws Exception {
+    void a_project_file_that_declares_transport_settings_is_refused_never_given_no_admission()
+            throws Exception {
+        hostFile("unix:/run/porelo-chat/client.sock", "#demo:chat.example.org");
         commit(
                 "michael",
                 FILE
                         + "mail:\n  transports:\n    chat: {homeserver: \"https://own.example.org\"}\n");
-        taking().taken("demo");
 
-        assertThat(ProjectMembers.settings(context, GateSupport.byName(context, "demo"), "chat"))
-                .containsEntry("homeserver", "https://own.example.org")
-                .doesNotContainKey("room");
+        assertThatThrownBy(() -> taking().taken("demo"))
+                .isInstanceOfSatisfying(
+                        ProjectTaking.Refused.class,
+                        ex -> {
+                            assertThat(ex.code()).isEqualTo(78);
+                            assertThat(ex.getMessage())
+                                    .contains("mail.transports.chat")
+                                    .contains("this machine's");
+                        });
+        final Path declared =
+                Files.createTempDirectory(hostFiles.getParent(), "declared").resolve("project.yml");
+        Files.writeString(
+                declared,
+                FILE
+                        + "mail:\n  transports:\n    chat: {homeserver: \"https://own.example.org\"}\n");
+        final var project = context.projectReader().read(declared);
+        assertThatThrownBy(() -> ProjectMembers.settings(context, project, "chat"))
+                .isInstanceOf(ProjectMembers.Withheld.class)
+                .isNotInstanceOf(ProjectMembers.NoConversation.class)
+                .hasMessageContaining("mail.transports.chat");
+        assertThatThrownBy(
+                        () ->
+                                ProjectMembers.admittedOnTheHost(
+                                        new OrganizationProjects(
+                                                context.paths().projects().organizationProjects(),
+                                                hostFiles),
+                                        project,
+                                        "chat"))
+                .isInstanceOf(ProjectMembers.Withheld.class)
+                .hasMessageContaining("mail.transports.chat");
     }
 
     /** Red until the store answers only a trusted card's key; the fix is at the source. */

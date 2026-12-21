@@ -71,21 +71,6 @@ public final class OrganizationProjects {
     }
 
     /**
-     * The transport a host runs for a project's conversation, and what it says to it. Both are
-     * passed on unread: the host's own words for the transport it set up.
-     *
-     * @param adapter The transport's name, as its directory is.
-     * @param settings What the host says to it; never {@code null}.
-     */
-    public record Transport(String adapter, Map<String, Object> settings) {
-
-        /** Constructor. */
-        public Transport {
-            settings = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(settings));
-        }
-    }
-
-    /**
      * A project of the organization.
      *
      * @param project Its name.
@@ -93,8 +78,6 @@ public final class OrganizationProjects {
      * @param address The project repository.
      * @param fetchFrom The host's forge for it, or {@code null}.
      * @param keys Its members' keys.
-     * @param transport The host's transport for the project's conversation and what it says to it,
-     *     or {@code null}.
      * @param host The host carrying it, named in a host's file, or {@code null}.
      * @param repositories The repositories the host carries of it, as its file names them; none for
      *     the whole project, or where no host says.
@@ -106,7 +89,6 @@ public final class OrganizationProjects {
             String address,
             @Nullable String fetchFrom,
             List<Key> keys,
-            @Nullable Transport transport,
             @Nullable String host,
             List<String> repositories,
             @Nullable Builds builds) {
@@ -119,7 +101,6 @@ public final class OrganizationProjects {
          * @param address The project repository.
          * @param fetchFrom The host's forge for it, or {@code null}.
          * @param keys Its members' keys.
-         * @param transport The host's transport and its settings, or {@code null}.
          * @param host The host carrying it, or {@code null}.
          * @param repositories The repositories the host carries, or none for the whole project.
          */
@@ -129,10 +110,9 @@ public final class OrganizationProjects {
                 final String address,
                 final @Nullable String fetchFrom,
                 final List<Key> keys,
-                final @Nullable Transport transport,
                 final @Nullable String host,
                 final List<String> repositories) {
-            this(project, revision, address, fetchFrom, keys, transport, host, repositories, null);
+            this(project, revision, address, fetchFrom, keys, host, repositories, null);
         }
 
         /**
@@ -143,7 +123,6 @@ public final class OrganizationProjects {
          * @param address The project repository.
          * @param fetchFrom The host's forge for it, or {@code null}.
          * @param keys Its members' keys.
-         * @param transport The host's transport and its settings, or {@code null}.
          * @param host The host carrying it, or {@code null}.
          */
         public Placed(
@@ -152,9 +131,8 @@ public final class OrganizationProjects {
                 final String address,
                 final @Nullable String fetchFrom,
                 final List<Key> keys,
-                final @Nullable Transport transport,
                 final @Nullable String host) {
-            this(project, revision, address, fetchFrom, keys, transport, host, List.of());
+            this(project, revision, address, fetchFrom, keys, host, List.of());
         }
 
         /**
@@ -373,7 +351,6 @@ public final class OrganizationProjects {
                         placed.address(),
                         host.fetchFrom(),
                         host.keys(),
-                        host.transport(),
                         host.host(),
                         host.repositories(),
                         host.builds());
@@ -460,12 +437,6 @@ public final class OrganizationProjects {
         document.put("address", placed.address());
         document.put("fetch_from", placed.fetchFrom());
         document.put("signing_keys", keys);
-        if (placed.transport() != null) {
-            final Map<String, Object> written = new LinkedHashMap<>();
-            written.put("adapter", placed.transport().adapter());
-            written.put("settings", placed.transport().settings());
-            document.put("transport", written);
-        }
         final Builds builds = placed.builds();
         if (builds != null) {
             final Map<String, String> written = new LinkedHashMap<>();
@@ -513,7 +484,6 @@ public final class OrganizationProjects {
                     text(document, "address", file),
                     optional(document, "fetch_from"),
                     List.copyOf(keys),
-                    transport(document, file),
                     optional(document, "host"),
                     repositories(document, file),
                     builds(document, file));
@@ -523,24 +493,6 @@ public final class OrganizationProjects {
             // What the parser says quotes the file.
             throw new IOException(file + " does not read", ex);
         }
-    }
-
-    private static @Nullable Transport transport(final Map<?, ?> document, final Path file)
-            throws IOException {
-        if (document.get("transport") == null) {
-            return null;
-        }
-        if (!(document.get("transport") instanceof Map<?, ?> given)
-                || !(given.get("adapter") instanceof String adapter)
-                || adapter.isBlank()
-                || !(given.get("settings") == null || given.get("settings") instanceof Map<?, ?>)) {
-            throw new IOException(file + " does not read");
-        }
-        final Map<String, Object> settings = new LinkedHashMap<>();
-        if (given.get("settings") instanceof Map<?, ?> said) {
-            said.forEach((key, value) -> settings.put(String.valueOf(key), value));
-        }
-        return new Transport(adapter, settings);
     }
 
     private static @Nullable Builds builds(final Map<?, ?> document, final Path file)

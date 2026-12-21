@@ -12267,7 +12267,6 @@ public class TaskRunCommandTest {
                                                 java.time.LocalDate.of(2000, 1, 1),
                                                 java.time.LocalDate.of(2999, 1, 1),
                                                 null)),
-                                null,
                                 null));
         final Path upstream = Files.createDirectories(dir.resolve("upstream"));
         git(upstream, "init", "-q");

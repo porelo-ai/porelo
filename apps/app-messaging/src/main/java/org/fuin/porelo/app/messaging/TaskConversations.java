@@ -325,10 +325,9 @@ public final class TaskConversations {
             try {
                 final Chat chat = enrolledIn(scheme, project.name(), container);
                 if (chat == null) {
-                    lifecycle.forgetDirect(scheme, container);
                     continue;
                 }
-                lifecycle.retire(scheme, chat, container, settings(project, scheme));
+                lifecycle.retire(scheme, chat, container, leaving(project, scheme));
             } catch (TransportLifecycle.Refused ex) {
                 all = false;
                 // Its secrets stay in the vault, so the account can still be retired: nothing is
@@ -474,7 +473,7 @@ public final class TaskConversations {
                 for (final String scheme : schemes(project)) {
                     final Map<String, Object> settings;
                     try {
-                        settings = settings(project, scheme);
+                        settings = leaving(project, scheme);
                     } catch (TransportLifecycle.Refused ex) {
                         failed.accept(
                                 project.name() + " " + scheme,
@@ -734,7 +733,7 @@ public final class TaskConversations {
         final String scheme = scheme(project);
         final Map<?, ?> said;
         try {
-            said = lifecycle.part(scheme, chat, person, settings(project, scheme));
+            said = lifecycle.part(scheme, chat, person, leaving(project, scheme));
         } catch (TransportLifecycle.Refused ex) {
             throw new Conversations.Refused(String.valueOf(ex.getMessage()), ex.code(), null);
         }
@@ -944,6 +943,16 @@ public final class TaskConversations {
             throws TransportLifecycle.Refused {
         try {
             return TaskChats.settings(context, project, scheme);
+        } catch (ProjectMembers.Withheld ex) {
+            throw new TransportLifecycle.Refused(String.valueOf(ex.getMessage()), 78);
+        }
+    }
+
+    /** As {@link #settings}, to take something down: a file's declared settings refuse nothing. */
+    private Map<String, Object> leaving(Project project, String scheme)
+            throws TransportLifecycle.Refused {
+        try {
+            return TaskChats.leaving(context, project, scheme);
         } catch (ProjectMembers.Withheld ex) {
             throw new TransportLifecycle.Refused(String.valueOf(ex.getMessage()), 78);
         }

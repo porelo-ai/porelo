@@ -589,19 +589,6 @@ class HostFollowProjectsTest {
         f = new FollowFixture(directory);
     }
 
-    private void gate() throws Exception {
-        f.write("/etc/systemd/system/porelo-matrix-gate.socket", "fixture gate");
-        f.accounts.put("porelo-matrix", f.accounts.get("alice"));
-    }
-
-    /** The room the host's transport settings name, which the host passes on unread. */
-    private static Object roomOf(final Map<String, Object> published) {
-        return published.get("transport") instanceof Map<?, ?> transport
-                        && transport.get("settings") instanceof Map<?, ?> settings
-                ? settings.get("room")
-                : null;
-    }
-
     private Map<String, Object> publication() {
         return f.json(FollowFixture.ORG + "projects/alpha.json");
     }
@@ -610,94 +597,17 @@ class HostFollowProjectsTest {
         return (Map<String, Object>) value;
     }
 
-    private List<Integer> keeps() {
-        return java.util.stream.IntStream.range(0, f.commands.size())
-                .filter(i -> f.commands.get(i).contains("keep-room"))
-                .boxed()
-                .toList();
-    }
-
-    private Map<String, Object> namesAt(int index) {
-        final var input = row(HostJson.parse(f.inputs.get(index)));
-        assertThat(row(input.get("secrets")))
-                .containsExactlyEntriesOf(
-                        Map.of("PORELO_MATRIX_ADMIN_TOKEN", "matrix-private-token"));
-        return row(row(input.getOrDefault("settings", Map.of())).getOrDefault("names", Map.of()));
-    }
-
-    // Swapped or split names can create another person's account before their first sign-in.
+    // A chosen name is kept as its card says it, trimmed, and never shown.
     @ParameterizedTest
     @ValueSource(
             strings = {"Bob", "Bob, B=One", "Bob \"B\" \\ {\"secrets\"=false}", " Bob, B=One "})
-    void admittedNamesReachOnlyTheirOwnLoginsOnStdin(String display) throws Exception {
-        gate();
+    void chosenNamesAreKeptTrimmedAndNeverShown(String display) throws Exception {
         f.person(1).put("name", display);
         f.person(2).put("name", "Charlie Chosen");
         f.run();
-        final int index = keeps().getLast();
-        assertThat(namesAt(index))
-                .containsExactlyInAnyOrderEntriesOf(
-                        Map.of("bob", display.strip(), "charlie", "Charlie Chosen"));
-        assertThat(f.commands.get(index)).containsSequence("--persons", "bob,charlie");
-        assertThat(f.commands.toString() + f.journal)
-                .doesNotContain(display, "Charlie Chosen", "matrix-private-token");
+        assertThat(f.commands.toString() + f.journal).doesNotContain(display, "Charlie Chosen");
         assertThat(row(((List<?>) f.applied().get("persons")).get(1)))
                 .containsEntry("name", display.strip());
-    }
-
-    // A chosen name must never keep a locked or revoked account in the room.
-    @ParameterizedTest
-    @ValueSource(strings = {"revoked", "locked"})
-    void excludedPeopleLeaveBothRoomInputs(String exclusion) throws Exception {
-        gate();
-        f.person(1).put("name", "Bob Chosen");
-        f.person(2).put("name", "Charlie Chosen");
-        f.run();
-        if (exclusion.equals("revoked")) {
-            f.person(1).put("revoked", true);
-        } else {
-            row(((List<?>) f.project().get("members")).getFirst()).put("locked", true);
-        }
-        f.next("b");
-        f.run();
-        final int index = keeps().getLast();
-        assertThat(f.commands.get(index)).containsSequence("--persons", "charlie");
-        assertThat(namesAt(index)).containsExactlyEntriesOf(Map.of("charlie", "Charlie Chosen"));
-    }
-
-    // An older applied row must not manufacture a display name from the login.
-    @Test
-    void olderRowsWithoutNamesKeepMembershipWithoutInventingNames() throws Exception {
-        gate();
-        f.run();
-        assertThat(namesAt(keeps().getLast())).isEmpty();
-        assertThat(f.commands.get(keeps().getLast())).containsSequence("--persons", "bob,charlie");
-    }
-
-    // Padded names must not exceed transport input limits and permanently spare removed members.
-    @Test
-    void aPaddedNameCannotStopRoomMembershipReconciliation() throws Exception {
-        gate();
-        f.run();
-        f.person(1).put("name", "Bob" + "\u2000".repeat(180_000));
-        f.person(2).put("revoked", true);
-        f.next("b");
-        f.override =
-                argv -> {
-                    if (!argv.contains("keep-room")) return null;
-                    return f.inputs.getLast().length() > 1024 * 1024
-                            ? new HostPrograms.Result(78, "")
-                            : new HostPrograms.Result(0, "{\"room\":\"!alpha:host\"}");
-                };
-        f.run();
-        assertThat(f.item()).doesNotContainKey("room_refused");
-        final int index = keeps().getLast();
-        assertThat(f.inputs.get(index).length()).isLessThan(1024);
-        assertThat(namesAt(index)).containsExactlyEntriesOf(Map.of("bob", "Bob"));
-        assertThat(f.commands.get(index)).containsSequence("--persons", "bob");
-        assertThat(new HostRecords(f.host).read().get("charlie").locked()).isTrue();
-        f.run();
-        assertThat(keeps()).hasSize(3);
     }
 
     // A malformed display must not block a different person's access removal or leak its value.
@@ -714,8 +624,7 @@ class HostFollowProjectsTest {
                 "NOT_TEXT",
                 "VERY_LONG"
             })
-    void invalidNamesDoNotPreventRevocationOrMembership(String invalid) throws Exception {
-        gate();
+    void invalidNamesDoNotPreventRevocation(String invalid) throws Exception {
         final Object display =
                 invalid.equals("TOO_LONG")
                         ? "X".repeat(65)
@@ -728,53 +637,13 @@ class HostFollowProjectsTest {
         f.person(2).put("revoked", true);
         f.run();
         assertThat(new HostRecords(f.host).read().get("charlie").locked()).isTrue();
-        final int index = keeps().getLast();
-        assertThat(f.commands.get(index)).containsSequence("--persons", "bob");
-        assertThat(namesAt(index)).isEmpty();
-        assertThat(f.item().get("why")).asString().contains("name", "refused");
-        assertThat(f.journal.toString()).contains("name", "refused");
+        assertThat(row(((List<?>) f.applied().get("persons")).get(1)))
+                .containsEntry("name", null)
+                .containsEntry("name_refused", true);
         if (!invalid.isBlank()) {
             assertThat(f.journal.toString() + f.item().get("why"))
                     .doesNotContain(display.toString());
         }
-    }
-
-    // A permanent naming refusal must not freeze membership or loop with the same rejected input.
-    @Test
-    void aTransportNameRefusalStillReconcilesAndRetriesOnlyChangedNames() throws Exception {
-        gate();
-        f.person(1).put("name", "Bob Chosen");
-        f.person(2).put("revoked", true);
-        f.override =
-                argv -> {
-                    if (!argv.contains("keep-room")) return null;
-                    final var names = namesAt(f.commands.size() - 1);
-                    return names.isEmpty()
-                            ? new HostPrograms.Result(0, "{\"room\":\"!alpha:host\"}")
-                            : new HostPrograms.Result(
-                                    64,
-                                    "Bob Chosen matrix-private-token",
-                                    "Bob Chosen matrix-private-token");
-                };
-        f.run();
-        assertThat(keeps()).hasSize(2);
-        assertThat(namesAt(keeps().getFirst())).containsEntry("bob", "Bob Chosen");
-        assertThat(namesAt(keeps().getLast())).isEmpty();
-        assertThat(f.commands.get(keeps().getLast())).containsSequence("--persons", "bob");
-        assertThat(roomOf(publication())).isEqualTo("!alpha:host");
-        assertThat(f.item().get("why")).asString().contains("names", "refused", "64");
-        assertThat(f.journal.toString())
-                .contains("names", "refused")
-                .doesNotContain("Bob Chosen", "matrix-private-token");
-        f.run();
-        assertThat(keeps()).hasSize(3);
-        assertThat(namesAt(keeps().getLast())).isEmpty();
-        f.person(1).put("name", "Robert Chosen");
-        f.next("b");
-        f.override = argv -> null;
-        f.run();
-        assertThat(namesAt(keeps().getLast())).containsEntry("bob", "Robert Chosen");
-        assertThat(f.item()).containsEntry("why", null);
     }
 
     private void item(Map<String, Object> change) throws Exception {
@@ -903,8 +772,7 @@ class HostFollowProjectsTest {
     void aHostWithoutServicesCarriesItsProjectWithoutAForgeOrGate() throws Exception {
         f.run();
         assertThat(f.item()).containsEntry("state", "carried");
-        assertThat(f.commands)
-                .noneMatch(a -> a.contains("podman") || a.contains(FollowRooms.TRANSPORT));
+        assertThat(f.commands).noneMatch(a -> a.contains("podman"));
     }
 
     @Test
@@ -957,17 +825,6 @@ class HostFollowProjectsTest {
     }
 
     @Test
-    void migrationFailureStillKeepsTheRoomForCurrentMembers() throws Exception {
-        f.forge();
-        gate();
-        f.project.replies.put("POST /repos/migrate", new ProjectFixture.Reply(503, null));
-        f.refresh(ProjectFixture.CENTRAL_TOKEN);
-        assertThat(f.item().get("why")).asString().contains("exit 69");
-        assertThat(f.commands).anyMatch(a -> a.contains("keep-room"));
-        assertThat(roomOf(publication())).isEqualTo("!alpha:host");
-    }
-
-    @Test
     void timerPassesPreserveTheLastMigrationRefusalUntilRetrySucceeds() throws Exception {
         f.forge();
         f.project.replies.put("POST /repos/migrate", new ProjectFixture.Reply(503, null));
@@ -1001,132 +858,6 @@ class HostFollowProjectsTest {
         f.run();
         assertThat(Files.exists(f.path("/etc/porelo-host/projects/alpha.conf"))).isFalse();
         assertThat(f.item().get("why")).asString().contains("no unlocked admin");
-    }
-
-    @Test
-    void aGateWithoutAConfirmedRoomPublishesNeitherRoomNorHomeserver() throws Exception {
-        gate();
-        f.roomCode = 75;
-        f.run();
-        assertThat(publication()).containsEntry("transport", null);
-    }
-
-    @Test
-    void roomMembershipIsComputedAfterCardLocks() throws Exception {
-        gate();
-        f.run();
-        f.person(1).put("revoked", true);
-        f.next("b");
-        f.run();
-        final var command =
-                f.commands.stream().filter(a -> a.contains("keep-room")).toList().getLast();
-        assertThat(command.get(command.indexOf("--persons") + 1)).isEqualTo("charlie");
-    }
-
-    @ParameterizedTest
-    @CsvSource({"75, keep-room", "78, keep-room", "75, drop-room", "78, drop-room"})
-    void onlyTransientRoomRefusalsAreRetried(int code, String verb) throws Exception {
-        gate();
-        if (verb.equals("drop-room")) {
-            f.run();
-            f.answer.put("projects", List.of());
-        }
-        f.roomCode = code;
-        f.run();
-        final int before = (int) f.commands.stream().filter(a -> a.contains(verb)).count();
-        f.roomCode = 0;
-        f.run();
-        assertThat(f.commands.stream().filter(a -> a.contains(verb)))
-                .hasSize(before + (code == 75 ? 1 : 0));
-        if (code == 78) {
-            assertThat(f.item())
-                    .containsEntry("why", "the gate refused the room (exit 78); left alone");
-        }
-    }
-
-    @Test
-    void aTransientRoomErrorEndsAfterTheNextSuccessfulKeep() throws Exception {
-        gate();
-        f.roomCode = 75;
-        f.run();
-        assertThat(f.item().get("why")).isNotNull();
-        f.roomCode = 0;
-        f.run();
-        assertThat(f.item()).containsEntry("why", null);
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = {0, 75, 78})
-    void roomCommandsSwitchAccountAndCarryNoSecretInArguments(int code) throws Exception {
-        gate();
-        f.roomCode = code;
-        if (code == 0) {
-            FollowRooms.room(f.context(), "keep-room", "alpha", List.of("bob", "charlie"));
-        } else {
-            assertThatThrownBy(
-                            () ->
-                                    FollowRooms.room(
-                                            f.context(),
-                                            "keep-room",
-                                            "alpha",
-                                            List.of("bob", "charlie")))
-                    .isInstanceOf(HostRefusal.class)
-                    .extracting("exitCode")
-                    .isEqualTo(code);
-        }
-        final int index =
-                java.util.stream.IntStream.range(0, f.commands.size())
-                        .filter(i -> f.commands.get(i).contains("keep-room"))
-                        .findFirst()
-                        .orElseThrow();
-        assertThat(f.commands.get(index)).containsSequence("runuser", "-u", "porelo-matrix", "--");
-        assertThat(f.inputs.get(index))
-                .contains("PORELO_MATRIX_ADMIN_TOKEN", "matrix-private-token");
-        assertThat(f.commands.toString() + f.journal).doesNotContain("matrix-private-token");
-    }
-
-    @Test
-    void aPersonLeavingTheOrganizationIsSaidOutOfTheRoomAndTheFollowSucceeds() throws Exception {
-        gate();
-        f.run();
-        // Bob leaves the organization: the gate takes him out of the project's room.
-        ((List<?>) f.answer.get("persons")).remove(1);
-        f.next("b");
-        f.override =
-                argv ->
-                        argv.contains("keep-room")
-                                ? new HostPrograms.Result(
-                                        0, "{\"room\":\"!alpha:host\",\"removed\":[\"@bob:host\"]}")
-                                : null;
-
-        f.run();
-
-        assertThat(f.journal.toString()).contains("alpha: out of its room: @bob:host");
-    }
-
-    @Test
-    void removedRoomMembersAreNamedInTheJournal() throws Exception {
-        gate();
-        f.override =
-                argv ->
-                        argv.contains("keep-room")
-                                ? new HostPrograms.Result(
-                                        0, "{\"room\":\"!alpha:host\",\"removed\":[\"bob\"]}")
-                                : null;
-        FollowRooms.room(f.context(), "keep-room", "alpha", List.of());
-        assertThat(f.journal.toString()).contains("alpha: out of its room: bob");
-    }
-
-    @Test
-    void anUninstalledGateIsNeverAskedToDropItsOldRoom() throws Exception {
-        gate();
-        f.run();
-        final long before = f.commands.stream().filter(a -> a.contains("keep-room")).count();
-        Files.delete(f.path("/etc/systemd/system/porelo-matrix-gate.socket"));
-        f.answer.put("projects", List.of());
-        f.run();
-        assertThat(f.commands.stream().filter(a -> a.contains("keep-room"))).hasSize((int) before);
-        assertThat(f.commands).noneMatch(a -> a.contains("drop-room"));
     }
 
     @Test

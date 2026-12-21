@@ -99,6 +99,25 @@ class ProjectFileCheckTest {
         assertThat(result.refusedHere()).singleElement().asString().contains("no-such-set");
     }
 
+    // A start refuses a file that declares a transport's settings: the check must not pass it.
+    @Test
+    void aTransportSettingDeclaredInTheFileBlocksTheCommitAsAStartRefusesIt()
+            throws java.io.IOException {
+        final FakeCommandRunner runner = new TransportTestRunner();
+
+        final ProjectFileCheck.Result result =
+                ProjectFileCheck.check(
+                        context(runner),
+                        HEAD + "mail:\n  transports:\n    room:\n      homeserver: https://x\n");
+
+        assertThat(result.refused())
+                .containsExactly(
+                        "p's project file declares settings under 'mail.transports.room',"
+                                + " which Porelo no longer reads: a conversation is kept on this"
+                                + " machine's own homeserver alone; leave 'mail.transports.room'"
+                                + " empty");
+    }
+
     @Test
     void aTransportJudgesItsOwnSectionWhenItOffersTo() throws java.io.IOException {
         final FakeCommandRunner runner = new TransportTestRunner();
@@ -120,8 +139,7 @@ class ProjectFileCheckTest {
                                 + """
                 mail:
                   transports:
-                    room:
-                      tls_verify: maybe
+                    room: {}
                 """);
 
         assertThat(result.refused())
@@ -129,8 +147,8 @@ class ProjectFileCheckTest {
         assertThat(result.warnings())
                 .contains("mail.transports.room: tls_verify off is for development only");
         assertThat(runner.only("room/adapter " + TransportTestRunner.HANDED + " settings").input())
-                .as("the section, as the transport's setup gets it")
-                .contains("\"tls_verify\":\"maybe\"");
+                .as("the section, as the transport's setup gets it: empty")
+                .contains("{}");
     }
 
     @Test
@@ -145,8 +163,7 @@ class ProjectFileCheckTest {
 
         final ProjectFileCheck.Result result =
                 ProjectFileCheck.check(
-                        context(runner),
-                        HEAD + "mail:\n  transports:\n    room:\n      anything: 1\n");
+                        context(runner), HEAD + "mail:\n  transports:\n    room: {}\n");
 
         assertThat(result.refused()).isEmpty();
         assertThat(runner.lines())

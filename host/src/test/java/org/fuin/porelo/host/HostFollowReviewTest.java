@@ -31,7 +31,7 @@ class HostFollowReviewTest {
                         List.of("sh", "-c", "rm -f \"$HOME/.config/porelo-host/push/unused.conf\""),
                         new byte[0]);
         f.accounts.put("porelo-matrix", f.accounts.get("alice"));
-        FollowRooms.expel(f.context(), "bob");
+        FollowPeople.expel(f.context(), "bob");
         assertThat(f.commands).anyMatch(a -> a.contains("expel"));
     }
 

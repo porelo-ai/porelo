@@ -17,9 +17,7 @@ class NativeMessagingCommandsTest {
 
     private static final List<Object> COMMANDS =
             List.of(
-                    TalkAdmitCommand.class,
                     TalkCommand.class,
-                    TalkDismissCommand.class,
                     TalkHeldCommand.class,
                     TalkHoldCommand.class,
                     TalkJoinCommand.class,

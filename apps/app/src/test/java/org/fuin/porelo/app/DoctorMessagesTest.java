@@ -206,7 +206,7 @@ class DoctorMessagesTest {
         Files.writeString(
                 recorded,
                 "{\"conversation\":\"!room-p\",\"reaches\":[\"127.0.0.1:8008\","
-                        + "\"/run/porelo-matrix/client.sock\"]}");
+                        + "\"/run/porelo-rooms/client.sock\"]}");
 
         final Probe probe = probe(context, false);
 

@@ -1,8 +1,6 @@
 package org.fuin.porelo.daemon;
 
 import java.util.List;
-import org.fuin.porelo.app.messaging.AdmitMachineRequest;
-import org.fuin.porelo.app.messaging.DismissMachineRequest;
 import org.fuin.porelo.app.messaging.HeldRequest;
 import org.fuin.porelo.app.messaging.JoinMessagesRequest;
 import org.fuin.porelo.app.messaging.MessageMembersRequest;
@@ -37,11 +35,6 @@ final class MessagingRequests {
             new RequestType<>("Moderate", ModerateRequest.class, ModerateRequest::from);
     static final RequestType<JoinMessagesRequest> JOIN_MESSAGES =
             new RequestType<>("JoinMessages", JoinMessagesRequest.class, JoinMessagesRequest::from);
-    static final RequestType<AdmitMachineRequest> ADMIT_MACHINE =
-            new RequestType<>("AdmitMachine", AdmitMachineRequest.class, AdmitMachineRequest::from);
-    static final RequestType<DismissMachineRequest> DISMISS_MACHINE =
-            new RequestType<>(
-                    "DismissMachine", DismissMachineRequest.class, DismissMachineRequest::from);
     static final RequestType<MessageMembersRequest> MESSAGE_MEMBERS =
             new RequestType<>(
                     "MessageMembers", MessageMembersRequest.class, MessageMembersRequest::from);
@@ -64,8 +57,6 @@ final class MessagingRequests {
                     RELEASE,
                     MODERATE,
                     JOIN_MESSAGES,
-                    ADMIT_MACHINE,
-                    DISMISS_MACHINE,
                     MESSAGE_MEMBERS,
                     ROOM_MEMBERS,
                     ROOM_MEMBERS_PAGE);

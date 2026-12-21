@@ -277,7 +277,7 @@ final class TransportRoster {
             if (described.offers("members")) {
                 return parts.admitted().apply(project);
             }
-            // Kept in the room by the host on its own server, where the transport offers no
+            // A project a host places, on this machine's own server, where the transport offers no
             // members verb: asking for one there heard nobody.
             // Only the host's file says so, never this account's own record, which it may write
             // and which a lock-out leaves behind.

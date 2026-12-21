@@ -809,11 +809,11 @@ class HostPeopleTest {
                 .isZero();
     }
 
-    // Harm: a nonzero vault answer may spare only remote transport accounts, never local secrets or
-    // refused cleanup.
+    // Harm: a purge deleted a person whose vault clear kept something: a transport account on a
+    // server a project file named, which no project file names any more, or a secret of their own.
     @ParameterizedTest
     @ValueSource(strings = {"transport", "vault", "mixed", "refused", "empty", "malformed"})
-    void purgeAcceptsOnlyTransportAccountsKeptElsewhere(String kept) throws Exception {
+    void purgeAcceptsNoVaultClearThatKeptAnything(String kept) throws Exception {
         due();
         final var transport =
                 fields(
@@ -839,12 +839,9 @@ class HostPeopleTest {
                         : write(fields("refused", kept.equals("refused"), "items", items));
         f.override = argv -> argv.contains("clear") ? new HostPrograms.Result(1, output) : null;
         final var answer = purge();
-        if (kept.equals("transport")) assertThat(answer.code()).as(answer.err()).isZero();
-        else {
-            refused(answer, 69, "vault clear");
-            assertThat(f.commands)
-                    .as("kept secrets prevent deletion")
-                    .noneMatch(a -> a.contains("userdel"));
-        }
+        refused(answer, 69, "vault clear");
+        assertThat(f.commands)
+                .as("whatever was kept prevents deletion")
+                .noneMatch(a -> a.contains("userdel"));
     }
 }

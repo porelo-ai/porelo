@@ -142,7 +142,7 @@ would change the answer.
 | No model decides what a message may contain | rules accept or refuse, a person holds; a classifier may only ever hold | [entry](#no-model-decides-what-a-message-may-contain) |
 | A project's message rules are set once, in its project file | by class (project, room, others), defaults allow, allow, deny; the host keeps only holding a peer | [entry](#a-projects-message-rules-are-set-once-in-its-project-file) |
 | A task's message reaches the task it names | exact container, short task or Agent display name in this project here; people and unknown names reach no task; persons still see every message in the room | [entry](#a-tasks-message-reaches-the-task-it-names) |
-| A person's words in the room reach every agent, unfiltered | what a joined person writes in the room reaches every task of the conversation, and in a direct chat that one task, without the content filter; an answer goes where it was asked | [entry](#a-persons-words-in-the-room-reach-every-agent-unfiltered) |
+| A person's words in the room reach every agent, unfiltered | what a joined person writes in the room reaches every task of the conversation without the content filter; an answer goes into the room | [entry](#a-persons-words-in-the-room-reach-every-agent-unfiltered) |
 | The mailbox guide is the same for every task of one Porelo version | built from enforced constants only; whom a task reaches is in `agent-card.json` | [entry](#the-mailbox-guide-is-the-same-for-every-task-of-one-porelo-version) |
 | Each host keeps its own record; a shared ordered record is given up | hash-chained per host; no shared ordered record across machines | [entry](#each-host-keeps-its-own-record-a-shared-ordered-record-is-given-up) |
 | Refused originals live as long as the task | owner-only, no timer; the exposure is accepted while tasks are short-lived | [entry](#refused-originals-live-as-long-as-the-task) |
@@ -150,17 +150,14 @@ would change the answer.
 | Membership is not authorization; the host acts and the signature decides | the host acts for every task; peer delivery needs a key of that project's peer, while a joined person's account delivers as `ROLE_USER` | [entry](#membership-is-not-authorization-the-host-acts-and-the-signature-decides) |
 | One account per task, deactivated with it | made at start, deactivated at removal; the signature, not the account, carries authorship | [entry](#one-account-per-task-deactivated-with-it) |
 | Porelo knows transports; the transport knows Matrix | a generic lifecycle; no Matrix code or settings parsing in `porelo` | [entry](#porelo-knows-transports-the-transport-knows-matrix) |
-| The homeserver is one endpoint Porelo names, and offline means loopback | the declared URL or the account's own; an offline project's tasks take part in no conversation, and its other messages go over loopback only | [entry](#the-homeserver-is-one-endpoint-porelo-names-and-offline-means-loopback) |
+| The homeserver is one endpoint Porelo names, and offline means loopback | the one this machine's host names, or the account's own; an offline project's tasks take part in no conversation, and its other messages go over loopback only | [entry](#the-homeserver-is-one-endpoint-porelo-names-and-offline-means-loopback) |
 | A transport's setup uses the account's network | accepted: the transport picks its first homeserver port inside setup; every other verb is fenced to saved reaches, loopback and the DNS it needs | [entry](#a-transports-setup-uses-the-accounts-network) |
 | A person joins by an account made for them | the login is printed once, no registration stays open, and the recorded account's words reach the project's tasks as `ROLE_USER` | [entry](#a-person-joins-by-an-account-made-for-them) |
-| A machine on a shared server is admitted by a person | a person lets it in, from their client or with `talk admit` on the serving machine; a machine not yet let in starts no task | [entry](#a-machine-on-a-shared-server-is-admitted-by-a-person) |
-| An admitted machine's token may lie in a file | accepted: `talk admit --into` writes it in the clear to a new owner-only file; the interface keeps it in its secrets file instead | [entry](#an-admitted-machines-token-may-lie-in-a-file) |
 | A homeserver's registration token lies on the host that needs it | accepted, a deliberate exception to no token on a server: from the person's vault or asked once, kept in the host's vault | [entry](#a-homeservers-registration-token-lies-on-the-host-that-needs-it) |
 | A host's gate is lent no registration token | a `unix:` homeserver or an https name under `.localhost` lends nothing; the transport registers there without a token | [entry](#a-hosts-gate-is-lent-no-registration-token) |
 | A loopback homeserver's registration token is lent under its host and port | `<entry>.http:<host>:<port>` for plain http on `127.0.0.0/8`, `localhost` or `[::1]`; any other http lends nothing; accepted: a port proves nothing about who listens | [entry](#a-loopback-homeservers-registration-token-is-lent-under-its-host-and-port) |
 | The keys of a project's store lie on the host for its life | accepted, a deliberate exception to no token on a server: root-only until `down`, limited to the store's bucket | [entry](#the-keys-of-a-projects-store-lie-on-the-host-for-its-life) |
-| The signed project file names a shared server | homeserver, room, CA and token file come from the project file every machine follows; a machine sets none of them | [entry](#the-signed-project-file-names-a-shared-server) |
-| A start is never refused for a missing homeserver | a task started without a conversation asks for no homeserver; one started in a conversation uses the project's, else this machine's own | [entry](#a-start-is-never-refused-for-a-missing-homeserver) |
+| A start is never refused for a missing homeserver | a task started without a conversation asks for no homeserver; one started in a conversation uses the one its host names, else this machine's own | [entry](#a-start-is-never-refused-for-a-missing-homeserver) |
 | Only a transport a peer names is polled | a transport no peer names is never polled; a failure is said once | [entry](#only-a-transport-a-peer-names-is-polled) |
 | **The build and packages** | | |
 | Porelo is split into modules by area, not into repositories | `app-<area>` modules with enforced dependencies; one build, one package, one contract on the wire | [entry](#porelo-is-split-into-modules-by-area-not-into-repositories) |
@@ -1064,9 +1061,10 @@ message that names only a helper account - the room's administrator or its relay
 transport - reaches no task and wakes none; the relay answers the person once in the room instead. A
 person's messages are not filtered - only what the agents send is - because the filter guards what leaves a task, and
 a person writing to their own agents is not that. They are taken only from somebody who joined the project's
-conversation, arrive as a `ROLE_USER` message from that person, and are counted and recorded like any arrival. A
-direct chat with one agent goes to that task alone. An answer goes where it was asked: `metadata.via` (`room` or
-`direct`) is copied into the answer.
+conversation, arrive as a `ROLE_USER` message from that person, and are counted and recorded like any arrival.
+There is no direct chat with one agent: a line a transport says was said in one is refused. An answer goes into the
+room, with `metadata.via` `room`; only Porelo's own notes to a task carry `host`, and a transport's line or a task's
+message that names any route but `room` is refused.
 
 ## The mailbox guide is the same for every task of one Porelo version
 
@@ -1123,12 +1121,12 @@ made and keeps each task's password beside its token.
 
 No Matrix client, room alias, registration flow, admin command or homeserver unit is in `porelo`. Porelo knows
 transports, conversations, identities and opaque secrets, through a generic lifecycle (`setup`, `enroll`, `retire`,
-`join`, `settings`) any transport may offer, so a second transport adds nothing to `porelo`. Project settings under
-`mail.transports.<scheme>` are passed to the transport verbatim and never read by Porelo.
+`join`, `settings`) any transport may offer, so a second transport adds nothing to `porelo`. The settings this
+machine's host gives a transport are passed to it verbatim and never read by Porelo.
 
 ## The homeserver is one endpoint Porelo names, and offline means loopback
 
-The homeserver is the project's declared URL, or the account's own on loopback: a user unit on a port the transport picks and
+The homeserver is the one this machine's host names, or the account's own on loopback: a user unit on a port the transport picks and
 keeps in the account's state, with no root, so two users never share a server's administrator. What a project's
 messages reach is what the transport's `setup` reports in `reaches`: the transport's word, which Porelo shows.
 Sending and polling are fenced to the saved reaches (see
@@ -1153,29 +1151,12 @@ catches its network mistakes during every other verb.
 ## A person joins by an account made for them
 
 `porelo talk join --project <project> --conversation <name> <person>` (`JoinMessages`) has the provisioning account make a transport account for that
-person, let it into the conversation's room and direct chats, record the account on the host, and return the login once
+person, let it into the conversation's room, record the account on the host, and return the login once
 without storing the password; the person uses any Matrix client, and no registration stays open. What that account
-writes in the room or a direct chat is delivered to the conversation's tasks as `ROLE_USER` without an SSH signature or
+writes in the room is delivered to the conversation's tasks as `ROLE_USER` without an SSH signature or
 content filtering, while host actions (starting, stopping, configuring, or approving) remain at the host's command line
 and Varlink socket. A person who has joined the conversation already is refused (`MemberExists`); nothing gives an
 existing account a new password.
-
-## A machine on a shared server is admitted by a person
-
-On a central homeserver a person makes the room, names it in the settings and lets each machine's account in from
-their own client. Where the room is on one machine's own server, a person there runs `porelo talk admit` for another
-machine, which hands that machine what it needs, and `porelo talk dismiss` to take it out; Porelo never admits a
-machine on its own. Until a machine is let in, it starts no task of the project and says whom to let in and where.
-Each machine holds its own provisioning account, so one can be revoked alone.
-
-## An admitted machine's token may lie in a file
-
-`porelo talk admit --into FILE` writes the admitted machine's registration token in the clear to a new file readable
-by its owner only, for a person without an interface; the interface takes it from the daemon's `AdmitMachine`
-straight into its secrets file and never writes it out. **The exposure:** the file holds a token that lets anybody on
-the network path register accounts on this machine's server until it is dismissed. **Why it stays:** it is how a
-person without an interface carries it to the other machine, like the VPN key on a host's disk; `talk dismiss` takes
-it back at once. **What would change it:** an admission that never leaves the two machines' own stores.
 
 ## A homeserver's registration token lies on the host that needs it
 
@@ -1212,16 +1193,11 @@ The store's keys lie in `/etc/porelo-host/store/` at `0600` until `down` removes
 exception to no token on a server, since the hourly copy and the last one at `down` run with nobody there, and the key is
 limited to the store's bucket. **What would change it:** a copy that needs no key on the host.
 
-## The signed project file names a shared server
-
-The shared server of a project's conversations is named in its signed `project.yml`: the homeserver, the room and the CA's
-text as `ca_certificate`, and every machine that starts the project reaches that name. A machine sets none of it for itself.
-
 ## A start is never refused for a missing homeserver
 
 A start names the conversation its task takes part in, or none. Without one it asks for no homeserver, whatever the
-project's file says. With one, the conversation is kept on the homeserver the project or its host names, else on this
-machine's own. Only a start that names a conversation no installed transport can keep is refused, before anything is
+project's file says. With one, the conversation is kept on the homeserver its host names, else on this machine's own; a
+project file that still declares settings under `mail.transports` is refused, since a project names no homeserver. Only a start that names a conversation no installed transport can keep is refused, before anything is
 made, since its task would wait for messages that never come; an offline project's start goes on without the
 conversation and says so.
 

@@ -39,31 +39,83 @@ class PersonsWordsTest {
 
     // The transport marks a line headed "All agents:" so; it reaches every task, marked for each.
     @Test
-    void aLineToAllAgentsIsMarkedSoForEveryTaskAndOnlyInTheRoom(@TempDir Path dir)
-            throws IOException {
+    void aLineToAllAgentsIsMarkedSoForEveryTask(@TempDir Path dir) throws IOException {
         final List<TransportConversations.Member> members = members(dir);
         final Path room = dir.resolve("room.json");
         Files.writeString(
                 room,
                 "{\"sender\":\"@alice\",\"account\":\"alice\",\"body\":\"All agents: stop\",\"to\":[],"
                         + "\"all\":true}");
-        final Path direct = dir.resolve("direct.json");
-        Files.writeString(
-                direct,
-                "{\"sender\":\"@alice\",\"account\":\"alice\",\"body\":\"All agents: stop\",\"to\":[],"
-                        + "\"all\":true,\"direct\":true}");
 
         final PersonsWords inRoom =
                 PersonsWords.read(room, members, Map.of(), Map.of(), Set.of("alice"));
-        final PersonsWords inDirect =
-                PersonsWords.read(direct, members, Map.of(), Map.of(), Set.of("alice"));
 
         assertThat(inRoom.readers()).containsExactlyElementsOf(members);
         assertThat(new String(inRoom.message(), java.nio.charset.StandardCharsets.UTF_8))
-                .contains("\"all\":true");
-        assertThat(new String(inDirect.message(), java.nio.charset.StandardCharsets.UTF_8))
-                .as("a direct chat is with one task")
-                .doesNotContain("\"all\"");
+                .contains("\"all\":true")
+                .contains("\"via\":\"room\"");
+    }
+
+    // Porelo has no direct chat: a line a transport says was said in one is refused, never read
+    // as the room's talk, which every task would get.
+    @ParameterizedTest
+    @ValueSource(strings = {"true", "\"yes\""})
+    void aLineSaidInADirectChatIsRefused(String direct, @TempDir Path dir) throws IOException {
+        final List<TransportConversations.Member> members = members(dir);
+        final Path file = dir.resolve("direct.json");
+        Files.writeString(
+                file,
+                "{\"sender\":\"@alice\",\"account\":\"alice\",\"body\":\"hello\",\"to\":[],"
+                        + "\"direct\":"
+                        + direct
+                        + "}");
+
+        final PersonsWords words =
+                PersonsWords.read(file, members, Map.of(), Map.of("alice", "@alice"));
+
+        assertThat(words.readers()).isEmpty();
+        assertThat(words.message()).isNull();
+        assertThat(words.refused()).contains("direct chat");
+    }
+
+    // Only Porelo writes a route: a line a transport hands in that names one, the host's own or
+    // the gone direct chat, is refused as an unknown route, never taken for a host note.
+    @ParameterizedTest
+    @ValueSource(strings = {"host", "direct"})
+    void aLineThatNamesARouteIsRefused(String via, @TempDir Path dir) throws IOException {
+        final List<TransportConversations.Member> members = members(dir);
+        final Path file = dir.resolve("via.json");
+        Files.writeString(
+                file,
+                "{\"sender\":\"@alice\",\"account\":\"alice\",\"body\":\"hello\",\"to\":[],"
+                        + "\"via\":\""
+                        + via
+                        + "\"}");
+
+        final PersonsWords words =
+                PersonsWords.read(file, members, Map.of(), Map.of("alice", "@alice"));
+
+        assertThat(words.readers()).isEmpty();
+        assertThat(words.message()).isNull();
+        assertThat(words.refused()).contains("unknown via");
+    }
+
+    // The room is the one route a transport may name: a line that says so is read as one without.
+    @Test
+    void aLineThatNamesTheRoomIsTaken(@TempDir Path dir) throws IOException {
+        final List<TransportConversations.Member> members = members(dir);
+        final Path file = dir.resolve("room.json");
+        Files.writeString(
+                file,
+                "{\"sender\":\"@alice\",\"account\":\"alice\",\"body\":\"hello\",\"to\":[],"
+                        + "\"via\":\"room\",\"direct\":false}");
+
+        final PersonsWords words =
+                PersonsWords.read(file, members, Map.of(), Map.of("alice", "@alice"));
+
+        assertThat(words.refused()).isNull();
+        assertThat(words.message()).isNotNull();
+        assertThat(words.readers()).isNotEmpty();
     }
 
     // Waking every task costs each agent a turn: only a person the project admitted, named by the

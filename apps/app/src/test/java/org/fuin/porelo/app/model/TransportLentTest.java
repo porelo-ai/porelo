@@ -238,7 +238,7 @@ class TransportLentTest {
         return "{"
                 + TransportFixture.SERVICES
                 + "\"conversations\":true,\"secrets\":\"input\",\"lifecycle\":"
-                + "[\"setup\",\"enroll\",\"retire\",\"part\",\"admit\",\"dismiss\",\"members\",\"settings\"],"
+                + "[\"setup\",\"enroll\",\"retire\",\"part\",\"members\",\"settings\"],"
                 + "\"credentials\":[{\"name\":\""
                 + NAME
                 + "\",\"as\":\"env\""
@@ -253,8 +253,6 @@ class TransportLentTest {
         fake.answering(" enroll ", "{\"secrets\":{\"TASK\":\"t-1\"}}");
         fake.answering(" retire ", "{}");
         fake.answering(" part ", "{}");
-        fake.answering(" admit ", "{}");
-        fake.answering(" dismiss ", "{}");
         fake.answering(" members ", "{}");
     }
 
@@ -635,8 +633,6 @@ class TransportLentTest {
             case "retire" ->
                     lifecycle.retire("chat", new Chat("p", "plan-1"), "porelo-p-t", SETTINGS);
             case "part" -> lifecycle.part("chat", new Chat("p", "plan-1"), "alice", SETTINGS);
-            case "admit" -> lifecycle.admit("chat", "p", "m", SETTINGS);
-            case "dismiss" -> lifecycle.dismiss("chat", "p", "m", SETTINGS);
             default -> throw new IllegalArgumentException(verb);
         }
     }
@@ -946,8 +942,7 @@ class TransportLentTest {
                 file,
                 "project:\n  name: p\n  security_class: guarded\n"
                         + "image:\n  from: ubuntu:24.04\n"
-                        + "mail:\n  transports:\n    chat:\n"
-                        + "      homeserver: https://chat.example\n"
+                        + "mail:\n  transports:\n    chat: {}\n"
                         + "  peers:\n    people: {address: 'chat:', trust: external}\n",
                 StandardCharsets.UTF_8);
         new ProjectRegistry(context.paths().projects().projectRegistry()).remember("p", file);
@@ -958,22 +953,8 @@ class TransportLentTest {
     void aShutVaultExits77OnTheCommandLine(final String talk) throws Exception {
         final PoreloContext context = shut(Map.of(ENTRY, TOKEN));
         registered(context);
-        transport(context, described(",\"lent\":[\"setup\",\"admit\"]"));
-        final String[] arguments =
-                switch (talk) {
-                    case "join" ->
-                            new String[] {
-                                "join", "--project", "p", "--conversation", "plan-1", "alice"
-                            };
-                    default ->
-                            new String[] {
-                                "admit",
-                                "p",
-                                "other-machine",
-                                "--into",
-                                dir.resolve("admission").toString()
-                            };
-                };
+        transport(context, described(",\"lent\":[\"setup\"]"));
+        final String[] arguments = {talk, "--project", "p", "--conversation", "plan-1", "alice"};
 
         assertThat(command(context, arguments))
                 .as("porelo talk %s, with the vault shut", talk)

@@ -145,7 +145,11 @@ public class TalkLogCommand implements Callable<Integer>, PoreloFactory.ContextA
             throw new IOException("a recorded message has invalid recipient names");
         }
         final Object via = metadata.get("via");
-        if (via != null && !"room".equals(via) && !"direct".equals(via)) {
+        // The room's route, or the host's on a note Porelo wrote; anything else, the gone direct
+        // chat among it, is no route.
+        if (via != null
+                && !PersonsWords.VIA_ROOM.equals(via)
+                && !PersonsWords.VIA_HOST.equals(via)) {
             throw new IOException("a recorded message has an invalid route");
         }
         final Object all = metadata.get("all");

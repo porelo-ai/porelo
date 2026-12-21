@@ -159,7 +159,7 @@ Commands acting for their caller still use only `SUDO_USER`, checking `SUDO_UID`
 
 1. Expel transport identities and delete forge identities and tokens.
 2. Write and read back the person's hold before their manager starts, then stop tasks and clear the vault as the
-   person; a hold that cannot be written refuses the purge. Only a transport account kept elsewhere may remain.
+   person; a hold that cannot be written refuses the purge. A vault clear that keeps anything refuses it.
 3. Stop the user manager before removing the OS account and home.
 4. Release subordinate IDs and reserve the login in root's private purged list.
 

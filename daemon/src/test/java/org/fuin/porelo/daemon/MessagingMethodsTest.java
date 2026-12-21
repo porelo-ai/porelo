@@ -10,9 +10,7 @@ import java.nio.file.Path;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
-import org.fuin.porelo.app.messaging.AdmitMachineRequest;
 import org.fuin.porelo.app.messaging.Conversations;
-import org.fuin.porelo.app.messaging.DismissMachineRequest;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -92,7 +90,8 @@ class MessagingMethodsTest {
     @Test
     void aJoinAndTheSetupBeforeItAreGivenThisAccountsLogin() throws Exception {
         // A transport suffixes every account it makes with the login: without it, two persons'
-        // tasks of one name would share an account on a shared homeserver.
+        // tasks of one name would share an account on the homeserver a host runs for all its
+        // people.
         final PoreloContext context = context(false);
         runner.answering(
                 " join ",
@@ -246,47 +245,6 @@ class MessagingMethodsTest {
                 .as("no transport is run for '" + person + "'")
                 .noneMatch(command -> command.arguments().contains("--person"))
                 .noneMatch(command -> command.arguments().contains("setup"));
-    }
-
-    @Test
-    void anAdmissionCrossesTheWireWithItsSecretApartAndABadMachineNameIsARefusal()
-            throws Exception {
-
-        // Mixed into the admission, a client would show or log the token with the room's name; a
-        // machine's name read as an option, the transport would take it for one.
-        final PoreloContext context = context();
-        runner.answering(
-                "describe",
-                "{"
-                        + TransportFixture.SERVICES
-                        + "\"scheme\":\"room\",\"conversations\":true,\"lifecycle\":[\"setup\",\"admit\",\"dismiss\","
-                        + "\"settings\"]}");
-        // It lists settings, so it is asked them, and says it has none to refuse.
-        runner.answering(" settings", "{}");
-        runner.answering(
-                " admit ",
-                "{\"admission\":{\"room\":\"!r\"},\"secrets\":{\"registration_token\":\"t-12345678\"}}");
-
-        final Map<String, Object> admitted =
-                MessagingMethods.admitMachine(context, new AdmitMachineRequest("p", "host2"));
-
-        assertThat(admitted.get("admission"))
-                .as("what the other machine sets, holding no secret")
-                .isEqualTo(Map.of("room", "!r"));
-        assertThat(admitted.get("secrets"))
-                .as("the secret apart")
-                .isEqualTo(Map.of("registration_token", "t-12345678"));
-        assertThatThrownBy(
-                        () ->
-                                MessagingMethods.dismissMachine(
-                                        context, new DismissMachineRequest("p", "--help")))
-                .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        ex ->
-                                assertThat(ex.getErrorName())
-                                        .as("the named refusal, not a crash")
-                                        .isEqualTo(
-                                                PoreloDaemon.INTERFACE + ".ConversationRefused"));
     }
 
     /** The login this account has, whatever the machine running the tests has. */

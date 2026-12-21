@@ -598,13 +598,7 @@ class TransportRoomMembersTest {
         OrganizationProjects.of(context)
                 .write(
                         new OrganizationProjects.Placed(
-                                "p",
-                                "c0",
-                                "https://forge.example/p.git",
-                                null,
-                                List.of(),
-                                null,
-                                null));
+                                "p", "c0", "https://forge.example/p.git", null, List.of(), null));
 
         assertThatThrownBy(() -> read(context, project()))
                 .as("no homeserver is no refusal")

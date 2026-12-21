@@ -315,41 +315,6 @@ class HostFollowSelectionTest {
     }
 
     @Test
-    void aHeldProjectsRoomIsEmptiedBeforeItsRemovalComparison() throws Exception {
-        f.write("/etc/systemd/system/porelo-matrix-gate.socket", "gate");
-        f.accounts.put("porelo-matrix", f.accounts.get("alice"));
-        f.run();
-        f.project.localCommits = "d".repeat(40) + "\n";
-        f.answer.put("projects", List.of());
-        f.run();
-        final var keep =
-                f.commands.stream().filter(a -> a.contains("keep-room")).toList().getLast();
-        assertThat(keep.get(keep.indexOf("--persons") + 1)).isEmpty();
-        assertThat(f.item()).containsEntry("state", "held");
-    }
-
-    @Test
-    void aRetriedCarryRespectsThePhysicalForgeRecord() throws Exception {
-        f.write("/etc/systemd/system/porelo-matrix-gate.socket", "gate");
-        f.accounts.put("porelo-matrix", f.accounts.get("alice"));
-        f.run();
-        final var project = f.project();
-        f.override = argv -> argv.contains("drop-room") ? new HostPrograms.Result(75, "") : null;
-        f.answer.put("projects", List.of());
-        f.run();
-        assertThat(Files.exists(f.path("/etc/porelo-host/projects/alpha.conf"))).isFalse();
-        assertThat(f.progress()).containsKey("alpha");
-        f.override = argv -> null;
-        f.answer.put("projects", List.of(project));
-        f.run();
-        assertThat(f.item())
-                .containsEntry("state", "waiting-for-token")
-                .doesNotContainKey("migrated");
-        f.refresh(ProjectFixture.CENTRAL_TOKEN);
-        assertThat(f.project.repositories).containsKey("alpha/code");
-    }
-
-    @Test
     void recreatedForgeOrganizationsDiscardOldMigrationProgress() throws Exception {
         rows();
         f.passThenRefresh(ProjectFixture.CENTRAL_TOKEN);

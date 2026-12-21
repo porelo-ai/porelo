@@ -211,7 +211,7 @@ class ModerationTest {
     @Test
     void aPersonInTheConversationIsWatchedAsTheRoomIs(@TempDir final Path dir) throws IOException {
 
-        // A direct chat with alice leaves the machine as a message to the room does (2026-10-04).
+        // A message to alice, mentioned in the room, leaves the machine as one to the room does.
         final Moderation moderation =
                 new Moderation(
                         dir.resolve("moderation").resolve("p.json"),

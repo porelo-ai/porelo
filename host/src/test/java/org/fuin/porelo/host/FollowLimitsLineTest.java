@@ -118,34 +118,15 @@ class FollowLimitsLineTest {
     }
 
     @Test
-    void theRoomTransportIsHandedTheHostsLineBeforeItsVerb() throws Exception {
-        gate();
-        FollowRooms.room(
-                under(LimitFactors.parse("services=2")), "keep-room", "alpha", List.of("bob"));
-
-        assertThat(
-                        Collections.indexOfSubList(
-                                started("keep-room"),
-                                List.of(
-                                        FollowRooms.TRANSPORT,
-                                        "--limits",
-                                        "services=2.0,machines=1.0,polling=1.0,retries=1.0",
-                                        "keep-room",
-                                        "--project",
-                                        "alpha")))
-                .isNotNegative();
-    }
-
-    @Test
     void theExpellingTransportIsHandedTheHostsLineBeforeItsVerb() throws Exception {
         gate();
-        FollowRooms.expel(under(LimitFactors.parse("retries=3")), "bob");
+        FollowPeople.expel(under(LimitFactors.parse("retries=3")), "bob");
 
         assertThat(
                         Collections.indexOfSubList(
                                 started("expel"),
                                 List.of(
-                                        FollowRooms.TRANSPORT,
+                                        FollowPeople.TRANSPORT,
                                         "--limits",
                                         "services=1.0,machines=1.0,polling=1.0,retries=3.0",
                                         "expel",

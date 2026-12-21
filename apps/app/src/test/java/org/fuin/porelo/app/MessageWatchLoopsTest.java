@@ -48,8 +48,7 @@ class MessageWatchLoopsTest {
               from: "ubuntu:24.04"
             mail:
               transports:
-                room:
-                  server: https://example.org
+                room: {}
             """;
 
     @TempDir Path dir;
@@ -93,7 +92,7 @@ class MessageWatchLoopsTest {
                 "describe",
                 "{"
                         + TransportFixture.SERVICES
-                        + "\"scheme\":\"room\",\"poll\":true,\"waits\":true,\"direct\":true,"
+                        + "\"scheme\":\"room\",\"poll\":true,\"waits\":true,"
                         + "\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"join\"]}");
         runner.answering(
                 "setup",
@@ -136,9 +135,9 @@ class MessageWatchLoopsTest {
                 .toList();
     }
 
-    private long asksOfDirectChats() {
+    private long waitingAsks() {
         return runner.invocations().stream()
-                .filter(each -> each.arguments().contains("--direct"))
+                .filter(each -> each.arguments().contains("--wait"))
                 .count();
     }
 
@@ -158,8 +157,7 @@ class MessageWatchLoopsTest {
         for (final Thread thread : Thread.getAllStackTraces().keySet()) {
             // The started watch's own passes too: one still writing under the test's folder makes
             // its removal fail.
-            if (thread.getName().startsWith("porelo-direct-porelo-p-")
-                    || thread.getName().equals("porelo-conversation-p-plan-1")
+            if (thread.getName().equals("porelo-conversation-p-plan-1")
                     || thread.getName().equals("porelo-conversations")
                     || thread.getName().equals("porelo-messages")) {
                 thread.interrupt();
@@ -172,16 +170,13 @@ class MessageWatchLoopsTest {
     }
 
     @Test
-    void aRunningTaskWithAnAccountHasALoopOnItsDirectChatsAndOneOnItsConversation()
+    void aRunningTaskWithAnAccountHasALoopOnItsConversation()
             throws IOException, InterruptedException {
         machine("porelo-p-up\tUp 4 minutes\t1700000000\t0\tp\tguarded\n");
         task("porelo-p-up", true);
 
         watch.passOnce();
 
-        assertThat(loops("porelo-direct-porelo-p-up"))
-                .as("the loop a direct chat is read by")
-                .hasSize(1);
         assertThat(loops("porelo-conversation-p-plan-1"))
                 .as("the loop the project's conversation is read by")
                 .hasSize(1);
@@ -189,11 +184,11 @@ class MessageWatchLoopsTest {
         // A transport here comes back at once with nothing: asked again without a rest, two such
         // loops turned two cores for hours.
         final long bound = System.nanoTime() + MessageWatch.IDLE.toNanos();
-        while (asksOfDirectChats() == 0 && System.nanoTime() < bound) {
+        while (waitingAsks() == 0 && System.nanoTime() < bound) {
             Thread.sleep(20);
         }
         Thread.sleep(WATCHED_MILLIS);
-        assertThat(asksOfDirectChats())
+        assertThat(waitingAsks())
                 .as("the daemon's watch rests between asks of a transport that did not wait")
                 .isOne();
     }
@@ -288,9 +283,6 @@ class MessageWatchLoopsTest {
 
         watch.passOnce();
 
-        assertThat(loops("porelo-direct-porelo-p-down"))
-                .as("its container exited two days ago; the timed pass still delivers to it")
-                .isEmpty();
         assertThat(loops("porelo-conversation-p-plan-1"))
                 .as("no task of the project runs to be handed what it waits for")
                 .isEmpty();
@@ -303,61 +295,9 @@ class MessageWatchLoopsTest {
 
         watch.passOnce();
 
-        assertThat(loops("porelo-direct-porelo-p-bare"))
-                .as("nothing it could be asked with")
-                .isEmpty();
         assertThat(loops("porelo-conversation-p-plan-1"))
                 .as("no task of the project can be asked with an account")
                 .isEmpty();
-    }
-
-    @Test
-    void aDirectPollTheStopOfItsTaskCutShortIsNoFailureAndEndsItsLoop() throws Exception {
-        // The task's token goes with its stop; the one poll already waiting comes back refused
-        // (window on a rented host, 2026-11-11: "401 M_UNKNOWN_TOKEN" once per stopped task).
-        machine("porelo-p-ends\tUp 4 minutes\t1700000000\t0\tp\tguarded\n", SHORT_REST);
-        task("porelo-p-ends", true);
-        final java.io.ByteArrayOutputStream said = new java.io.ByteArrayOutputStream();
-        final java.io.PrintStream before = System.err;
-        System.setErr(new java.io.PrintStream(said, true, java.nio.charset.StandardCharsets.UTF_8));
-        try {
-            watch.passOnce();
-            assertThat(loops("porelo-direct-porelo-p-ends")).hasSize(1);
-
-            runner.answering(
-                    "podman ps",
-                    LegacyTaskFixture.listed(
-                            "porelo-p-ends\tExited (0) 1 second ago\t1700000000\t1700000100\tp"
-                                    + "\tguarded\n",
-                            "a1b2c3d4e5f6"));
-            runner.failing("--direct", 77, "401 M_UNKNOWN_TOKEN: Unknown access token\n");
-
-            assertThat(ended("porelo-direct-porelo-p-ends"))
-                    .as("the loop of a task that stopped ends at its refused poll")
-                    .isTrue();
-        } finally {
-            System.setErr(before);
-        }
-        assertThat(said.toString(java.nio.charset.StandardCharsets.UTF_8))
-                .as("a refusal that only says the task stopped is said to no one")
-                .doesNotContain("M_UNKNOWN_TOKEN");
-    }
-
-    @Test
-    void theLoopOfATaskWhoseAccountCannotBeReadAnyLongerEnds() throws Exception {
-        machine("porelo-p-shut\tUp 4 minutes\t1700000000\t0\tp\tguarded\n", SHORT_REST);
-        task("porelo-p-shut", true);
-        watch.passOnce();
-        assertThat(loops("porelo-direct-porelo-p-shut")).hasSize(1);
-
-        // The vault shut: its wait comes back at once with nothing.
-        final long shut = System.nanoTime();
-        keyring.forget();
-
-        assertThat(ended("porelo-direct-porelo-p-shut")).as("without waiting for a pass").isTrue();
-        assertThat(Duration.ofNanos(System.nanoTime() - shut))
-                .as("it woke from the rest it was given, not the production one")
-                .isLessThan(MessageWatch.IDLE);
     }
 
     @Test
@@ -400,9 +340,6 @@ class MessageWatchLoopsTest {
                         each ->
                                 each.arguments().contains("poll")
                                         || each.arguments().contains("send"));
-        assertThat(loops("porelo-direct-porelo-p-held"))
-                .as("no loop on its direct chats")
-                .isEmpty();
         assertThat(loops("porelo-conversation-p-plan-1")).as("none on its conversation").isEmpty();
     }
 
@@ -411,13 +348,12 @@ class MessageWatchLoopsTest {
         machine("porelo-p-gone\tUp 4 minutes\t1700000000\t0\tp\tguarded\n", SHORT_REST);
         task("porelo-p-gone", true);
         watch.passOnce();
-        assertThat(loops("porelo-direct-porelo-p-gone")).hasSize(1);
+        assertThat(loops("porelo-conversation-p-plan-1")).hasSize(1);
 
         new Mailbox(context.paths().messaging().mailbox("porelo-p-gone"))
                 .delete(org.fuin.porelo.wire.LimitFactors.DEFAULT);
         watch.passOnce();
 
-        assertThat(ended("porelo-direct-porelo-p-gone")).as("its direct chats' loop").isTrue();
         assertThat(ended("porelo-conversation-p-plan-1"))
                 .as("its project's conversation, with nobody here to hand anything to")
                 .isTrue();

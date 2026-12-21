@@ -6717,7 +6717,6 @@ class PoreloDaemonTest {
                                 null,
                                 List.of(),
                                 null,
-                                null,
                                 null));
 
         servingContext(
@@ -6984,7 +6983,6 @@ class PoreloDaemonTest {
                                 "https://forge.example.org/acme/demo.git",
                                 null,
                                 List.of(),
-                                null,
                                 null,
                                 null));
         organizationOutOfReach(dir);

@@ -755,32 +755,6 @@ class MessagingRequestsPinTest {
     }
 
     @Test
-    void admitAndDismissRefuseAMalformedFieldByName() throws Exception {
-        serving(
-                client -> {
-                    for (final String method : List.of("AdmitMachine", "DismissMachine")) {
-                        refusedWith(
-                                client,
-                                method,
-                                Map.of("project", "default", "machine", "host2"),
-                                "ConversationRefused",
-                                "message",
-                                "code");
-                        invalid(
-                                client,
-                                method,
-                                Map.of("project", PROJECT, "machine", 7),
-                                "machine");
-                        invalid(
-                                client,
-                                method,
-                                Map.of("project", 7, "machine", "host2"),
-                                "project");
-                    }
-                });
-    }
-
-    @Test
     void aProjectNoInstalledTransportServesIsRefusedByName() throws Exception {
         Files.delete(
                 org.fuin.porelo.testing.Adapters.file(dir.resolve("data/porelo/adapters"), "room"));

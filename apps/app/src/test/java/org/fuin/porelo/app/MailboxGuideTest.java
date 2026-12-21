@@ -178,8 +178,7 @@ class MailboxGuideTest {
     @Test
     void aNoteFromThePersonIsAnsweredInTheAgentsOwnOutputByGuideAndCardAlike(
             @TempDir final Path dir) throws IOException {
-        // An agent answered 'person' with a message, as a direct message is answered: it was held,
-        // and the person read nothing.
+        // An agent answered 'person' with a message: it was held, and the person read nothing.
         final Mailbox mailbox = new Mailbox(dir.resolve("porelo-p-t"));
         mailbox.create();
         final Mail mail = Mail.none();

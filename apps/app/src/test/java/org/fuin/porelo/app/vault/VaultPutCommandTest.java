@@ -455,7 +455,6 @@ class VaultPutCommandTest {
                                 null,
                                 java.util.List.of(),
                                 null,
-                                null,
                                 java.util.List.of(),
                                 new org.fuin.porelo.core.project.Builds(
                                         "forge",
@@ -548,7 +547,6 @@ class VaultPutCommandTest {
                                 "https://forge.example.org/acme/relay-dry.git",
                                 null,
                                 java.util.List.of(),
-                                null,
                                 null,
                                 java.util.List.of(),
                                 new org.fuin.porelo.core.project.Builds(

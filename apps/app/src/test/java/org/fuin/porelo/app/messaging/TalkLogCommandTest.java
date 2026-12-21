@@ -50,7 +50,7 @@ class TalkLogCommandTest {
         Files.writeString(
                 mailbox.inboxNew().resolve("event.json"),
                 """
-                {"messageId":"new","metadata":{"to":["t"],"via":"direct"}}
+                {"messageId":"new","metadata":{"to":["t"],"via":"host"}}
                 """);
         final MessageRecord record = new MessageRecord(mailbox);
         record.append(MessageRecord.DELIVERED, "event.json", "old", "person", "");
@@ -65,7 +65,7 @@ class TalkLogCommandTest {
                 .extracting(line -> List.of(line.get("id"), line.get("to"), line.get("via")))
                 .containsExactly(
                         List.of("old", List.of("reviewer"), "room"),
-                        List.of("new", List.of("t"), "direct"));
+                        List.of("new", List.of("t"), "host"));
         Files.delete(old);
         out.getBuffer().setLength(0);
 
@@ -85,6 +85,7 @@ class TalkLogCommandTest {
                 "{\"via\":{\"text\":\"private words\"}}",
                 "{\"via\":[\"private words\"]}",
                 "{\"via\":\"private words\"}",
+                "{\"via\":\"direct\",\"text\":\"private words\"}",
                 "{\"to\":[\"t\",{\"text\":\"private words\"}],\"via\":\"room\"}",
                 "{\"via\":\"room\",\"all\":\"private words\"}"
             })
@@ -137,24 +138,22 @@ class TalkLogCommandTest {
     }
 
     @Test
-    void doesNotInferAWakeFromADirectMessageOrWriteIntoTheMailbox(@TempDir final Path dir)
+    void doesNotInferAWakeFromAHostNoteOrWriteIntoTheMailbox(@TempDir final Path dir)
             throws IOException {
         // Harm: an eligible message is not proof of a wake, and reading must not manufacture
         // evidence.
         final PoreloContext context = context(dir);
         final Mailbox mailbox = mailbox(context, TASK);
         Files.writeString(
-                mailbox.inboxNew().resolve("direct.json"),
+                mailbox.inboxNew().resolve("note.json"),
                 """
-                {"messageId":"direct","role":"ROLE_USER","metadata":{"to":["t"],"via":"direct"}}
+                {"messageId":"note","role":"ROLE_USER","metadata":{"to":["t"],"via":"host"}}
                 """);
         new MessageRecord(mailbox)
-                .append(MessageRecord.DELIVERED, "direct.json", "direct", "person", "");
+                .append(MessageRecord.DELIVERED, "note.json", "note", "person", "");
         final Map<Path, String> before = snapshot(mailbox);
 
-        assertThat(execute(context, TASK, "--json"))
-                .as("a direct delivery is readable as JSON")
-                .isZero();
+        assertThat(execute(context, TASK, "--json")).as("a host note is readable as JSON").isZero();
 
         assertThat(jsonLines())
                 .as("eligibility does not substitute for wake-announced")
@@ -164,7 +163,7 @@ class TalkLogCommandTest {
                                 assertThat(line)
                                         .as("only a recorded wake counts")
                                         .containsEntry("to", List.of("t"))
-                                        .containsEntry("via", "direct")
+                                        .containsEntry("via", "host")
                                         .containsEntry("all", false)
                                         .containsEntry("messageMissing", false)
                                         .containsEntry("woken", false));

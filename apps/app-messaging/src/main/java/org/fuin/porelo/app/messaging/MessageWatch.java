@@ -885,14 +885,11 @@ public final class MessageWatch implements AutoCloseable {
     private final java.util.Map<String, List<TransportConversations.Member>> conversing =
             new java.util.concurrent.ConcurrentHashMap<>();
 
-    /** The direct chats whose loops are kept, by {@link TransportConversations#key}. */
-    private final java.util.Set<String> waitable =
-            java.util.concurrent.ConcurrentHashMap.newKeySet();
-
     /**
-     * Returns the direct chats a loop may wait on: those of a running task with an account. An
-     * exited task that was never removed kept a thread that woke every few seconds, for as long as
-     * the daemon ran; what is said to it waits for the timed pass, which delivers to it stopped.
+     * Returns the tasks a conversation's waiting poll counts: those of a running task with an
+     * account. An exited task that was never removed kept a thread that woke every few seconds, for
+     * as long as the daemon ran; what is said to it waits for the timed pass, which delivers to it
+     * stopped.
      *
      * @param transports Where the adapters are.
      * @param members The tasks in a conversation.
@@ -921,16 +918,6 @@ public final class MessageWatch implements AutoCloseable {
         return keys;
     }
 
-    /** Whether the runtime says a task's container runs; when it cannot say, it is taken to. */
-    private boolean runs(final String container) {
-        try {
-            return parts.tasks().get().stream()
-                    .anyMatch(task -> task.name().equals(container) && task.running());
-        } catch (final RuntimeException ex) {
-            return true;
-        }
-    }
-
     /**
      * Tells whether a task can be asked with an account of its own here now: none in the vault, or
      * the vault shut, and its wait came back at once with nothing.
@@ -957,15 +944,12 @@ public final class MessageWatch implements AutoCloseable {
         final java.util.Set<String> reachable = reachable(transports, members);
         final java.util.Map<String, List<TransportConversations.Member>> groups =
                 waitingGroups(members, reachable);
-        waitingDirect(transports, members, reachable);
         waitingConversations(transports, groups);
     }
 
     private java.util.Map<String, List<TransportConversations.Member>> waitingGroups(
             final List<TransportConversations.Member> members,
             final java.util.Set<String> reachable) {
-        waitable.retainAll(reachable);
-        waitable.addAll(reachable);
         // Every task of a conversation is handed what its poll brings, a stopped one too; the poll
         // waits only while one of them runs and can be asked with an account.
         final java.util.Map<String, List<TransportConversations.Member>> groups =
@@ -990,75 +974,6 @@ public final class MessageWatch implements AutoCloseable {
         conversing.putAll(groups);
 
         return groups;
-    }
-
-    private void waitingDirect(
-            final TransportDirectory transports,
-            final List<TransportConversations.Member> members,
-            final java.util.Set<String> reachable) {
-        // And each task's direct chats, in a loop of its own, so no other poll of its account runs
-        // beside it.
-        for (final TransportConversations.Member member : members) {
-            final Path adapter = transports.find(member.scheme());
-            final String key = TransportConversations.key(member.scheme(), member.container());
-            if (adapter == null || !reachable.contains(key)) {
-                continue;
-            }
-            final TransportDescription described =
-                    TransportDescription.of(parts.runner(), adapter, parts.limits().get());
-            if (!described.takes(TransportConversations.WAITS)
-                    || !described.takes(TransportConversations.DIRECT)
-                    || !TransportConversations.WAITING.add(key)) {
-                continue;
-            }
-            BackgroundPass.start(
-                    "porelo-direct-" + member.container(),
-                    () -> {
-                        try {
-                            while (running
-                                    && waitable.contains(key)
-                                    && hasAccount(transports, member)) {
-                                final long asked = System.nanoTime();
-                                final TransportConversations conversations =
-                                        new TransportConversations(
-                                                parts.conversations().get(), transports);
-                                final TransportConversations.Outcome got =
-                                        conversations.waitDirect(member);
-                                if (!got.failures().isEmpty() && !runs(member.container())) {
-                                    // Its task stopped while the poll waited, and the account's
-                                    // token went with the stop: the refusal says nothing of the
-                                    // transport. The timed pass delivers to the stopped task.
-                                    break;
-                                }
-                                say(got.failures());
-                                if (!got.handed().isEmpty() && running) {
-                                    // Delivered now, then marked read: no conversation step stands
-                                    // in between.
-                                    System.out.println(
-                                            "messages  "
-                                                    + member.container()
-                                                    + "'s direct chat answered after "
-                                                    + millis(asked, System.nanoTime())
-                                                    + " ms with "
-                                                    + got.handed().size()
-                                                    + " message(s)");
-                                    moveOnce("a direct chat's answer");
-                                    say(conversations.confirm(List.of(member)));
-                                }
-                                Thread.sleep(
-                                        pause(
-                                                        got,
-                                                        Duration.ofNanos(System.nanoTime() - asked),
-                                                        rested())
-                                                .toMillis());
-                            }
-                        } catch (final InterruptedException ex) {
-                            Thread.currentThread().interrupt();
-                        } finally {
-                            TransportConversations.WAITING.remove(key);
-                        }
-                    });
-        }
     }
 
     private void waitingConversations(
@@ -1169,8 +1084,8 @@ public final class MessageWatch implements AutoCloseable {
 
     /**
      * Wakes a task's agent at rest when what this pass gave it names it: {@code @agentname}, or a
-     * direct chat. Once a pass, however many arrived; never for the room's other talk, which it
-     * reads when it next looks.
+     * host note. Once a pass, however many arrived; never for the room's other talk, which it reads
+     * when it next looks.
      */
     private void woken(
             final String container, final Mailbox mailbox, final MessagePass.Report report) {

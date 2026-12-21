@@ -1339,9 +1339,7 @@ its `.lock`, the daemon-owned host share, and the passphrase and device shares c
 A deploy key made by
 an earlier version is still forgotten here and named `for you` to remove at the forge.
 
-A transport's account goes with it. First, for each project whose `mail.transports.<scheme>` names
-settings of its own - a server elsewhere - the transport's `clear --project` runs while the vault still
-holds that account's token; then the vault goes; then the transport's account-wide `clear` runs. For
+A transport's account goes with it: once the vault is gone, the transport's account-wide `clear` runs. For
 a transport that runs a server of the account's own, that removes the server whole: its unit,
 its database, its port and its registration token, so a later start sets up a new one.
 
@@ -1353,14 +1351,11 @@ removing nothing of the vault:
 - while a task runs with a token from the vault, even with `--force`: stop the task first. With the
   vault locked, every running task is named, since what it holds cannot be read;
 
-- while the vault is locked, since what it holds cannot be named; `--force` clears it unread;
-
-- when a transport could not clear a project's account; `--force` clears the vault all the same, and
-  that account stays on its server.
+- while the vault is locked, since what it holds cannot be named; `--force` clears it unread.
 
 `--json` answers one object for a program that decides on `--force`: `items`, each with `kind`, `what`,
 `status`, `why`, `transport` and `project` (the last two set on a transport's account of a project),
-`refused`, and `kept`, why the vault was kept - `tasks`, `locked` or `transports`, `""` when it was
+`refused`, and `kept`, why the vault was kept - `tasks` or `locked`, `""` when it was
 not. It exits 1 when anything was not removed, as without it.
 
 Afterward `porelo vault init` starts as on a new machine.
@@ -2117,8 +2112,6 @@ A task's mailbox. Each command names the task by its container name.
 | `porelo talk machine` | Prints the name this account goes by on a transport, its login, as a transport that takes it is given it with `--login`, which a project admin lists to let it into a conversation. |
 | `porelo talk members --project PROJECT --conversation NAME` | Lists each person who joined the conversation and their account, or says nobody has joined. Exit 69 where no installed transport keeps conversations. |
 | `porelo talk remove --project PROJECT --conversation NAME PERSON` | Removes a person through the transport, then drops them from the members list; a failed removal leaves them listed. |
-| `porelo talk admit PROJECT MACHINE --into FILE` | Lets another machine into the project's conversation on this machine's server, and writes what it needs - its secret among it - to a new file readable by you only. Refused for an offline project. |
-| `porelo talk dismiss PROJECT MACHINE` | Takes another machine out of this machine's conversation server: out of every project's conversation there, not only PROJECT's, and its registration token revoked, so a machine that still holds another project here is cut off from it too. Refused for an offline project. |
 
 ### talk pass
 
@@ -2132,7 +2125,7 @@ A task of `default` believes the person who certified its own key only when that
 
 `porelo talk log TASK [--json]`
 
-What happened to each message, never its text. `--json` writes one object per record line, in record order: `at`, `event`, `peer`, `message` (file name), `detail`, `id` (message id), `to` (list of recipient names), `via` (`room` or `direct`, null when absent), `all`, `woken` and `mark` (this host's verdict as the line keeps it, `""` where it has none).
+What happened to each message, never its text. `--json` writes one object per record line, in record order: `at`, `event`, `peer`, `message` (file name), `detail`, `id` (message id), `to` (list of recipient names), `via` (`room`, or `host` on a note Porelo wrote, null when absent), `all`, `woken` and `mark` (this host's verdict as the line keeps it, `""` where it has none).
 
 The audience fields come from the retained message, matched by file name and the recorded id when present, with an absent `to` read as an empty list and an absent `all` as false; `woken` is true only when that file name is in this task's `wake-announced`. If no retained message matches, `messageMissing` is true and `to`, `via` and `all` are null; otherwise `messageMissing` is false.
 

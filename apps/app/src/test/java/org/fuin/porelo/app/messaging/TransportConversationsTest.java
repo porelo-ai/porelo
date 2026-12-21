@@ -65,9 +65,13 @@ class TransportConversationsTest {
 
     @TempDir Path dir;
 
+    /** The server the transport runs for the account, which a project file never names. */
+    private final String ownServer = "https://example.org";
+
     /**
      * A transport that says, to a {@code settings} call, the instance a person's token is held at:
-     * the one the settings' server names, as the real one reads it, and none for a socket.
+     * the one the settings' server names, else its own, as the real one reads it, and none for a
+     * socket.
      */
     private final FakeCommandRunner runner =
             new TransportTestRunner() {
@@ -90,7 +94,9 @@ class TransportConversationsTest {
                         final Object given =
                                 named.get("homeserver") != null
                                         ? named.get("homeserver")
-                                        : named.get("server");
+                                        : named.get("server") != null
+                                                ? named.get("server")
+                                                : ownServer;
                         final String instance =
                                 org.fuin.porelo.app.kernel.LentEntry.invitationInstance(given);
                         answering(
@@ -378,8 +384,8 @@ class TransportConversationsTest {
                 .containsEntry("ADMIN", "a-1")
                 .containsEntry("POLLER", "p-1");
         assertThat(org.fuin.porelo.wire.Json.parse(part.input()))
-                .as("the project's settings reach stdin")
-                .isEqualTo(Map.of("homeserver", "https://example.org"));
+                .as("the settings reach stdin: none, as the project names no homeserver")
+                .isEqualTo(Map.of());
         assertThat(part.describe())
                 .as("credentials never become arguments")
                 .doesNotContain("a-1", "p-1");
@@ -622,7 +628,7 @@ class TransportConversationsTest {
         final String yaml =
                 "project:\n  name: p\n  security_class: "
                         + securityClass
-                        + "\nimage:\n  from: ubuntu:24.04\nmail:\n  transports:\n    room:\n      homeserver: https://example.org\n";
+                        + "\nimage:\n  from: ubuntu:24.04\nmail:\n  transports:\n    room: {}\n";
         final Path file = dir.resolve("project.yml");
         Files.writeString(file, yaml);
         new ProjectRegistry(context.paths().projects().projectRegistry()).remember("p", file);
@@ -1010,7 +1016,7 @@ class TransportConversationsTest {
                     "project:\n  name: "
                             + name
                             + "\n  security_class: guarded\nimage:\n  from: ubuntu:24.04\n"
-                            + "mail:\n  transports:\n    room:\n      homeserver: https://example.org\n");
+                            + "mail:\n  transports:\n    room: {}\n");
             new ProjectRegistry(context.paths().projects().projectRegistry()).remember(name, file);
         }
         lifecycle.setup("room", new Chat("a", "plan-1"), Map.of());
@@ -1667,21 +1673,6 @@ class TransportConversationsTest {
     }
 
     @Test
-    void aRetiredTaskLeavesNoDirectChatsBehind() throws Exception {
-        // Its direct chats were polled into a directory of its own; kept, its removal leaves it.
-        final TransportLifecycle lifecycle = room();
-        final Path direct =
-                context().paths().xdg().state().resolve("transport/room/direct/porelo-p-all");
-        Files.createDirectories(direct);
-        Files.writeString(direct.resolve("said.json"), "{}");
-
-        lifecycle.retire("room", new Chat("p", "plan-1"), "porelo-p-all", Map.of());
-
-        assertThat(direct).as("its direct chats go with it").doesNotExist();
-        assertThat(direct.getParent()).as("the other tasks' stay").isDirectory();
-    }
-
-    @Test
     void aTaskEnrolledBeforeNamesWereKeptHoldsTheNameItWasShownByUntilItIsRetired()
             throws Exception {
         // Its room still shows it as "Agent Scout": a task outside the project's form, shown by
@@ -2000,7 +1991,7 @@ class TransportConversationsTest {
                 image: {from: 'ubuntu:24.04'}
                 mail:
                   transports:
-                    room: {server: 'https://example.org'}
+                    room: {}
                 """);
         new ProjectRegistry(context.paths().projects().projectRegistry())
                 .remember("p", projectFile);
@@ -2324,8 +2315,7 @@ class TransportConversationsTest {
                   from: "ubuntu:24.04"
                 mail:
                   transports:
-                    room:
-                      server: https://example.org
+                    room: {}
                   peers:
                     reviewer: { address: "room:", trust: vouched }
                 """
@@ -2732,7 +2722,6 @@ class TransportConversationsTest {
                     "{"
                             + TransportFixture.SERVICES
                             + "\"scheme\":\"room\",\"poll\":true,\"confirms\":\"read\","
-                            + "\"direct\":true,"
                             + "\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"join\"]"
                             + input(onInput)
                             + "}");
@@ -2769,29 +2758,15 @@ class TransportConversationsTest {
                     runner.invocations().stream()
                             .filter(command -> command.arguments().contains("poll"))
                             .toList();
-            final org.fuin.porelo.core.process.Command poll =
-                    polls.stream()
-                            .filter(command -> !command.arguments().contains("--direct"))
-                            .findFirst()
-                            .orElseThrow();
+            final org.fuin.porelo.core.process.Command poll = polls.getFirst();
             handed(poll, onInput, "POLLER", "p-1");
             notHanded(poll, "ADMIN");
-            final org.fuin.porelo.core.process.Command direct =
-                    polls.stream()
-                            .filter(command -> command.arguments().contains("--direct"))
-                            .findFirst()
-                            .orElseThrow();
-            handed(direct, onInput, "TASK", "t-1");
-            notHanded(direct, "POLLER");
             final org.fuin.porelo.core.process.Command read = runner.only(" read ");
             handed(read, onInput, "TASK", "t-1");
             notHanded(read, "ADMIN");
             assertThat(runner.only("--task porelo-p-review").input())
-                    .as("the project's settings, verbatim")
-                    .contains(
-                            onInput
-                                    ? "\"settings\":{\"server\":\"https://example.org\"}"
-                                    : "{\"server\":\"https://example.org\"}");
+                    .as("the settings: none, as the project names no homeserver")
+                    .contains(onInput ? "\"settings\":{}" : "{}");
             // Sending acts as the task, to the conversation setup named.
             assertThat(
                             new TransportConversations(
@@ -3314,7 +3289,7 @@ class TransportConversationsTest {
         runner.failing(
                 " setup ",
                 78,
-                "feature matrix: no socket at /run/porelo-matrix/client.sock; install the feature");
+                "feature rooms: no socket at /run/porelo-rooms/client.sock; install the feature");
 
         final TalkReply reply =
                 talk(context, "join", "-p", "p", "--conversation", "plan-1", "carol");
@@ -3322,7 +3297,7 @@ class TransportConversationsTest {
         assertThat(reply.code()).as("unavailable").isEqualTo(69);
         assertThat(reply.err())
                 .contains(
-                        "feature matrix: no socket at /run/porelo-matrix/client.sock; install the"
+                        "feature rooms: no socket at /run/porelo-rooms/client.sock; install the"
                                 + " feature",
                         "exit 78");
     }
@@ -3334,7 +3309,7 @@ class TransportConversationsTest {
         runner.answering(
                 " setup ",
                 "{\"secrets\":{\"POLLER\":\"p-1\"},\"conversation\":\"!r\","
-                        + "\"reaches\":[\"/run/porelo-matrix/client.sock\"]}");
+                        + "\"reaches\":[\"/run/porelo-rooms/client.sock\"]}");
 
         final TalkReply reply =
                 talk(context, "join", "-p", "p", "--conversation", "plan-1", "carol");

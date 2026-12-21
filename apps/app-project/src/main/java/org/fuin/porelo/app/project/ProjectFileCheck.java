@@ -11,6 +11,7 @@ import org.fuin.porelo.app.messaging.TransportLifecycle;
 import org.fuin.porelo.app.messaging.TransportSettingsCheck;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.ModelChoice;
+import org.fuin.porelo.app.model.ProjectMembers;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.file.ProjectReader;
@@ -25,9 +26,9 @@ import org.fuin.porelo.core.project.file.ProjectReader;
  * only this machine lacks - a destination, a vault entry, a transport - warns: one project may run
  * on machines set up differently.
  *
- * <p>A transport's section under {@code mail.transports} is asked of the transport, when it offers
- * a {@code settings} check: what it would refuse anywhere blocks the commit, and what it warns of
- * warns.
+ * <p>A transport's section under {@code mail.transports} that declares settings blocks the commit,
+ * as a start refuses it; an empty one is asked of the transport, when it offers a {@code settings}
+ * check: what it would refuse anywhere blocks the commit, and what it warns of warns.
  */
 public final class ProjectFileCheck {
 
@@ -130,9 +131,9 @@ public final class ProjectFileCheck {
                                 + "' transport is installed on this machine, so its tasks cannot message");
             }
         }
-        // A transport's own section is the transport's to judge: Porelo's schema leaves it open,
-        // and the transport otherwise refuses it only when setup runs, at the first task start -
-        // after the commit.
+        // A section that declares settings is refused, as a start refuses it; an empty one is the
+        // transport's to judge, which otherwise refuses it only when setup runs, at the first task
+        // start - after the commit.
         final TransportLifecycle transports =
                 new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging()));
         project.mail()
@@ -140,6 +141,12 @@ public final class ProjectFileCheck {
                 .forEach(
                         (scheme, section) -> {
                             final String where = "mail.transports." + scheme + ": ";
+                            final String declared = ProjectMembers.declared(project, scheme);
+                            if (declared != null) {
+                                // A start refuses it: the check says so in the same words.
+                                refused.add(declared);
+                                return;
+                            }
                             try {
                                 final TransportSettingsCheck.SettingsCheck said =
                                         transports.settings(scheme, settings(section));

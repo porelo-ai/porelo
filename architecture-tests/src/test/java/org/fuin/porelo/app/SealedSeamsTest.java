@@ -45,7 +45,7 @@ class SealedSeamsTest {
                     "org.fuin.porelo.app.vault.SecretsStopping#cache(3)",
                     "org.fuin.porelo.app.task.RunLimitWatch#<init>(8)",
                     "org.fuin.porelo.app.task.BuildTarget#of(5)",
-                    "org.fuin.porelo.app.messaging.TransportLifecycle#enrollHeld(6)",
+                    "org.fuin.porelo.app.messaging.TransportLifecycle#enrollHeld(5)",
                     "org.fuin.porelo.app.messaging.TransportLifecycle#of(2)",
                     "org.fuin.porelo.app.messaging.TransportLifecycle$Parts#withFilesAndPrograms(2)",
                     "org.fuin.porelo.app.messaging.TransportLifecycle$Parts#withFeatures(1)",

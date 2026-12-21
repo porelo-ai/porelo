@@ -84,6 +84,26 @@ public final class TaskChats {
     }
 
     /**
+     * Returns what a project says to the transport to take down what an older start made of its
+     * conversation, never refusing a file that still declares settings for it.
+     *
+     * @param context The machine.
+     * @param project The project.
+     * @param scheme The transport.
+     * @return The settings.
+     * @throws ProjectMembers.Withheld When what is placed of the project does not read.
+     */
+    public static Map<String, Object> leaving(
+            final PoreloContext context, final Project project, final String scheme)
+            throws ProjectMembers.Withheld {
+        try {
+            return ProjectMembers.leaving(context, project, scheme);
+        } catch (final ProjectMembers.NoConversation ex) {
+            return Map.of();
+        }
+    }
+
+    /**
      * Returns the transports a project's conversations are kept on, on this machine.
      *
      * @param context The machine.

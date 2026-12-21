@@ -281,12 +281,10 @@ public final class TransportSend {
                                 "it is queued without a destination, so nothing knows where it was going"));
                 continue;
             }
-            // The room the task acts in, as every task of the project is reached through it - and a
-            // person's own chat only for an answer to what they said there; in the room a person is
-            // mentioned instead (the operator in walk 10, 2026-10-04).
+            // The room the task acts in, as every task of the project is reached through it; a
+            // person is mentioned there.
             final String queued = Files.readString(destination, StandardCharsets.UTF_8).strip();
             final boolean person = queued.startsWith("@") && acting != null && acting.to() != null;
-            final boolean direct = person && "direct".equals(via(message));
             // Beside the message, never inside it, and only for a transport that says it takes it:
             // an option it does not list is its 64. Written here, on the host, from the checked
             // message - never a file a task wrote.
@@ -301,10 +299,10 @@ public final class TransportSend {
                                         task(mailbox))),
                         StandardCharsets.UTF_8);
             }
-            // The task it is for, mentioned by its account, so the room shows whom it is meant for:
-            // never a person, who is reached in a direct chat, and nobody for the room's people.
+            // The task or person it is for, mentioned by its account, so the room shows whom it is
+            // meant for; nobody for the room's people.
             final String mention =
-                    !mentions || acting == null || direct
+                    !mentions || acting == null
                             ? null
                             : person ? queued : acting.accounts().get(recipient(message));
             Command command =
@@ -312,10 +310,7 @@ public final class TransportSend {
                             adapter,
                             message,
                             signature,
-                            direct
-                                            || (!person && !queued.isEmpty())
-                                            || acting == null
-                                            || acting.to() == null
+                            (!person && !queued.isEmpty()) || acting == null || acting.to() == null
                                     ? queued
                                     : acting.to(),
                             described,
@@ -409,20 +404,6 @@ public final class TransportSend {
             arguments.addAll(List.of("--" + MENTION, mention));
         }
         return Command.of(arguments);
-    }
-
-    private static String via(final Path message) {
-        try {
-            if (org.fuin.porelo.wire.Json.parse(Files.readString(message, StandardCharsets.UTF_8))
-                            instanceof java.util.Map<?, ?> document
-                    && document.get("metadata") instanceof java.util.Map<?, ?> m
-                    && m.get("via") instanceof String via) {
-                return via;
-            }
-        } catch (final IOException | RuntimeException ex) {
-            // Unreadable here: the room.
-        }
-        return "";
     }
 
     private static String recipient(final Path message) {

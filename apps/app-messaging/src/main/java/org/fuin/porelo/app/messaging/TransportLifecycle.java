@@ -146,9 +146,8 @@ public final class TransportLifecycle {
      *     as {@code --to}.
      * @param reaches The hosts the project's messages reach through this transport.
      * @param login The person's login this account goes by there, as the transport kept it, or "".
-     * @param admitted Whether this machine is in the conversation. False on a shared server until a
-     *     person there has let this machine's account in; absent from what the transport said means
-     *     true.
+     * @param admitted Whether this machine is in the conversation. False until a person there has
+     *     let this machine's account in; absent from what the transport said means true.
      * @param address This machine's account there, as the server names it, or "".
      * @param room The conversation as a person names it - an alias or the id the settings give - or
      *     "".
@@ -162,7 +161,7 @@ public final class TransportLifecycle {
             String room) {
 
         /**
-         * Constructor for a conversation this machine is in, as a transport without a shared server
+         * Constructor for a conversation this machine is in, as a transport that lets nobody in
          * says it.
          *
          * @param conversation What a peer address stands for.
@@ -1043,39 +1042,6 @@ public final class TransportLifecycle {
         }
         // Only once its account is gone: until then a head of its name still reaches it.
         roster.release(scheme, chat, task);
-        forgetDirect(scheme, task);
-    }
-
-    /** Removes what a task's direct chats were polled into. */
-    void forgetDirect(String scheme, String task) throws Refused {
-        // What its direct chats were polled into ends with its account, held secrets or not.
-        final Path direct =
-                parts.paths()
-                        .get()
-                        .xdg()
-                        .state()
-                        .resolve("transport")
-                        .resolve(scheme)
-                        .resolve("direct")
-                        .resolve(task);
-        try {
-            if (Files.exists(direct, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                // Not following links: a link in it is removed, never what it points to.
-                try (var walk = Files.walk(direct)) {
-                    for (final Path path :
-                            walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
-                        Files.deleteIfExists(path);
-                    }
-                }
-            }
-        } catch (IOException | java.io.UncheckedIOException ex) {
-            throw new Refused(
-                    "what its direct chats left, "
-                            + direct
-                            + ", could not be removed: "
-                            + ex.getMessage(),
-                    0);
-        }
     }
 
     /** The transports whose clear of a project this lifecycle ran, handing it the account. */
@@ -1644,61 +1610,6 @@ public final class TransportLifecycle {
             return null;
         }
         return execution.run(scheme, settings, Map.of(), "settings");
-    }
-
-    /**
-     * Lets another machine into a project's conversation on this machine's server.
-     *
-     * @param scheme The transport.
-     * @param project The project.
-     * @param machine The machine let in, by the name its transport goes by.
-     * @param settings What the project says to this transport.
-     * @return What the transport printed: {@code admission}, and {@code secrets} holding what the
-     *     other machine needs and nobody else may see. Never kept here.
-     * @throws Refused If the transport does not offer it, or refused.
-     */
-    public Map<?, ?> admit(
-            String scheme, String project, String machine, Map<String, Object> settings)
-            throws Refused {
-        offered(scheme, "admit");
-        lendable(scheme, "admit");
-        readable(scheme);
-        return execution.run(
-                scheme,
-                settings,
-                secrets(scheme, accountScope(scheme, settings)),
-                "admit",
-                "--project",
-                project,
-                "--machine",
-                machine);
-    }
-
-    /**
-     * Takes another machine off this machine's conversation server, asked through one project.
-     *
-     * @param scheme The transport.
-     * @param project The project.
-     * @param machine The machine taken out.
-     * @param settings What the project says to this transport.
-     * @return What the transport printed: what it removed.
-     * @throws Refused If the transport does not offer it, or refused.
-     */
-    public Map<?, ?> dismiss(
-            String scheme, String project, String machine, Map<String, Object> settings)
-            throws Refused {
-        offered(scheme, "dismiss");
-        lendable(scheme, "dismiss");
-        readable(scheme);
-        return execution.run(
-                scheme,
-                settings,
-                secrets(scheme, accountScope(scheme, settings)),
-                "dismiss",
-                "--project",
-                project,
-                "--machine",
-                machine);
     }
 
     /** Refuses a verb the transport does not list: a verb it does not list is never run. */

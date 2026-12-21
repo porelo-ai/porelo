@@ -26,7 +26,6 @@ import org.fuin.porelo.app.signing.SignedBy;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.app.vault.HostIdentity;
 import org.fuin.porelo.core.config.XdgPaths;
-import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.KernelKeyring;
 import org.fuin.porelo.vault.VaultEntry;
@@ -364,60 +363,6 @@ class VaultClearingTest {
         assertThat(context.vault().path()).doesNotExist();
     }
 
-    @Test
-    void
-            aProjectsAccountOnAServerElsewhereIsClearedWithTheVaultsSecretsBeforeItGoesAndTheAccountAfter()
-                    throws IOException {
-        final PoreloContext context = unlockedVault();
-        transport("room");
-        project("p", "mail:\n  transports:\n    room:\n      server: https://example.org\n");
-        project("q", "");
-        final Map<String, VaultEntry> entries =
-                new LinkedHashMap<>(context.vault().read(PASSPHRASE));
-        entries.put(
-                VaultNames.TRANSPORT_PREFIX + "room/project/p/plan-1",
-                VaultEntry.of("{\"POLLER\":\"p-1\"}"));
-        context.vault().write(entries, PASSPHRASE);
-        runner.answering(" clear", "{\"removed\":[\"the room\"],\"kept\":[]}");
-
-        final Clearing.Result listed = new VaultClearing(context).clear(true, false);
-        assertThat(names(listed, "conversation", "p", Clearing.Status.WOULD_REMOVE)).isTrue();
-        assertThat(names(listed, "transport", "room", Clearing.Status.WOULD_REMOVE)).isTrue();
-        assertThat(runner.lines()).noneMatch(line -> line.contains(" clear"));
-
-        final Clearing.Result cleared = new VaultClearing(context).clear(false, false);
-
-        assertThat(cleared.refused()).isFalse();
-        assertThat(cleared.items())
-                .filteredOn(item -> item.kind().equals("conversation"))
-                .as("each of the project's conversation items names its transport and project")
-                .isNotEmpty()
-                .allSatisfy(
-                        item -> {
-                            assertThat(item.transport()).isEqualTo("room");
-                            assertThat(item.project()).isEqualTo("p");
-                        });
-        final List<String> lines = runner.lines();
-        assertThat(lines)
-                .as("the project's clear ran once: %s", lines)
-                .filteredOn(line -> line.contains(" clear --project p"))
-                .hasSize(1);
-        assertThat(lines)
-                .as("every clear names its project, the account's too, which finds none left")
-                .filteredOn(line -> line.contains(" clear"))
-                .allMatch(line -> line.contains(" clear --project "));
-        assertThat(lines)
-                .as("a project with no server elsewhere is the account's to clear")
-                .noneMatch(line -> line.contains(" clear --project q"));
-        final Command projectClear = runner.only("clear --project p");
-        assertThat(projectClear.environment())
-                .as("it was given the vault's secrets, so the vault was still there")
-                .containsEntry("ADMIN", "a-1")
-                .as("no conversation's relay is handed over: each names its secrets alike")
-                .doesNotContainKey("POLLER");
-        assertThat(context.vault().path()).doesNotExist();
-    }
-
     // Harm: an account the transport could clear only by a project's clear was forgotten with no
     // project to clear it by, so whatever it made on its server was left with nobody to remove it.
     @Test
@@ -452,7 +397,13 @@ class VaultClearingTest {
             throws IOException {
         final PoreloContext context = unlockedVault();
         transport("room");
-        project("p", "mail:\n  transports:\n    room:\n      server: https://example.org\n");
+        project("p", "mail:\n  transports:\n    room: {}\n");
+        // The conversation its setup made, as this machine keeps it.
+        final Path chats =
+                Files.createDirectories(
+                        context.paths().xdg().state().resolve("transport/room/chats/p"));
+        Files.writeString(
+                chats.resolve("plan-1.json"), "{\"conversation\":\"!room\",\"reaches\":[]}");
         runner.answering(" clear", "{\"removed\":[\"the room\"]}");
 
         final Clearing.Result cleared = new Clearing(context).account(false, false);
@@ -475,7 +426,7 @@ class VaultClearingTest {
         // transports' account-wide state and the account's own homeserver belong to that one.
         final PoreloContext context = unlockedVault();
         transport("room");
-        project("p", "mail:\n  transports:\n    room:\n      server: https://example.org\n");
+        project("p", "mail:\n  transports:\n    room: {}\n");
         final Path kept = Files.createDirectories(dir.resolve("state/porelo/transport/room"));
         Files.writeString(kept.resolve("position"), "42");
         runner.answering(" clear", "{\"removed\":[\"the room\"],\"kept\":[]}");
@@ -493,78 +444,28 @@ class VaultClearingTest {
         assertThat(context.vault().path()).doesNotExist();
         assertThat(kept.resolve("position")).as("the account's transport state").exists();
         assertThat(runner.lines())
-                .as("the project's account was made with this vault's token, so it goes")
-                .anyMatch(line -> line.contains(" clear --project p"))
-                .as("the account-wide clear is the account's own vault's")
-                .noneMatch(line -> line.endsWith(" clear"));
+                .as("no clear runs: the account-wide clear is the account's own vault's")
+                .noneMatch(line -> line.contains(" clear --project") || line.endsWith(" clear"));
     }
 
+    // Harm: a vault clear refused, or kept the vault for a forced run to name, over a server a
+    // project file named itself, which a project file no longer names.
     @Test
-    void aTransportThatCannotClearAProjectKeepsTheVaultUnlessForced() throws IOException {
+    void aProjectNamingAServerOfItsOwnIsNoReasonToClearAnythingBeforeTheVaultGoes()
+            throws IOException {
         final PoreloContext context = unlockedVault();
         transport("room");
         project("p", "mail:\n  transports:\n    room:\n      server: https://example.org\n");
         runner.failing("clear --project", 75, "the server did not answer");
 
-        final Clearing.Result refused = new VaultClearing(context).clear(false, false);
+        final Clearing.Result cleared = new VaultClearing(context).clear(false, false);
 
-        assertThat(refused.refused()).isTrue();
-        assertThat(refused.items())
-                .anyMatch(
-                        item ->
-                                item.status() == Clearing.Status.NOT_REMOVED
-                                        && item.why().contains("the server did not answer"));
-        assertThat(context.vault().path()).exists();
-        assertThat(runner.lines()).noneMatch(line -> line.endsWith(" clear"));
-
-        final Clearing.Result forced = new VaultClearing(context).clear(false, true);
-
-        assertThat(forced.refused()).isFalse();
+        assertThat(cleared.refused()).as("cleared: %s", cleared.items()).isFalse();
+        assertThat(cleared.kept()).isEqualTo(Clearing.Kept.NONE);
+        assertThat(runner.lines())
+                .as("no project's clear ran for the server its file names")
+                .noneMatch(line -> line.contains(" clear --project p"));
         assertThat(context.vault().path()).doesNotExist();
-    }
-
-    @Test
-    void aTransportsRefusalIsNamedAsSuchForAProgramThatDecidesOnForce() throws IOException {
-        // A play that guessed from the sentence would force past a running task's token, or stop a
-        // give-back that could have gone on.
-        final PoreloContext context = unlockedVault();
-        transport("room");
-        project("p", "mail:\n  transports:\n    room:\n      server: https://example.org\n");
-        runner.failing("clear --project", 75, "the server did not answer");
-
-        final Map<String, Object> json =
-                VaultClearCommand.asJson(new VaultClearing(context).clear(false, false));
-
-        assertThat(json)
-                .as("the refusal and why the vault was kept are values")
-                .containsEntry("refused", true)
-                .containsEntry("kept", "transports");
-        assertThat((List<?>) json.get("items"))
-                .as("the item that was not cleared names its transport and project")
-                .anySatisfy(
-                        item ->
-                                assertThat((Map<Object, Object>) item)
-                                        .containsEntry("kind", "conversation")
-                                        .containsEntry("status", "NOT_REMOVED")
-                                        .containsEntry("transport", "room")
-                                        .containsEntry("project", "p"));
-    }
-
-    @Test
-    void aForcedJsonClearWhoseTransportCouldNotClearExitsAsAFailure() throws IOException {
-        // A play reading exit 0 would tell the person that account is gone from its server.
-        final PoreloContext context = unlockedVault();
-        transport("room");
-        project("p", "mail:\n  transports:\n    room:\n      server: https://example.org\n");
-        runner.failing("clear --project", 75, "the server did not answer");
-
-        final int exit = execute(context, "vault", "clear", "--yes", "--force", "--json");
-
-        assertThat(exit).as("an account left on its server is a failure: %s%s", out, err).isOne();
-        assertThat(out.toString())
-                .as("not refused, since --force removed the vault, and the item says what stayed")
-                .contains("\"refused\":false")
-                .contains("NOT_REMOVED");
     }
 
     @Test

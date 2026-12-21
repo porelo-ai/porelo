@@ -72,7 +72,6 @@ class ProjectRequestsPinTest {
                                 "https://forge.example/acme.git",
                                 null,
                                 List.of(),
-                                null,
                                 null));
         final Path clone =
                 Files.createDirectories(context.paths().projects().organizationClone("acme"));
@@ -944,7 +943,6 @@ class ProjectRequestsPinTest {
                                 "https://placed.example/acme.git",
                                 null,
                                 List.of(),
-                                null,
                                 null));
         serving(
                 client -> {

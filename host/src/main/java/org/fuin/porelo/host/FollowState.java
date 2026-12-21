@@ -132,7 +132,7 @@ final class FollowState {
             final var person = object(row);
             person.remove("name_refused");
             if (person.get("name") != null) {
-                final String display = FollowRooms.display(person.get("name"));
+                final String display = PersonNames.display(person.get("name"));
                 person.put("name", display);
                 if (display == null) {
                     person.put("name_refused", true);

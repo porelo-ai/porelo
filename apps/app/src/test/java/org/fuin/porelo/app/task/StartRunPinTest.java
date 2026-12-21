@@ -977,7 +977,6 @@ class StartRunPinTest {
                                 null,
                                 List.of(),
                                 null,
-                                null,
                                 List.of()));
         return projectFile(dir, MINIMAL);
     }

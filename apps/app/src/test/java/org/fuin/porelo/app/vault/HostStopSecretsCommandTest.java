@@ -160,7 +160,6 @@ class HostStopSecretsCommandTest {
                                 null,
                                 List.of(),
                                 null,
-                                null,
                                 List.of(),
                                 new org.fuin.porelo.core.project.Builds(
                                         "forge",
