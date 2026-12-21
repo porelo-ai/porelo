@@ -242,13 +242,26 @@ class GitGateTest extends GitGateFixture {
                         token,
                         new GitSubprocess(),
                         GitGate.INCOMING + "task-1")) {
-            // Judges each update by its own commit alone, as a judge that walks from the old side
-            // does: the second push names the refused commit as its old side.
+            // Judges every commit from the old side onwards, as the signature and trailer judges
+            // walk: refused wherever the refused commit is among them.
             server.judging(
                     (old, commit) -> {
                         if (!commit.equals(refused)) {
                             secondJudged.countDown();
-                            return null;
+                            final String walked =
+                                    git(
+                                                    root,
+                                                    "--git-dir",
+                                                    mirror.toString(),
+                                                    "rev-list",
+                                                    commit,
+                                                    SignedArrivals.ZERO.equals(old)
+                                                            ? "--not"
+                                                            : "^" + old)
+                                            .standardOutput();
+                            return walked.contains(refused)
+                                    ? "commit " + refused + " is refused"
+                                    : null;
                         }
                         second.set(
                                 pushes.submit(

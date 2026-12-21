@@ -167,6 +167,11 @@ mirror's branches and tags hold already. The landed work it starts on or reads i
 goes on in a pull request, the head it started from is left out too, for that task alone. A push the
 gate cannot judge, for whatever reason, is refused and its ref put back.
 
+While the gate judges a push, the task's ref still holds what was judged before: the push waits on a ref of its own,
+hidden from every task, and the task's ref moves only once the push is judged and, where it goes on, taken. A gate that
+ends meanwhile leaves nothing unjudged on the task's ref, so neither a review, an approval nor another task takes it
+for checked work, and the task's next push brings it again to be judged.
+
 The gate fetches from
 the upstream when the task starts, as in `guarded`, and again before each fetch of the agent - at most
 once every few seconds, so an agent fetching in a loop cannot make the host flood the forge with your

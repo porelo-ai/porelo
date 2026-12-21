@@ -80,6 +80,7 @@ final class GatePush {
     private final GitHttpServer.@Nullable Arrivals arrivals;
     private final GitHttpServer.@Nullable Upstream upstream;
     private final GitHttpServer.@Nullable Taken taken;
+    private final @Nullable String staging;
 
     /**
      * Constructor with what one push of a task needs.
@@ -110,6 +111,11 @@ final class GatePush {
         this.arrivals = arrivals;
         this.upstream = upstream;
         this.taken = taken;
+        // Only a push that is judged waits on a ref of its own: nothing else decides on it.
+        this.staging =
+                arrivals != null && ref != null && ref.startsWith(GitGate.INCOMING)
+                        ? GitGate.ARRIVING + ref.substring(GitGate.INCOMING.length())
+                        : null;
     }
 
     /**
@@ -146,29 +152,176 @@ final class GatePush {
                             + " seconds; nothing was taken - push again");
         }
         try {
-            // What receive-pack answers is its status and progress, kilobytes: held, so a refusal
-            // can replace it.
-            final ByteArrayOutputStream response = new ByteArrayOutputStream();
-            git.stream(receivePack, body, response);
+            final String arriving = staging;
+            final List<String> receiving =
+                    arriving == null ? receivePack : staged(receivePack, body, arriving);
+            try {
+                // What receive-pack answers is its status and progress, kilobytes: held, so a
+                // refusal can replace it.
+                final ByteArrayOutputStream response = new ByteArrayOutputStream();
+                git.stream(receiving, body, response);
+                final byte[] answered =
+                        arriving == null
+                                ? response.toByteArray()
+                                : renamed(
+                                        response.toByteArray(),
+                                        arriving,
+                                        Objects.requireNonNull(ref, "a staged push has a ref"));
 
-            // Only what receive-pack wrote: a command it refused moved nothing, and is neither
-            // judged, put back nor passed on.
-            final List<String[]> written = written(commands);
-            final String judged = judge(written);
-            if (judged != null) {
-                return new Refused(judged);
-            }
-            if (upstream != null) {
-                final String passed = passOn(upstream, written);
-                if (passed != null) {
-                    return new Refused(passed);
+                // Only what receive-pack wrote: a command it refused moved nothing, and is
+                // neither judged, put back nor passed on.
+                final List<String[]> written = written(commands);
+                final String judged = judge(written);
+                if (judged != null) {
+                    return new Refused(judged);
+                }
+                if (upstream != null) {
+                    final String passed = passOn(upstream, written);
+                    if (passed != null) {
+                        return new Refused(passed);
+                    }
+                }
+                if (arriving != null) {
+                    final String moved = arrive(written);
+                    if (moved != null) {
+                        return new Refused(moved);
+                    }
+                }
+                tellTaken(written, reported.apply(answered));
+                return new Landed(answered);
+            } finally {
+                if (arriving != null) {
+                    drop(arriving);
                 }
             }
-            tellTaken(commands, reported.apply(response.toByteArray()));
-            return new Landed(response.toByteArray());
         } finally {
             pushing.unlock();
         }
+    }
+
+    /**
+     * Has receive-pack write the task's push to its staging ref rather than to the task's ref: the
+     * staging ref is set to what the task's ref holds, so receive-pack checks the push's old side
+     * against it, and the push's commands are renamed in the spooled request, in place, since both
+     * names are as long. What an ended gate left there is thereby gone.
+     *
+     * @return receive-pack's arguments, with the staging ref shown to it alone.
+     */
+    private List<String> staged(
+            final List<String> receivePack, final Path body, final String arriving)
+            throws IOException {
+        final String task = Objects.requireNonNull(ref, "a staged push has a ref");
+        final String held = tipOf(task);
+        if (GitHttpServer.ZERO.equals(held)) {
+            drop(arriving);
+        } else {
+            git.runOrFail(
+                    List.of("--git-dir", mirror.toString(), "update-ref", arriving, held),
+                    new byte[0]);
+        }
+        final byte[] name = arriving.getBytes(StandardCharsets.UTF_8);
+        try (java.nio.channels.FileChannel request =
+                java.nio.channels.FileChannel.open(body, java.nio.file.StandardOpenOption.WRITE)) {
+            for (final int offset : PktLine.nameOffsets(RequestBodySpool.head(body), task)) {
+                request.write(java.nio.ByteBuffer.wrap(name), offset);
+            }
+        }
+        // Every staging ref is hidden; a later entry shows this one to receive-pack, which refuses
+        // to update a hidden ref.
+        final List<String> receiving = new ArrayList<>(receivePack);
+        receiving.addAll(
+                receiving.indexOf("receive-pack"), List.of("-c", "receive.hideRefs=!" + arriving));
+        return receiving;
+    }
+
+    /** Returns the ref receive-pack wrote a command to: the staging ref for the task's own. */
+    private String where(final String[] command) {
+        final String arriving = staging;
+        return arriving != null && command[2].equals(ref) ? arriving : command[2];
+    }
+
+    /**
+     * Moves the task's ref to what its judge took, from what it held before: only now has the push
+     * arrived.
+     *
+     * @param commands The push's commands receive-pack carried out.
+     * @return {@code null} when it moved, else why not, for the agent.
+     */
+    private @Nullable String arrive(final List<String[]> commands) {
+        for (final String[] command : commands) {
+            if (!command[2].equals(ref)) {
+                continue;
+            }
+            final List<String> move =
+                    GitHttpServer.ZERO.equals(command[1])
+                            ? List.of(
+                                    "--git-dir",
+                                    mirror.toString(),
+                                    "update-ref",
+                                    "-d",
+                                    command[2],
+                                    command[0])
+                            : List.of(
+                                    "--git-dir",
+                                    mirror.toString(),
+                                    "update-ref",
+                                    command[2],
+                                    command[1],
+                                    command[0]);
+            try {
+                // git's exit says whether the ref still held what was judged from.
+                git.runOrFail(move, new byte[0]);
+            } catch (IOException ex) {
+                System.err.println(
+                        "could not move "
+                                + GitHttpServer.printable(command[2])
+                                + ": "
+                                + GitHttpServer.printable(String.valueOf(ex.getMessage())));
+                return "the task's ref moved while this push was judged; nothing was taken - push"
+                        + " again";
+            }
+        }
+        return null;
+    }
+
+    /** Deletes the staging ref, whatever it holds: nothing but a push reads it. */
+    private void drop(final String arriving) throws IOException {
+        if (!GitHttpServer.ZERO.equals(tipOf(arriving))) {
+            git.runOrFail(
+                    List.of("--git-dir", mirror.toString(), "update-ref", "-d", arriving),
+                    new byte[0]);
+        }
+    }
+
+    /** Returns the commit a ref holds in the mirror, or the zero id when it does not exist. */
+    private String tipOf(final String name) throws IOException {
+        final String now =
+                new String(
+                                git.run(
+                                        List.of(
+                                                "--git-dir",
+                                                mirror.toString(),
+                                                "for-each-ref",
+                                                "--format=%(objectname)",
+                                                name),
+                                        new byte[0]),
+                                StandardCharsets.US_ASCII)
+                        .strip();
+        return now.isEmpty() ? GitHttpServer.ZERO : now;
+    }
+
+    /** Puts the task's ref's name back where receive-pack's answer says the staging ref's. */
+    private static byte[] renamed(final byte[] answer, final String from, final String to) {
+        final byte[] wanted = from.getBytes(StandardCharsets.UTF_8);
+        final byte[] put = to.getBytes(StandardCharsets.UTF_8);
+        final byte[] out = answer.clone();
+        for (int at = 0; at + wanted.length <= out.length; at++) {
+            if (Arrays.equals(out, at, at + wanted.length, wanted, 0, wanted.length)) {
+                System.arraycopy(put, 0, out, at, put.length);
+                at += wanted.length - 1;
+            }
+        }
+        return out;
     }
 
     /**
@@ -226,7 +379,7 @@ final class GatePush {
                                                     "show-ref",
                                                     "--hash",
                                                     "--verify",
-                                                    command[2]),
+                                                    where(command)),
                                             new byte[0]),
                                     StandardCharsets.US_ASCII)
                             .strip();
@@ -321,6 +474,12 @@ final class GatePush {
      * set it back once it ends.
      */
     private void putBack(final String[] command) throws IOException {
+        final String arriving = staging;
+        if (arriving != null && command[2].equals(ref)) {
+            // The task's ref never moved: what the push wrote waits on the staging ref alone.
+            drop(arriving);
+            return;
+        }
         final List<String> back =
                 GitHttpServer.ZERO.equals(command[0])
                         ? List.of(

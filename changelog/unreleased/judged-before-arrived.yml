@@ -1,0 +1,2 @@
+title: The gate moves a task's ref only once a push is judged, so a gate that ends while it judges leaves no unjudged work there, and the next push brings it again to be judged
+type: security

@@ -24,6 +24,14 @@ public class GitGate {
     public static final String INCOMING = "refs/porelo/incoming/";
 
     /**
+     * Where a judged task's push lands while its judge decides, one ref per task: only once it is
+     * judged does the task's {@link #INCOMING} ref move, so that ref never holds work nobody
+     * judged, even when the gate ends in between. As long as {@link #INCOMING}, so a push's
+     * commands are renamed in place. Hidden from every task; nothing but the push reads it.
+     */
+    public static final String ARRIVING = "refs/porelo/arriving/";
+
+    /**
      * The state a reviewer's run reads, one ref per task: {@code <task>} at the pinned head. Shown
      * only to that reviewer's gate, hidden from every other task's.
      */

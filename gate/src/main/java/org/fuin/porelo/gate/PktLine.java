@@ -84,6 +84,57 @@ final class PktLine {
     }
 
     /**
+     * Returns where, in a {@code receive-pack} request's commands, each command naming exactly one
+     * ref begins that name: so it can be renamed in place to a name of the same length.
+     *
+     * @param request The request's start, holding its commands up to their flush.
+     * @param ref The ref.
+     * @return The byte offsets of each command's name that is {@code ref}, in order.
+     * @throws GateException If the commands cannot be read.
+     */
+    static List<Integer> nameOffsets(final byte[] request, final String ref) {
+        // Read as commands() reads them, so a line it refuses never gets this far.
+        commands(request);
+        final List<Integer> offsets = new java.util.ArrayList<>();
+        final byte[] wanted = ref.getBytes(StandardCharsets.UTF_8);
+        int at = 0;
+        while (true) {
+            final int length =
+                    Integer.parseInt(new String(request, at, 4, StandardCharsets.US_ASCII), 16);
+            if (length == 0) {
+                return List.copyOf(offsets);
+            }
+            final int start = at + 4;
+            final int end = at + length;
+            at = end;
+            if (startsWith(request, start, end, "shallow ")) {
+                continue;
+            }
+            // '<old> <new> <ref>': the name starts after the second space.
+            int name = start;
+            for (int spaces = 0; spaces < 2; name++) {
+                if (request[name] == ' ') {
+                    spaces++;
+                }
+            }
+            final int after = name + wanted.length;
+            if (after <= end
+                    && java.util.Arrays.equals(request, name, after, wanted, 0, wanted.length)
+                    && (after == end || request[after] == '\0' || request[after] == '\n')) {
+                offsets.add(name);
+            }
+        }
+    }
+
+    private static boolean startsWith(
+            final byte[] data, final int start, final int end, final String prefix) {
+        final byte[] wanted = prefix.getBytes(StandardCharsets.US_ASCII);
+        return start + wanted.length <= end
+                && java.util.Arrays.equals(
+                        data, start, start + wanted.length, wanted, 0, wanted.length);
+    }
+
+    /**
      * Splits pkt-lines into their payloads, skipping flush and delimiter packets; stops at the
      * first that cannot be read.
      */
