@@ -811,8 +811,8 @@ porelo commit verify --repository <git-dir> --signers signers --certifiers certi
   `valid-before`, any `valid-after` passed, the `git` namespace admitted), each line read as ssh-keygen reads it - a
   principal list in quotes may hold spaces, a blank is a space or a tab only, and a `valid-after` day past its month's
   end or second 60 or 61 rolls over;
-  **`--krl`** the revocation list in force; **`--certificates`** the host's recorded task certificates, one
-  `porelo-host task show` answer per line.
+  **`--krl`** the revocation list in force; **`--certificates`** the host's recorded task certificates a push needs,
+  one `porelo-host task show` answer per line.
 - **Each new commit, merges included, must carry an SSH signature that holds now**, over what git verifies - the commit
   without any header whose name starts with `gpgsig` - however the commit is dated: a person's by a key in force,
   verified as git verifies it by each principal `ssh-keygen -Y find-principals` names for the key's lines, a
@@ -840,8 +840,22 @@ porelo commit verify --repository <git-dir> --signers signers --certifiers certi
   is answered; a judgment first removes those a killed porelo-host left, older than its own deadline, and names
   in its log a folder that cannot be removed.
 - **The pusher sees the first 100 refused commits and how many more are refused.**
+- **The check is first handed no recorded certificate**, since a commit that carries its certificate needs none; a push
+  it accepts is answered and recorded at once.
+
+  When it refuses the push cleanly, with every verdict and its summary line,
+  root takes the `key` field of each commit refused as signed by no signer in force and no record, keeps those
+  fingerprints that the project's valid records name, each once, and runs the check a second time with every valid
+  record of these keys alone, in a unit of its own; that answer is final, and only it is recorded. With no such
+  record, the first refusal is the answer; a timeout, a crash or broken output is a failure as before, never a reason
+  for a second check. A key brings its records in and no right with them: every rule, certifier, end and revocation
+  is checked in the second run as in the first.
+
+  How many valid certificates the project holds therefore never stops its pushes; only a push whose own plain-key
+  commits need more records than one credential holds (1 MiB) is refused: `this push holds commits of too many tasks
+  signed without their certificate`.
 - **The worker may run 270 seconds and the host waits 280** for it, both times the host's `machines` factor from
-  `/etc/porelo-host/host.yml`.
+  `/etc/porelo-host/host.yml`; a second check gets only what the first one left of these limits.
 
 ### Forge verification badges
 

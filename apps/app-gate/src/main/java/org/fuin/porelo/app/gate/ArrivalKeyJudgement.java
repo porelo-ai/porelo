@@ -59,7 +59,8 @@ final class ArrivalKeyJudgement {
                         ref,
                         true,
                         new HostArrivals.Signer("person", fingerprint, principal, null, null),
-                        "");
+                        "",
+                        null);
             return refused(
                     commit,
                     ref,
@@ -68,18 +69,27 @@ final class ArrivalKeyJudgement {
         }
         final Recorded recorded = checks.recorded();
         if (recorded.signer() == null) {
+            if (recorded.refusal() == null) {
+                // The key names the records porelo-host may hand a second check of the push.
+                return new HostArrivals.Verdict(
+                        commit,
+                        ref,
+                        false,
+                        null,
+                        HostArrivals.text(
+                                "signed by "
+                                        + fingerprint
+                                        + ", which is no signer in force and no task key with a recorded certificate"),
+                        fingerprint);
+            }
             return refused(
                     commit,
                     ref,
                     null,
-                    recorded.refusal() == null
-                            ? "signed by "
-                                    + fingerprint
-                                    + ", which is no signer in force and no task key with a recorded certificate"
-                            : "signed by the task key "
-                                    + fingerprint
-                                    + ", whose recorded certificate is not accepted: "
-                                    + recorded.refusal());
+                    "signed by the task key "
+                            + fingerprint
+                            + ", whose recorded certificate is not accepted: "
+                            + recorded.refusal());
         }
         if (!checks.task())
             return refused(
@@ -87,11 +97,12 @@ final class ArrivalKeyJudgement {
                     ref,
                     recorded.signer(),
                     "its signature does not verify by the task key " + fingerprint);
-        return new HostArrivals.Verdict(commit, ref, true, recorded.signer(), "");
+        return new HostArrivals.Verdict(commit, ref, true, recorded.signer(), "", null);
     }
 
     private static HostArrivals.Verdict refused(
             String commit, String ref, @Nullable Signer signer, String reason) {
-        return new HostArrivals.Verdict(commit, ref, false, signer, HostArrivals.text(reason));
+        return new HostArrivals.Verdict(
+                commit, ref, false, signer, HostArrivals.text(reason), null);
     }
 }

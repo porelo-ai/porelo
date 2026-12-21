@@ -49,6 +49,9 @@ final class HostPush {
     private final Clock clock;
     private final java.io.PrintWriter errors;
 
+    /** The monotonic clock the two checks of a push take their one limit by. */
+    java.util.function.LongSupplier nanos = System::nanoTime;
+
     /**
      * Returns the time factors this run of porelo-host read from its host configuration.
      *
@@ -235,6 +238,7 @@ final class HostPush {
             throws IOException {
         final var host = paths(request.fields(), account, entry);
         runtime.require("systemd-run", "porelo");
+        final Instant now = clock.instant();
         final Map<String, byte[]> texts = new LinkedHashMap<>();
         files.check(
                 files.path("/etc/porelo-host/signers/" + project + ".certifiers"),
@@ -250,7 +254,8 @@ final class HostPush {
                 "certifiers",
                 files.read("/etc/porelo-host/signers/" + project + ".certifiers")
                         .getBytes(StandardCharsets.UTF_8));
-        texts.put("certificates", certificates(project).getBytes(StandardCharsets.UTF_8));
+        // The first check gets no record: a commit that carries its certificate needs none.
+        texts.put("certificates", new byte[0]);
         if (texts.values().stream().anyMatch(bytes -> bytes.length > PushRequest.MAXIMUM))
             throw new HostRefusal(
                     69, "the push's signers or certificates are larger than a unit's credential");
@@ -283,85 +288,53 @@ final class HostPush {
             } catch (HostRefusal ex) {
                 throw new HostRefusal(73, "cannot stage the push's KRL in /run/porelo-host/push");
             }
-            final String unit =
-                    "porelo-host-verify-"
-                            + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
-            final String credentials = "/run/credentials/" + unit + ".service/";
-            final List<String> argv =
-                    new ArrayList<>(
-                            List.of(
-                                    runtime.personProgram("systemd-run").toString(),
-                                    "--pipe",
-                                    "--wait",
-                                    "--quiet",
-                                    "--collect",
-                                    HostPrograms.SYSTEMD_RUN_VERBATIM,
-                                    "--unit=" + unit));
-            for (String property :
-                    List.of(
-                            "User=" + account,
-                            "PrivateNetwork=yes",
-                            "PrivateTmp=yes",
-                            "ProtectHome=tmpfs",
-                            "ProtectSystem=strict",
-                            "NoNewPrivileges=yes",
-                            "RuntimeMaxSec="
-                                    + HostLimits.span(
-                                            runtime.limits().machines(Duration.ofSeconds(270))),
-                            "BindReadOnlyPaths=" + host.get("repository"),
-                            "Environment=HOME=/tmp",
-                            "Environment=GIT_QUARANTINE_PATH=" + host.get("quarantine"),
-                            "Environment=GIT_OBJECT_DIRECTORY=" + host.get("objects"),
-                            "Environment=GIT_ALTERNATE_OBJECT_DIRECTORIES="
-                                    + host.get("alternates"))) argv.addAll(List.of("-p", property));
-            for (String name : List.of("signers", "certifiers", "certificates", "revoked.krl"))
-                argv.addAll(
-                        List.of("-p", "LoadCredential=" + name + ":" + directory.resolve(name)));
-            argv.addAll(
-                    List.of(
-                            runtime.personProgram("porelo").toString(),
-                            "commit",
-                            "verify",
-                            "--repository",
-                            host.get("repository"),
-                            "--signers",
-                            credentials + "signers",
-                            "--certifiers",
-                            credentials + "certifiers",
-                            "--krl",
-                            credentials + "revoked.krl",
-                            "--certificates",
-                            credentials + "certificates",
-                            "--json-lines"));
-            // The hook's refs are the only stdin the verifier receives.
+            // Both checks share one limit, so the forge's hook waits no longer than for one.
+            final Duration unit = runtime.limits().machines(Duration.ofSeconds(270));
+            final Duration timeout = runtime.limits().machines(COMMIT_CHECK);
+            final long started = nanos.getAsLong();
+            final Check first =
+                    check(
+                            project,
+                            repository,
+                            request,
+                            account,
+                            host,
+                            directory,
+                            unit,
+                            timeout,
+                            timeout);
+            if (first.keys().isEmpty()) return first.answer();
+            // A refused key brings in its project's valid records and no right with them.
+            final byte[] needed =
+                    certificates(project, now, first.keys()).getBytes(StandardCharsets.UTF_8);
+            if (needed.length == 0) return first.answer();
+            if (needed.length > PushRequest.MAXIMUM)
+                throw new HostRefusal(
+                        69,
+                        "this push holds commits of too many tasks signed without their certificate");
             try {
-                final Duration timeout = runtime.limits().machines(COMMIT_CHECK);
-                // The verdicts grow with the push, so they are staged on disk, never in /run.
-                final Path staged = stagingDirectory(timeout);
-                try (var verdicts =
-                        new PushVerdicts(staged, PushJudgement.refs(request.updates()), timeout)) {
-                    final var result =
-                            runtime.stream(
-                                    argv,
-                                    new java.io.ByteArrayInputStream(
-                                            request.lines().getBytes(StandardCharsets.US_ASCII)),
-                                    verdicts,
-                                    HostPrograms.ENVIRONMENT,
-                                    timeout);
-                    // Its deadline starts anew for recording, so that a concurrent judgement's
-                    // sweep leaves it alone while it is read.
-                    Files.setLastModifiedTime(
-                            staged, java.nio.file.attribute.FileTime.from(clock.instant()));
-                    final var answer = verdicts.finish(result);
-                    if (answer.status() == 200 && Files.size(verdicts.entries()) > 0)
-                        record(project, repository, verdicts.entries(), verdicts.checkedAt());
-                    return answer;
-                } finally {
-                    removeStaged(staged);
-                }
+                Files.delete(directory.resolve("certificates"));
             } catch (IOException ex) {
-                throw new HostRefusal(69, "porelo commit verify could not run");
+                throw new HostRefusal(73, "cannot write " + directory.resolve("certificates"));
             }
+            write(directory.resolve("certificates"), needed);
+            final Duration spent = Duration.ofNanos(nanos.getAsLong() - started);
+            final Duration unitLeft = Duration.ofMillis(unit.minus(spent).toMillis());
+            final Duration timeoutLeft = timeout.minus(spent);
+            // RuntimeMaxSec=0 would be no limit at all.
+            if (!unitLeft.isPositive() || !timeoutLeft.isPositive())
+                throw new HostRefusal(69, "porelo commit verify could not run");
+            return check(
+                            project,
+                            repository,
+                            request,
+                            account,
+                            host,
+                            directory,
+                            unitLeft,
+                            timeoutLeft,
+                            timeout)
+                    .answer();
         } finally {
             try {
                 files.removeTree(directory);
@@ -369,6 +342,106 @@ final class HostPush {
                 // The predecessor's cleanup is best effort; these private files contain only public
                 // trust material.
             }
+        }
+    }
+
+    /**
+     * What one run of the commit check came to.
+     *
+     * @param answer The answer to the hook; an accepted push is recorded already.
+     * @param keys The keys its clean refusal names as signed by no signer in force and no record.
+     */
+    private record Check(PushJudgement.Answer answer, Set<String> keys) {}
+
+    /**
+     * Runs the commit check once in a unit of its own, with the credentials staged in {@code
+     * directory}, and records the arrivals of a push it accepts.
+     */
+    private Check check(
+            String project,
+            String repository,
+            PushRequest request,
+            String account,
+            Map<String, String> host,
+            Path directory,
+            Duration unit,
+            Duration timeout,
+            Duration judgement)
+            throws IOException {
+        final String name =
+                "porelo-host-verify-"
+                        + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        final String credentials = "/run/credentials/" + name + ".service/";
+        final List<String> argv =
+                new ArrayList<>(
+                        List.of(
+                                runtime.personProgram("systemd-run").toString(),
+                                "--pipe",
+                                "--wait",
+                                "--quiet",
+                                "--collect",
+                                HostPrograms.SYSTEMD_RUN_VERBATIM,
+                                "--unit=" + name));
+        for (String property :
+                List.of(
+                        "User=" + account,
+                        "PrivateNetwork=yes",
+                        "PrivateTmp=yes",
+                        "ProtectHome=tmpfs",
+                        "ProtectSystem=strict",
+                        "NoNewPrivileges=yes",
+                        "RuntimeMaxSec=" + HostLimits.span(unit),
+                        "BindReadOnlyPaths=" + host.get("repository"),
+                        "Environment=HOME=/tmp",
+                        "Environment=GIT_QUARANTINE_PATH=" + host.get("quarantine"),
+                        "Environment=GIT_OBJECT_DIRECTORY=" + host.get("objects"),
+                        "Environment=GIT_ALTERNATE_OBJECT_DIRECTORIES=" + host.get("alternates")))
+            argv.addAll(List.of("-p", property));
+        for (String each : List.of("signers", "certifiers", "certificates", "revoked.krl"))
+            argv.addAll(List.of("-p", "LoadCredential=" + each + ":" + directory.resolve(each)));
+        argv.addAll(
+                List.of(
+                        runtime.personProgram("porelo").toString(),
+                        "commit",
+                        "verify",
+                        "--repository",
+                        host.get("repository"),
+                        "--signers",
+                        credentials + "signers",
+                        "--certifiers",
+                        credentials + "certifiers",
+                        "--krl",
+                        credentials + "revoked.krl",
+                        "--certificates",
+                        credentials + "certificates",
+                        "--json-lines"));
+        // The hook's refs are the only stdin the verifier receives.
+        try {
+            // The verdicts grow with the push, so they are staged on disk, never in /run.
+            final Path staged = stagingDirectory(judgement);
+            try (var verdicts =
+                    new PushVerdicts(staged, PushJudgement.refs(request.updates()), timeout)) {
+                final var result =
+                        runtime.stream(
+                                argv,
+                                new java.io.ByteArrayInputStream(
+                                        request.lines().getBytes(StandardCharsets.US_ASCII)),
+                                verdicts,
+                                HostPrograms.ENVIRONMENT,
+                                timeout);
+                // Its deadline starts anew for recording, so that a concurrent judgement's
+                // sweep leaves it alone while it is read.
+                Files.setLastModifiedTime(
+                        staged, java.nio.file.attribute.FileTime.from(clock.instant()));
+                final var answer = verdicts.finish(result);
+                if (answer.status() == 200 && Files.size(verdicts.entries()) > 0)
+                    record(project, repository, verdicts.entries(), verdicts.checkedAt());
+                return new Check(answer, Set.copyOf(verdicts.refusedKeys(result)));
+            } finally {
+                removeStaged(staged);
+            }
+        } catch (IOException ex) {
+            throw new HostRefusal(69, "porelo commit verify could not run");
         }
     }
 
@@ -417,8 +490,15 @@ final class HostPush {
     }
 
     String certificates(String project) {
+        return certificates(project, clock.instant(), null);
+    }
+
+    /**
+     * Returns the project's task certificate records valid at {@code now}, one JSON line each: all
+     * of them, or with {@code keys} every one whose key has one of those fingerprints.
+     */
+    private String certificates(String project, Instant now, @Nullable Set<String> keys) {
         final StringBuilder text = new StringBuilder();
-        final Instant now = clock.instant();
         // An ended task's certificate holds until its own end, as it did before an end moved it.
         for (var task : new HostTasks(files, runtime, clock).readAll()) {
             final var item = task.entry();
@@ -426,7 +506,8 @@ final class HostPush {
                 final Instant after = time(string(item.get("valid_after")));
                 final Instant before = time(string(item.get("valid_before")));
                 final var principals = array(item.get("principals"));
-                if (!now.isBefore(after)
+                if ((keys == null || keys.contains(string(item.get("fingerprint"))))
+                        && !now.isBefore(after)
                         && now.isBefore(before)
                         && !principals.isEmpty()
                         && principals.stream()

@@ -19,6 +19,10 @@ import org.jspecify.annotations.Nullable;
 final class PushVerdicts extends OutputStream {
     // A verdict's bounded fields serialize to at most 100627 UTF-8 bytes, independent of push size.
     private static final int MAX_LINE = 128 * 1024;
+    // Far more distinct keys than the records one credential of 1 MiB can hold.
+    private static final int MAX_KEYS = 4096;
+    private static final java.util.regex.Pattern FINGERPRINT =
+            java.util.regex.Pattern.compile("SHA256:[A-Za-z0-9+/]{43}");
     private final Set<String> refs;
     private final Path entries;
     private final Path ids;
@@ -26,6 +30,7 @@ final class PushVerdicts extends OutputStream {
     private final java.io.BufferedWriter names;
     private final ByteArrayOutputStream line = new ByteArrayOutputStream();
     private final PushCommitIds commits;
+    private final Set<String> keys = new java.util.LinkedHashSet<>();
     private long count;
     private boolean refused;
     private @Nullable Map<String, @Nullable Object> summary;
@@ -86,6 +91,15 @@ final class PushVerdicts extends OutputStream {
                 summary = item;
             } else {
                 count++;
+                if (item.containsKey("key")) {
+                    // Only a refusal by a key with no signer in force and no record names it.
+                    if (!"refused".equals(item.get("verdict"))
+                            || !(item.get("key") instanceof String key)
+                            || !FINGERPRINT.matcher(key).matches())
+                        throw new IOException("Invalid verifier key");
+                    if (keys.add(key) && keys.size() > MAX_KEYS)
+                        throw new IOException("Too many verifier keys");
+                }
                 if (!"accepted".equals(item.get("verdict"))) {
                     refused = true;
                     return;
@@ -120,6 +134,29 @@ final class PushVerdicts extends OutputStream {
         commits.check(ids);
         return new PushJudgement.Answer(
                 200, "porelo: " + count + " new commit(s) judged and recorded\n");
+    }
+
+    /**
+     * Returns the keys the refused commits name as signed by no signer in force and no record, each
+     * once; none unless the verifier refused the push cleanly, with every line and its summary.
+     *
+     * @param result How the verifier ended.
+     * @return The fingerprints, in the order the verdicts named them first.
+     */
+    Set<String> refusedKeys(HostPrograms.Result result) {
+        final var end = summary;
+        if (!closed
+                || result.exitCode() != 65
+                || line.size() != 0
+                || end == null
+                || !Boolean.FALSE.equals(end.get("accepted"))
+                || !java.math.BigInteger.valueOf(count).equals(end.get("count"))) return Set.of();
+        try {
+            if (!PushJudgement.checkedAt(string(end.get("checked_at")))) return Set.of();
+        } catch (IllegalArgumentException ex) {
+            return Set.of();
+        }
+        return java.util.Collections.unmodifiableSet(keys);
     }
 
     Path entries() {

@@ -49,6 +49,8 @@ class HostPushAdapterTest {
         boolean aclFails;
         boolean aclError;
         HostPrograms.Result answer = accepted();
+        java.util.function.Function<List<String>, HostPrograms.Result> verifier = argv -> answer;
+        final List<Duration> timeouts = new ArrayList<>();
         long verifierSeconds = 280;
         String absent = "";
         final java.io.StringWriter errors = new java.io.StringWriter();
@@ -119,14 +121,21 @@ class HostPushAdapterTest {
                             return new HostPrograms.Result(0, "");
                         }
                         calls.add(List.copyOf(argv));
-                        assertThat(timeout)
-                                .as("a verifier must not outlive the hook")
-                                .isEqualTo(Duration.ofSeconds(verifierSeconds));
+                        timeouts.add(timeout);
+                        if (timeouts.size() == 1)
+                            assertThat(timeout)
+                                    .as("a verifier must not outlive the hook")
+                                    .isEqualTo(Duration.ofSeconds(verifierSeconds));
+                        else
+                            assertThat(timeout)
+                                    .as("a second check gets only what the first one left")
+                                    .isPositive()
+                                    .isLessThan(timeouts.get(timeouts.size() - 2));
                         assertThat(new String(input, StandardCharsets.US_ASCII))
                                 .as("the worker sees only hook refs")
                                 .isEqualTo(line(OLD, NEXT, "refs/heads/main"));
                         inspect.run();
-                        return answer;
+                        return verifier.apply(argv);
                     };
             runtime =
                     new ProjectRuntime(
@@ -144,7 +153,7 @@ class HostPushAdapterTest {
                             (argv, input, output, env, timeout) -> {
                                 final var result =
                                         commands.run(argv, input.readAllBytes(), env, timeout);
-                                if (result.exitCode() == 0) {
+                                if (result.exitCode() == 0 || !result.output().isEmpty()) {
                                     try {
                                         final var answer =
                                                 HostJson.object(HostJson.parse(result.output()));
@@ -186,6 +195,7 @@ class HostPushAdapterTest {
         }
 
         String serve(byte[] request, long peer) throws Exception {
+            timeouts.clear();
             final var output = new ByteArrayOutputStream();
             push.serve(new ByteArrayInputStream(request), output, peer);
             return output.toString(StandardCharsets.UTF_8);
@@ -895,8 +905,14 @@ class HostPushAdapterTest {
                 .isEqualTo(ProjectRecords.pythonJson(current, true) + "\n");
     }
 
+    /**
+     * Two thousand valid certificates, each with the longest release, are more than one credential
+     * holds: a push whose commits carry their certificates is checked once with none of them, a
+     * push with a commit by a task's plain key a second time with that key's record alone, and only
+     * a push that itself needs more records than a credential holds is refused, saying why.
+     */
     @Test
-    void twoHundredCertificatesWithTheLongestReleaseStillFitThePushCredentials() throws Exception {
+    void twoThousandCertificatesWithTheLongestReleaseNeverStopAPush() throws Exception {
         final var f = new Fixture();
         final String project = "p".repeat(40);
         final String login = "l".repeat(32);
@@ -921,42 +937,72 @@ class HostPushAdapterTest {
 
         final Path ca = directory.resolve("certifier");
         sshKeygen("-q", "-t", "ed25519", "-N", "", "-f", ca.toString());
-        final String signer = Files.readString(directory.resolve("certifier.pub")).strip();
-        for (int index = 0; index < 200; index++) {
-            final String number = Integer.toString(index);
-            final String task = "t".repeat(64 - number.length()) + number;
-            final Path publicKey = directory.resolve("task.pub");
-            Files.writeString(publicKey, SigningKey.generate("").authorizedKeysLine());
-            sshKeygen(
-                    "-q",
-                    "-s",
-                    ca.toString(),
-                    "-I",
-                    "porelo task " + task + " by " + login,
-                    "-n",
-                    "task:" + project + ":" + task,
-                    "-V",
-                    "20261030000000Z:20261031000000Z",
-                    "-O",
-                    "extension:release@porelo=" + release.value(),
-                    publicKey.toString());
-            final SshCertificate certificate =
-                    SshCertificate.read(Files.readString(directory.resolve("task-cert.pub")));
-            assertThat(certificate.validAt(CLOCK.instant())).isTrue();
-            assertThat(KeyRelease.of(certificate)).contains(release);
-            final HostCertificate fields =
-                    new HostCertificate(
-                            HostCertificate.KIND + " user certificate",
-                            certificate.fingerprint(),
-                            PersonCard.fingerprint(certificate.signer()),
-                            certificate.keyId(),
-                            certificate.principals(),
-                            certificate.validAfter(),
-                            certificate.validBefore());
+        final int count = 2000;
+        final String[] tasks = new String[count];
+        final String[] fingerprints = new String[count];
+        final String[] entries = new String[count];
+        final String[] certifier = new String[1];
+        java.util.stream.IntStream.range(0, count)
+                .parallel()
+                .forEach(
+                        index -> {
+                            try {
+                                final String number = Integer.toString(index);
+                                final String task = "t".repeat(64 - number.length()) + number;
+                                final Path publicKey = directory.resolve("task" + index + ".pub");
+                                Files.writeString(
+                                        publicKey, SigningKey.generate("").authorizedKeysLine());
+                                sshKeygen(
+                                        "-q",
+                                        "-s",
+                                        ca.toString(),
+                                        "-I",
+                                        "porelo task " + task + " by " + login,
+                                        "-n",
+                                        "task:" + project + ":" + task,
+                                        "-V",
+                                        "20261030000000Z:20261031000000Z",
+                                        "-O",
+                                        "extension:release@porelo=" + release.value(),
+                                        publicKey.toString());
+                                final SshCertificate certificate =
+                                        SshCertificate.read(
+                                                Files.readString(
+                                                        directory.resolve(
+                                                                "task" + index + "-cert.pub")));
+                                assertThat(certificate.validAt(CLOCK.instant())).isTrue();
+                                assertThat(KeyRelease.of(certificate)).contains(release);
+                                final HostCertificate fields =
+                                        new HostCertificate(
+                                                HostCertificate.KIND + " user certificate",
+                                                certificate.fingerprint(),
+                                                PersonCard.fingerprint(certificate.signer()),
+                                                certificate.keyId(),
+                                                certificate.principals(),
+                                                certificate.validAfter(),
+                                                certificate.validBefore());
+                                tasks[index] = task;
+                                fingerprints[index] = certificate.fingerprint();
+                                entries[index] =
+                                        HostJson.write(
+                                                fields.entry(login, task, certificate.line()));
+                                certifier[0] = PersonCard.fingerprint(certificate.signer());
+                            } catch (Exception ex) {
+                                throw new AssertionError(ex);
+                            }
+                        });
+        for (int index = 0; index < count; index++) {
             f.tree.put(
-                    "/var/lib/porelo-host/tasks/" + login + "/" + project + "/" + task + ".json",
-                    HostJson.write(fields.entry(login, task, certificate.line())));
+                    "/var/lib/porelo-host/tasks/"
+                            + login
+                            + "/"
+                            + project
+                            + "/"
+                            + tasks[index]
+                            + ".json",
+                    entries[index]);
         }
+        final String signer = Files.readString(directory.resolve("certifier.pub")).strip();
         final StringBuilder signers = new StringBuilder();
         for (int index = 0; index < 20; index++) {
             signers.append("person:workshop:person")
@@ -1028,7 +1074,7 @@ class HostPushAdapterTest {
                                 + repository.substring("/var/lib/gitea/".length())
                                 + "/objects/tmp_objdir-incoming-AbC123"));
 
-        final long[] stagedBytes = {-1};
+        final List<List<String>> staged = new ArrayList<>();
         f.inspect =
                 () -> {
                     long total = 0;
@@ -1041,31 +1087,402 @@ class HostPushAdapterTest {
                         try {
                             total += Files.size(path);
                             credentials++;
-                            if (parts[0].equals("certificates")) {
-                                assertThat(Files.readAllLines(path)).hasSize(200);
-                            }
+                            if (parts[0].equals("certificates"))
+                                staged.add(Files.readAllLines(path));
                         } catch (IOException ex) {
                             throw new java.io.UncheckedIOException(ex);
                         }
                     }
                     assertThat(credentials).isEqualTo(4);
-                    stagedBytes[0] = total;
                     assertThat(total)
                             .as("all of the unit's credentials share one MiB")
                             .isLessThanOrEqualTo(PushRequest.MAXIMUM);
                 };
+        assertThat(f.push.certificates(project).lines())
+                .as("every certificate is valid at the arrival")
+                .hasSize(count);
+        assertThat(f.push.certificates(project).getBytes(StandardCharsets.UTF_8).length)
+                .as("the project's records are more than one credential holds")
+                .isGreaterThan(PushRequest.MAXIMUM);
+        final byte[] push =
+                request(
+                        BODY.replace(REPOSITORY, repository)
+                                .replace("pusher alice", "pusher " + login));
+        final Path ledger =
+                f.tree.path(
+                        "/var/lib/porelo-host/arrivals/"
+                                + project
+                                + "/"
+                                + "r".repeat(100)
+                                + ".jsonl");
 
+        f.verifier =
+                argv ->
+                        verdicts(
+                                List.of(
+                                        taskRow(
+                                                fingerprints[0],
+                                                "task:" + project + ":" + tasks[0],
+                                                "certificate",
+                                                certifier[0])));
+        assertThat(f.serve(push, f.uid)).as(f.errors::toString).startsWith("HTTP/1.1 200 OK");
+        assertThat(f.calls).as("commits that carry their certificates are checked once").hasSize(1);
+        assertThat(staged).as("and the check is handed no record").containsExactly(List.of());
+
+        final int plain = 1234;
+        f.calls.clear();
+        staged.clear();
+        f.verifier =
+                argv ->
+                        staged.getLast().stream()
+                                        .anyMatch(
+                                                line ->
+                                                        fingerprints[plain].equals(
+                                                                HostJson.object(
+                                                                                HostJson.parse(
+                                                                                        line))
+                                                                        .get("fingerprint")))
+                                ? verdicts(
+                                        List.of(
+                                                taskRow(
+                                                        fingerprints[plain],
+                                                        "task:" + project + ":" + tasks[plain],
+                                                        "recorded",
+                                                        certifier[0])))
+                                : verdicts(List.of(unknownKey(NEXT, fingerprints[plain])));
+        assertThat(f.serve(push, f.uid)).as(f.errors::toString).startsWith("HTTP/1.1 200 OK");
+        assertThat(f.calls).as("a commit by a task's plain key brings a second check").hasSize(2);
+        assertThat(staged.getFirst()).as("the first check is handed no record").isEmpty();
+        assertThat(staged.getLast())
+                .as("the second check is handed the plain key's record alone")
+                .containsExactly(
+                        ProjectRecords.pythonJson(
+                                HostJson.object(HostJson.parse(entries[plain])), true));
+        assertThat(unit(f.calls.getLast()))
+                .as("each check runs in a unit of its own")
+                .isNotEqualTo(unit(f.calls.getFirst()));
+        assertThat(runtimeMax(f.calls.getFirst())).isEqualTo(Duration.ofSeconds(270));
+        assertThat(runtimeMax(f.calls.getLast()))
+                .as("the second check's unit gets only what the first one left of the one limit")
+                .isPositive()
+                .isLessThan(Duration.ofSeconds(270));
+        assertThat(Files.readAllLines(ledger))
+                .as("the accepted push is recorded once, from its final check")
+                .hasSize(2);
         assertThat(
-                        f.serve(
-                                request(
-                                        BODY.replace(REPOSITORY, repository)
-                                                .replace("pusher alice", "pusher " + login)),
-                                f.uid))
-                .as(f.errors::toString)
-                .startsWith("HTTP/1.1 200 OK");
-        assertThat(stagedBytes[0]).isPositive();
-        assertThat(f.calls).hasSize(1);
-        assertThat(stagedBytes[0]).isLessThanOrEqualTo(PushRequest.MAXIMUM);
+                        HostJson.object(
+                                HostJson.object(
+                                                HostJson.parse(
+                                                        Files.readAllLines(ledger).getLast()))
+                                        .get("signer")))
+                .containsEntry("certificate", "recorded")
+                .containsEntry("fingerprint", fingerprints[plain]);
+
+        f.calls.clear();
+        staged.clear();
+        final List<Object> everyKey = new ArrayList<>();
+        for (int index = 0; index < count; index++)
+            everyKey.add(unknownKey("%040x".formatted(index + 1), fingerprints[index]));
+        f.verifier = argv -> verdicts(everyKey);
+        assertThat(f.serve(push, f.uid))
+                .as("a push that itself needs more records than a credential holds is refused")
+                .startsWith("HTTP/1.1 500")
+                .endsWith(
+                        "porelo: this push holds commits of too many tasks signed without their certificate\n");
+        assertThat(f.calls).as("its second check never runs").hasSize(1);
+        assertThat(Files.readAllLines(ledger)).as("and it records nothing").hasSize(2);
+    }
+
+    /** Puts a task record of alice's, valid at the arrival unless changed, and answers its line. */
+    private static String record(Fixture f, String task, String fingerprint, String... changes)
+            throws IOException {
+        final var entry =
+                HostJson.object(HostJson.parse(HostReadFixture.task("alice", task, fingerprint)));
+        entry.put("valid_after", "2026-10-30T11:00:00Z");
+        entry.put("valid_before", "2026-10-31T12:00:00Z");
+        for (int index = 0; index < changes.length; index += 2)
+            entry.put(
+                    changes[index],
+                    changes[index].equals("principals")
+                            ? List.of(changes[index + 1])
+                            : changes[index + 1]);
+        final String project =
+                HostJson.string(HostJson.array(entry.get("principals")).getFirst()).split(":")[1];
+        f.tree.put(
+                "/var/lib/porelo-host/tasks/alice/" + project + "/" + task + ".json",
+                HostJson.write(entry));
+        return ProjectRecords.pythonJson(entry, true);
+    }
+
+    /** Collects the certificates credential each check is handed. */
+    private static List<List<String>> stagedCertificates(Fixture f) {
+        final List<List<String>> staged = new ArrayList<>();
+        f.inspect =
+                () -> {
+                    for (final String argument : f.calls.getLast())
+                        if (argument.startsWith("LoadCredential=certificates:"))
+                            try {
+                                staged.add(
+                                        Files.readAllLines(
+                                                Path.of(
+                                                        argument.substring(
+                                                                "LoadCredential=certificates:"
+                                                                        .length()))));
+                            } catch (IOException ex) {
+                                throw new java.io.UncheckedIOException(ex);
+                            }
+                };
+        return staged;
+    }
+
+    private static final String OTHER = "c".repeat(40);
+
+    private static final String REVOKED =
+            "signed by the task key "
+                    + HostReadFixture.FINGERPRINT
+                    + ", whose recorded certificate is not accepted: its certificate, its key or"
+                    + " its certifier's key is revoked by the KRL";
+
+    /**
+     * The second check's answer is final: what it accepts is recorded alone, without the first
+     * check's accepted rows; what it refuses or fails to judge records nothing. It is handed only
+     * the records of the refused key, so another task's malformed record no longer stops the push,
+     * while one among the records it is handed still fails it closed.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"accepted", "refused", "malformed"})
+    void theSecondChecksAnswerIsFinal(String second) throws Exception {
+        final var f = new Fixture();
+        final String needed = record(f, "needed", HostReadFixture.FINGERPRINT);
+        record(f, "broken", "SHA256:" + "M".repeat(43), "certificate", "no certificate");
+        if (second.equals("malformed"))
+            record(f, "also-needed", HostReadFixture.FINGERPRINT, "certificate", "no certificate");
+        final var staged = stagedCertificates(f);
+        final var recorded = new java.util.LinkedHashMap<String, Object>(commit());
+        recorded.put("commit", OTHER);
+        recorded.put(
+                "signer",
+                HostJson.fields(
+                        "kind",
+                        "task",
+                        "fingerprint",
+                        HostReadFixture.FINGERPRINT,
+                        "principal",
+                        "task:alpha:needed",
+                        "certificate",
+                        "recorded",
+                        "signed_by",
+                        "SHA256:" + "B".repeat(43)));
+        final var refused = new java.util.LinkedHashMap<String, Object>(recorded);
+        refused.put("verdict", "refused");
+        refused.put("signer", null);
+        refused.put("reason", REVOKED);
+        f.verifier =
+                argv ->
+                        f.calls.size() == 1
+                                ? verdicts(
+                                        List.of(
+                                                commit(),
+                                                unknownKey(OTHER, HostReadFixture.FINGERPRINT)))
+                                : switch (second) {
+                                    case "accepted" -> verdicts(List.of(commit(), recorded));
+                                    case "refused" -> verdicts(List.of(commit(), refused));
+                                    default ->
+                                            new HostPrograms.Result(
+                                                    66,
+                                                    "",
+                                                    "porelo: /run/credentials/certificates:2: no certificate\n");
+                                };
+
+        final String answer = f.serve(request(BODY), f.uid);
+
+        assertThat(f.calls)
+                .as("a refused key with a valid record brings a second check")
+                .hasSize(2);
+        assertThat(staged.getFirst()).as("the first check is handed no record").isEmpty();
+        assertThat(staged.getLast())
+                .as("the second check is handed every valid record of the refused key, no other")
+                .hasSize(second.equals("malformed") ? 2 : 1)
+                .contains(needed);
+        switch (second) {
+            case "accepted" -> {
+                assertThat(answer)
+                        .startsWith("HTTP/1.1 200 OK")
+                        .endsWith("porelo: 2 new commit(s) judged and recorded\n");
+                assertThat(Files.readAllLines(f.ledger()))
+                        .as("only the final check's rows are recorded")
+                        .hasSize(2);
+            }
+            case "refused" -> {
+                assertThat(answer)
+                        .startsWith("HTTP/1.1 403 Forbidden")
+                        .endsWith("porelo: " + OTHER + " " + REVOKED + "\n");
+                assertThat(f.ledger()).as("a refused push records no arrival").doesNotExist();
+            }
+            default -> {
+                assertThat(answer)
+                        .as("a malformed record it is handed fails the push closed")
+                        .startsWith("HTTP/1.1 500");
+                assertThat(f.ledger()).doesNotExist();
+            }
+        }
+    }
+
+    /**
+     * Only a clean refusal that names a key of a valid record of this project brings a second
+     * check: a key whose record has ended or belongs to another project, or a check that crashed,
+     * keeps the first answer.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"ended", "foreign", "none", "crash"})
+    void aRefusalWithoutAValidRecordOfItsKeyIsTheAnswer(String kind) throws Exception {
+        final var f = new Fixture();
+        switch (kind) {
+            case "ended" ->
+                    record(
+                            f,
+                            "ended",
+                            HostReadFixture.FINGERPRINT,
+                            "valid_before",
+                            "2026-10-30T12:00:00Z");
+            case "foreign" ->
+                    record(
+                            f,
+                            "foreign",
+                            HostReadFixture.FINGERPRINT,
+                            "principals",
+                            "task:beta:foreign");
+            case "crash" -> record(f, "needed", HostReadFixture.FINGERPRINT);
+            default -> record(f, "other", "SHA256:" + "M".repeat(43));
+        }
+        final var refusal = verdicts(List.of(unknownKey(NEXT, HostReadFixture.FINGERPRINT)));
+        f.answer =
+                kind.equals("crash")
+                        ? new HostPrograms.Result(69, refusal.output(), refusal.error())
+                        : refusal;
+
+        final String answer = f.serve(request(BODY), f.uid);
+
+        assertThat(f.calls).as("no second check").hasSize(1);
+        if (kind.equals("crash"))
+            assertThat(answer).as("a crash stays a failure").startsWith("HTTP/1.1 500");
+        else
+            assertThat(answer)
+                    .as("the first check's words are the answer")
+                    .startsWith("HTTP/1.1 403 Forbidden")
+                    .endsWith(
+                            "porelo: "
+                                    + NEXT
+                                    + " signed by "
+                                    + HostReadFixture.FINGERPRINT
+                                    + ", which is no signer in force and no task key with a recorded certificate\n");
+        assertThat(f.ledger()).doesNotExist();
+    }
+
+    /**
+     * A first check that spends the unit's or the whole limit leaves no time for a second one: it
+     * never runs, since RuntimeMaxSec=0 would be no limit at all.
+     */
+    @ParameterizedTest
+    @ValueSource(longs = {270, 280})
+    void aFirstCheckThatSpendsTheLimitLeavesNoSecondCheck(long seconds) throws Exception {
+        final var f = new Fixture();
+        record(f, "needed", HostReadFixture.FINGERPRINT);
+        f.answer = verdicts(List.of(unknownKey(NEXT, HostReadFixture.FINGERPRINT)));
+        final long[] readings = {0};
+        f.push.nanos =
+                () -> {
+                    final long now = readings[0];
+                    readings[0] = TimeUnit.SECONDS.toNanos(seconds);
+                    return now;
+                };
+
+        final String answer = f.serve(request(BODY), f.uid);
+
+        assertThat(f.calls).as("no second check").hasSize(1);
+        assertThat(answer)
+                .startsWith("HTTP/1.1 500")
+                .endsWith("porelo: porelo commit verify could not run\n");
+        assertThat(f.ledger()).doesNotExist();
+    }
+
+    /** An accepted verdict by a task's key, through its certificate or its record. */
+    private static java.util.Map<String, Object> taskRow(
+            String fingerprint, String principal, String how, String signedBy) {
+        final var row = new java.util.LinkedHashMap<String, Object>();
+        row.put("commit", NEXT);
+        row.put("ref", "refs/heads/main");
+        row.put("verdict", "accepted");
+        row.put(
+                "signer",
+                HostJson.fields(
+                        "kind",
+                        "task",
+                        "fingerprint",
+                        fingerprint,
+                        "principal",
+                        principal,
+                        "certificate",
+                        how,
+                        "signed_by",
+                        signedBy));
+        row.put("reason", "");
+        return row;
+    }
+
+    /** A refused verdict by a key that is no signer in force and has no record, naming it. */
+    private static java.util.Map<String, Object> unknownKey(String commit, String fingerprint) {
+        final var row = new java.util.LinkedHashMap<String, Object>();
+        row.put("commit", commit);
+        row.put("ref", "refs/heads/main");
+        row.put("verdict", "refused");
+        row.put("signer", null);
+        row.put(
+                "reason",
+                "signed by "
+                        + fingerprint
+                        + ", which is no signer in force and no task key with a recorded certificate");
+        row.put("key", fingerprint);
+        return row;
+    }
+
+    /** What porelo commit verify answers for these verdicts: 0 when all hold, 65 otherwise. */
+    private static HostPrograms.Result verdicts(List<?> rows) {
+        boolean accepted = true;
+        final StringBuilder errors = new StringBuilder();
+        for (final Object each : rows) {
+            final var row = HostJson.object(each);
+            if (!"accepted".equals(row.get("verdict"))) {
+                accepted = false;
+                errors.append(row.get("commit")).append(' ').append(row.get("reason")).append('\n');
+            }
+        }
+        final String output =
+                HostJson.write(
+                        HostJson.fields(
+                                "accepted",
+                                accepted,
+                                "checked_at",
+                                "2026-10-30T12:00:00Z",
+                                "commits",
+                                rows));
+        return new HostPrograms.Result(accepted ? 0 : 65, output, errors.toString());
+    }
+
+    private static String unit(List<String> argv) {
+        return argv.stream().filter(each -> each.startsWith("--unit=")).findFirst().orElseThrow();
+    }
+
+    private static Duration runtimeMax(List<String> argv) {
+        final String value =
+                argv.stream()
+                        .filter(each -> each.startsWith("RuntimeMaxSec="))
+                        .findFirst()
+                        .orElseThrow()
+                        .substring("RuntimeMaxSec=".length());
+        return value.endsWith("ms")
+                ? Duration.ofMillis(Long.parseLong(value.substring(0, value.length() - 2)))
+                : Duration.ofSeconds(Long.parseLong(value));
     }
 
     private static void sshKeygen(final String... arguments) throws Exception {

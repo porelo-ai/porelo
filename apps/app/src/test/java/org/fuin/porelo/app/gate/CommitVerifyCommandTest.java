@@ -244,6 +244,55 @@ class CommitVerifyCommandTest {
     }
 
     @Test
+    void names_the_key_only_of_a_commit_refused_as_signed_by_no_signer_and_no_record()
+            throws Exception {
+        final Path stranger = keygen("stranger-certifier");
+        final Path records = records(certify(task, stranger, PRINCIPAL, "-1m:+7d"), "fix-login");
+        final String byPerson = commit(person, "by alice", base);
+        final String plain = commit(task, "by the plain key", byPerson);
+        final Path other = keygen("other-task");
+        final String unknown = commit(other, "by a key without a record", plain);
+        final String input = push(base, unknown, "refs/heads/main");
+
+        for (final String format : List.of("--json", "--json-lines")) {
+            assertThat(verify(input, "--certificates", records.toString(), format))
+                    .as(err.toString())
+                    .isEqualTo(65);
+            final List<Map<String, Object>> verdicts =
+                    format.equals("--json")
+                            ? verdicts()
+                            : out.toString()
+                                    .lines()
+                                    .map(line -> (Map<?, ?>) Json.parse(line))
+                                    .filter(line -> line.containsKey("commit"))
+                                    .map(CommitVerifyCommandTest::fields)
+                                    .toList();
+            assertThat(verdicts)
+                    .as("%s names each new commit once", format)
+                    .extracting(each -> each.get("commit"))
+                    .containsExactly(unknown, plain, byPerson);
+            assertThat(verdicts.get(0))
+                    .as("%s: a key with no signer in force and no record is named", format)
+                    .containsEntry("key", fingerprint(other))
+                    .containsEntry("signer", null);
+            assertThat(verdicts.get(1))
+                    .as("%s: a key whose record is refused names no key", format)
+                    .doesNotContainKey("key");
+            assertThat(String.valueOf(verdicts.get(1).get("reason")))
+                    .contains("whose recorded certificate is not accepted");
+            assertThat(verdicts.get(2))
+                    .as("%s: an accepted commit names no key", format)
+                    .containsEntry("verdict", "accepted")
+                    .doesNotContainKey("key");
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> fields(Map<?, ?> line) {
+        return (Map<String, Object>) line;
+    }
+
+    @Test
     void judges_a_merge_commit_itself() throws Exception {
         final String left = commit(person, "left", base);
         final String right = commit(person, "right", base);
@@ -1292,7 +1341,8 @@ class CommitVerifyCommandTest {
                         "refs/" + "\"".repeat(1000),
                         false,
                         signer,
-                        "\u0800".repeat(16384));
+                        "\u0800".repeat(16384),
+                        null);
         final var answer =
                 new HostArrivals.Answer(
                         java.time.Instant.parse("9999-12-31T23:59:59Z"), List.of(verdict), "");

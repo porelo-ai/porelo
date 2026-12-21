@@ -150,6 +150,9 @@ class ArrivalKeyJudgementTest {
                                 + FINGERPRINT
                                 + ", which is no signer in force and no task key with a recorded certificate");
         assertThat(answer.accepted()).as("an unknown signer cannot arrive").isFalse();
+        assertThat(answer.key())
+                .as("the key is named, so that the host can hand over its records")
+                .isEqualTo(FINGERPRINT);
         assertThat(checks.checkedPerson || checks.checkedTask)
                 .as("unknown keys cannot reach a permissive signature checker")
                 .isFalse();
@@ -170,6 +173,9 @@ class ArrivalKeyJudgementTest {
         assertThat(answer.accepted())
                 .as("an ended task certificate cannot authorize the key")
                 .isFalse();
+        assertThat(answer.key())
+                .as("a key whose record was judged is named by no key field")
+                .isNull();
     }
 
     @ParameterizedTest
@@ -195,5 +201,6 @@ class ArrivalKeyJudgementTest {
         assertThat(answer.signer())
                 .as("task provenance remains available on failure")
                 .isEqualTo(signer);
+        assertThat(answer.key()).as("a verdict that names its signer names no key").isNull();
     }
 }

@@ -147,9 +147,17 @@ final class HostArrivals {
      * @param accepted Whether it may arrive.
      * @param signer Who signed it, or {@code null} when no key was attributed to anybody.
      * @param reason Why it is refused, one printable line; "" when accepted.
+     * @param key The signing key's fingerprint when it is refused because that key is no signer in
+     *     force and has no recorded certificate, so that porelo-host can hand the check the records
+     *     of that key; {@code null} otherwise, and then the answer has no {@code key} field.
      */
     record Verdict(
-            String commit, String ref, boolean accepted, @Nullable Signer signer, String reason) {
+            String commit,
+            String ref,
+            boolean accepted,
+            @Nullable Signer signer,
+            String reason,
+            @Nullable String key) {
 
         Map<String, @Nullable Object> answer() {
             final Map<String, @Nullable Object> answer = new LinkedHashMap<>();
@@ -158,6 +166,9 @@ final class HostArrivals {
             answer.put("verdict", accepted ? "accepted" : "refused");
             answer.put("signer", signer == null ? null : signer.answer());
             answer.put("reason", text(reason));
+            if (key != null) {
+                answer.put("key", text(key));
+            }
             return answer;
         }
     }
@@ -562,7 +573,7 @@ final class HostArrivals {
                     "its signature does not verify by its certificate for "
                             + certificate.principals().getFirst());
         }
-        return new Verdict(commit, ref, true, signer, "");
+        return new Verdict(commit, ref, true, signer, "", null);
     }
 
     /** A person's signature, or a task's by its plain key. */
@@ -791,7 +802,7 @@ final class HostArrivals {
 
     private static Verdict refused(
             String commit, String ref, @Nullable Signer signer, String reason) {
-        return new Verdict(commit, ref, false, signer, text(reason));
+        return new Verdict(commit, ref, false, signer, text(reason), null);
     }
 
     /** The key type a public key blob names, or {@code null} when it names none. */

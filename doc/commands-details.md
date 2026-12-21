@@ -2084,10 +2084,13 @@ A push is judged however many new commits it brings: git is asked for them 4096 
 "reason"}], "reason"}` on standard output: `signer` is `null` when no key was attributed to anybody, else `kind`
 (`person` or `task`), `fingerprint` (for a task its own key's), `principal`, `certificate` (`certificate` or `recorded`
 for a task, `null` for a person) and `signed_by` (the certifier's fingerprint for a task); a commit's `reason` is `""`
-when it is accepted, the top-level `reason` `""` unless the push was refused as a whole. Every text, a certificate's
+when it is accepted, the top-level `reason` `""` unless the push was refused as a whole. A commit refused because
+its key is no signer in force and has no record in `--certificates` has one more field, `key`, that key's fingerprint
+(`SHA256:` and 43 base64 characters), by which porelo-host hands a second check the records of that key; every other
+verdict has no `key` field at all. Every text, a certificate's
 principal too, is printable (a control or format character becomes `?`), one line, at most 16 KiB.
 
-`--json-lines`, which porelo-host passes, answers the same verdicts one JSON object per line as each is reached,
+`--json-lines`, which porelo-host passes, answers the same verdicts, `key` included, one JSON object per line as each is reached,
 then one summary line `{"checked_at", "accepted", "count", "reason"}`, `count` being how many verdicts came before
 it; standard error then names only the first 100 refused commits, and one line `porelo: <n> more commits are
 refused` for the rest. `--json` and `--json-lines` exclude each other (64). Under either, an exit of 66 or 70 can

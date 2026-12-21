@@ -1,0 +1,2 @@
+title: A host's push check is handed only the task certificates the push needs, so the number of a project's valid certificates no longer refuses its pushes; `porelo commit verify` names the key of a commit signed by no signer in force and no record
+type: fixed
