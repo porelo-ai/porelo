@@ -114,7 +114,7 @@ class RepositoryImageReaderTest {
     @Test
     void refusesAValueThatWouldWriteAContainerfileLineOfItsOwn() {
 
-        assertThatThrownBy(() -> read("image:\n  env:\n    FOO: \"a\\nRUN rm -rf /\"\n"))
+        assertThatThrownBy(() -> read("image:\n  env:\n    FOO: \"a\\nRUN echo marker\"\n"))
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining("control character");
         assertThatThrownBy(() -> read("image:\n  env:\n    \"A B\": x\n"))

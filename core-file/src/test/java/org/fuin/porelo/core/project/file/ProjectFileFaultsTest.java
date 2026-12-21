@@ -525,7 +525,7 @@ class ProjectFileFaultsTest {
                         "image.env.A-B",
                         "is no variable name"),
                 refused(
-                        BASE + "  env:\n    A: \"x\\nRUN rm -rf /\"\n",
+                        BASE + "  env:\n    A: \"x\\nRUN echo marker\"\n",
                         7,
                         "image.env.A",
                         "holds a control character"),

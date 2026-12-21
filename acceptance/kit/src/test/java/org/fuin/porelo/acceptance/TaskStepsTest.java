@@ -50,7 +50,7 @@ class TaskStepsTest {
         // The name is quoted where it goes now, so this is not what stands between a fixture and a
         // shell. It stops a scenario naming something no project could be called, which would
         // otherwise fail deep inside a start with a message about a project nobody has.
-        assertThatThrownBy(() -> TaskSteps.startCommand("p; rm -rf ~", "agent-b"))
+        assertThatThrownBy(() -> TaskSteps.startCommand("p; echo marker ~", "agent-b"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Not a project name");
         assertThatThrownBy(() -> TaskSteps.planCommand("$(whoami)", "agent-b"))

@@ -36,7 +36,7 @@ class TerminalStepsTest {
                 .isEqualTo("https://127.0.0.1:40123/shop/app");
         for (final String unsafe :
                 java.util.List.of(
-                        "https://h/x\"; rm -rf ~; \"",
+                        "https://h/x\"; echo marker ~; \"",
                         "https://h/$(id)",
                         "https://h/`id`",
                         "https://h/a\\b",

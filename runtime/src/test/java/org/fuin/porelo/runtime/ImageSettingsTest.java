@@ -234,7 +234,7 @@ class ImageSettingsTest {
             strings = {
                 "https://user:s3cret@example.org/agent.tgz",
                 "s3cret token with spaces",
-                "\"; rm -rf /",
+                "\"; echo marker",
                 "not-a-version-but-a-token-of-40-letters",
             })
     void anAgentVersionThatIsNoVersionIsNotShown(final String version) {

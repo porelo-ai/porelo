@@ -58,7 +58,7 @@ class PinnedBinaryTest {
     void aNameAShellWouldReadIsNeverPinned() {
 
         // The name is spelled into a RUN line and a file name; a quote or a slash would be code.
-        final ImageLayers layers = ImageLayers.none().pinning("x'; rm -rf /; '");
+        final ImageLayers layers = ImageLayers.none().pinning("x'; echo /marker; '");
 
         assertThatThrownBy(() -> Containerfile.render(PROJECT, layers))
                 .as("refused before anything is built")

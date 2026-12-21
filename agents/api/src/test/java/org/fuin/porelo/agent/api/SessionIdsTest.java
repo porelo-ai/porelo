@@ -179,7 +179,7 @@ class SessionIdsTest {
     void somethingThatCannotBeOneWordOnACommandLineIsNoId() {
         final SessionIds ids = new SessionIds(Map.of("type", "system"), "session_id", null, null);
 
-        assertThat(ids.of(List.of(Map.of("type", "system", "session_id", "a b; rm -rf /"))))
+        assertThat(ids.of(List.of(Map.of("type", "system", "session_id", "a b; echo marker"))))
                 .isNull();
         assertThat(SessionIds.isId("0b1f-42_x.y")).isTrue();
         assertThat(SessionIds.isId("")).isFalse();

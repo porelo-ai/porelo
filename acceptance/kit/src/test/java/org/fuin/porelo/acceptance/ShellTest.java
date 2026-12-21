@@ -9,7 +9,8 @@ class ShellTest {
 
     @Test
     void quotesSoAShellInterpretsNothing() {
-        assertThat(Shell.quote("echo $HOME; rm -rf *")).isEqualTo("'echo $HOME; rm -rf *'");
+        assertThat(Shell.quote("echo $HOME; echo marker *"))
+                .isEqualTo("'echo $HOME; echo marker *'");
     }
 
     @Test
