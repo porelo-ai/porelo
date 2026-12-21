@@ -878,8 +878,146 @@ class TaskReservationsTest {
                         () ->
                                 new TaskReservations(context)
                                         .reserve("web", "x", "porelo-web-x", "first"))
-                .isInstanceOf(TaskReservations.ContainerNameTaken.class);
+                .isInstanceOfSatisfying(
+                        TaskReservations.ContainerNameTaken.class,
+                        taken -> assertThat(taken.blocking).as("a record Porelo knows").isNull())
+                .hasMessage(
+                        "container porelo-web-x is occupied or unrecognized; choose another task"
+                                + " name");
+        try (var other =
+                new TaskReservations(context).reserve("web", "y", "porelo-web-y", "first")) {
+            assertThat(other.attempt()).as("only the name it names is refused").isEqualTo("first");
+        }
         assertThat(context.paths().tasks().containerState("porelo-web-x")).doesNotExist();
+    }
+
+    @Test
+    void anOlderLayoutTransportRecordIsNamedInTheRefusal() throws Exception {
+        final PoreloContext context = context();
+        final Path old =
+                context.paths().xdg().state().resolve("transport/scheme/addresses/web.json");
+        Files.createDirectories(old.getParent());
+        Files.writeString(old, "{\"porelo-web-y\":\"remote-person\"}");
+
+        assertThatThrownBy(
+                        () ->
+                                new TaskReservations(context)
+                                        .reserve("web", "x", "porelo-web-x", "first"))
+                .isInstanceOfSatisfying(
+                        TaskReservations.ContainerNameTaken.class,
+                        taken -> {
+                            assertThat(taken.blocking).isEqualTo(old);
+                            assertThat(taken.ownerProject).isNull();
+                        })
+                .hasMessage(
+                        "container porelo-web-x is held by "
+                                + old
+                                + ", which Porelo does not recognize; 'porelo doctor' says how to"
+                                + " clear it");
+        assertThat(old).hasContent("{\"porelo-web-y\":\"remote-person\"}");
+        assertThat(context.paths().tasks().containerState("porelo-web-x")).doesNotExist();
+    }
+
+    @Test
+    void aTaskStatePathNoTaskOwnsIsNamedInTheRefusal() throws Exception {
+        final PoreloContext context = context();
+        final Path mailbox = context.paths().messaging().mailbox("porelo-web-x");
+        Files.createDirectories(mailbox);
+
+        assertThatThrownBy(
+                        () ->
+                                new TaskReservations(context)
+                                        .reserve("web", "x", "porelo-web-x", "first"))
+                .isInstanceOfSatisfying(
+                        TaskReservations.ContainerNameTaken.class,
+                        taken -> assertThat(taken.blocking).isEqualTo(mailbox))
+                .hasMessage(
+                        "container porelo-web-x is held by "
+                                + mailbox
+                                + ", which no task of this account owns; remove it or choose"
+                                + " another task name");
+    }
+
+    @Test
+    void aTransportDirectoryThatCannotBeReadIsNamedInTheRefusal() throws Exception {
+        final PoreloContext context = context();
+        final Path project =
+                Files.createDirectories(
+                        context.paths().xdg().state().resolve("transport/scheme/addresses/web"));
+        Files.writeString(project.resolve("plan-1.json"), "{}");
+        assertThat(project.toFile().setReadable(false)).isTrue();
+        try {
+            // An account that reads everything, as root does, cannot show this.
+            org.junit.jupiter.api.Assumptions.assumeFalse(Files.isReadable(project));
+            assertThatThrownBy(
+                            () ->
+                                    new TaskReservations(context)
+                                            .reserve("web", "x", "porelo-web-x", "first"))
+                    .isInstanceOfSatisfying(
+                            TaskReservations.ContainerNameTaken.class,
+                            taken -> assertThat(taken.blocking).isEqualTo(project))
+                    .hasMessage(
+                            "container porelo-web-x is held by "
+                                    + project
+                                    + ", which Porelo cannot read; 'porelo doctor' says what to"
+                                    + " check");
+        } finally {
+            assertThat(project.toFile().setReadable(true)).isTrue();
+        }
+    }
+
+    @Test
+    void anOlderLayoutFileRemovedLetsTheSameStartThrough() throws Exception {
+        final PoreloContext context = context();
+        final Path old =
+                context.paths().xdg().state().resolve("transport/scheme/enrolled/web.json");
+        Files.createDirectories(old.getParent());
+        Files.writeString(old, "{}");
+        final TaskReservations reservations = new TaskReservations(context);
+        assertThatThrownBy(() -> reservations.reserve("web", "x", "porelo-web-x", "first"))
+                .isInstanceOf(TaskReservations.ContainerNameTaken.class);
+
+        Files.delete(old);
+
+        try (var claim = reservations.reserve("web", "x", "porelo-web-x", "first")) {
+            assertThat(claim.attempt()).isEqualTo("first");
+        }
+    }
+
+    @Test
+    void aTasksOwnRetainedStateComesBackThoughAnOlderLayoutFileIsThere() throws Exception {
+        final PoreloContext context = context();
+        final Path old =
+                context.paths().xdg().state().resolve("transport/scheme/addresses/web.json");
+        Files.createDirectories(old.getParent());
+        Files.writeString(old, "{}");
+        org.fuin.porelo.app.LegacyTaskFixture.record(
+                context, "porelo-web-x", "web", "c0ffeec0ffee");
+
+        try (var claim =
+                new TaskReservations(context).reserve("web", "x", "porelo-web-x", "first")) {
+            assertThat(claim.attempt()).isEqualTo("first");
+        }
+        assertThat(old).hasContent("{}");
+    }
+
+    @Test
+    void aLinkUnderTheTransportRecordsIsNamedAndWhatItPointsToIsNeverRead() throws Exception {
+        final PoreloContext context = context();
+        final Path outside = Files.createDirectories(dir.resolve("outside"));
+        Files.writeString(outside.resolve("plan-1.json"), "{\"porelo-web-y\":\"a\"}");
+        final Path link = context.paths().xdg().state().resolve("transport/scheme/displays/web");
+        Files.createDirectories(link.getParent());
+        Files.createSymbolicLink(link, outside);
+
+        assertThatThrownBy(
+                        () ->
+                                new TaskReservations(context)
+                                        .reserve("web", "x", "porelo-web-x", "first"))
+                .isInstanceOfSatisfying(
+                        TaskReservations.ContainerNameTaken.class,
+                        taken -> assertThat(taken.blocking).isEqualTo(link));
+        assertThat(outside.resolve("plan-1.json")).hasContent("{\"porelo-web-y\":\"a\"}");
     }
 
     @Test

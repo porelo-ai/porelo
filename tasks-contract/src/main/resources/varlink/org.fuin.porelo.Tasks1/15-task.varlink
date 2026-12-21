@@ -1551,8 +1551,11 @@ error BranchTaken(task: string, branch: string, detail: string)
 # Start refuses an actual container name held by another task or unrecognized state, before task
 # files, helpers or secrets are made. project and task are the requested logical owner. Optional
 # ownerProject and ownerTask identify the proven owner; absence means occupied with unknown ownership.
-# Choose another task name. The CLI answers exit 64 for the same refusal.
-error ContainerNameTaken(container: string, project: string, task: string, ownerProject: ?string, ownerTask: ?string)
+# Optional blocking is the path in the account's state that holds the name when no owner is proved,
+# with every control or format character shown as '?'; transport state Porelo does not recognize is
+# cleared as 'porelo doctor' on that machine says. Otherwise choose another task name. The CLI answers
+# exit 64 for the same refusal.
+error ContainerNameTaken(container: string, project: string, task: string, ownerProject: ?string, ownerTask: ?string, blocking: ?string)
 
 
 # Result for a task that was started without Start's result: it hands nothing back.

@@ -82,6 +82,12 @@ public final class TaskReservations {
         /** Whether the owner's container was removed outside Porelo, its record kept. */
         public final boolean gone;
 
+        /**
+         * The path in the account's state that holds the name when no owner is proved: a task state
+         * path present, or transport state Porelo does not recognize; {@code null} otherwise.
+         */
+        public final transient @Nullable Path blocking;
+
         /** Public for {@code app.task}, which uses it from its own package. */
         public ContainerNameTaken(
                 String container,
@@ -99,33 +105,101 @@ public final class TaskReservations {
                 @Nullable String ownerProject,
                 @Nullable String ownerTask,
                 boolean gone) {
-            super(
-                    gone && ownerProject != null
-                            ? "container "
-                                    + container
-                                    + " of project "
-                                    + ownerProject
-                                    + ", task "
-                                    + ownerTask
-                                    + ", was removed outside Porelo, and Porelo still keeps its"
-                                    + " record; 'porelo task remove "
-                                    + container
-                                    + "' clears it, then the name is free"
-                            : "container "
-                                    + container
-                                    + (ownerProject == null
-                                            ? " is occupied or unrecognized"
-                                            : " belongs to project "
-                                                    + ownerProject
-                                                    + ", task "
-                                                    + ownerTask)
-                                    + "; choose another task name");
+            this(
+                    message(container, ownerProject, ownerTask, gone),
+                    container,
+                    project,
+                    task,
+                    ownerProject,
+                    ownerTask,
+                    gone,
+                    null);
+        }
+
+        /**
+         * A name held by state no owner is proved for, naming the path that holds it.
+         *
+         * @param container The actual name.
+         * @param project The project asking.
+         * @param task The task asking.
+         * @param retained The path, and what it is.
+         */
+        ContainerNameTaken(
+                String container, String project, String task, StateScan.Retained retained) {
+            this(
+                    message(container, retained),
+                    container,
+                    project,
+                    task,
+                    null,
+                    null,
+                    false,
+                    retained.blocking());
+        }
+
+        private ContainerNameTaken(
+                String message,
+                String container,
+                String project,
+                String task,
+                @Nullable String ownerProject,
+                @Nullable String ownerTask,
+                boolean gone,
+                @Nullable Path blocking) {
+            super(message);
             this.gone = gone;
             this.container = container;
             this.project = project;
             this.task = task;
             this.ownerProject = ownerProject;
             this.ownerTask = ownerTask;
+            this.blocking = blocking;
+        }
+
+        private static String message(
+                String container,
+                @Nullable String ownerProject,
+                @Nullable String ownerTask,
+                boolean gone) {
+            return gone && ownerProject != null
+                    ? "container "
+                            + container
+                            + " of project "
+                            + ownerProject
+                            + ", task "
+                            + ownerTask
+                            + ", was removed outside Porelo, and Porelo still keeps its"
+                            + " record; 'porelo task remove "
+                            + container
+                            + "' clears it, then the name is free"
+                    : "container "
+                            + container
+                            + (ownerProject == null
+                                    ? " is occupied or unrecognized"
+                                    : " belongs to project " + ownerProject + ", task " + ownerTask)
+                            + "; choose another task name";
+        }
+
+        private static String message(String container, StateScan.Retained retained) {
+            final Path blocking = retained.blocking();
+            if (blocking == null) return message(container, null, null, false);
+            final String held =
+                    "container "
+                            + container
+                            + " is held by "
+                            + StateScan.UnrecognizedState.shown(blocking);
+            return switch (retained.hold()) {
+                case OWNERLESS ->
+                        held
+                                + ", which no task of this account owns; remove it or choose another"
+                                + " task name";
+                case UNRECOGNIZED ->
+                        held
+                                + ", which Porelo does not recognize; 'porelo doctor' says how to"
+                                + " clear it";
+                case UNREADABLE ->
+                        held + ", which Porelo cannot read; 'porelo doctor' says what to check";
+            };
         }
     }
 
@@ -470,13 +544,14 @@ public final class TaskReservations {
         if (context.containers().poreloContainers().contains(container) && verified == null) {
             throw taken(project, task, container, null);
         }
-        final boolean occupiedState;
+        final StateScan.@Nullable Retained occupiedState;
         try {
-            occupiedState = verified == null && scan.retainedState(container);
-        } catch (IOException | org.fuin.porelo.wire.JsonException ex) {
+            occupiedState = verified == null ? scan.retainedBy(container) : null;
+        } catch (UncheckedIOException | org.fuin.porelo.wire.JsonException ex) {
+            // A last resort: the walk names each path it cannot read or parse itself.
             throw taken(project, task, container, null);
         }
-        if (occupiedState) {
+        if (occupiedState != null) {
             final TaskIdentities.Result retained = new TaskIdentities(context).retained(container);
             if (retained instanceof TaskIdentities.Found found
                     && found.identity().project().equals(project)
@@ -491,7 +566,7 @@ public final class TaskReservations {
                         found.identity().project(),
                         found.identity().task());
             } else {
-                throw taken(project, task, container, null);
+                throw new ContainerNameTaken(container, project, task, occupiedState);
             }
         }
         final Claim fresh =

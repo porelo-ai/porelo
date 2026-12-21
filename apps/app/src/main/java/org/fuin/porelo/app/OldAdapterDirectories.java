@@ -129,7 +129,7 @@ final class OldAdapterDirectories {
         }
     }
 
-    private static String quoted(final Path path) {
+    static String quoted(final Path path) {
         return "'" + path.toString().replace("'", "'\\''") + "'";
     }
 }

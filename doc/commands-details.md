@@ -698,7 +698,15 @@ A start reserves its actual container name before making task files, helpers or 
 answers exit 64 on the CLI: choose another task name.
 
 It names the owning project and task when their
-records prove them; otherwise it reports occupied or unrecognized state. A failed start keeps its original
+records prove them; otherwise it reports occupied or unrecognized state, and `blocking` names the path in the
+account's state that holds the name: a task state path left there, or a transport record whose layout Porelo does not
+recognize, such as an older layout's `transport/<scheme>/addresses/<project>.json`. The refusal names it
+too: a task state path says `container <name> is held by <path>, which no task of this account owns; remove it or
+choose another task name`; transport state Porelo does not recognize, which keeps every task name taken until it is
+removed, says `..., which Porelo does not recognize; 'porelo doctor' says how to clear it`; a path that cannot be
+read says `..., which Porelo cannot read; 'porelo doctor' says what to check`. A transport record over 1 MiB is not
+read and counts as unrecognized. A control or format character in the path is shown as `?`.
+A failed start keeps its original
 attempt for a retry. Prune keeps that attempt's state, mail and secrets until an explicit task removal.
 For a start that needs its agent's model credential, `SignInNeeded` names the agent and any running sign-in;
 `VaultLocked` asks for unlocking instead. `waitForSignIn: true` waits on that agent's running sign-in for at most
@@ -2626,6 +2634,14 @@ not found; it is said as `not used <file>` with the `mkdir` and `mv` command tha
 The `usage limits` line names the installed agents that cannot tell Porelo a usage limit is reached, those whose
 describe leaves out `read-usage` as `porelo agents --verbose` shows it, or says `reported by every installed agent`; it
 is `OK` either way, since a program that starts tasks only cannot hold a start back for those agents' limits.
+
+The `unrecognized state` line is `MISSING`, so doctor exits 69, while the transport records under
+`$XDG_STATE_HOME/porelo/transport` hold a path their current layout, `<scheme>/<kind>/<project>/<conversation>.json`
+for `addresses`, `displays` and `enrolled`, does not keep: a file or link where a directory belongs, such as an older
+layout's file for a whole project, a record over 1 MiB, or a record that is no JSON object. Every task start is refused while one is
+there. The line names each path as `unrecognized <path>` with the `rm -r` command that removes it, or as
+`unreadable <path>`; a path holding a control or format character is shown with `?` and has no command to copy.
+Porelo reads, moves and removes none of it, nor does `porelo prune`; nothing of an older layout is carried over.
 
 The `projects` line is `DEGRADED` for a project whose file exists but does not read, and names the file's error on one line
 and the file to correct.

@@ -1,5 +1,8 @@
 package org.fuin.porelo.app;
 
+import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Collectors;
 import org.fuin.porelo.agent.api.AgentDirectory;
 import org.fuin.porelo.app.base.ForgeAdapters;
 import org.fuin.porelo.app.base.PastaFloor;
@@ -8,6 +11,7 @@ import org.fuin.porelo.app.cli.PoreloVersion;
 import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.gate.ForgeListCommand;
 import org.fuin.porelo.app.kernel.HelperEnvironment;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.FilterDirectory;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.mailbox.TransportContracts;
@@ -24,6 +28,7 @@ import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.project.Prune;
 import org.fuin.porelo.app.task.OpenSshFloor;
+import org.fuin.porelo.app.taskstate.StateScan.UnrecognizedState;
 import org.fuin.porelo.app.vault.KeePassXcNeeds;
 import org.fuin.porelo.app.vault.Probe;
 import org.fuin.porelo.core.process.CommandResult;
@@ -641,6 +646,46 @@ public final class MachineReadiness {
                         : reviews.stream()
                                 .map(ForgeAdapters.Described::name)
                                 .collect(java.util.stream.Collectors.joining(", ")));
+    }
+
+    /**
+     * Names each path under the transport records whose layout Porelo does not recognize, such as
+     * an older layout's file for a whole project, with the command that removes it. While one is
+     * there every task start is refused, so the machine is not ready. Nothing is read through,
+     * moved or removed.
+     *
+     * @param paths The account's paths.
+     * @return The probe, {@code MISSING} while one is there.
+     */
+    static Probe unrecognizedState(final PoreloPaths paths) {
+        final String name = "unrecognized state";
+        final List<UnrecognizedState.Finding> found = UnrecognizedState.transport(paths);
+        if (found.isEmpty()) {
+            return Probe.ok(name, "none: every transport record has the current layout");
+        }
+        return Probe.missing(
+                name,
+                found.stream()
+                        .map(MachineReadiness::unrecognized)
+                        .collect(Collectors.joining("; ")),
+                "remove each path named, with its command where one is shown; a task start is"
+                        + " refused while any is there");
+    }
+
+    /** One path the walk found, with its kind and how to clear it. */
+    private static String unrecognized(final UnrecognizedState.Finding finding) {
+        final Path path = finding.path();
+        if (finding.kind() == UnrecognizedState.Kind.UNREADABLE) {
+            return "unreadable "
+                    + UnrecognizedState.shown(path)
+                    + ": see that this account can read it";
+        }
+        if (!UnrecognizedState.showsAsItIs(path)) {
+            return "unrecognized "
+                    + UnrecognizedState.shown(path)
+                    + ": its name holds a character that cannot be shown, so remove it by hand";
+        }
+        return "unrecognized " + path + ": rm -r " + OldAdapterDirectories.quoted(path);
     }
 
     Probe leftovers() {
@@ -1441,6 +1486,7 @@ public final class MachineReadiness {
         finished.accept(messageFilter());
         finished.accept(projects());
         finished.accept(leftovers());
+        finished.accept(unrecognizedState(context.paths()));
         required(org.fuin.porelo.shield.EgressEnforcement.Requirement.Need.CHANGE, finished);
         finished.accept(keyring());
         finished.accept(vault());

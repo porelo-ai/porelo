@@ -70,7 +70,7 @@ class StateScanTest {
         final StateScan scan = scan();
 
         scan.rejectLinks(claim(""));
-        assertThat(scan.retainedState(NAME)).isFalse();
+        assertThat(scan.retainedBy(NAME)).isNull();
     }
 
     @ParameterizedTest
@@ -81,23 +81,49 @@ class StateScanTest {
         Files.createDirectories(path.getParent());
         Files.writeString(path, "left");
 
-        assertThat(scan.retainedState(NAME))
+        assertThat(scan.retainedBy(NAME))
                 .as("only " + path.getFileName() + " is there")
-                .isTrue();
+                .isEqualTo(new StateScan.Retained(path, StateScan.Hold.OWNERLESS));
     }
 
     @Test
-    void aTransportRecordNamingTheTaskOrNotReadingKeepsItsState() throws IOException {
+    void aTransportRecordNamingTheTaskKeepsItsStateUnnamedAndOneNotReadingIsNamed()
+            throws IOException {
         final StateScan scan = scan();
         final Path addresses =
                 Files.createDirectories(dir.resolve("state/transport/scheme/addresses/web"));
         Files.writeString(addresses.resolve("other.json"), "{\"porelo-web-y\":\"a\"}");
 
-        assertThat(scan.transportState(NAME)).as("another task's record").isFalse();
+        assertThat(scan.retainedBy(NAME)).as("another task's record").isNull();
         Files.writeString(addresses.resolve("named.json"), "{\"" + NAME + "\":\"a\"}");
-        assertThat(scan.transportState(NAME)).as("a record naming it").isTrue();
+        assertThat(scan.retainedBy(NAME))
+                .as("a record naming it")
+                .isEqualTo(new StateScan.Retained(null, StateScan.Hold.OWNERLESS));
         Files.writeString(addresses.resolve("named.json"), "[]");
-        assertThat(scan.transportState(NAME)).as("a record that is no map").isTrue();
+        assertThat(scan.retainedBy(NAME))
+                .as("a record that is no map")
+                .isEqualTo(
+                        new StateScan.Retained(
+                                addresses.resolve("named.json"), StateScan.Hold.UNRECOGNIZED));
+        Files.writeString(addresses.resolve("named.json"), "{");
+        assertThat(scan.retainedBy(NAME))
+                .as("a record that does not parse is named, not thrown")
+                .isEqualTo(
+                        new StateScan.Retained(
+                                addresses.resolve("named.json"), StateScan.Hold.UNRECOGNIZED));
+    }
+
+    @Test
+    void aTaskStatePathComesBeforeTheTransportRecords() throws IOException {
+        final StateScan scan = scan();
+        final Path old = dir.resolve("state/transport/scheme/addresses/web.json");
+        Files.createDirectories(old.getParent());
+        Files.writeString(old, "{}");
+        final Path mailbox = scan.statePaths(NAME).get(2);
+        Files.createDirectories(mailbox);
+
+        assertThat(scan.retainedBy(NAME))
+                .isEqualTo(new StateScan.Retained(mailbox, StateScan.Hold.OWNERLESS));
     }
 
     @Test
@@ -108,7 +134,8 @@ class StateScanTest {
                 Files.createDirectories(dir.resolve("state/transport/scheme/enrolled/web"));
         Files.writeString(enrolled.resolve("plan-1.json"), "{\"" + NAME + "\":\"" + NAME + "\"}");
 
-        assertThat(scan.transportState(NAME)).isTrue();
+        assertThat(scan.retainedBy(NAME))
+                .isEqualTo(new StateScan.Retained(null, StateScan.Hold.OWNERLESS));
     }
 
     @Test

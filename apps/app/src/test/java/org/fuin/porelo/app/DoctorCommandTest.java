@@ -262,6 +262,122 @@ class DoctorCommandTest {
                         "network block       held");
     }
 
+    @Test
+    void namesUnrecognizedTransportStateWithItsRemovalAndIsReadyOnlyOnceItIsGone(
+            @TempDir final Path dir) throws IOException {
+        final PoreloContext context =
+                context(dir, dir.resolve("bin"), dir.resolve("libexec"), dir.resolve("agents"));
+        final Path old =
+                context.paths().xdg().state().resolve("transport/scheme/addresses/web.json");
+        Files.createDirectories(old.getParent());
+        Files.writeString(old, "{\"porelo-web-y\":\"a\"}");
+        final String said = "unrecognized " + old + ": rm -r '" + old + "'";
+
+        final Probe found = MachineReadiness.unrecognizedState(context.paths());
+        assertThat(found.state()).isEqualTo(Probe.State.MISSING);
+        assertThat(found.detail()).isEqualTo(said);
+        final DoctorCommand machine = new DoctorCommand();
+        machine.setContext(context);
+        assertThat(machine.probes()).as("the doctor asks it").contains(found);
+
+        final List<Probe> quick = new java.util.ArrayList<>(quickProbes());
+        quick.add(found);
+        assertThat(
+                        reporting(dir, quick, () -> Probe.ok("network block", "held"))
+                                .execute("--color=never"))
+                .isEqualTo(69);
+        assertThat(out.toString()).contains("unrecognized state  MISSING - " + said);
+        out.getBuffer().setLength(0);
+        assertThat(reporting(dir, quick, () -> Probe.ok("network block", "held")).execute("--json"))
+                .isEqualTo(69);
+        final java.util.Map<?, ?> report =
+                (java.util.Map<?, ?>) org.fuin.porelo.wire.Json.parse(out.toString());
+        assertThat(List.<Object>copyOf((List<?>) report.get("findings")))
+                .contains(
+                        java.util.Map.of(
+                                "check",
+                                "unrecognized state",
+                                "state",
+                                "MISSING",
+                                "detail",
+                                said,
+                                "remedy",
+                                java.util.Objects.requireNonNull(found.action())));
+        assertThat(old)
+                .as("nothing is read through, moved or rewritten")
+                .hasContent("{\"porelo-web-y\":\"a\"}");
+
+        // What the command named does.
+        Files.delete(old);
+        final Probe after = MachineReadiness.unrecognizedState(context.paths());
+        assertThat(after.state()).isEqualTo(Probe.State.OK);
+        quick.set(quick.size() - 1, after);
+        quick.add(Probe.ok("network block", "held"));
+        assertThat(DoctorCommand.exit(quick, true)).isZero();
+    }
+
+    private static Path unrecognized(final PoreloContext context, final String file)
+            throws IOException {
+        final Path old =
+                context.paths().xdg().state().resolve("transport/scheme/enrolled").resolve(file);
+        Files.createDirectories(old.getParent());
+        return Files.writeString(old, "{}");
+    }
+
+    @Test
+    void namesATransportDirectoryThatCannotBeReadWithoutACommand(@TempDir final Path dir)
+            throws IOException {
+        final PoreloContext context =
+                context(dir, dir.resolve("bin"), dir.resolve("libexec"), dir.resolve("agents"));
+        final Path project =
+                Files.createDirectories(
+                        context.paths().xdg().state().resolve("transport/scheme/addresses/web"));
+        Files.writeString(project.resolve("plan-1.json"), "{}");
+        assertThat(project.toFile().setReadable(false)).isTrue();
+        try {
+            // An account that reads everything, as root does, cannot show this.
+            org.junit.jupiter.api.Assumptions.assumeFalse(Files.isReadable(project));
+            final Probe found = MachineReadiness.unrecognizedState(context.paths());
+
+            assertThat(found.state()).isEqualTo(Probe.State.MISSING);
+            assertThat(found.detail())
+                    .isEqualTo("unreadable " + project + ": see that this account can read it");
+            assertThat(DoctorCommand.exit(List.of(found), true)).isEqualTo(69);
+        } finally {
+            assertThat(project.toFile().setReadable(true)).isTrue();
+        }
+    }
+
+    @Test
+    void aQuoteInAPathIsQuotedInItsRemovalCommand(@TempDir final Path dir) throws IOException {
+        final PoreloContext context =
+                context(dir, dir.resolve("bin"), dir.resolve("libexec"), dir.resolve("agents"));
+        final Path old = unrecognized(context, "it's.json");
+
+        assertThat(MachineReadiness.unrecognizedState(context.paths()).detail())
+                .isEqualTo(
+                        "unrecognized "
+                                + old
+                                + ": rm -r '"
+                                + old.toString().replace("'", "'\\''")
+                                + "'");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"one\nline.json", "a\u202eb.json"})
+    void aPathThatCannotBeShownAsItIsGetsNoCommandToCopy(final String file, @TempDir final Path dir)
+            throws IOException {
+        final PoreloContext context =
+                context(dir, dir.resolve("bin"), dir.resolve("libexec"), dir.resolve("agents"));
+        final Path old = unrecognized(context, file);
+
+        assertThat(MachineReadiness.unrecognizedState(context.paths()).detail())
+                .doesNotContain("rm -r", "\n", "\u202e")
+                .startsWith("unrecognized " + old.getParent() + "/")
+                .endsWith(
+                        ": its name holds a character that cannot be shown, so remove it by hand");
+    }
+
     /**
      * Writes an executable agent binary.
      *

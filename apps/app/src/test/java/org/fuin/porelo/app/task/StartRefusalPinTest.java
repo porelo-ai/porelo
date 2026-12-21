@@ -807,7 +807,9 @@ class StartRefusalPinTest {
                 context,
                 request(projectFile(dir, MINIMAL)).dryRun(false),
                 64,
-                "porelo: container porelo-acme_t1 is occupied or unrecognized; choose another task"
+                "porelo: container porelo-acme_t1 is held by "
+                        + state
+                        + ", which no task of this account owns; remove it or choose another task"
                         + " name\n");
         assertThat(described())
                 .as("how the start ended, as a value")

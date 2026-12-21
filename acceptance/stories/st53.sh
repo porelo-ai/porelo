@@ -267,7 +267,7 @@ for helper in gate relay; do
     task="${helper}down"
     step "Start task '$task' whose $helper cannot record that it is up, and read the start's code"
     blocked="$RUNTIME/porelo-${PROJECT}_$task"
-    # The start refuses a task whose state directory is there before it ("occupied or unrecognized"), so
+    # The start refuses a task whose state directory is there before it ("held by <path>, which no task of this account owns"), so
     # the directory is put in place once the start has made the state directory itself, well before its
     # helpers start after the image and the container.
     (

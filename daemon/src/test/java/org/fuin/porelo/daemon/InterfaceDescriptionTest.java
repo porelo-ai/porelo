@@ -168,7 +168,7 @@ class InterfaceDescriptionTest {
         assertThat(PoreloDaemon.description())
                 .contains(
                         "error ContainerNameTaken(container: string, project: string, task: string,"
-                                + " ownerProject: ?string, ownerTask: ?string)");
+                                + " ownerProject: ?string, ownerTask: ?string, blocking: ?string)");
     }
 
     @Test

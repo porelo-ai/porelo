@@ -184,6 +184,19 @@ class PruneTest {
     }
 
     @Test
+    void anOlderLayoutTransportRecordIsNeitherReadNorMovedNorRemoved() throws IOException {
+        final PoreloContext context = context();
+        final Path old =
+                context.paths().xdg().state().resolve("transport/scheme/addresses/gone.json");
+        Files.createDirectories(old.getParent());
+        Files.writeString(old, "{\"porelo-gone-x\":\"a\"}");
+
+        new Prune(context).run(true, true);
+
+        assertThat(old).hasContent("{\"porelo-gone-x\":\"a\"}");
+    }
+
+    @Test
     void aProjectWhoseFileIsGoneIsShownAndRemovedOnlyWithYes() throws IOException {
         final PoreloContext context = context();
         final Path mirror = leftOver(context, "gatedemo");

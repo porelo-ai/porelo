@@ -8,6 +8,7 @@ import static org.fuin.porelo.daemon.TaskRequestMapper.request;
 import static org.fuin.porelo.daemon.TaskRequestMapper.unnamed;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +23,7 @@ import org.fuin.porelo.app.task.StartRefusal;
 import org.fuin.porelo.app.task.StartRequest;
 import org.fuin.porelo.app.task.StartResult;
 import org.fuin.porelo.app.task.TaskLaunch;
+import org.fuin.porelo.app.taskstate.StateScan.UnrecognizedState;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
@@ -743,6 +745,11 @@ final class TaskStart {
         fields.put("task", taken.task);
         if (taken.ownerProject != null) fields.put("ownerProject", taken.ownerProject);
         if (taken.ownerTask != null) fields.put("ownerTask", taken.ownerTask);
+        final Path blocking = taken.blocking;
+        if (blocking != null) {
+            // As shown, so a name never steers the window or a terminal that prints it.
+            fields.put("blocking", UnrecognizedState.shown(blocking));
+        }
         throw new VarlinkException(INTERFACE + ".ContainerNameTaken", fields);
     }
 
