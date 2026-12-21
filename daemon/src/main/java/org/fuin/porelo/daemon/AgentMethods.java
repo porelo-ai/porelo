@@ -104,7 +104,8 @@ final class AgentMethods {
                 });
 
         // The first start's own question, so a window sees what a start would make of a checkout.
-        final org.fuin.porelo.app.task.FirstStart firstStart = TaskStartMethods.firstStart(context);
+        final org.fuin.porelo.app.task.FirstStart firstStart =
+                FirstStartReadings.firstStart(context);
 
         TypedMethods.register(
                 server,
@@ -273,10 +274,10 @@ final class AgentMethods {
             final Path checkout =
                     request.checkout() == null
                             ? null
-                            : TaskStartMethods.checkout(request.checkout());
+                            : FirstStartReadings.checkout(request.checkout());
             replies.last(firstStart.ecosystems(checkout).asMap());
         } catch (org.fuin.porelo.app.task.FirstStart.Refused ex) {
-            throw TaskStartMethods.firstStartRefused(ex);
+            throw FirstStartReadings.firstStartRefused(ex);
         } catch (org.fuin.porelo.ecosystem.api.EcosystemException ex) {
             throw new org.fuin.porelo.wire.varlink.VarlinkException(
                     INTERFACE + ".EcosystemsNotListed",

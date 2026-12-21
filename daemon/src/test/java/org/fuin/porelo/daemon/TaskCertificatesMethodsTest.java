@@ -23,7 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
  * Tests for the key stock's methods as the person's own program calls them: what each refuses, and
  * that no task's endpoint or MCP client is offered one.
  */
-class KeyStockMethodsTest {
+class TaskCertificatesMethodsTest {
 
     private static final List<String> METHODS =
             List.of("KeyStock", "CertifyStock", "EndStock", "StockLeft");

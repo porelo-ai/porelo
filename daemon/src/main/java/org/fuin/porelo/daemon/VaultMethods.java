@@ -427,6 +427,42 @@ final class VaultMethods {
                         .toList());
     }
 
+    /** Answers {@code Lock}. */
+    static void handleLock(
+            PoreloContext context,
+            org.fuin.porelo.app.task.LockRequest request,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        // The vault part's own check: a vault named must be the daemon's own.
+        VaultMethods.requireRequestedVault(context, request.vault());
+        final Map<String, Object> answer = new LinkedHashMap<>();
+        final boolean keyring = org.fuin.porelo.vault.KernelKeyring.available();
+        answer.put("keyring", keyring);
+        final org.fuin.porelo.vault.KernelKeyring.Forgotten forgotten =
+                new org.fuin.porelo.app.vault.VaultForgetting(context).forget();
+        if (forgotten == org.fuin.porelo.vault.KernelKeyring.Forgotten.UNKNOWN) {
+            throw new VarlinkException(
+                    INTERFACE + ".Failed",
+                    Map.of(
+                            "message",
+                            "The keyring did not answer; treat the vault as still unlocked and retry"));
+        }
+        // Only a clearing counts as one. A keyring that could not answer must not read
+        // as "there was nothing", which is what a boolean made of it.
+        answer.put("wasCached", forgotten == org.fuin.porelo.vault.KernelKeyring.Forgotten.CLEARED);
+        // Locking does not reach a running task: its proxy read the credential when it
+        // started and holds it in its own memory. Stopping the task is what ends that,
+        // and an interface that said "locked" without saying this would be claiming
+        // more than happened.
+        answer.put(
+                "holding",
+                context.containers().poreloTasks().stream()
+                        .filter(org.fuin.porelo.runtime.ContainerSummary::running)
+                        .count());
+        replies.last(answer);
+    }
+
     /**
      * Registers this area's methods.
      *
@@ -444,6 +480,12 @@ final class VaultMethods {
         registerVaultShares(server, context);
         registerCredentialsAndSshKeys(server, context, inventory);
         registerAuthorizationsAndDestinations(server, context);
+
+        TypedMethods.register(
+                server,
+                TaskRequests.LOCK,
+                Allowed.OWNER,
+                (caller, request, replies) -> handleLock(context, request, replies));
     }
 
     private static void registerVaultShares(VarlinkServer server, PoreloContext context) {

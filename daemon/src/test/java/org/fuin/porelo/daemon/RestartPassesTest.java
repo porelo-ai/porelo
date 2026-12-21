@@ -24,8 +24,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Pins how the daemon brings back what a restart of the host interrupted: a task is back once its
- * run began, a refusal that may clear leaves it waiting, one pass runs at a time, and only the
- * person's server makes the passes.
+ * run began, a refusal that may clear leaves it waiting, one pass runs at a time, only the person's
+ * server makes the passes, and a restart's lift over the daemon starts one where an emergency
+ * stop's starts none.
  */
 class RestartPassesTest {
 
@@ -235,6 +236,125 @@ class RestartPassesTest {
             taskSweep.close();
             personSweep.close();
         }
+    }
+
+    @Test
+    void aRestartsLiftOverTheDaemonStartsThePass() throws Exception {
+        final PoreloContext context = context();
+        final ReadingSweep sweep = new ReadingSweep(java.time.Duration.ofMinutes(10));
+        try {
+            final Map<String, VarlinkServer.Method> methods = registered(context, sweep);
+            assertThat(state(context))
+                    .as("held until the lift")
+                    .isEqualTo(RestartReturns.State.HELD);
+
+            final List<Map<String, Object>> sent =
+                    lift(
+                            methods,
+                            StartsHolds.RESTART,
+                            new StartsHolds(context).holds().getFirst().id());
+
+            // The pass found what waits and could not start it here: it is named.
+            eventually(() -> assertThat(state(context)).isEqualTo(RestartReturns.State.NOT_BACK));
+            assertThat(sent).hasSize(1);
+        } finally {
+            sweep.close();
+        }
+    }
+
+    @Test
+    void anEmergencysLiftOverTheDaemonStartsNoPass() throws Exception {
+        final PoreloContext context = context();
+        final AtomicInteger passes = new AtomicInteger();
+        final Map<String, VarlinkServer.Method> methods = new java.util.HashMap<>();
+        TaskCareMethods.register(
+                capturing(context, methods),
+                context,
+                new org.fuin.porelo.app.task.TaskControl(context),
+                passes::incrementAndGet);
+        final StartsHolds holds = new StartsHolds(context);
+        final String restart = holds.holds().getFirst().id();
+        final StartsHolds.Hold emergency =
+                java.util.Objects.requireNonNull(holds.holdEmergency("person:cli").hold());
+
+        assertThat(lift(methods, StartsHolds.EMERGENCY, emergency.id())).hasSize(1);
+        assertThat(passes).as("passes after the emergency stop's lift").hasValue(0);
+
+        assertThat(lift(methods, StartsHolds.RESTART, restart)).hasSize(1);
+        assertThat(passes).as("passes after the restart's lift").hasValue(1);
+    }
+
+    /** The methods the person's server registers for a task, by name. */
+    private static Map<String, VarlinkServer.Method> registered(
+            final PoreloContext context, final ReadingSweep sweep) {
+        final Map<String, VarlinkServer.Method> methods = new java.util.HashMap<>();
+        TaskMethods.register(
+                capturing(context, methods),
+                context,
+                TaskInventory.deriving(context),
+                new org.fuin.porelo.app.task.TaskControl(context),
+                org.fuin.porelo.app.vault.AgentSignInRuns.of(context),
+                sweep,
+                ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns()),
+                Callers.PERSON);
+        return methods;
+    }
+
+    /** A server that only keeps the methods registered on it, by name. */
+    private static VarlinkServer capturing(
+            final PoreloContext context, final Map<String, VarlinkServer.Method> methods) {
+        return new VarlinkServer(
+                context.paths().xdg().runtime().resolve("unused.sock"), PoreloDaemon.INTERFACE) {
+            @Override
+            public VarlinkServer method(
+                    final String name,
+                    final org.fuin.porelo.wire.varlink.Allowed allowed,
+                    final Method method) {
+                methods.put(name, method);
+                return this;
+            }
+        };
+    }
+
+    /** Lifts a hold as the person, over the method the server registered; returns what it sent. */
+    private static List<Map<String, Object>> lift(
+            final Map<String, VarlinkServer.Method> methods, final String kind, final String id)
+            throws IOException {
+        final List<Map<String, Object>> sent = new java.util.ArrayList<>();
+        TypedMethods.handler(methods.get("LiftStartsHold"), TaskRequests.LIFT_STARTS_HOLD)
+                .call(
+                        Callers.PERSON,
+                        TypedMethods.read(
+                                TaskRequests.LIFT_STARTS_HOLD, Map.of("kind", kind, "id", id)),
+                        new VarlinkServer.Replies() {
+                            @Override
+                            public void more(final Map<String, Object> reply) {
+                                sent.add(reply);
+                            }
+
+                            @Override
+                            public void last(final Map<String, Object> reply) {
+                                sent.add(reply);
+                            }
+
+                            @Override
+                            public boolean streaming() {
+                                return false;
+                            }
+
+                            @Override
+                            public boolean open() {
+                                return true;
+                            }
+                        });
+        return sent;
+    }
+
+    private static RestartReturns.State state(final PoreloContext context) {
+        return new RestartReturns(context)
+                .standings(new TaskInventory(TaskInventory.Parts.of(context)).tasks())
+                .get(NIGHT)
+                .state();
     }
 
     private static void register(

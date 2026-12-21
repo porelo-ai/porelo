@@ -79,20 +79,20 @@ class StartsHeldMethodsTest {
 
         assertThatThrownBy(
                         () ->
-                                TaskLifecycleMethods.handleLiftStartsHold(
+                                TaskCareMethods.handleLiftStartsHold(
                                         context, "restart", "old", replies, Callers.PERSON))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
                         ex -> assertThat(ex.getMessage()).contains("NotHeld"));
         assertThatThrownBy(
                         () ->
-                                TaskLifecycleMethods.handleLiftStartsHold(
+                                TaskCareMethods.handleLiftStartsHold(
                                         context, "other", id, replies, Callers.PERSON))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
                         ex -> assertThat(ex.getMessage()).contains("NotLiftable"));
 
-        TaskLifecycleMethods.handleLiftStartsHold(context, "restart", id, replies, Callers.PERSON);
+        TaskCareMethods.handleLiftStartsHold(context, "restart", id, replies, Callers.PERSON);
 
         assertThat(sent).containsExactly(Map.of("listed", List.of()));
         assertThat(
@@ -112,7 +112,7 @@ class StartsHeldMethodsTest {
         final java.util.concurrent.atomic.AtomicBoolean broughtBack =
                 new java.util.concurrent.atomic.AtomicBoolean();
 
-        TaskLifecycleMethods.handleLiftStartsHold(
+        TaskCareMethods.handleLiftStartsHold(
                 context,
                 StartsHolds.EMERGENCY,
                 hold.id(),
@@ -131,7 +131,7 @@ class StartsHeldMethodsTest {
 
         assertThatThrownBy(
                         () ->
-                                TaskLifecycleMethods.handleLiftStartsHold(
+                                TaskCareMethods.handleLiftStartsHold(
                                         context,
                                         "restart",
                                         "any",

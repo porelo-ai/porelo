@@ -1,5 +1,8 @@
 package org.fuin.porelo.daemon;
 
+import static org.fuin.porelo.daemon.FirstStartReadings.checkout;
+import static org.fuin.porelo.daemon.FirstStartReadings.firstStart;
+import static org.fuin.porelo.daemon.FirstStartReadings.firstStartRefused;
 import static org.fuin.porelo.daemon.PoreloDaemon.messageKey;
 import static org.fuin.porelo.daemon.PoreloDaemon.projectFile;
 import static org.fuin.porelo.daemon.PoreloDaemon.sleep;
@@ -33,6 +36,9 @@ import org.fuin.porelo.app.project.SyncUpstreamRequest;
 import org.fuin.porelo.app.project.TakeProjectRequest;
 import org.fuin.porelo.app.project.TakeProposalRequest;
 import org.fuin.porelo.app.project.TrustHostKeyRequest;
+import org.fuin.porelo.app.task.AllowSettingsRequest;
+import org.fuin.porelo.app.task.ConfirmFirstStartRequest;
+import org.fuin.porelo.app.task.FirstStartRequest;
 import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.wire.varlink.Allowed;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
@@ -127,6 +133,81 @@ final class ProjectMethods {
         return Map.of("file", file, "reason", reason, "words", words);
     }
 
+    /** Answers {@code AllowSettings}. */
+    static void handleAllowSettings(
+            PoreloContext context,
+            AllowSettingsRequest request,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        // Allowed only as shown: a file changed since CanStart asks again.
+        final String repository = request.repository();
+        final String hash = request.hash();
+        // Read as CanStart reads it: an empty project is none.
+        final String project = request.projectNamed();
+        boolean allowed;
+        try {
+            allowed =
+                    project.isEmpty() || org.fuin.porelo.app.model.DefaultProject.is(project)
+                            ? org.fuin.porelo.app.model.RepositoryOwnSettings.allowIfUnchanged(
+                                    context, repository, hash)
+                            : org.fuin.porelo.app.model.ImageChoice.allowIfUnchanged(
+                                    context, project, repository, hash);
+        } catch (RuntimeException ex) {
+            // A file that no longer reads allows nothing; CanStart says why.
+            allowed = false;
+        }
+        replies.last(Map.of("outcome", allowed ? "ALLOWED" : "CHANGED"));
+    }
+
+    /** Answers {@code FirstStart}. */
+    static void handleFirstStart(
+            org.fuin.porelo.app.task.FirstStart firstStart,
+            FirstStartRequest request,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        try {
+            // The caller's proxy settings, never this daemon's own environment.
+            final var answer =
+                    firstStart.look(
+                            checkout(request.checkout()),
+                            org.fuin.porelo.app.model.EcosystemLookup.proxies(request.proxy()));
+            // Discarded before the reply, so that a caller who has it finds nothing
+            // left.
+            final java.util.Map<String, Object> reply;
+            try {
+                reply = answer.asMap();
+            } finally {
+                answer.discard();
+            }
+            replies.last(reply);
+        } catch (org.fuin.porelo.app.task.FirstStart.Refused ex) {
+            throw firstStartRefused(ex);
+        }
+    }
+
+    /** Answers {@code ConfirmFirstStart}. */
+    static void handleConfirmFirstStart(
+            org.fuin.porelo.app.task.FirstStart firstStart,
+            ConfirmFirstStartRequest request,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        try {
+            replies.last(
+                    Map.of(
+                            "project",
+                            firstStart.confirm(
+                                    checkout(request.checkout()),
+                                    request.hash(),
+                                    org.fuin.porelo.app.model.EcosystemLookup.proxies(
+                                            request.proxy()))));
+        } catch (org.fuin.porelo.app.task.FirstStart.Refused ex) {
+            throw firstStartRefused(ex);
+        }
+    }
+
     /**
      * Registers this area's methods.
      *
@@ -147,6 +228,28 @@ final class ProjectMethods {
         registerProposalTakingAndProjectFiles(server, context, inventory);
         SourceListMethods.register(server, context, sweep);
         SubtreeMethods.register(server, () -> new org.fuin.porelo.app.project.Subtrees(context));
+
+        TypedMethods.register(
+                server,
+                TaskRequests.ALLOW_SETTINGS,
+                Allowed.OWNER,
+                (caller, request, replies) -> handleAllowSettings(context, request, replies));
+
+        // One for every call: the yes meets the lookup its question made.
+        final org.fuin.porelo.app.task.FirstStart firstStart = firstStart(context);
+
+        TypedMethods.register(
+                server,
+                TaskRequests.FIRST_START,
+                Allowed.OWNER,
+                (caller, request, replies) -> handleFirstStart(firstStart, request, replies));
+
+        TypedMethods.register(
+                server,
+                TaskRequests.CONFIRM_FIRST_START,
+                Allowed.OWNER,
+                (caller, request, replies) ->
+                        handleConfirmFirstStart(firstStart, request, replies));
     }
 
     private static void registerProjectWatchesAndProposals(
@@ -717,7 +820,7 @@ final class ProjectMethods {
             throws java.io.IOException {
         // Which methods an MCP endpoint may carry only the daemon knows.
         replies.last(
-                McpTaskSockets.checked(
+                TaskRightsPolicy.checked(
                         org.fuin.porelo.app.project.ProjectFileCheck.check(context, request.text())
                                 .asMap(),
                         request.text()));

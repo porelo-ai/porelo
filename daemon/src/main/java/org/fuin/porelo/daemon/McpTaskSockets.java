@@ -25,9 +25,7 @@ import static org.fuin.porelo.daemon.TaskRightsPolicy.takingATask;
 import java.io.IOException;
 import java.nio.channels.SocketChannel;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -1331,31 +1329,5 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             }
             return (caller, scope, call, replies) -> call.run(replies);
         }
-    }
-
-    /**
-     * Checks a draft as {@code CheckProjectFile} answers it, adding what only the daemon can say
-     * about its {@code mcp} section to what Porelo refuses anywhere.
-     *
-     * @param checked What the machine's check answered.
-     * @param text The draft.
-     * @return The answer, with any refused method.
-     */
-    static Map<String, Object> checked(final Map<String, Object> checked, final String text) {
-        final List<String> refused = new ArrayList<>();
-        if (checked.get("refused") instanceof List<?> already) {
-            already.forEach(each -> refused.add(String.valueOf(each)));
-        }
-        try {
-            ProjectReader.endpoint(new java.io.StringReader(text), "project.yml")
-                    .ifPresent(
-                            endpoint ->
-                                    refused.addAll(TaskRightsPolicy.refusals(endpoint.methods())));
-        } catch (ProjectException ex) {
-            // Refused already, as the machine's check reads the same file.
-        }
-        final Map<String, Object> answer = new LinkedHashMap<>(checked);
-        answer.put("refused", List.copyOf(refused));
-        return answer;
     }
 }

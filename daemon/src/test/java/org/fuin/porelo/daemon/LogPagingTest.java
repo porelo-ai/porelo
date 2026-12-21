@@ -295,7 +295,7 @@ class LogPagingTest {
                 log("shown one\nhidden\nshown two\nlast\n".getBytes(StandardCharsets.UTF_8));
 
         final Map<String, Object> page =
-                TaskLogMethods.logBefore(
+                TaskHistoryMethods.logBefore(
                         log,
                         LogIdentity.of(log),
                         "shown one\nhidden\nshown two\n".length(),
@@ -478,7 +478,7 @@ class LogPagingTest {
         int pages = 0;
         while (position > 0) {
             final Map<String, Object> page =
-                    TaskLogMethods.logBefore(
+                    TaskHistoryMethods.logBefore(
                             log, LogIdentity.of(log), position, 1000, null, TASK, "task.log");
             assertThat(lines(page)).hasSize(1);
             joined.insert(0, lines(page).getFirst());
@@ -508,7 +508,7 @@ class LogPagingTest {
         int pages = 0;
         while (position > 0) {
             final Map<String, Object> page =
-                    TaskLogMethods.logBefore(
+                    TaskHistoryMethods.logBefore(
                             log, LogIdentity.of(log), position, 1000, eightfold, TASK, "task.log");
             assertThat(encoded(page))
                     .as("the reply as sent")

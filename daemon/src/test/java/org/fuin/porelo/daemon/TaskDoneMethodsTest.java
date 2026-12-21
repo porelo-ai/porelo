@@ -333,6 +333,6 @@ class TaskDoneMethodsTest {
             final Map<String, Object> fields,
             final org.fuin.porelo.wire.varlink.Caller caller)
             throws java.io.IOException {
-        TaskLifecycleMethods.done(context, TypedMethods.read(TaskRequests.DONE, fields), caller);
+        TaskReportsMethods.done(context, TypedMethods.read(TaskRequests.DONE, fields), caller);
     }
 }

@@ -1205,11 +1205,6 @@ class InterfaceDescriptionTest {
      */
     private static final java.util.Map<String, String> STILL_ANSWERED_BY =
             java.util.Map.of(
-                    "AllowSettings", "Task",
-                    "FirstStart", "Task",
-                    "ConfirmFirstStart", "Task",
-                    "BeginRun", "Task",
-                    "Lock", "Task",
                     "Projects", "Project",
                     "Agents", "Agent");
 

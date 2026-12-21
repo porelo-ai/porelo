@@ -2610,7 +2610,7 @@ class McpTaskSocketsTest {
                                         .contains("the person's own judgement"));
         final String file =
                 HEAD + "mcp:\n  methods: [\"Start\", \"Label\"]\n  agents:\n    alpha:\n";
-        assertThat(McpTaskSockets.checked(Map.of(), file).get("refused"))
+        assertThat(TaskRightsPolicy.checked(Map.of(), file).get("refused"))
                 .asString()
                 .contains("'Label'");
         context(file);

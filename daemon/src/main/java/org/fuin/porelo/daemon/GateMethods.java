@@ -336,6 +336,13 @@ final class GateMethods {
             ReviewParts reviews) {
         registerPullRequests(server, context, sweep, comments, reviews);
         registerPendingBundle(server, context, comments);
+
+        // A start that is not the daemon's own begins its run here, where every task's run is kept.
+        TypedMethods.register(
+                server,
+                TaskRequests.BEGIN_RUN,
+                Allowed.OWNER,
+                (caller, request, replies) -> replies.last(reviews.begun(request.task())));
     }
 
     private static void registerPullRequests(

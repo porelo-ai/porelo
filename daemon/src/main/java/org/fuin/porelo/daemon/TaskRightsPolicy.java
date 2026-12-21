@@ -3,10 +3,14 @@ package org.fuin.porelo.daemon;
 import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.core.project.McpEndpoint;
+import org.fuin.porelo.core.project.ProjectException;
+import org.fuin.porelo.core.project.file.ProjectReader;
 
 /**
  * The daemon's lists of what a task's socket holds a method to: those taking a task or a project,
@@ -60,6 +64,32 @@ final class TaskRightsPolicy {
             }
         }
         return List.copyOf(refused);
+    }
+
+    /**
+     * Checks a draft as {@code CheckProjectFile} answers it, adding what only the daemon can say
+     * about its {@code mcp} section to what Porelo refuses anywhere.
+     *
+     * @param checked What the machine's check answered.
+     * @param text The draft.
+     * @return The answer, with any refused method.
+     */
+    static Map<String, Object> checked(final Map<String, Object> checked, final String text) {
+        final List<String> refused = new ArrayList<>();
+        if (checked.get("refused") instanceof List<?> already) {
+            already.forEach(each -> refused.add(String.valueOf(each)));
+        }
+        try {
+            ProjectReader.endpoint(new java.io.StringReader(text), "project.yml")
+                    .ifPresent(
+                            endpoint ->
+                                    refused.addAll(TaskRightsPolicy.refusals(endpoint.methods())));
+        } catch (ProjectException ex) {
+            // Refused already, as the machine's check reads the same file.
+        }
+        final Map<String, Object> answer = new LinkedHashMap<>(checked);
+        answer.put("refused", List.copyOf(refused));
+        return answer;
     }
 
     /**

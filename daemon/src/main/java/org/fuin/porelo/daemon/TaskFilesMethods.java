@@ -12,9 +12,9 @@ import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
 /** Registers and answers the methods that hand work in to a task and take it back. */
-final class TaskUploadMethods {
+final class TaskFilesMethods {
 
-    private TaskUploadMethods() {}
+    private TaskFilesMethods() {}
 
     /** Answers {@code HandIn}. */
     static void handleHandIn(

@@ -70,7 +70,7 @@ class TaskResultMethodsTest {
                 .as("nothing is taken before the task's end")
                 .isEqualTo(Map.of("name", "idea.json", "state", "missing", "bytes", 0L));
         final Map<String, Object> declared = Map.of("task", TASK);
-        TaskLifecycleMethods.done(
+        TaskReportsMethods.done(
                 context, org.fuin.porelo.app.task.DoneRequest.from(declared), Callers.task(TASK));
 
         assertThat(TaskLifecycleMethods.result(context, TASK))
