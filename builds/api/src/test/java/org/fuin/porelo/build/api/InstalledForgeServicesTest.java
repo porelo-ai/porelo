@@ -6,8 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.Map;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.junit.jupiter.api.Test;
@@ -242,19 +242,9 @@ class InstalledForgeServicesTest {
     }
 
     private Path java(final Class<?> main, final Path log) throws IOException {
-        final Path file = directory.resolve("adapter-" + System.nanoTime());
-        Files.writeString(
-                file,
-                "#!/bin/sh\n"
-                        + (log == null ? "" : FakeForgeReader.LOG + "='" + log + "' ")
-                        + "exec '"
-                        + Path.of(System.getProperty("java.home"), "bin", "java")
-                        + "' -cp '"
-                        + System.getProperty("java.class.path")
-                        + "' '"
-                        + main.getName()
-                        + "' \"$@\"\n");
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
-        return file;
+        return Launcher.write(
+                directory.resolve("adapter-" + System.nanoTime()),
+                log == null ? Map.of() : Map.of(FakeForgeReader.LOG, log.toString()),
+                main);
     }
 }

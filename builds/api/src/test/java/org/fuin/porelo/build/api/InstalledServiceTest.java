@@ -1312,29 +1312,15 @@ class InstalledServiceTest {
             throws IOException {
         final Path home = directory.resolve("adapters").resolve(name);
         Files.createDirectories(home);
-        final Path file = home.resolve(AdapterDirectory.EXECUTABLE);
-        Files.writeString(
-                file,
-                "#!/bin/sh\n"
-                        + FakeLedgerAdapter.NAME
-                        + "='"
-                        + name
-                        + "' "
-                        + FakeLedgerAdapter.KINDS
-                        + "='"
-                        + kinds
-                        + "' "
-                        + FakeLedgerAdapter.VERSION
-                        + "='"
-                        + version
-                        + "' "
-                        + "exec '"
-                        + Path.of(System.getProperty("java.home"), "bin", "java")
-                        + "' -cp '"
-                        + System.getProperty("java.class.path")
-                        + "' '"
-                        + FakeLedgerAdapter.class.getName()
-                        + "' \"$@\"\n");
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
+        Launcher.write(
+                home.resolve(AdapterDirectory.EXECUTABLE),
+                Map.of(
+                        FakeLedgerAdapter.NAME,
+                        name,
+                        FakeLedgerAdapter.KINDS,
+                        kinds,
+                        FakeLedgerAdapter.VERSION,
+                        version),
+                FakeLedgerAdapter.class);
     }
 }

@@ -591,14 +591,7 @@ class InstalledBuildReaderTest {
     }
 
     private Path java(final Class<?> main) throws IOException {
-        return script(
-                "exec '"
-                        + Path.of(System.getProperty("java.home"), "bin", "java")
-                        + "' -cp '"
-                        + System.getProperty("java.class.path")
-                        + "' '"
-                        + main.getName()
-                        + "' \"$@\"");
+        return script(Launcher.exec(Map.of(), main));
     }
 
     /** A script that describes itself as the fake adapter and otherwise runs the body. */

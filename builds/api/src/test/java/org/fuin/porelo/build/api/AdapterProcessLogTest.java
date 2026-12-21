@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Predicate;
 import java.util.logging.Handler;
@@ -185,17 +186,7 @@ class AdapterProcessLogTest {
     private static Path java(final Path file, final Class<?> main) throws IOException {
         Files.setPosixFilePermissions(
                 file.getParent(), PosixFilePermissions.fromString("rwx------"));
-        Files.writeString(
-                file,
-                "#!/bin/sh\nexec '"
-                        + Path.of(System.getProperty("java.home"), "bin", "java")
-                        + "' -cp '"
-                        + System.getProperty("java.class.path")
-                        + "' '"
-                        + main.getName()
-                        + "' \"$@\"\n");
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
-        return file;
+        return Launcher.write(file, Map.of(), main);
     }
 
     /** An adapter that writes a measurement and an overlong line to its standard error. */

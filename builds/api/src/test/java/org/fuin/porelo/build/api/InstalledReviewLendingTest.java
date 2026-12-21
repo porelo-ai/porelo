@@ -274,19 +274,7 @@ class InstalledReviewLendingTest {
     }
 
     private Path java() throws IOException {
-        final Path executable = directory.resolve("adapter");
-        Files.writeString(
-                executable,
-                "#!/bin/sh\nexec '"
-                        + Path.of(System.getProperty("java.home"), "bin", "java")
-                        + "' -cp '"
-                        + System.getProperty("java.class.path")
-                        + "' '"
-                        + StandIn.class.getName()
-                        + "' \"$@\"\n");
-        Files.setPosixFilePermissions(
-                executable, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
-        return executable;
+        return Launcher.write(directory.resolve("adapter"), Map.of(), StandIn.class);
     }
 
     private Path called() {

@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.Map;
 import org.fuin.porelo.wire.Json;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -166,17 +167,7 @@ class InstalledEcosystemsTest {
 
     private Path plugin(final String location, final String name, final String reports)
             throws IOException {
-        return executable(
-                location,
-                name,
-                "exec '"
-                        + Path.of(System.getProperty("java.home"), "bin/java")
-                        + "' -cp '"
-                        + System.getProperty("java.class.path")
-                        + "' '"
-                        + FakePlugin.class.getName()
-                        + "' \"$@\" "
-                        + reports);
+        return executable(location, name, Launcher.exec(Map.of(), FakePlugin.class, reports));
     }
 
     private Path executable(final String location, final String name, final String body)

@@ -7,7 +7,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.wire.Json;
@@ -220,26 +219,14 @@ class InstalledMinorCompatibilityTest {
 
     private Path fake(final String service, final int catalogMinor, final int servingMinor)
             throws IOException {
-        final Path executable = directory.resolve("adapter");
-        Files.writeString(
-                executable,
-                "#!/bin/sh\nexec '"
-                        + Path.of(System.getProperty("java.home"), "bin", "java")
-                        + "' -cp '"
-                        + System.getProperty("java.class.path")
-                        + "' '"
-                        + MinorForge.class.getName()
-                        + "' \"$@\" '"
-                        + service
-                        + "' "
-                        + catalogMinor
-                        + " "
-                        + servingMinor
-                        + " '"
-                        + directory.resolve("calls.log")
-                        + "'\n");
-        Files.setPosixFilePermissions(executable, PosixFilePermissions.fromString("rwx------"));
-        return executable;
+        return Launcher.write(
+                directory.resolve("adapter"),
+                Map.of(),
+                MinorForge.class,
+                service,
+                String.valueOf(catalogMinor),
+                String.valueOf(servingMinor),
+                directory.resolve("calls.log").toString());
     }
 
     /** A process that records every request, including requests for functions it leaves out. */

@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.build.api.contract.AdapterDescribeContract;
 import org.junit.jupiter.api.Test;
@@ -89,17 +90,6 @@ class AdapterDescribeContractTest {
     }
 
     private Path java(final Class<?> main) throws IOException {
-        final Path file = directory.resolve("adapter-" + System.nanoTime());
-        Files.writeString(
-                file,
-                "#!/bin/sh\nexec '"
-                        + Path.of(System.getProperty("java.home"), "bin", "java")
-                        + "' -cp '"
-                        + System.getProperty("java.class.path")
-                        + "' '"
-                        + main.getName()
-                        + "' \"$@\"\n");
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
-        return file;
+        return Launcher.write(directory.resolve("adapter-" + System.nanoTime()), Map.of(), main);
     }
 }

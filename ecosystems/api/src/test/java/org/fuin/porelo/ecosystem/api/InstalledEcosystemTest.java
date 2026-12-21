@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.PrintStream;
 import java.net.UnixDomainSocketAddress;
 import java.nio.channels.ServerSocketChannel;
@@ -19,6 +20,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.ecosystem.api.InstalledEcosystem.Answer;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
@@ -52,7 +55,7 @@ class InstalledEcosystemTest {
     @Test
     void anOlderMinorStartsAndItsMissingFunctionIsNeverCalled() throws IOException {
         final Path log = directory.resolve("calls.log");
-        final Path executable = named("fake", MinorEcosystem.class, "1", "'" + log + "'");
+        final Path executable = named("fake", MinorEcosystem.class, "1", log.toString());
 
         try (var plugin =
                 new InstalledEcosystem(
@@ -79,7 +82,7 @@ class InstalledEcosystemTest {
     @Test
     void aHigherMinorIsRefusedBeforeAnyEcosystemCall() throws IOException {
         final Path log = directory.resolve("calls.log");
-        final Path executable = named("fake", MinorEcosystem.class, "3", "'" + log + "'");
+        final Path executable = named("fake", MinorEcosystem.class, "3", log.toString());
 
         assertThatThrownBy(
                         () ->
@@ -619,6 +622,55 @@ class InstalledEcosystemTest {
         assertThat(asCaller("64m", plugin).stream().map(line -> line.split("=", 2)[0]))
                 .as("the names of the variables the plugin got")
                 .isEmpty();
+    }
+
+    @Test
+    void aPluginWithoutAShellStartsFromAFolderWhoseNameItsLinesMustQuote() throws Exception {
+        final Path folder = Files.createDirectories(directory.resolve("it's \"a\" \\ $HOME"));
+        final Path plugin =
+                withoutAShell(
+                        folder,
+                        "fake",
+                        classes(folder.resolve("classes"), PrintsArguments.class).toString(),
+                        PrintsArguments.class.getName());
+
+        final Process process =
+                new ProcessBuilder(plugin.toString(), "first").redirectErrorStream(true).start();
+        assertThat(process.waitFor(30, TimeUnit.SECONDS)).as("the plugin ends").isTrue();
+        final String output =
+                new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+
+        assertThat(process.exitValue()).as(output).isZero();
+        assertThat(output.lines().toList())
+                .as("the script it was started through, then the caller's argument")
+                .containsExactly(plugin.toString(), "first");
+    }
+
+    /**
+     * A class path holding only the given class, which uses nothing but the JDK, in a folder of the
+     * given name.
+     */
+    private static Path classes(final Path root, final Class<?> main) throws IOException {
+        final String name = main.getName().replace('.', '/') + ".class";
+        final Path file = root.resolve(name);
+        Files.createDirectories(file.getParent());
+        try (InputStream in =
+                Objects.requireNonNull(ClassLoader.getSystemResourceAsStream(name), name)) {
+            Files.copy(in, file);
+        }
+        return root;
+    }
+
+    /** Prints each argument it is started with, one per line. */
+    public static final class PrintsArguments {
+        /**
+         * Prints the arguments.
+         *
+         * @param arguments The arguments.
+         */
+        public static void main(final String[] arguments) {
+            List.of(arguments).forEach(System.out::println);
+        }
     }
 
     /**
@@ -1227,32 +1279,65 @@ class InstalledEcosystemTest {
     }
 
     /**
-     * A plugin whose start involves no shell, which would add variables of its own: {@code env -S}
-     * reads the line, and the arguments are in a file since the line's length is limited.
+     * A plugin on this test's class path whose start involves no shell, which would add variables
+     * of its own.
      */
     private Path withoutAShell(final String name, final Class<?> main) throws IOException {
+        return withoutAShell(
+                directory, name, System.getProperty("java.class.path"), main.getName());
+    }
+
+    /**
+     * A plugin whose start involves no shell, which would add variables of its own: {@code env -S}
+     * reads the line, and the arguments are in a file since the line's length is limited. The file
+     * is written by java's rules for an argument file and the line by those of {@code env -S}, so
+     * any folder works whose name holds no line break, which a script's first line cannot carry.
+     */
+    private static Path withoutAShell(
+            final Path root, final String name, final String classPath, final String main)
+            throws IOException {
         final Path bin =
-                Files.createDirectories(
-                        directory.resolve("bin-" + System.nanoTime()).resolve(name));
+                Files.createDirectories(root.resolve("bin-" + System.nanoTime()).resolve(name));
         Files.setPosixFilePermissions(bin, PosixFilePermissions.fromString("rwx------"));
         final Path arguments =
                 Files.writeString(
                         bin.resolve("arguments"),
-                        "-cp\n\""
-                                + System.getProperty("java.class.path")
-                                + "\"\n"
-                                + main.getName()
-                                + "\n");
+                        "-cp\n" + inArgumentFile(classPath) + "\n" + inArgumentFile(main) + "\n");
         final Path file = bin.resolve("adapter");
         Files.writeString(
                 file,
                 "#!/usr/bin/env -S "
-                        + Path.of(System.getProperty("java.home"), "bin", "java")
-                        + " @"
-                        + arguments
+                        + inFirstLine(
+                                Path.of(System.getProperty("java.home"), "bin", "java").toString())
+                        + " "
+                        + inFirstLine("@" + arguments)
                         + "\n");
         Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
         return file;
+    }
+
+    /**
+     * A value as one argument of a java argument file: quoted, its backslashes and quotes escaped.
+     */
+    private static String inArgumentFile(final String value) {
+        return "\""
+                + value.replace("\\", "\\\\")
+                        .replace("\"", "\\\"")
+                        .replace("\n", "\\n")
+                        .replace("\r", "\\r")
+                + "\"";
+    }
+
+    /**
+     * A value as one word of the line {@code env -S} splits: quoted, its backslashes and quotes
+     * escaped.
+     */
+    private static String inFirstLine(final String value) {
+        if (value.contains("\n") || value.contains("\r")) {
+            throw new IllegalArgumentException(
+                    "a script's first line cannot carry a line break: " + value);
+        }
+        return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'";
     }
 
     private Path fake() throws IOException {
@@ -1265,14 +1350,7 @@ class InstalledEcosystemTest {
         return executable(
                 Files.createDirectories(directory.resolve("bin-" + System.nanoTime()).resolve(name))
                         .resolve("adapter"),
-                "exec '"
-                        + Path.of(System.getProperty("java.home"), "bin", "java")
-                        + "' -cp '"
-                        + System.getProperty("java.class.path")
-                        + "' '"
-                        + main.getName()
-                        + "' \"$@\" "
-                        + String.join(" ", more));
+                Launcher.exec(Map.of(), main, more));
     }
 
     private static Path executable(final Path file, final String body) throws IOException {

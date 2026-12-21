@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -940,26 +939,14 @@ class InstalledReviewReaderTest {
     }
 
     private Path recording(final Path posts, final String leftOut) throws IOException {
-        final Path file = directory.resolve("recording-" + System.nanoTime());
-        Files.writeString(
-                file,
-                "#!/bin/sh\n"
-                        + FakeReviewReader.LEFT_OUT
-                        + "='"
-                        + leftOut
-                        + "' "
-                        + FakeReviewReader.POSTS
-                        + "='"
-                        + posts
-                        + "' exec '"
-                        + Path.of(System.getProperty("java.home"), "bin", "java")
-                        + "' -cp '"
-                        + System.getProperty("java.class.path")
-                        + "' '"
-                        + FakeReviewReader.class.getName()
-                        + "' \"$@\"\n");
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
-        return file;
+        return Launcher.write(
+                directory.resolve("recording-" + System.nanoTime()),
+                Map.of(
+                        FakeReviewReader.LEFT_OUT,
+                        leftOut,
+                        FakeReviewReader.POSTS,
+                        posts.toString()),
+                FakeReviewReader.class);
     }
 
     private static byte[] bytes(final String text) {
@@ -971,17 +958,6 @@ class InstalledReviewReaderTest {
     }
 
     private Path java(final Class<?> main) throws IOException {
-        final Path file = directory.resolve("adapter-" + System.nanoTime());
-        Files.writeString(
-                file,
-                "#!/bin/sh\nexec '"
-                        + Path.of(System.getProperty("java.home"), "bin", "java")
-                        + "' -cp '"
-                        + System.getProperty("java.class.path")
-                        + "' '"
-                        + main.getName()
-                        + "' \"$@\"\n");
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
-        return file;
+        return Launcher.write(directory.resolve("adapter-" + System.nanoTime()), Map.of(), main);
     }
 }

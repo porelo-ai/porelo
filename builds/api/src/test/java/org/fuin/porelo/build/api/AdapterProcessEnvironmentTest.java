@@ -22,9 +22,9 @@ class AdapterProcessEnvironmentTest {
                         directory.resolve("adapter"),
                         "#!/bin/sh\nif [ \"${"
                                 + VARIABLE
-                                + "+x}\" = x ]; then echo inherited; else echo absent; fi > '"
-                                + observed
-                                + "'\nexit 1\n");
+                                + "+x}\" = x ]; then echo inherited; else echo absent; fi > "
+                                + Launcher.quoted(observed.toString())
+                                + "\nexit 1\n");
         Files.setAttribute(adapter, "unix:mode", 0700);
         final ProcessBuilder parent =
                 new ProcessBuilder(

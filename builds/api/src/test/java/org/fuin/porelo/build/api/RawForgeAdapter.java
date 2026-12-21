@@ -10,7 +10,6 @@ import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -78,22 +77,10 @@ public final class RawForgeAdapter {
             throws IOException {
         final Path file =
                 Files.writeString(folder.resolve("raw-answers.json"), Json.write(answers));
-        final Path executable = folder.resolve("adapter-raw");
-        Files.writeString(
-                executable,
-                "#!/bin/sh\n"
-                        + ANSWERS
-                        + "='"
-                        + file
-                        + "' exec '"
-                        + Path.of(System.getProperty("java.home"), "bin", "java")
-                        + "' -cp '"
-                        + System.getProperty("java.class.path")
-                        + "' '"
-                        + RawForgeAdapter.class.getName()
-                        + "' \"$@\"\n");
-        Files.setPosixFilePermissions(executable, PosixFilePermissions.fromString("rwx------"));
-        return executable;
+        return Launcher.write(
+                folder.resolve("adapter-raw"),
+                Map.of(ANSWERS, file.toString()),
+                RawForgeAdapter.class);
     }
 
     /**
