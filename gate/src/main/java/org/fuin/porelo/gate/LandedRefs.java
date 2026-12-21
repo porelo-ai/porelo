@@ -432,7 +432,7 @@ final class LandedRefs {
         final String task = taskOf(name);
         recordStalled(task, branch, commit);
         final String kept =
-                name.endsWith(GitGate.RESCUED) ? reader.commitAt(GitGate.INCOMING + name) : null;
+                name.endsWith(GitGate.RESCUED) ? reader.commitAt(GitGate.refOf(name)) : null;
         if (kept != null && !heldWhenKept(task, branch, kept).isEmpty()) {
             // This very work, signed anew: its next approval may replace it.
             access.gitIn("update-ref", keptRef(task, branch, kept) + commit, commit);
@@ -472,12 +472,12 @@ final class LandedRefs {
                 access.gitIn("update-ref", under + pushed, pushed);
             }
         }
-        access.gitIn("update-ref", GitGate.INCOMING + task + GitGate.RESCUED, commit);
+        access.gitIn("update-ref", GitGate.RESCUES + task, commit);
     }
 
     /** Drops a task's kept work once what went to the upstream contains it. */
     void dropRefusedIn(final String task, final String commit) {
-        final String ref = GitGate.INCOMING + task + GitGate.RESCUED;
+        final String ref = GitGate.RESCUES + task;
         final String kept = reader.commitAt(ref);
         if (kept != null
                 && access.gitIn("rev-list", "--max-count=1", kept, "^" + commit)
@@ -560,8 +560,7 @@ final class LandedRefs {
 
     /** Forgets a removed task's base, unless work of it still waits to be reviewed against it. */
     void releaseBase(final String task) {
-        if (!reader.resolves(GitGate.INCOMING + task)
-                && !reader.resolves(GitGate.INCOMING + task + GitGate.RESCUED)) {
+        if (!reader.resolves(GitGate.INCOMING + task) && !reader.resolves(GitGate.RESCUES + task)) {
             forgetBase(task);
         }
     }
@@ -604,14 +603,13 @@ final class LandedRefs {
      * that work never went on, and waits. A new task of the same name otherwise met the old ref,
      * its plain push was refused with git's "fetch first", and an agent that followed the hint
      * pulled a removed task's work into its own. Where its work landed stays too, for a task that
-     * starts on it later, until a new task takes the name ({@link #forgetLanded}). The ref of a
-     * name that ends in {@link GitGate#RESCUED} stays too: it may be another task's rescue.
+     * starts on it later, until a new task takes the name ({@link #forgetLanded}).
      */
     void forget(String name) {
-        if (!name.endsWith(GitGate.RESCUED) && reader.resolves(GitGate.INCOMING + name)) {
+        if (reader.resolves(GitGate.INCOMING + name)) {
             access.gitIn("update-ref", "-d", GitGate.INCOMING + name);
         }
-        if (reader.resolves(GitGate.INCOMING + name + GitGate.RESCUED) && goingOn(name) != null) {
+        if (reader.resolves(GitGate.RESCUES + name) && goingOn(name) != null) {
             // An approval of the waiting work leases on what this gate sent to that branch.
             return;
         }

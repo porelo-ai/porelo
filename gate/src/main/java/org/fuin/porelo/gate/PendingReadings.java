@@ -48,7 +48,7 @@ final class PendingReadings {
         // The mirror, under the name the container's own working copy uses, so the two read the
         // same to anybody who has seen both.
         access.gitAt(target, "remote", "add", "porelo", mirror.toString());
-        access.gitAt(target, "fetch", "--quiet", "porelo", GitGate.INCOMING + name);
+        access.gitAt(target, "fetch", "--quiet", "porelo", GitGate.refOf(name));
 
         // Set before anything is checked out: a hook cannot run in a tree that does not exist yet,
         // and after the checkout would be one command too late.
@@ -158,10 +158,9 @@ final class PendingReadings {
     long bundle(String name, Path into) {
         reader.requirePending(name);
         final List<String> arguments =
-                new ArrayList<>(
-                        List.of("bundle", "create", into.toString(), GitGate.INCOMING + name));
+                new ArrayList<>(List.of("bundle", "create", into.toString(), GitGate.refOf(name)));
         arguments.addAll(List.of("--not", "--branches"));
-        if (access.gitIn("rev-list", "-1", GitGate.INCOMING + name, "--not", "--branches")
+        if (access.gitIn("rev-list", "-1", GitGate.refOf(name), "--not", "--branches")
                 .standardOutput()
                 .isBlank()) {
             // Some branch already holds the pending commit: git refuses an empty bundle, and the
@@ -172,9 +171,9 @@ final class PendingReadings {
                             "bundle",
                             "create",
                             into.toString(),
-                            GitGate.INCOMING + name,
+                            GitGate.refOf(name),
                             "--not",
-                            GitGate.INCOMING + name + "^@"));
+                            GitGate.refOf(name) + "^@"));
         }
         access.gitIn(arguments.toArray(String[]::new));
         try {

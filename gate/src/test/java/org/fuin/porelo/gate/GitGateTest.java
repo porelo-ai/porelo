@@ -70,9 +70,10 @@ class GitGateTest extends GitGateFixture {
                     .as("another task's ref")
                     .hasMessageContaining("remote rejected");
             git(work, "push", url(server), "HEAD:" + GitGate.INCOMING + "task-1");
-            // Its rescue, beside it: pushed through this same gate when the task is removed with
+            // Its rescue, apart from every task's ref: pushed through this same gate when the task
+            // is removed with
             // work it never handed back. Refused until 2026-09-30, so every rescue failed.
-            git(work, "push", url(server), "HEAD:" + GitGate.INCOMING + "task-1" + GitGate.RESCUED);
+            git(work, "push", url(server), "HEAD:" + GitGate.RESCUES + "task-1");
             assertThatThrownBy(
                             () ->
                                     git(

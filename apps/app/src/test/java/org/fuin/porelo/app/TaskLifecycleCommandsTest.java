@@ -2476,13 +2476,13 @@ class TaskLifecycleCommandsTest {
 
         assertThat(execute(context, "task", "remove", "porelo-uc-shell-1", "--rescue")).isZero();
 
-        assertThat(out.toString()).contains("rescued   refs/porelo/incoming/shell-rescued");
+        assertThat(out.toString()).contains("rescued   refs/porelo/rescued/shell");
         // In the environment of the exec, not in its arguments: podman is told the name and copies
         // the value out of the environment it was started with.
         assertThat(runner.invocations())
                 .anyMatch(
                         command ->
-                                "refs/porelo/incoming/shell-rescued"
+                                "refs/porelo/rescued/shell"
                                         .equals(command.environment().get("PORELO_TASK_REF")));
         assertThat(runner.lines())
                 .filteredOn(line -> line.startsWith("podman"))

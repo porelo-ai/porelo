@@ -458,7 +458,7 @@ class TaskStopperTest {
                                 "push",
                                 "-q",
                                 mirror.toString(),
-                                "HEAD:refs/porelo/incoming/shell-rescued")));
+                                "HEAD:refs/porelo/rescued/shell")));
         return git.runOrFail(
                         org.fuin.porelo.core.process.Command.of(
                                 java.util.List.of(
@@ -475,7 +475,7 @@ class TaskStopperTest {
         final TaskControl.Stopped stopped = stopper(context).remove(CONTAINER, true, false);
 
         assertThat(stopped.outcome()).isNotEqualTo(TaskControl.Outcome.RESCUE_FAILED);
-        assertThat(stopped.rescuedRef()).isEqualTo("refs/porelo/incoming/shell-rescued");
+        assertThat(stopped.rescuedRef()).isEqualTo("refs/porelo/rescued/shell");
     }
 
     @Test

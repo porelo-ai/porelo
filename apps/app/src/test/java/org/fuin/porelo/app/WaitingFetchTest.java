@@ -27,6 +27,14 @@ class WaitingFetchTest {
     }
 
     @Test
+    void bringsRescuedWorkFromWhereTheGateKeepsIt() {
+        // Harm: the line for rescued work named a ref no gate holds, so nobody could read it.
+
+        assertThat(WaitingFetch.of(Path.of("/m/backend.git"), "fix-rescued"))
+                .endsWith(" refs/porelo/rescued/fix:refs/remotes/porelo/fix-rescued");
+    }
+
+    @Test
     void theAdviceSaysToReadItAndNotToRunIt() {
 
         assertThat(WaitingFetch.ADVICE).contains("safe mode").contains("Do not build it");

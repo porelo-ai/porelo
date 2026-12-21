@@ -116,7 +116,7 @@ abstract class GitGateFixture {
 
     /** Points an incoming ref of the mirror at an object, as a push of it would. */
     void incoming(String name, String object) {
-        git(root, "--git-dir", mirror.toString(), "update-ref", GitGate.INCOMING + name, object);
+        git(root, "--git-dir", mirror.toString(), "update-ref", GitGate.refOf(name), object);
     }
 
     /**
@@ -278,7 +278,10 @@ abstract class GitGateFixture {
                 .strip();
     }
 
-    /** The mirror's incoming refs, by name below the namespace, with the commit each points at. */
+    /**
+     * The mirror's waiting refs - each task's and each rescue - by the name a person reviews them
+     * under, with the commit each points at.
+     */
     Map<String, String> incomingRefs() {
         final Map<String, String> refs = new java.util.TreeMap<>();
         for (final String line :
@@ -288,12 +291,13 @@ abstract class GitGateFixture {
                                 mirror.toString(),
                                 "for-each-ref",
                                 "--format=%(refname) %(objectname)",
-                                GitGate.INCOMING)
+                                GitGate.INCOMING,
+                                GitGate.RESCUES)
                         .standardOutput()
                         .lines()
                         .toList()) {
             final String[] fields = line.split(" ");
-            refs.put(fields[0].substring(GitGate.INCOMING.length()), fields[1]);
+            refs.put(java.util.Objects.requireNonNull(GitGate.nameOf(fields[0])), fields[1]);
         }
         return refs;
     }
@@ -323,7 +327,7 @@ abstract class GitGateFixture {
     void pushWork(String name, String file) throws Exception {
         git(root, "init", "--initial-branch=main", work.toString());
         makeCommit(file, "written by the agent");
-        git(work, "push", mirror.toString(), "HEAD:" + GitGate.INCOMING + name);
+        git(work, "push", mirror.toString(), "HEAD:" + GitGate.refOf(name));
     }
 
     static byte[] uncheckedBounded(byte[] body, long limit) {

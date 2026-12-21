@@ -9,6 +9,7 @@ import java.util.List;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.Sidecar;
 import org.fuin.porelo.wire.TaskMode;
@@ -183,27 +184,23 @@ class TaskInventoryWaitingTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"online", "guarded"})
-    void aTaskWhoseNameEndsInRescuedDoesNotBelongToAnotherTask(String securityClass)
+    void aTaskNamedLikeARescueIsNotAskedAboutThatTasksRescuedWork(String securityClass)
             throws IOException {
-        // A suffix match can ask a person to review a different task's work.
+        // Harm: a task named fix-rescued, from before such names were refused, was asked to have
+        // a person review fix's rescued work as its own.
         task("fix", securityClass);
         task("fix-rescued", "guarded");
         runner.answering(
                 "ps", row("fix", securityClass, true) + row("fix-rescued", "guarded", true));
-        runner.answering("for-each-ref", "refs/porelo/incoming/fix-rescued\n");
+        runner.answering("for-each-ref", GitGate.RESCUES + "fix\n");
 
         final List<TaskInventory.Task> tasks = inventory().tasks();
 
-        assertThat(tasks.getFirst().waiting()).as("fix has no pending ref of its own").isZero();
-        assertThat(tasks.getFirst().waitingFor())
-                .as("the other task's ref asks nothing of fix")
-                .isNull();
+        assertThat(tasks.getFirst().waiting()).as("rescued work is no task's own").isZero();
         assertThat(tasks.getLast().waiting())
-                .as("the exact recorded ref still needs review")
-                .isEqualTo(1);
-        assertThat(tasks.getLast().waitingFor())
-                .as("the owning task keeps its review question")
-                .isNotBlank();
+                .as("fix's rescued work asks nothing of the task named like it")
+                .isZero();
+        assertThat(tasks.getLast().waitingFor()).isNull();
     }
 
     private Path task(String name, String securityClass) throws IOException {

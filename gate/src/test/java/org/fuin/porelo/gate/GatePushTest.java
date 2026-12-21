@@ -30,7 +30,7 @@ class GatePushTest {
 
     private static final String REF = GitGate.INCOMING + "t";
     private static final String STAGE = GitGate.ARRIVING + "t";
-    private static final String RESCUE = GitGate.INCOMING + "t-rescued";
+    private static final String RESCUE = GitGate.RESCUES + "t";
     private static final String OLD = "1".repeat(40);
     private static final String NEW = "2".repeat(40);
     private static final String ZERO = GitHttpServer.ZERO;

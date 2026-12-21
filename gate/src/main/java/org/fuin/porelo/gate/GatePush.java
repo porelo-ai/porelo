@@ -336,7 +336,7 @@ final class GatePush {
             throws IOException {
         for (final String[] command : commands) {
             if (!command[2].equals(ref)) {
-                // The rescue beside the task's ref stays on the host.
+                // The task's rescue stays on the host.
                 continue;
             }
             final String said = to.passOn(command[2], command[1]);
@@ -403,7 +403,7 @@ final class GatePush {
             return null;
         }
         for (final String[] command : commands) {
-            // The rescue beside the task's ref is the person's, kept on the host and never passed
+            // The task's rescue is the person's, kept on the host and never passed
             // on; a deletion brings nothing to judge.
             if (!command[2].equals(ref) || GitHttpServer.ZERO.equals(command[1])) {
                 continue;
@@ -448,7 +448,7 @@ final class GatePush {
             return;
         }
         for (final String[] command : commands) {
-            // The rescue beside the task's ref is the person's; a deletion brings no commit.
+            // The task's rescue is the person's; a deletion brings no commit.
             if (!command[2].equals(ref) || GitHttpServer.ZERO.equals(command[1])) {
                 continue;
             }

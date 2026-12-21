@@ -41,16 +41,18 @@ final class PendingReviewReader {
     /** Returns the refs an agent has pushed and nobody has reviewed. */
     List<String> pending() {
         final CommandResult result =
-                access.gitIn("for-each-ref", "--format=%(refname)", GitGate.INCOMING);
+                access.gitIn(
+                        "for-each-ref", "--format=%(refname)", GitGate.INCOMING, GitGate.RESCUES);
         final List<String> refs = new ArrayList<>();
         // As git names them: a name ending in a Unicode space is not the name without it.
         result.standardOutput()
                 .lines()
-                .filter(line -> line.startsWith(GitGate.INCOMING))
                 // An online task's ref was passed on as it was pushed and waits for nobody; its
                 // rescue never went on.
-                .filter(line -> mode != GateMode.ONLINE || line.endsWith(GitGate.RESCUED))
-                .forEach(line -> refs.add(line.substring(GitGate.INCOMING.length())));
+                .filter(line -> mode != GateMode.ONLINE || line.startsWith(GitGate.RESCUES))
+                .map(GitGate::nameOf)
+                .filter(java.util.Objects::nonNull)
+                .forEach(refs::add);
         return List.copyOf(refs);
     }
 
@@ -61,17 +63,19 @@ final class PendingReviewReader {
                         "for-each-ref",
                         "--format=%(refname)\t%(objectname)\t%(committerdate:unix)\t%(objecttype)\t%(contents:subject)",
                         "--sort=committerdate",
-                        GitGate.INCOMING);
+                        GitGate.INCOMING,
+                        GitGate.RESCUES);
         final List<PendingPush> pushes = new ArrayList<>();
         result.standardOutput()
                 .lines()
                 .forEach(
                         line -> {
                             final String[] fields = line.split("\t", 5);
-                            if (fields.length == 5
-                                    && fields[0].startsWith(GitGate.INCOMING)
+                            final String name =
+                                    fields.length == 5 ? GitGate.nameOf(fields[0]) : null;
+                            if (name != null
                                     && (mode != GateMode.ONLINE
-                                            || fields[0].endsWith(GitGate.RESCUED))) {
+                                            || fields[0].startsWith(GitGate.RESCUES))) {
                                 // Listed whatever the agent pushed: receive-pack refuses a tag or a
                                 // blob only under refs/heads, and one that made this throw took the
                                 // review queue away from every task of the project.
@@ -83,10 +87,7 @@ final class PendingReviewReader {
                                                         + ", not a commit: nothing to review or approve)";
                                 pushes.add(
                                         new PendingPush(
-                                                fields[0].substring(GitGate.INCOMING.length()),
-                                                fields[1],
-                                                subject,
-                                                committed(fields[2])));
+                                                name, fields[1], subject, committed(fields[2])));
                             }
                         });
         return List.copyOf(pushes);
@@ -670,12 +671,10 @@ final class PendingReviewReader {
             // 'git log' peels an annotated tag, and would name the makers of a commit the ref
             // does not hold.
             if (!"commit"
-                    .equals(
-                            access.gitIn("cat-file", "-t", GitGate.INCOMING + name)
-                                    .trimmedOutput())) {
+                    .equals(access.gitIn("cat-file", "-t", GitGate.refOf(name)).trimmedOutput())) {
                 return null;
             }
-            final List<Made> head = made(GitGate.INCOMING + name, 1);
+            final List<Made> head = made(GitGate.refOf(name), 1);
             return head.isEmpty() ? null : head.getFirst();
         } catch (GateException ex) {
             // A blob an agent pushed, or an answer of the wrong shape: listed all the same, with
@@ -919,11 +918,11 @@ final class PendingReviewReader {
 
     /** Captures the full commit and subject waiting under a task's name, in every gate mode. */
     @Nullable Waiting waiting(String name) {
-        if (!resolves(GitGate.INCOMING + name)) {
+        if (!resolves(GitGate.refOf(name))) {
             return null;
         }
         final String[] parts =
-                access.gitIn("log", "-1", "--format=%H%n%s", GitGate.INCOMING + name)
+                access.gitIn("log", "-1", "--format=%H%n%s", GitGate.refOf(name))
                         .standardOutput()
                         .strip()
                         .split("\n", 2);

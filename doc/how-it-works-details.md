@@ -245,7 +245,8 @@ several, and the `commit` the caller expects.
 - **The gate keeps the base for the new task** as `refs/porelo/base/<task>`, which no push writes and no other task
   sees. Removing the first task, or a new task of its name, takes nothing from it. It goes when the new task is
   removed; where that task's work still waits for review, it stays until another task takes the name. While work rescued
-  from an earlier task of the name waits, a start is refused if that task had a base or the start names landed work.
+  from an earlier task of the name waits, a start of that name is refused and offers a free one: the new task's gate
+  would reach work nobody judged.
 - **The review shows the new task's own commits**, compared with that base. The task also reads what the first one
   lands later, as if `readLanded` named it. Porelo rebases and merges nothing, and a pull request keeps its target.
 - **The reply names the commit** the workspace was made from as `baseCommit`, for every start of a new task with a

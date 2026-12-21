@@ -103,7 +103,7 @@ class TaskWorkspaceTest {
                                 "PORELO_REMOTE_URL",
                                 mirror.toString(),
                                 "PORELO_TASK_REF",
-                                "refs/porelo/incoming/t-rescued",
+                                "refs/porelo/rescued/t",
                                 "GIT_TERMINAL_PROMPT",
                                 "0",
                                 "GIT_AUTHOR_NAME",
@@ -153,7 +153,7 @@ class TaskWorkspaceTest {
         assertThat(rescue(workspace, mirror).exitCode()).isZero();
 
         assertThat(marker).as("the agent's hook and fsmonitor").doesNotExist();
-        assertThat(git(mirror, "rev-parse", "--verify", "refs/porelo/incoming/t-rescued"))
+        assertThat(git(mirror, "rev-parse", "--verify", "refs/porelo/rescued/t"))
                 .as("the work is in the mirror")
                 .isNotEmpty();
     }
@@ -171,10 +171,10 @@ class TaskWorkspaceTest {
 
         assertThat(rescue(workspace, mirror).exitCode()).as("the push's own answer").isZero();
 
-        assertThat(git(elsewhere, "for-each-ref", "refs/porelo/incoming/t-rescued"))
+        assertThat(git(elsewhere, "for-each-ref", "refs/porelo/rescued/t"))
                 .as("it went to the agent's repository")
                 .isNotEmpty();
-        assertThat(git(mirror, "for-each-ref", "refs/porelo/incoming/t-rescued"))
+        assertThat(git(mirror, "for-each-ref", "refs/porelo/rescued/t"))
                 .as("and never reached the mirror")
                 .isEmpty();
     }
@@ -190,7 +190,7 @@ class TaskWorkspaceTest {
         final var result = rescue(workspace, mirror);
 
         assertThat(result.exitCode()).as("the rescue's own answer").isNotZero();
-        assertThat(git(mirror, "for-each-ref", "refs/porelo/incoming/t-rescued")).isEmpty();
+        assertThat(git(mirror, "for-each-ref", "refs/porelo/rescued/t")).isEmpty();
     }
 
     @Test
@@ -200,7 +200,7 @@ class TaskWorkspaceTest {
         Files.writeString(workspace.resolve(".git/index"), "not an index");
 
         assertThat(rescue(workspace, mirror).exitCode()).isNotZero();
-        assertThat(git(mirror, "for-each-ref", "refs/porelo/incoming/t-rescued")).isEmpty();
+        assertThat(git(mirror, "for-each-ref", "refs/porelo/rescued/t")).isEmpty();
     }
 
     @Test
@@ -213,7 +213,7 @@ class TaskWorkspaceTest {
         assertThat(result.exitCode()).isZero();
         assertThat(result.trimmedOutput().lines().reduce((x, y) -> y).orElse(""))
                 .isEqualTo(git(workspace, "rev-parse", "HEAD"))
-                .isEqualTo(git(mirror, "rev-parse", "refs/porelo/incoming/t-rescued^{commit}"));
+                .isEqualTo(git(mirror, "rev-parse", "refs/porelo/rescued/t^{commit}"));
     }
 
     @Test
@@ -224,7 +224,7 @@ class TaskWorkspaceTest {
 
         assertThat(rescue(workspace, mirror).exitCode()).isZero();
 
-        assertThat(git(mirror, "ls-tree", "-r", "--name-only", "refs/porelo/incoming/t-rescued"))
+        assertThat(git(mirror, "ls-tree", "-r", "--name-only", "refs/porelo/rescued/t"))
                 .contains("new.txt");
     }
 
@@ -242,7 +242,7 @@ class TaskWorkspaceTest {
         final var result = rescue(workspace, mirror);
 
         assertThat(result.exitCode()).as(result.standardError()).isZero();
-        assertThat(git(mirror, "ls-tree", "-r", "--name-only", "refs/porelo/incoming/t-rescued"))
+        assertThat(git(mirror, "ls-tree", "-r", "--name-only", "refs/porelo/rescued/t"))
                 .as("the work of the workspace itself, not of the directory the config names")
                 .contains("new.txt")
                 .contains("README.md");
@@ -260,7 +260,7 @@ class TaskWorkspaceTest {
 
         assertThat(result.exitCode()).isNotZero();
         assertThat(result.standardError()).contains("assume-unchanged or skip-worktree");
-        assertThat(git(mirror, "for-each-ref", "refs/porelo/incoming/t-rescued")).isEmpty();
+        assertThat(git(mirror, "for-each-ref", "refs/porelo/rescued/t")).isEmpty();
     }
 
     @Test

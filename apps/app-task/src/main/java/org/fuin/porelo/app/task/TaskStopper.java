@@ -798,13 +798,17 @@ final class TaskStopper {
                     null, "the task has no gate ref, so there is nowhere to rescue it to");
         }
         final String taskRef = reference.trimmedOutput();
-        if (!taskRef.startsWith("refs/porelo/incoming/")) {
+        if (!taskRef.startsWith(org.fuin.porelo.gate.GitGate.INCOMING)
+                || taskRef.length() == org.fuin.porelo.gate.GitGate.INCOMING.length()) {
             return new Rescue(
                     null,
                     "this task pushes straight to its upstream, so unreviewed work"
                             + " cannot be rescued without publishing it");
         }
-        final String rescueRef = taskRef + org.fuin.porelo.gate.GitGate.RESCUED;
+        // Apart from every task's ref, so no task's name reaches it.
+        final String rescueRef =
+                org.fuin.porelo.gate.GitGate.RESCUES
+                        + taskRef.substring(org.fuin.porelo.gate.GitGate.INCOMING.length());
         final CommandResult pushed =
                 context.commands()
                         .ask(

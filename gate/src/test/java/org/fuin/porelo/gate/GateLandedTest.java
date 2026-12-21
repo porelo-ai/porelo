@@ -331,7 +331,7 @@ class GateLandedTest {
 
         gate().forget("fix" + GitGate.RESCUED);
 
-        assertThat(gate().commitAt(GitGate.INCOMING + "fix" + GitGate.RESCUED)).isEqualTo(held);
+        assertThat(gate().commitAt(GitGate.RESCUES + "fix")).isEqualTo(held);
     }
 
     private String workOn(final String base) {
@@ -644,13 +644,7 @@ class GateLandedTest {
     }
 
     private void waiting(String task, String commit) {
-        git(
-                work,
-                "push",
-                "-q",
-                "--force",
-                mirror.toString(),
-                commit + ":refs/porelo/incoming/" + task);
+        git(work, "push", "-q", "--force", mirror.toString(), commit + ":" + GitGate.refOf(task));
     }
 
     private String git(Path in, String... args) {

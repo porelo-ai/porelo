@@ -181,14 +181,13 @@ final class WorkspaceSetup {
     }
 
     /**
-     * Returns work rescued from an earlier task of the name that this start would have reviewed
-     * against another base: a rescue shares its task's, which the start forgets or replaces.
+     * Returns work rescued from an earlier task of the name: a task's gate lets it push its own
+     * rescue, so a new task of that name would reach work nobody judged, and a rescue shares its
+     * task's base, which the start forgets or replaces.
      */
-    private org.fuin.porelo.gate.GitGate.@Nullable Waiting rescuedOverBase(
+    private org.fuin.porelo.gate.GitGate.@Nullable Waiting rescuedUnderName(
             final org.fuin.porelo.gate.GitGate gate, final String name) {
-        return landedWork != null || goesOn || gate.baseRef(name) != null
-                ? gate.rescuedWork(name)
-                : null;
+        return gate.rescuedWork(name);
     }
 
     /**
@@ -269,7 +268,7 @@ final class WorkspaceSetup {
             gate.initialize();
             final org.fuin.porelo.gate.GitGate.Waiting pushed = gate.waitingWork(task);
             final org.fuin.porelo.gate.GitGate.Waiting earlier =
-                    pushed != null ? pushed : rescuedOverBase(gate, task);
+                    pushed != null ? pushed : rescuedUnderName(gate, task);
             if (earlier != null) {
                 earlierWork = earlier;
                 earlierRescued = pushed == null;
@@ -278,7 +277,7 @@ final class WorkspaceSetup {
                     final String candidate = task + "-" + n;
                     // Taken under either name: one made before, or one a new task gets.
                     if (gate.waitingWork(candidate) == null
-                            && rescuedOverBase(gate, candidate) == null
+                            && rescuedUnderName(gate, candidate) == null
                             && !containers.contains(
                                     org.fuin.porelo.runtime.ContainerName.of(project, candidate))
                             && !containers.contains(newName(project, candidate))) {

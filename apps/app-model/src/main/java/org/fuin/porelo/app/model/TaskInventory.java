@@ -2003,9 +2003,11 @@ public final class TaskInventory {
                 || !profile.branch().startsWith(GitGate.INCOMING)) {
             return false;
         }
-        final String name = profile.branch().substring(GitGate.INCOMING.length());
-        final java.util.Set<String> pending = waitingIn(cache, project, repository, securityClass);
-        return pending.contains(name);
+        // By the ref a name stands for, never the name: a task named like another's rescue is not
+        // asked about that task's rescued work.
+        final String branch = profile.branch();
+        return waitingIn(cache, project, repository, securityClass).stream()
+                .anyMatch(name -> GitGate.refOf(name).equals(branch));
     }
 
     /**

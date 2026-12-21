@@ -529,13 +529,16 @@ class WorkspaceSetupTest {
     }
 
     @Test
-    void aStartWithoutLandedWorkGoesOnBesideRescuedWorkThatHadNoBase() throws Exception {
+    void aStartIsRefusedWhileRescuedWorkOfItsNameWaitsThatHadNoBase() throws Exception {
+        // Harm: the new task's gate showed it the earlier task's rescued work, which nobody had
+        // judged, and let it replace or delete that work.
         final Rescued rescued = rescued(false);
         final WorkspaceSetup setup = new WorkspaceSetup(rescued.context(), "b", null, "front");
 
-        assertThat(opened(setup, rescued)).as("starts as it did before").isNotNull();
-        assertThat(setup.refusal()).isNull();
-        assertThat(git(rescued.gate().mirror(), "rev-parse", "refs/porelo/incoming/b-rescued"))
+        assertThat(opened(setup, rescued)).as("refused for the rescued work").isNull();
+        assertThat(setup.refusal()).contains("b-rescued waits at the gate");
+        assertThat(setup.freeName()).isEqualTo("b-2");
+        assertThat(git(rescued.gate().mirror(), "rev-parse", "refs/porelo/rescued/b"))
                 .as("the rescued work still waits")
                 .isEqualTo(rescued.commit());
     }
@@ -713,7 +716,7 @@ class WorkspaceSetupTest {
         final Path work = dir.resolve("agent-work");
         git(dir, "clone", "-q", front.toString(), work.toString());
         git(work, "commit", "--allow-empty", "-q", "-m", "rescued");
-        git(work, "push", "-q", gate.mirror().toString(), "HEAD:refs/porelo/incoming/b-rescued");
+        git(work, "push", "-q", gate.mirror().toString(), "HEAD:refs/porelo/rescued/b");
         return new Rescued(context, project, gate, base, git(work, "rev-parse", "HEAD"));
     }
 

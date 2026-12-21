@@ -477,13 +477,7 @@ class GateGoingOnTest {
     }
 
     private void arrived(final String name, final String commit) {
-        git(
-                work,
-                "push",
-                "-q",
-                "--force",
-                mirror.toString(),
-                commit + ":" + GitGate.INCOMING + name);
+        git(work, "push", "-q", "--force", mirror.toString(), commit + ":" + GitGate.refOf(name));
     }
 
     /** The approver's own git configuration, which a test has none of, with a key made here. */

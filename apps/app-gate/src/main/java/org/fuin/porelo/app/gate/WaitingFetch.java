@@ -24,7 +24,7 @@ public final class WaitingFetch {
      * Returns the fetch for one waiting push.
      *
      * @param mirror The bare mirror it waits in.
-     * @param name The waiting ref, without its namespace.
+     * @param name The waiting push's name, as the pending list gives it.
      * @return One line a person can paste into a clone of the same repository.
      */
     public static String of(final Path mirror, final String name) {
@@ -34,8 +34,7 @@ public final class WaitingFetch {
                 + host()
                 + mirror.toAbsolutePath()
                 + " "
-                + GitGate.INCOMING
-                + name
+                + GitGate.refOf(name)
                 + ":refs/remotes/porelo/"
                 + name;
     }

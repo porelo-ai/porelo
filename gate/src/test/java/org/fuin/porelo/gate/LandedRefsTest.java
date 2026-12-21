@@ -19,12 +19,7 @@ class LandedRefsTest extends GitGateFixture {
         git(root, "clone", "--quiet", mirror.toString(), work.toString());
         makeCommit("agent.txt", "written by the agent");
         git(work, "push", "--quiet", mirror.toString(), "HEAD:" + GitGate.INCOMING + "task-1");
-        git(
-                work,
-                "push",
-                "--quiet",
-                mirror.toString(),
-                "HEAD:" + GitGate.INCOMING + "task-1" + GitGate.RESCUED);
+        git(work, "push", "--quiet", mirror.toString(), "HEAD:" + GitGate.RESCUES + "task-1");
 
         assertThat(gate.pending())
                 .as("what went on waits for nobody")
@@ -38,7 +33,7 @@ class LandedRefsTest extends GitGateFixture {
         gate.forget("task-1");
 
         assertThat(gate.resolves(GitGate.INCOMING + "task-1")).isFalse();
-        assertThat(gate.resolves(GitGate.INCOMING + "task-1" + GitGate.RESCUED)).isTrue();
+        assertThat(gate.resolves(GitGate.RESCUES + "task-1")).isTrue();
         assertThat(
                         gate(GateMode.GATEKEEPING, upstream.toString())
                                 .waiting("task-1" + GitGate.RESCUED)

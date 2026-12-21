@@ -797,7 +797,14 @@ public class GitHttpServer implements AutoCloseable {
                             "-c",
                             "transfer.hideRefs=!" + ref,
                             "-c",
-                            "transfer.hideRefs=!" + ref + GitGate.RESCUED));
+                            "transfer.hideRefs=" + GitGate.RESCUES));
+            final String rescue = rescueOf(ref);
+            if (rescue != null) {
+                command.addAll(List.of("-c", "transfer.hideRefs=!" + rescue));
+            }
+        } else {
+            // Rescued work is a person's to decide, never a task's to read.
+            command.addAll(List.of("-c", "transfer.hideRefs=" + GitGate.RESCUES));
         }
         // An ownership record would otherwise expose work kept out of another task's starting view.
         command.addAll(List.of("-c", "transfer.hideRefs=" + GitGate.FORWARDED));
@@ -869,13 +876,19 @@ public class GitHttpServer implements AutoCloseable {
     static final int INFLATED_LIMIT = RequestBodySpool.INFLATED_LIMIT;
 
     private boolean mayUpdate(String updated) {
-        // A task's own ref, and its rescue beside it: the rescue pushes through this same gate, and
-        // a gate that took only the one ref refused it - every rescue failed, and the container was
-        // kept.
+        // A task's own ref, and its rescue: the rescue pushes through this same gate, and a gate
+        // that took only the one ref refused it - every rescue failed, and the container was kept.
         return ref != null
-                ? ref.equals(updated) || (ref + GitGate.RESCUED).equals(updated)
+                ? ref.equals(updated) || updated.equals(rescueOf(ref))
                 : updated.startsWith(GitGate.INCOMING)
                         && updated.length() > GitGate.INCOMING.length();
+    }
+
+    /** Returns where a task's work is rescued to, or {@code null} for a ref that is no task's. */
+    private static @org.jspecify.annotations.Nullable String rescueOf(final String ref) {
+        return ref.startsWith(GitGate.INCOMING) && ref.length() > GitGate.INCOMING.length()
+                ? GitGate.RESCUES + ref.substring(GitGate.INCOMING.length())
+                : null;
     }
 
     static List<String> updatedRefs(byte[] request) {

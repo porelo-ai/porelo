@@ -94,6 +94,10 @@ it. Approval names the full commit ID captured by the review. If the task pushes
 the earlier review cannot authorize that new commit; this also holds for signed approval and stopped tasks.
 Omitting the ID refuses with exit 70 at a terminal, in scripts, or with `--no-input`.
 
+Work rescued from a task waits under `refs/porelo/rescued/<task>`, apart from every task's ref, so no task reaches
+it, whatever it is named; you review it as `<task>-rescued`. Nobody judged its signatures, so only a person decides
+it, and no task takes it for its own checked work.
+
 #### Approval authority
 
 Approval is a separate authenticated operation. SARIF verdicts, suppressions, baselines and empty findings

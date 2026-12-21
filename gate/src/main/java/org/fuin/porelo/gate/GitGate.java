@@ -32,6 +32,44 @@ public class GitGate {
     public static final String ARRIVING = "refs/porelo/arriving/";
 
     /**
+     * Where work rescued from a task waits for a person, one ref per task. Apart from {@link
+     * #INCOMING}, so that no task's ref reaches it whatever the task is named: nobody judged its
+     * signatures, and a task named like a rescue took that work as its own.
+     */
+    public static final String RESCUES = "refs/porelo/rescued/";
+
+    /**
+     * Returns the ref a name of waiting work stands for: work rescued from task {@code t}, named
+     * {@code t}{@link #RESCUED}, waits under {@link #RESCUES}, every other under {@link #INCOMING}.
+     *
+     * @param name The name a person reviews it by.
+     * @return The ref.
+     */
+    public static String refOf(final String name) {
+        return name.endsWith(RESCUED) && name.length() > RESCUED.length()
+                ? RESCUES + name.substring(0, name.length() - RESCUED.length())
+                : INCOMING + name;
+    }
+
+    /**
+     * Returns the name a person reviews a ref's waiting work by, the reverse of {@link #refOf}.
+     *
+     * @param ref The ref.
+     * @return The name, or {@code null} for a ref that holds no waiting work, or a task's own ref
+     *     whose name would stand for another task's rescued work.
+     */
+    public static @Nullable String nameOf(final String ref) {
+        if (ref.startsWith(RESCUES) && ref.length() > RESCUES.length()) {
+            return ref.substring(RESCUES.length()) + RESCUED;
+        }
+        if (ref.startsWith(INCOMING) && ref.length() > INCOMING.length()) {
+            final String name = ref.substring(INCOMING.length());
+            return refOf(name).equals(ref) ? name : null;
+        }
+        return null;
+    }
+
+    /**
      * The state a reviewer's run reads, one ref per task: {@code <task>} at the pinned head. Shown
      * only to that reviewer's gate, hidden from every other task's.
      */

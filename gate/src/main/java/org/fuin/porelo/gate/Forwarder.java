@@ -534,7 +534,7 @@ final class Forwarder {
                             + " show it; nothing is forwarded without it");
         }
         final String now =
-                access.gitIn("rev-parse", "--verify", GitGate.INCOMING + name + "^{commit}")
+                access.gitIn("rev-parse", "--verify", GitGate.refOf(name) + "^{commit}")
                         .standardOutput()
                         .strip();
         if (!reviewed.strip().matches("[0-9a-f]{40}|[0-9a-f]{64}")) {
@@ -558,7 +558,7 @@ final class Forwarder {
      */
     private void removeIfStill(String name, String commit) {
         try {
-            access.gitIn("update-ref", "-d", GitGate.INCOMING + name, commit);
+            access.gitIn("update-ref", "-d", GitGate.refOf(name), commit);
         } catch (GateException ex) {
             // It moved after the forward: what came after waits for its own review.
         }
@@ -613,7 +613,7 @@ final class Forwarder {
                     "fetch",
                     "--quiet",
                     mirror.toString(),
-                    (isBound(name, commit) ? BOUND : GitGate.INCOMING) + name);
+                    isBound(name, commit) ? BOUND + name : GitGate.refOf(name));
             final String fetched =
                     access.gitAt(target, "rev-parse", "FETCH_HEAD").standardOutput().strip();
             if (!commit.equals(fetched)) {
@@ -725,7 +725,7 @@ final class Forwarder {
     Landing landed(String name, String branch) {
         reader.requirePending(name);
         final String commit =
-                access.gitIn("rev-parse", GitGate.INCOMING + name).standardOutput().strip();
+                access.gitIn("rev-parse", GitGate.refOf(name)).standardOutput().strip();
         if (upstreamUrl == null) {
             return new Landing(
                     false,
@@ -765,7 +765,7 @@ final class Forwarder {
                             + " yet: push the merge first,"
                             + " or it went to another branch");
         }
-        access.gitIn("update-ref", "-d", GitGate.INCOMING + name);
+        access.gitIn("update-ref", "-d", GitGate.refOf(name));
         return new Landing(true, commit, "");
     }
 
@@ -784,7 +784,7 @@ final class Forwarder {
                             + " would record the opposite of what happened. Somebody pushed it by hand"
                             + " rather than approving it here. Use force to clear the ref anyway.");
         }
-        access.gitIn("update-ref", "-d", GitGate.INCOMING + name);
+        access.gitIn("update-ref", "-d", GitGate.refOf(name));
     }
 
     /**
@@ -804,6 +804,6 @@ final class Forwarder {
             throw new GateException("'" + name + "' is rescued work: only a person decides it");
         }
         // git compares and deletes under the ref's lock, so no push lands between the two.
-        access.gitIn("update-ref", "-d", GitGate.INCOMING + name, commit);
+        access.gitIn("update-ref", "-d", GitGate.refOf(name), commit);
     }
 }

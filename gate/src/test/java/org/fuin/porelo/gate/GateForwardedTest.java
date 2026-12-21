@@ -368,13 +368,7 @@ class GateForwardedTest {
     }
 
     private void waiting(String task, String commit) {
-        git(
-                work,
-                "push",
-                "-q",
-                "--force",
-                mirror.toString(),
-                commit + ":refs/porelo/incoming/" + task);
+        git(work, "push", "-q", "--force", mirror.toString(), commit + ":" + GitGate.refOf(task));
     }
 
     private String git(Path in, String... args) {
