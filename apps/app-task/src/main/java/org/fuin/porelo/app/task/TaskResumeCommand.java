@@ -62,12 +62,32 @@ public class TaskResumeCommand implements Callable<Integer>, PoreloFactory.Conte
 
     @Override
     public Integer call() {
-        final TaskTarget.Found found =
-                TaskTarget.resolve(
-                        context,
-                        container,
-                        java.nio.file.Path.of("."),
-                        TaskTarget.console(spec.commandLine().getOut()));
+        final TaskTarget.Found found;
+        try {
+            found =
+                    TaskTarget.resolve(
+                            context,
+                            container,
+                            java.nio.file.Path.of("."),
+                            TaskTarget.console(spec.commandLine().getOut()));
+        } catch (final org.fuin.porelo.core.process.CommandException ex) {
+            // A runtime that cannot list its containers says nothing about this task: it could not
+            // be asked, which is not a failure of this command.
+            return ResumeLines.render(
+                    new TaskControl.Resumed(
+                            TaskControl.Outcome.RUNTIME_UNREACHABLE,
+                            0,
+                            0,
+                            null,
+                            null,
+                            java.util.List.of(
+                                    java.util.Objects.requireNonNullElse(
+                                            ex.getMessage(), "runtime did not answer"))),
+                    container != null ? container : "the task started from this checkout",
+                    spec.commandLine().getOut(),
+                    spec.commandLine().getErr(),
+                    null);
+        }
         if (found.container() == null) {
             spec.commandLine().getErr().println("porelo: " + found.refusal());
             if ((Object) this instanceof Suggests suggests) {

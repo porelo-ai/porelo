@@ -10,7 +10,8 @@ import org.jspecify.annotations.Nullable;
 public interface TaskSessions {
 
     /**
-     * Returns the start of the session as the container's root, which joins it where it lives.
+     * Returns the start of the session as the container's root, which joins it where it lives. A
+     * runtime that cannot be asked still yields a terminal command; it fails when run.
      *
      * @param container Container name.
      * @param script What the session's first window runs, or {@code null} for the shell alone.
@@ -21,7 +22,8 @@ public interface TaskSessions {
     Terminal open(String container, @Nullable String script, List<String> environment);
 
     /**
-     * Asks Porelo's tmux server about the session.
+     * Asks Porelo's tmux server about the session. A runtime that cannot be asked answers {@link
+     * SessionState#UNKNOWN}.
      *
      * @param container Container name.
      * @return What it says.
@@ -29,7 +31,7 @@ public interface TaskSessions {
     SessionState state(String container);
 
     /**
-     * Tells whether the session has ended.
+     * Tells whether the session has ended. A runtime that cannot be asked answers {@code false}.
      *
      * @param container Container name.
      * @return {@code true} once it has.
@@ -37,7 +39,8 @@ public interface TaskSessions {
     boolean ended(String container);
 
     /**
-     * Reads what the session's terminal shows, without attaching.
+     * Reads what the session's terminal shows, without attaching. A runtime that cannot be asked
+     * answers an empty screen with {@link Screen#live()} false.
      *
      * @param container Container name.
      * @param last How many lines.
@@ -48,7 +51,8 @@ public interface TaskSessions {
 
     /**
      * Reads what the session's window shows now, its visible part only, as tmux joins its wrapped
-     * lines: for a caller that reads the whole drawn screen, blank lines and all.
+     * lines: for a caller that reads the whole drawn screen, blank lines and all. A runtime that
+     * cannot be asked answers {@code null}.
      *
      * @param container Container name.
      * @return What it shows, or {@code null} where no session answers or it could not be asked.
@@ -56,7 +60,8 @@ public interface TaskSessions {
     @Nullable String shown(String container);
 
     /**
-     * Types a line into the session, then presses enter.
+     * Types a line into the session, then presses enter. A runtime that cannot be asked answers
+     * {@code false}.
      *
      * @param container Container name.
      * @param line The text.
@@ -65,7 +70,7 @@ public interface TaskSessions {
     boolean type(String container, String line);
 
     /**
-     * Presses enter in the session.
+     * Presses enter in the session. A runtime that cannot be asked answers {@code false}.
      *
      * @param container Container name.
      * @return {@code true} if it arrived.
@@ -74,7 +79,8 @@ public interface TaskSessions {
 
     /**
      * Returns the attach of the person's terminal to the session as the agent: where the session is
-     * gone, it is made anew with a window that runs the command first, then leaves the shell.
+     * gone, it is made anew with a window that runs the command first, then leaves the shell. A
+     * runtime that cannot be asked still yields a terminal command; it fails when run.
      *
      * @param container Container name.
      * @param shell The shell the session runs.
@@ -92,7 +98,8 @@ public interface TaskSessions {
             List<String> environment);
 
     /**
-     * Returns the attach of the person's terminal to a command run in the container as the agent.
+     * Returns the attach of the person's terminal to a command run in the container as the agent. A
+     * runtime that cannot be asked still yields a terminal command; it fails when run.
      *
      * @param container Container name.
      * @param command Program and arguments.

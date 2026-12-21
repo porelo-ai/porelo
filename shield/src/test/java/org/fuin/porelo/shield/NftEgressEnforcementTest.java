@@ -140,6 +140,18 @@ class NftEgressEnforcementTest {
     }
 
     @Test
+    void anUnreachableRuntimeIsAnEnforcementFailureBeforeAnyBlockChange() {
+        runtime.state().refusing.put("idOf", "runtime is offline");
+
+        assertThatThrownBy(() -> enforcement.enforced(CONTAINER))
+                .isInstanceOf(EnforcementException.class)
+                .hasMessageContaining("runtime is offline")
+                .hasCauseInstanceOf(org.fuin.porelo.runtime.RuntimeUnreachable.class);
+        assertThat(runtime.state().asked).containsExactly("idOf " + CONTAINER);
+        assertThat(runner.invocations()).isEmpty();
+    }
+
+    @Test
     void anAllowIsTheSameCommandLineAsBeforeTheInterface() {
         handle().allow(Destination.host("1.1.1.1"));
 

@@ -8890,6 +8890,9 @@ public class TaskRunCommandTest {
     void anAuthorAtItsOwnGatePushBroughtBackAtAPullRequestBeginsItsRunThereInTheDaemon(
             @TempDir Path dir) throws IOException {
         final PoreloContext context = context(dir, true);
+        // The stand-in runtime confirms it has no container for it, so its bring-back goes on
+        // to its resume.
+        runner.failing("{{.Id}}", 125, "Error: no such container");
         final Path state =
                 Files.createDirectories(context.paths().tasks().containerState("porelo-uc-shell"));
         RunPlace.ownPush("uc", null, "shell").writeTo(state);
@@ -9016,6 +9019,9 @@ public class TaskRunCommandTest {
     void aReviewerRecordedAtAPullRequestStartedAgainWithoutAPlaceBeginsItsRunThere(
             @TempDir Path dir) throws IOException {
         final PoreloContext context = context(dir, true);
+        // The stand-in runtime confirms it has no container for it, so its bring-back goes on
+        // to its resume.
+        runner.failing("{{.Id}}", 125, "Error: no such container");
         final Path state = Files.createDirectories(context.paths().tasks().containerState(RESUMED));
         final RunPlace recorded =
                 RunPlace.atPullRequest(
@@ -9047,6 +9053,9 @@ public class TaskRunCommandTest {
     void aReviewerRecordedAtAPullRequestWhoseRunCannotBeginIsRefusedAndNotResumed(@TempDir Path dir)
             throws IOException {
         final PoreloContext context = context(dir, true);
+        // The stand-in runtime confirms it has no container for it, so its bring-back goes on
+        // to its resume.
+        runner.failing("{{.Id}}", 125, "Error: no such container");
         final Path state =
                 Files.createDirectories(context.paths().tasks().containerState("porelo-uc-shell"));
         RunPlace.atPullRequest(
@@ -9084,6 +9093,9 @@ public class TaskRunCommandTest {
     void aTaskRecordedAtItsOwnGatePushStartedAgainWithoutAPlaceBeginsNoRun(@TempDir Path dir)
             throws IOException {
         final PoreloContext context = context(dir, true);
+        // The stand-in runtime confirms it has no container for it, so its bring-back goes on
+        // to its resume.
+        runner.failing("{{.Id}}", 125, "Error: no such container");
         final Path state = Files.createDirectories(context.paths().tasks().containerState(RESUMED));
         RunPlace.ownPush("uc", null, "shell").writeTo(state);
         final List<String> begun = new ArrayList<>();
@@ -9222,6 +9234,9 @@ public class TaskRunCommandTest {
         // to its own name in the room.
         final PoreloContext context =
                 context(dir, true).asking(shown -> "test-passphrase".toCharArray());
+        // The stand-in runtime confirms it has no container for it, so its bring-back goes on
+        // to its resume.
+        runner.failing("{{.Id}}", 125, "Error: no such container");
         final String project = roomProject(context, dir);
         existing(
                 "porelo-uc-shell\tExited (0) 4 minutes ago\t1700000000\t1700000100\tuc\tguarded\tuc\t\n");
@@ -16620,6 +16635,9 @@ public class TaskRunCommandTest {
     void aTaskBroughtBackAtAPlaceWhoseRunTheDaemonCannotBeginIsRefusedAsNotReached(
             @TempDir Path dir) throws IOException {
         final PoreloContext context = context(dir, true);
+        // The stand-in runtime confirms it has no container for it, so its bring-back goes on
+        // to its resume.
+        runner.failing("{{.Id}}", 125, "Error: no such container");
         RunPlace.ownPush("uc", null, "shell")
                 .writeTo(
                         Files.createDirectories(

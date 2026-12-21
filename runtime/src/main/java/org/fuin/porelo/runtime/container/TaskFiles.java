@@ -6,7 +6,9 @@ import java.nio.file.Path;
 public interface TaskFiles {
 
     /**
-     * Reads a file into a file on the host, refusing a link and anything not a regular file.
+     * Reads a file into a file on the host, refusing a link and anything not a regular file. A
+     * runtime refusal answers {@link FileRead.Outcome#FAILED}; a runtime that cannot be run throws
+     * {@link org.fuin.porelo.runtime.ContainerException}.
      *
      * @param container Container name.
      * @param path The file in the container.
@@ -17,7 +19,8 @@ public interface TaskFiles {
     FileRead read(String container, String path, long most, Path target);
 
     /**
-     * Copies a file or directory out of the container.
+     * Copies a file or directory out of the container. A runtime that refuses or cannot be run
+     * throws {@link org.fuin.porelo.core.process.CommandException}.
      *
      * @param container Container name.
      * @param source Path in the container.
@@ -26,7 +29,9 @@ public interface TaskFiles {
     void copyOut(String container, String source, Path target);
 
     /**
-     * Writes a file in the container, its directory made first, and sets its mode.
+     * Writes a file in the container, its directory made first, and sets its mode. A runtime
+     * refusal is returned as a diagnostic; a runtime that cannot be run throws {@link
+     * org.fuin.porelo.runtime.ContainerException}.
      *
      * @param container Container name.
      * @param path The file in the container.

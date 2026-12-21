@@ -45,6 +45,15 @@ final class ResumeLines {
                 err.flush();
                 return 69;
             }
+            case RUNTIME_UNREACHABLE -> {
+                err.println(
+                        "porelo: the runtime could not be asked about "
+                                + container
+                                + ": "
+                                + String.join("; ", result.problems()));
+                err.flush();
+                return 69;
+            }
             case ALREADY_RUNNING -> {
                 out.println("running   " + container + " is already up; nothing to resume");
                 if (result.state() != null) {

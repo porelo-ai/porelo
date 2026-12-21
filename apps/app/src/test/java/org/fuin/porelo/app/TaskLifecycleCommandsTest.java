@@ -859,6 +859,27 @@ class TaskLifecycleCommandsTest {
     }
 
     @Test
+    void aResumeWhoseRuntimeCannotListItsTasksSaysItCouldNotBeAsked(@TempDir Path dir) {
+
+        // Harm: a runtime that did not answer while the task was looked up ended the resume as an
+        // unexpected failure instead of saying that the runtime could not be asked.
+        final PoreloContext context = context(dir);
+        runner.failing("ps", 125, "cannot connect to the runtime socket");
+        final TaskResumeCommand command = new TaskResumeCommand();
+        command.setContext(context);
+        final CommandLine cmd = new CommandLine(command);
+        cmd.setOut(new PrintWriter(out));
+        cmd.setErr(new PrintWriter(err));
+
+        assertThat(cmd.execute("porelo-uc-shell-1")).as("%s", err).isEqualTo(69);
+
+        assertThat(err.toString())
+                .startsWith("porelo: the runtime could not be asked about porelo-uc-shell-1: ")
+                .contains("cannot connect to the runtime socket");
+        assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman start"));
+    }
+
+    @Test
     void saysATaskPredatesARestartRatherThanLettingPodmanExplain(@TempDir Path dir)
             throws IOException {
 

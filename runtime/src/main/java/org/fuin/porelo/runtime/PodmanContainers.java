@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.runtime.container.ContainerState;
 import org.fuin.porelo.runtime.container.IdentityState;
@@ -198,10 +199,12 @@ final class PodmanContainers implements TaskContainers {
     }
 
     /**
-     * Returns the id of a container, if it exists.
+     * Returns the id of a container, or empty only for confirmed absence or a task without a
+     * record.
      *
      * @param container Container name.
-     * @return Container id, or empty.
+     * @return Container id, or empty for confirmed absence or a task name without a record.
+     * @throws RuntimeUnreachable If the runtime cannot be asked or its answer gives no id.
      */
     @Override
     public Optional<String> idOf(String container) {
@@ -213,14 +216,36 @@ final class PodmanContainers implements TaskContainers {
             // of a start that made nothing and asked here while cleaning up.
             return Optional.empty();
         }
-        final CommandResult result =
-                settings.runner()
-                        .run(
-                                settings.podman(
-                                        "container", "inspect", "--format", "{{.Id}}", target));
-        return result.successful() && !result.trimmedOutput().isEmpty()
-                ? Optional.of(result.trimmedOutput())
-                : Optional.empty();
+        final CommandResult result;
+        try {
+            result =
+                    settings.runner()
+                            .run(
+                                    settings.podman(
+                                            "container", "inspect", "--format", "{{.Id}}", target));
+        } catch (final CommandException ex) {
+            throw new RuntimeUnreachable(
+                    "Cannot inspect "
+                            + container
+                            + ": "
+                            + ex.getMessage()
+                            + (ex.standardError().isBlank()
+                                    ? ""
+                                    : ": " + ex.standardError().strip()),
+                    ex);
+        }
+        if (!result.successful()) {
+            if (result.standardError().contains("no such container")) {
+                return Optional.empty();
+            }
+            final CommandException failure = new CommandException(result.command(), result);
+            throw new RuntimeUnreachable(
+                    "Cannot inspect " + container + ": " + failure.getMessage(), failure);
+        }
+        if (result.trimmedOutput().isEmpty()) {
+            throw new RuntimeUnreachable("Runtime returned no container id for " + container);
+        }
+        return Optional.of(result.trimmedOutput());
     }
 
     /**

@@ -219,7 +219,7 @@ public enum StartRefusal {
      */
     ORGANIZATION_REFUSED(69),
 
-    /** The record or listing of the task could not be read, so its place cannot be checked. */
+    /** The task's record or the runtime's listing of it could not be read. */
     RECORD_UNREADABLE(69),
 
     /**

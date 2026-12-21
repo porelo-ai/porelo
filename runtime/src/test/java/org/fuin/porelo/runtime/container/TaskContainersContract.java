@@ -8,6 +8,7 @@ import java.util.Map;
 import org.fuin.porelo.runtime.ContainerDescription;
 import org.fuin.porelo.runtime.ContainerSummary;
 import org.fuin.porelo.runtime.NotATaskException;
+import org.fuin.porelo.runtime.RuntimeUnreachable;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -38,6 +39,27 @@ public abstract class TaskContainersContract {
      * @return The task containers.
      */
     protected abstract TaskContainers given(List<Row> rows, Map<String, String> logins);
+
+    /**
+     * Returns a machine with a recorded task whose runtime cannot be asked for its id.
+     *
+     * @param row The recorded task.
+     * @param problem What the runtime says.
+     * @return The task containers.
+     */
+    protected abstract TaskContainers givenRuntimeUnreachable(Row row, String problem);
+
+    @Test
+    void anUnreachableRuntimeDoesNotConfirmAMissingContainer() {
+        final TaskContainers containers = givenRuntimeUnreachable(REAL, "runtime is offline");
+
+        assertThatThrownBy(() -> containers.idOf(REAL.name()))
+                .isInstanceOf(RuntimeUnreachable.class)
+                .hasMessageContaining("runtime is offline");
+        assertThat(containers.idOf(NAMED_LIKE_ONE.name()))
+                .as("a task name without a record needs no runtime query")
+                .isEmpty();
+    }
 
     /** The label the login listing is asked for. */
     protected static final String LOGIN_LABEL = "porelo.agent";

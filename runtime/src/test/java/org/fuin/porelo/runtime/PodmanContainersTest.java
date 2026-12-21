@@ -1,14 +1,89 @@
 package org.fuin.porelo.runtime;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.runtime.container.TaskContainers;
 import org.fuin.porelo.runtime.container.TaskContainersContract;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.junit.jupiter.api.Test;
 
 /** Runs the {@link TaskContainers} contract against podman, over a fake command runner. */
 class PodmanContainersTest extends TaskContainersContract {
+
+    @Test
+    void aRuntimeThatCannotBeStartedKeepsItsCauseAndDiagnostic() {
+        final CommandException failure =
+                new CommandException(
+                        Command.of("podman"),
+                        new java.io.IOException("runtime executable is missing"),
+                        "runtime start diagnostic");
+        final TaskContainers containers =
+                new Podman(
+                                command -> {
+                                    throw failure;
+                                })
+                        .recognizing(name -> "a1b2c3")
+                        .containers();
+
+        assertThatThrownBy(() -> containers.idOf("porelo-p-real"))
+                .isInstanceOf(RuntimeUnreachable.class)
+                .hasMessageContaining("runtime start diagnostic")
+                .hasCause(failure);
+    }
+
+    @Test
+    void aSuccessfulInspectWithoutAnIdDoesNotConfirmAbsence() {
+        final TaskContainers containers =
+                new Podman(new FakeCommandRunner()).recognizing(name -> "a1b2c3").containers();
+
+        assertThatThrownBy(() -> containers.idOf("porelo-p-real"))
+                .isInstanceOf(RuntimeUnreachable.class)
+                .hasMessageContaining("no container id");
+    }
+
+    @Test
+    void aFailedInspectKeepsTheRuntimesDiagnosticAndResult() {
+        final FakeCommandRunner runner =
+                new FakeCommandRunner().failing("{{.Id}}", 125, "runtime socket is offline");
+        final TaskContainers containers =
+                new Podman(runner).recognizing(name -> "a1b2c3").containers();
+
+        assertThatThrownBy(() -> containers.idOf("porelo-p-real"))
+                .isInstanceOf(RuntimeUnreachable.class)
+                .hasMessageContaining("runtime socket is offline")
+                .cause()
+                .isInstanceOfSatisfying(
+                        CommandException.class,
+                        failure -> {
+                            assertThat(failure.standardError())
+                                    .isEqualTo("runtime socket is offline");
+                            assertThat(failure.getResult()).isNotNull();
+                        });
+    }
+
+    @Test
+    void aConfirmedMissingRecordedContainerHasNoId() {
+        final FakeCommandRunner runner =
+                new FakeCommandRunner().failing("{{.Id}}", 125, "Error: no such container a1b2c3");
+        final TaskContainers containers =
+                new Podman(runner).recognizing(name -> "a1b2c3").containers();
+
+        assertThat(containers.idOf("porelo-p-real")).isEmpty();
+    }
+
+    @Override
+    protected TaskContainers givenRuntimeUnreachable(final Row row, final String problem) {
+        final FakeCommandRunner runner = new FakeCommandRunner().failing("{{.Id}}", 125, problem);
+        return new Podman(runner)
+                .recognizing(name -> row.name().equals(name) ? row.id() : null)
+                .containers();
+    }
 
     @Override
     protected TaskContainers given(final List<Row> rows, final Map<String, String> logins) {

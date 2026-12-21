@@ -15,7 +15,8 @@ import org.jspecify.annotations.Nullable;
 public interface TaskCommands {
 
     /**
-     * Runs a command as the agent and waits for it.
+     * Runs a command as the agent and waits for it. A runtime refusal is kept in the result; a
+     * runtime that cannot be run throws {@link org.fuin.porelo.core.process.CommandException}.
      *
      * @param container Container name.
      * @param environment Extra variables for this command only.
@@ -25,7 +26,9 @@ public interface TaskCommands {
     CommandResult ask(String container, Map<String, String> environment, List<String> command);
 
     /**
-     * Runs a command as the container's root and waits for it, its output discarded.
+     * Runs a command as the container's root and waits for it, its output discarded. A runtime
+     * refusal answers its exit code; a runtime that cannot be run throws {@link
+     * org.fuin.porelo.runtime.ContainerException}.
      *
      * @param container Container name.
      * @param command Program and arguments.
@@ -35,7 +38,9 @@ public interface TaskCommands {
     int asRoot(String container, List<String> command, @Nullable Path input);
 
     /**
-     * Runs a command as the container's root and waits for it, its output kept.
+     * Runs a command as the container's root and waits for it, its output kept. A runtime refusal
+     * is kept in the result; a runtime that cannot be run throws {@link
+     * org.fuin.porelo.core.process.CommandException}.
      *
      * @param container Container name.
      * @param command Program and arguments.
@@ -44,7 +49,9 @@ public interface TaskCommands {
     CommandResult askAsRoot(String container, List<String> command);
 
     /**
-     * Starts a command as the container's root and does not wait for it.
+     * Starts a command as the container's root and does not wait for it. A runtime refusal answers
+     * its exit code; a runtime that cannot be run throws {@link
+     * org.fuin.porelo.runtime.ContainerException}.
      *
      * @param container Container name.
      * @param command Program and arguments.
@@ -53,7 +60,8 @@ public interface TaskCommands {
     int asRootDetached(String container, List<String> command);
 
     /**
-     * Starts a command as a named user and does not wait for it.
+     * Starts a command as a named user and does not wait for it. A runtime refusal answers its exit
+     * code; a runtime that cannot be run throws {@link org.fuin.porelo.runtime.ContainerException}.
      *
      * @param container Container name.
      * @param user The user it runs as.
@@ -63,7 +71,9 @@ public interface TaskCommands {
     int asUserDetached(String container, String user, List<String> command);
 
     /**
-     * Runs an unattended command as the agent, its output written to a file.
+     * Runs an unattended command as the agent, its output written to a file. A runtime refusal
+     * answers its exit code; a runtime that cannot be run throws {@link
+     * org.fuin.porelo.runtime.ContainerException}.
      *
      * @param container Container name.
      * @param environment Extra variables for this command only.
@@ -82,7 +92,9 @@ public interface TaskCommands {
             @Nullable RunClient client);
 
     /**
-     * Asks whether a program in the container is the one Porelo pinned.
+     * Asks whether a program in the container is the one Porelo pinned. A runtime that cannot be
+     * asked answers {@link PinnedBinary.Unpinned} with reason {@link
+     * PinnedBinary.Reason#UNCHECKED}.
      *
      * @param container Container name.
      * @param name The program's name.

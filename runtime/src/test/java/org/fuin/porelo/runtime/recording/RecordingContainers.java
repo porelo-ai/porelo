@@ -9,6 +9,7 @@ import org.fuin.porelo.runtime.ContainerDescription;
 import org.fuin.porelo.runtime.ContainerException;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.runtime.ContainerSummary;
+import org.fuin.porelo.runtime.RuntimeUnreachable;
 import org.fuin.porelo.runtime.container.ContainerState;
 import org.fuin.porelo.runtime.container.IdentityState;
 import org.fuin.porelo.runtime.container.TaskContainers;
@@ -73,6 +74,13 @@ public final class RecordingContainers implements TaskContainers {
     @Override
     public Optional<String> idOf(final String container) {
         state.ask("idOf " + container);
+        if (ContainerName.isTask(container) && HeldTasks.find(state, container).isEmpty()) {
+            return Optional.empty();
+        }
+        final String refused = state.refusing.get("idOf");
+        if (refused != null) {
+            throw new RuntimeUnreachable(refused);
+        }
         return HeldTasks.find(state, container).map(task -> task.id);
     }
 

@@ -622,10 +622,11 @@ public class Podman
     }
 
     /**
-     * Returns the id of a container, if it exists.
+     * Returns the id of a container, if the runtime confirms it exists.
      *
      * @param container Container name.
-     * @return Container id, or empty.
+     * @return Container id, or empty only for confirmed absence or a task name without a record.
+     * @throws RuntimeUnreachable If the runtime cannot be asked or its answer gives no id.
      */
     public Optional<String> idOf(String container) {
         return containers().idOf(container);

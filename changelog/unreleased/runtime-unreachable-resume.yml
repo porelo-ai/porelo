@@ -1,0 +1,2 @@
+title: "A resume whose runtime cannot be asked now says `the runtime could not be asked about <container>` with its diagnostic, instead of claiming the container is gone"
+type: fixed

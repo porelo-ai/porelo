@@ -53,6 +53,18 @@ class TaskResumerTest {
     private PoreloContext enforcedTask(
             final String state, final org.fuin.porelo.runtime.container.TaskNetwork network)
             throws Exception {
+        return enforcedTask(state, network, runner);
+    }
+
+    /**
+     * As {@link #enforcedTask(String, org.fuin.porelo.runtime.container.TaskNetwork)}, its commands
+     * asked through {@code asked}.
+     */
+    private PoreloContext enforcedTask(
+            final String state,
+            final org.fuin.porelo.runtime.container.TaskNetwork network,
+            final org.fuin.porelo.core.process.CommandRunner asked)
+            throws Exception {
         final XdgPaths xdg =
                 XdgPaths.of(
                         name ->
@@ -66,7 +78,7 @@ class TaskResumerTest {
         runner.answering("ps", CONTAINER + "\t" + state + "\t\t\tuc\tguarded\t\t\t" + ID + "\n");
         runner.answering("{{.Id}}", ID);
         final PoreloContext context =
-                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                new PoreloContext(asked, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.probing(network))
                         .recognizingTasks();
         Sidecar.recordId(context.paths().tasks().containerState(CONTAINER), ID);
@@ -88,10 +100,180 @@ class TaskResumerTest {
     @Test
     void aTaskWhoseContainerIsGoneHasNothingToResume() throws Exception {
         final PoreloContext context = task("Exited (0)");
-        runner.answering("{{.Id}}", "");
+        runner.failing("{{.Id}}", 125, "Error: no such container " + ID);
 
-        assertThat(new TaskResumer(context).resume(CONTAINER).outcome())
-                .isEqualTo(TaskControl.Outcome.NO_CONTAINER);
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.NO_CONTAINER);
+        assertThat(TaskBringBack.resumeRefusal(resumed.outcome()))
+                .isEqualTo(StartRefusal.CONTAINER_GONE);
+        final java.io.StringWriter error = new java.io.StringWriter();
+        assertThat(
+                        ResumeLines.render(
+                                resumed,
+                                CONTAINER,
+                                new java.io.PrintWriter(new java.io.StringWriter()),
+                                new java.io.PrintWriter(error),
+                                null))
+                .isEqualTo(69);
+        assertThat(error.toString())
+                .isEqualTo("porelo: there is no container " + CONTAINER + " to resume\n");
+    }
+
+    @Test
+    void anUnreachableRuntimeRefusesAResumeBeforeHelpersOrStateChange() throws Exception {
+        final PoreloContext context = task("Exited (0)");
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        final Path record = context.paths().tasks().taskRecord(CONTAINER);
+        final Path helpers = dir.resolve("helpers");
+        final Path standIn = HelperStandIn.write(helpers, true);
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "first",
+                                        List.of(
+                                                standIn.toString(),
+                                                "--pid-file",
+                                                state.resolve("first.pid").toString()),
+                                        Map.of(),
+                                        TaskHelpers.BEFORE)))
+                .writeTo(state);
+        final Map<Path, String> stateBefore = contents(state);
+        final Map<Path, String> recordBefore = contents(record);
+        final int asked = runner.lines().size();
+        runner.failing("{{.Id}}", 125, "cannot connect to the runtime socket");
+        try {
+            final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+            assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.RUNTIME_UNREACHABLE);
+            assertThat(resumed.problems())
+                    .singleElement()
+                    .asString()
+                    .contains("cannot connect to the runtime socket");
+            assertThat(HelperStandIn.started(helpers)).isZero();
+            assertThat(contents(state)).isEqualTo(stateBefore);
+            assertThat(contents(record)).isEqualTo(recordBefore);
+            assertThat(runner.lines().subList(asked, runner.lines().size()))
+                    .allMatch(
+                            line ->
+                                    line.startsWith("podman ps ")
+                                            || line.startsWith("podman container inspect "));
+            final java.io.StringWriter output = new java.io.StringWriter();
+            final java.io.StringWriter error = new java.io.StringWriter();
+            assertThat(
+                            ResumeLines.render(
+                                    resumed,
+                                    CONTAINER,
+                                    new java.io.PrintWriter(output),
+                                    new java.io.PrintWriter(error),
+                                    null))
+                    .isEqualTo(69);
+            assertThat(output.toString()).isEmpty();
+            assertThat(error.toString())
+                    .startsWith("porelo: the runtime could not be asked about " + CONTAINER + ": ")
+                    .contains("cannot connect to the runtime socket")
+                    .doesNotContain("there is no container");
+        } finally {
+            HelperStandIn.stop(helpers);
+        }
+    }
+
+    @Test
+    void aRuntimeThatCannotListItsContainersRefusesAResumeBeforeHelpersOrStateChange()
+            throws Exception {
+        // Harm: the resume ended in an unexpected failure instead of saying that the runtime
+        // could not be asked.
+        final PoreloContext context = task("Exited (0)");
+        // Replaces the listing the fixture answers, which the fake runner matches first.
+        runner.failing("ps", 125, "cannot connect to the runtime socket");
+
+        refusedUnasked(context);
+    }
+
+    @Test
+    void aRuntimeThatStopsListingOnceItsContainerWasAskedForRefusesAResumeBeforeHelpersStart()
+            throws Exception {
+        // Harm: a listing that failed after the task was reserved and its container found ended
+        // the resume in an unexpected failure instead of saying that the runtime could not be
+        // asked.
+        final java.util.concurrent.atomic.AtomicBoolean inspected =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        final PoreloContext context =
+                RulesLoadedAsPrepared.on(
+                        enforcedTask(
+                                "Exited (0)",
+                                org.fuin.porelo.runtime.TestRuntimes.HOLDING,
+                                command -> {
+                                    final String line = command.describe();
+                                    if (line.contains("{{.Id}}")) {
+                                        inspected.set(true);
+                                    } else if (inspected.get() && line.startsWith("podman ps ")) {
+                                        return new org.fuin.porelo.core.process.CommandResult(
+                                                command,
+                                                125,
+                                                "",
+                                                "cannot connect to the runtime socket");
+                                    }
+                                    return runner.run(command);
+                                }));
+
+        refusedUnasked(context);
+        assertThat(inspected).as("its reservation listed it and its container was asked").isTrue();
+    }
+
+    /**
+     * Resumes the task with one helper recorded and checks that the runtime's failure was answered
+     * before anything started or changed.
+     */
+    private void refusedUnasked(final PoreloContext context) throws Exception {
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        final Path record = context.paths().tasks().taskRecord(CONTAINER);
+        final Path helpers = dir.resolve("helpers");
+        final Path standIn = HelperStandIn.write(helpers, true);
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "first",
+                                        List.of(
+                                                standIn.toString(),
+                                                "--pid-file",
+                                                state.resolve("first.pid").toString()),
+                                        Map.of(),
+                                        TaskHelpers.BEFORE)))
+                .writeTo(state);
+        final Map<Path, String> stateBefore = contents(state);
+        final Map<Path, String> recordBefore = contents(record);
+        try {
+            final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+            assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.RUNTIME_UNREACHABLE);
+            assertThat(resumed.problems())
+                    .singleElement()
+                    .asString()
+                    .contains("cannot connect to the runtime socket");
+            assertThat(resumed.started()).isZero();
+            assertThat(HelperStandIn.started(helpers)).isZero();
+            assertThat(contents(state)).isEqualTo(stateBefore);
+            assertThat(contents(record)).isEqualTo(recordBefore);
+            assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman start"));
+        } finally {
+            HelperStandIn.stop(helpers);
+        }
+    }
+
+    private static Map<Path, String> contents(final Path directory) throws java.io.IOException {
+        final Map<Path, String> contents = new java.util.HashMap<>();
+        try (var files = Files.walk(directory)) {
+            for (final Path file : files.toList()) {
+                contents.put(
+                        directory.relativize(file),
+                        Files.isDirectory(file)
+                                ? "directory"
+                                : java.util.Base64.getEncoder()
+                                        .encodeToString(Files.readAllBytes(file)));
+            }
+        }
+        return contents;
     }
 
     @Test

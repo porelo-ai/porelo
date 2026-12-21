@@ -116,7 +116,17 @@ public final class NftEgressEnforcement implements EgressEnforcement {
     public Optional<Enforced> enforced(final String container) {
         // One runtime answers for the handle from here on, however the supplier builds it.
         final ContainerRuntime asked = runtime.get();
-        final String id = asked.containers().idOf(container).orElse(container);
+        final String id;
+        try {
+            id = asked.containers().idOf(container).orElse(container);
+        } catch (final org.fuin.porelo.runtime.RuntimeUnreachable ex) {
+            final EnforcementException failure =
+                    new EnforcementException(
+                            java.util.Objects.requireNonNullElse(
+                                    ex.getMessage(), "runtime did not answer"));
+            failure.initCause(ex);
+            throw failure;
+        }
         final Optional<TaskPid> process = asked.processes().processOf(id);
         if (process.isPresent()) {
             return Optional.of(new Handle(asked, id, process.get()));

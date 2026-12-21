@@ -50,8 +50,11 @@ class TaskBringBackTest {
             image: {from: 'ubuntu:24.04'}
             """;
 
+    /** A runtime that answers its version and the listed task's container id. */
     private final FakeCommandRunner runner =
-            new FakeCommandRunner().answering("podman version", "5.8.1");
+            new FakeCommandRunner()
+                    .answering("podman version", "5.8.1")
+                    .answering("{{.Id}}", "c0ffeec0ffee");
 
     private final Notices notices = new Notices();
 
@@ -498,6 +501,91 @@ class TaskBringBackTest {
     }
 
     @Test
+    void anUnreachableRuntimeRefusesAsAnUnreadableRecord() {
+        assertThat(TaskBringBack.resumeRefusal(TaskControl.Outcome.RUNTIME_UNREACHABLE))
+                .isEqualTo(StartRefusal.RECORD_UNREADABLE);
+        assertThat(
+                        TaskBringBack.resumeAnswer(
+                                "c", "p", 69, TaskControl.Outcome.RUNTIME_UNREACHABLE))
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                "c", "p", StartRefusal.RECORD_UNREADABLE, null));
+    }
+
+    @Test
+    void aRuntimeThatCannotListItsTasksRefusesTheBringBackAsAnUnreadableRecord(
+            @TempDir final Path dir) throws Exception {
+        // Harm: the bring-back ended in an unexpected failure instead of saying that the runtime
+        // could not be asked.
+        final PoreloContext context = context(dir);
+        final Ports ports = new Ports();
+        ports.lists = context;
+        runner.failing("ps", 125, "cannot connect to the runtime socket");
+
+        final BringBackOutcome outcome = bring(context, request(dir).build(), ports, false);
+
+        assertThat(outcome)
+                .as("its container not known yet, the task is named as the request names it")
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                "work", "p", StartRefusal.RECORD_UNREADABLE, null));
+        assertThat(((BringBackOutcome.Answered) outcome).code()).isEqualTo(69);
+        assertThat(notices.lines)
+                .singleElement()
+                .asString()
+                .contains(
+                        "the container runtime could not be asked",
+                        "cannot connect to the runtime socket");
+        assertThat(ports.steps).isEmpty();
+        assertThat(ports.informed).isEmpty();
+        assertThat(ports.begun).isEmpty();
+    }
+
+    @Test
+    void aRuntimeThatCannotBeAskedForTheContainerRefusesBeforeItIsEnrolledInformedOrBegun(
+            @TempDir final Path dir) throws Exception {
+        // Harm: a task the runtime could not be asked about was taken into its conversations,
+        // its mailbox and guide written and its run begun, before its resume was refused.
+        final PoreloContext context = context(dir);
+        final Ports ports = new Ports();
+        runner.answering("ps", STOPPED);
+        runner.failing("{{.Id}}", 125, "cannot connect to the runtime socket");
+        RunPlace.atPullRequest(
+                        new org.fuin.porelo.gate.review.TaskParts(
+                                org.fuin.porelo.gate.review.TaskParts.Workspace.OWN,
+                                List.of(),
+                                true,
+                                java.util.Set.of(org.fuin.porelo.gate.review.Right.PUSH),
+                                false),
+                        "work",
+                        "https://forge.example/acme/p/pull/7")
+                .writeTo(
+                        Files.createDirectories(context.paths().tasks().containerState(CONTAINER)));
+
+        final BringBackOutcome outcome = bring(context, request(dir).build(), ports, false);
+
+        assertThat(ports.steps)
+                .as("nothing enrolled")
+                .noneMatch(
+                        step ->
+                                step.step()
+                                        == org.fuin.porelo.app.model.StartStep.Step.CONVERSATION);
+        assertThat(ports.informed).isEmpty();
+        assertThat(ports.begun).isEmpty();
+        assertThat(outcome)
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.RECORD_UNREADABLE, null));
+        assertThat(notices.lines)
+                .singleElement()
+                .asString()
+                .contains(
+                        "the container runtime could not be asked",
+                        "cannot connect to the runtime socket");
+        assertThat(runner.lines()).noneMatch(line -> line.contains(" start "));
+    }
+
+    @Test
     void aResumeThatNeedsTheVaultOrPredatesTheRestartAnswersItsOwnWord() {
         assertThat(TaskBringBack.resumeAnswer("c", "p", 69, TaskControl.Outcome.NEEDS_VAULT))
                 .isEqualTo(
@@ -717,6 +805,21 @@ class TaskBringBackTest {
 
         int released;
 
+        /**
+         * Where the launch's container is looked up, as the launch's own port lists the runtime's
+         * tasks to name it, or {@code null} for a name given without asking.
+         */
+        @org.jspecify.annotations.Nullable PoreloContext lists;
+
+        /** Every step the bring-back said. */
+        final List<org.fuin.porelo.app.model.StartStep> steps = new ArrayList<>();
+
+        /** The tasks its mailbox and guide were made ready for. */
+        final List<String> informed = new ArrayList<>();
+
+        /** The tasks whose run was begun at their place. */
+        final List<String> begun = new ArrayList<>();
+
         @Override
         public Supplier<InstalledAgents> installedAgents() {
             return () -> {
@@ -726,7 +829,7 @@ class TaskBringBackTest {
 
         @Override
         public StartSteps steps() {
-            return new StartSteps(step -> {});
+            return new StartSteps(steps::add);
         }
 
         @Override
@@ -747,6 +850,10 @@ class TaskBringBackTest {
 
         @Override
         public String startContainer(final Project project) {
+            final PoreloContext context = lists;
+            if (context != null) {
+                context.containers().poreloTasks();
+            }
             return CONTAINER;
         }
 
@@ -835,10 +942,14 @@ class TaskBringBackTest {
                 final StartNotices notices) {}
 
         @Override
-        public void informed(final Project project, final String container) {}
+        public void informed(final Project project, final String container) {
+            informed.add(container);
+        }
 
         @Override
-        public void beginRun(final String container, final RunPlace place) {}
+        public void beginRun(final String container, final RunPlace place) {
+            begun.add(container);
+        }
 
         @Override
         public @org.jspecify.annotations.Nullable String atPinnedHead(

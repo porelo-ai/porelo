@@ -91,6 +91,9 @@ public final class TaskControl {
         /** No container of that name to resume. */
         NO_CONTAINER,
 
+        /** The runtime could not be asked; the task is as it was. */
+        RUNTIME_UNREACHABLE,
+
         /** Resumed, but the task recorded no helpers for this version to start. */
         NO_HELPERS_RECORDED,
 

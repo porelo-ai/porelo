@@ -16,6 +16,7 @@ import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.runtime.RuntimeUnreachable;
 import org.fuin.porelo.wire.TaskProfile;
 import org.jspecify.annotations.Nullable;
 
@@ -147,6 +148,24 @@ final class TaskBringBack {
         return new BringBackOutcome.Refused(container, project, reason, action);
     }
 
+    /**
+     * Refuses bringing a task back because the container runtime could not be asked about it, which
+     * says nothing about whether its container exists.
+     */
+    private static BringBackOutcome.Refused runtimeNotAsked(
+            final LaunchReporter reporter,
+            final String container,
+            final String project,
+            final @Nullable String said) {
+        return refused(
+                reporter,
+                container,
+                project,
+                StartRefusal.RECORD_UNREADABLE,
+                null,
+                "the container runtime could not be asked: " + said);
+    }
+
     private BringBackOutcome steps(final LaunchReporter reporter, final boolean goingIn)
             throws java.io.IOException {
         final PrintWriter out = reporter.out();
@@ -174,21 +193,39 @@ final class TaskBringBack {
             return new BringBackOutcome.NotThere();
         }
 
-        request = ports.adopt(project, reporter.notices());
-        final String container = ports.startContainer(project);
-        final Optional<org.fuin.porelo.runtime.ContainerSummary> summary =
-                context.containers().poreloTasks().stream()
-                        .filter(found -> found.name().equals(container))
-                        .findFirst();
+        // A runtime that cannot list its containers says nothing about this one: refused before
+        // anything is enrolled, written or begun. Until its container is known, the task is
+        // named as the request names it.
+        final String container;
+        try {
+            request = ports.adopt(project, reporter.notices());
+            container = ports.startContainer(project);
+        } catch (CommandException ex) {
+            return runtimeNotAsked(reporter, request.task(), project.name(), ex.getMessage());
+        }
+        final Optional<org.fuin.porelo.runtime.ContainerSummary> summary;
+        try {
+            summary =
+                    context.containers().poreloTasks().stream()
+                            .filter(found -> found.name().equals(container))
+                            .findFirst();
+        } catch (CommandException ex) {
+            return runtimeNotAsked(reporter, container, project.name(), ex.getMessage());
+        }
         if (summary.isEmpty()) {
             if (parts.newTaskRefusal().apply(project.name(), request.task()).isEmpty()) {
                 new TaskReservations(context).checkClaim(project.name(), request.task(), container);
             }
             return new BringBackOutcome.NotThere();
         }
-        final BringBackOutcome kept =
-                new BringBackChecks(context, ports)
-                        .refusal(request, reporter, goingIn, project, container, summary.get());
+        final BringBackOutcome kept;
+        try {
+            kept =
+                    new BringBackChecks(context, ports)
+                            .refusal(request, reporter, goingIn, project, container, summary.get());
+        } catch (CommandException ex) {
+            return runtimeNotAsked(reporter, container, project.name(), ex.getMessage());
+        }
         if (kept != null) {
             return kept;
         }
@@ -426,6 +463,14 @@ final class TaskBringBack {
             final @Nullable String recorded,
             final boolean unattended)
             throws java.io.IOException {
+        // The runtime is asked for its container first: one that cannot be asked refuses the
+        // resume before the task is enrolled, informed or its run begun. A container it confirms
+        // gone goes on, and the resume answers that it is gone.
+        try {
+            context.containers().idOf(container);
+        } catch (final RuntimeUnreachable ex) {
+            return runtimeNotAsked(reporter, container, project.name(), ex.getMessage());
+        }
         // Into the project's conversations again: a task that existed before its project named a
         // transport, or before a machine took part in it, was never enrolled, and starting it again
         // left it outside - its messages were queued to a transport that had no account for it.
@@ -602,6 +647,7 @@ final class TaskBringBack {
             case FEATURES_UNCHECKED -> StartRefusal.START_FAILED;
             case NOT_A_TASK -> StartRefusal.WRONG_USE;
             case NO_CONTAINER -> StartRefusal.CONTAINER_GONE;
+            case RUNTIME_UNREACHABLE -> StartRefusal.RECORD_UNREADABLE;
             case BLOCK_OPEN -> StartRefusal.NETWORK_BLOCK_OPEN;
             case BLOCK_UNREADABLE, BLOCK_UNREADABLE_KEPT -> StartRefusal.NETWORK_BLOCK_UNREADABLE;
             case EGRESS_RULES_DIFFER -> StartRefusal.EGRESS_RULES_DIFFER;

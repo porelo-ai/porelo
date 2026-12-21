@@ -26,6 +26,7 @@ import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.runtime.RuntimeUnreachable;
 import org.fuin.porelo.runtime.container.TaskPid;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
@@ -112,12 +113,41 @@ final class TaskResumer {
         // it running" check, both started the helpers, and the second set overwrote the first's pid
         // files and was left running.
         final Path lock = lockOf(context.paths().tasks().containerState(container), container);
-        try (var reservation = new TaskReservations(context).resume(container).orElse(null);
+        final java.util.Optional<TaskReservations.Lease> reserved;
+        try {
+            reserved = new TaskReservations(context).resume(container);
+        } catch (final java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        } catch (final org.fuin.porelo.core.process.CommandException ex) {
+            // The reservation asks the runtime's listing first: one that cannot list says
+            // nothing about this container, before anything is started or changed.
+            return unreachable(ex.getMessage(), 0, null);
+        }
+        try (var reservation = reserved.orElse(null);
                 HelperStarts starts = HelperStarts.armed(context)) {
             return FileLocks.holding(lock, () -> resumeHeld(container, starts));
         } catch (final java.io.IOException ex) {
             throw new java.io.UncheckedIOException(ex);
         }
+    }
+
+    /**
+     * Answers that the runtime could not be asked, before any helper started or anything changed.
+     *
+     * @param said What the runtime said, if anything.
+     * @param recorded The helpers recorded for the task, none of them started.
+     * @param logs The task's state directory, or {@code null}.
+     * @return The answer.
+     */
+    private static Resumed unreachable(
+            final @Nullable String said, final int recorded, final @Nullable Path logs) {
+        return new Resumed(
+                Outcome.RUNTIME_UNREACHABLE,
+                0,
+                recorded,
+                null,
+                logs,
+                List.of(java.util.Objects.requireNonNullElse(said, "runtime did not answer")));
     }
 
     /**
@@ -133,21 +163,33 @@ final class TaskResumer {
     }
 
     private Resumed resumeHeld(String container, HelperStarts starts) {
-        final TaskIdentities.Result identity = new TaskIdentities(context).lookup(container, null);
+        final TaskIdentities.Result identity;
+        final boolean matches;
+        try {
+            identity = new TaskIdentities(context).lookup(container, null);
+            matches =
+                    !(identity instanceof TaskIdentities.Found found)
+                            || new TaskIdentities(context).matches(found.identity());
+        } catch (final org.fuin.porelo.core.process.CommandException ex) {
+            return unreachable(ex.getMessage(), 0, null);
+        }
         if (identity instanceof TaskIdentities.Refused refused
                 && refused.reason() != TaskIdentities.Reason.MISSING) {
             throw new TaskReservations.ContainerNameTaken(container, "", "", null, null);
         }
-        if (identity instanceof TaskIdentities.Found found
-                && !new TaskIdentities(context).matches(found.identity())) {
+        if (!matches) {
             throw new TaskReservations.ContainerNameTaken(container, "", "", null, null);
         }
         final Path state = context.paths().tasks().containerState(container);
         TaskHelpers recorded = TaskHelpers.readFrom(state);
         Path logs = Files.isDirectory(state) ? state : null;
 
-        if (context.containers().idOf(container).isEmpty()) {
-            return new Resumed(Outcome.NO_CONTAINER, 0, 0, null, null, List.of());
+        try {
+            if (context.containers().idOf(container).isEmpty()) {
+                return new Resumed(Outcome.NO_CONTAINER, 0, 0, null, null, List.of());
+            }
+        } catch (final RuntimeUnreachable ex) {
+            return unreachable(ex.getMessage(), recorded.helpers().size(), logs);
         }
 
         // A container that is already up has nothing to resume, and starting its helpers a second
@@ -156,8 +198,15 @@ final class TaskResumer {
         // left two 'shield watch' processes re-parented to init, which 'task stop' then reported as
         // "4 of 4 stopped" while they went on running. Symmetrical with stopping a task that has
         // already gone: doing it twice is not an error, it is simply already done.
-        if (context.containers().poreloTasks().stream()
-                .anyMatch(task -> task.name().equals(container) && task.running())) {
+        final boolean up;
+        try {
+            up =
+                    context.containers().poreloTasks().stream()
+                            .anyMatch(task -> task.name().equals(container) && task.running());
+        } catch (final org.fuin.porelo.core.process.CommandException ex) {
+            return unreachable(ex.getMessage(), recorded.helpers().size(), logs);
+        }
+        if (up) {
             // Up already, and an agent's session may come up in it next: its loaded rules are
             // compared with the recorded ones first, and it is stopped, never removed, where they
             // differ.

@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.runtime.ContainerDescription;
 import org.fuin.porelo.runtime.ContainerSummary;
+import org.fuin.porelo.runtime.RuntimeUnreachable;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -17,7 +18,8 @@ import org.jspecify.annotations.Nullable;
 public interface TaskContainers {
 
     /**
-     * Lists Porelo's task containers with the state the runtime reports for each.
+     * Lists Porelo's task containers with the state the runtime reports for each. A runtime that
+     * cannot be asked throws {@link org.fuin.porelo.core.process.CommandException}.
      *
      * @return Summaries, running or not, in the runtime's own order.
      */
@@ -25,13 +27,15 @@ public interface TaskContainers {
 
     /**
      * Lists the containers shaped like a task, whether or not their id is the one Porelo recorded.
+     * A runtime that cannot be asked throws {@link org.fuin.porelo.core.process.CommandException}.
      *
      * @return Summaries, running or not, in the runtime's own order.
      */
     List<ContainerSummary> taskCandidates();
 
     /**
-     * Lists the names of all containers Porelo created.
+     * Lists the names of all containers Porelo created. A runtime that cannot be asked throws
+     * {@link org.fuin.porelo.core.process.CommandException}.
      *
      * @return Container names, running or not.
      */
@@ -39,14 +43,16 @@ public interface TaskContainers {
 
     /**
      * Lists all container identities in the runtime's order, failing if the inventory cannot be
-     * read.
+     * read. A runtime that cannot be asked throws {@link
+     * org.fuin.porelo.core.process.CommandException}.
      *
      * @return Full ids and states from one query.
      */
     List<IdentityState> containerStates();
 
     /**
-     * Asks the state of one container by the id recorded for it, whatever its current name.
+     * Asks the state of one container by the id recorded for it, whatever its current name. A
+     * runtime that cannot be asked answers {@link ContainerState#UNCONFIRMED}.
      *
      * @param id The recorded container id.
      * @return Absence or a terminal state only when positively confirmed.
@@ -54,15 +60,17 @@ public interface TaskContainers {
     ContainerState stateOf(String id);
 
     /**
-     * Returns the id of a container, if it exists.
+     * Returns the id of a container, if the runtime confirms it exists.
      *
      * @param container Container name.
-     * @return Container id, or empty; empty too for a task name with no record.
+     * @return Container id, or empty only for confirmed absence or a task name without a record.
+     * @throws RuntimeUnreachable If the runtime cannot be asked or its answer gives no id.
      */
     Optional<String> idOf(String container);
 
     /**
      * Lists the login containers on this machine, running or not, each with the value of one label.
+     * A runtime that cannot be asked throws {@link org.fuin.porelo.core.process.CommandException}.
      *
      * @param label The label naming whose login it is.
      * @return Each login container's name with that label's value, "" where it carries none.
@@ -70,7 +78,8 @@ public interface TaskContainers {
     Map<String, String> loginContainers(String label);
 
     /**
-     * Creates a container without starting it.
+     * Creates a container without starting it. A runtime that cannot be asked throws {@link
+     * org.fuin.porelo.core.process.CommandException}.
      *
      * @param description What to create.
      * @return Container id.
@@ -78,14 +87,17 @@ public interface TaskContainers {
     String create(ContainerDescription description);
 
     /**
-     * Starts a created container.
+     * Starts a created container. A runtime that cannot be asked throws {@link
+     * org.fuin.porelo.core.process.CommandException}.
      *
      * @param container Container name.
      */
     void start(String container);
 
     /**
-     * Stops a container, giving it the stop grace under the machine's factor before it is killed.
+     * Stops a container, giving it the stop grace under the machine's factor before it is killed. A
+     * refused query answers {@code false}; a runtime that cannot be run throws {@link
+     * org.fuin.porelo.core.process.CommandException}.
      *
      * @param container Container name.
      * @return {@code true} if the runtime stopped it.
@@ -93,7 +105,9 @@ public interface TaskContainers {
     boolean stop(String container);
 
     /**
-     * Removes a stopped container; one that is already gone is the outcome asked for.
+     * Removes a stopped container; one that is already gone is the outcome asked for. A runtime
+     * refusal is returned as a diagnostic; a runtime that cannot be run throws {@link
+     * org.fuin.porelo.core.process.CommandException}.
      *
      * @param container Container name.
      * @return {@code null} when it is gone, else why the runtime refused, in Porelo's words.
@@ -101,7 +115,8 @@ public interface TaskContainers {
     @Nullable String remove(String container);
 
     /**
-     * Removes a container, running or not.
+     * Removes a container, running or not. A runtime refusal is returned as a diagnostic; a runtime
+     * that cannot be run throws {@link org.fuin.porelo.core.process.CommandException}.
      *
      * @param container Container name.
      * @return {@code null} when it is gone, else why the runtime refused, in Porelo's words.
@@ -109,7 +124,9 @@ public interface TaskContainers {
     @Nullable String forceRemove(String container);
 
     /**
-     * Tells whether a container runs: a stopped one, or one that is not there, does not.
+     * Tells whether a container runs: a stopped one, or one that is not there, does not. A refused
+     * query answers {@code false}; a runtime that cannot be run throws {@link
+     * org.fuin.porelo.core.process.CommandException}.
      *
      * @param container Container name.
      * @return {@code true} while it runs.

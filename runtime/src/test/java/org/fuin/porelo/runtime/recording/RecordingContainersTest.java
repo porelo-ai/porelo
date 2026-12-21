@@ -22,6 +22,14 @@ import org.junit.jupiter.api.Test;
 class RecordingContainersTest extends TaskContainersContract {
 
     @Override
+    protected TaskContainers givenRuntimeUnreachable(final Row row, final String problem) {
+        final RecordingRuntime runtime = new RecordingRuntime();
+        runtime.state().tasks.put(row.name(), new RecordingRuntime.Task(row.name(), row.id()));
+        runtime.state().refusing.put("idOf", problem);
+        return runtime.containers();
+    }
+
+    @Override
     protected TaskContainers given(final List<Row> rows, final Map<String, String> logins) {
         final RecordingRuntime runtime = new RecordingRuntime();
         final RecordingRuntime.State state = runtime.state();
