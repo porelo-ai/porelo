@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,6 +13,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import org.fuin.porelo.agent.api.ProviderDefinition;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProviderViews;
@@ -311,16 +313,108 @@ class ProviderCredentialsTest {
      * Puts a directory that is not empty where a file stood, keeping the file aside: no rename
      * replaces such a directory, for root neither, so the next write of that file fails.
      */
-    private static void occupy(final Path file, final Path aside) throws IOException {
+    static void occupy(final Path file, final Path aside) throws IOException {
         Files.move(file, aside);
         Files.createDirectories(file.resolve("occupied"));
     }
 
     /** Puts the file kept aside back where {@link #occupy} put the directory. */
-    private static void free(final Path file, final Path aside) throws IOException {
+    static void free(final Path file, final Path aside) throws IOException {
         Files.delete(file.resolve("occupied"));
         Files.delete(file);
         Files.move(aside, file);
+    }
+
+    /** Does something at one step of a credential write, and nothing at the others. */
+    static Consumer<CredentialDeclarations.Step> at(
+            final CredentialDeclarations.Step at, final CredentialDeclarations.Doing what) {
+        return step -> {
+            if (step == at) {
+                try {
+                    what.run();
+                } catch (IOException ex) {
+                    throw new UncheckedIOException(ex);
+                }
+            }
+        };
+    }
+
+    @Test
+    void aVaultThatCannotBeWrittenWhileForgettingLeavesTheRegistryAndTheSecretAsTheyWere()
+            throws Exception {
+        credentials.store(provider, key("key-marker"));
+        final Path vault = context.paths().vault().vaultFile();
+        final Path aside = vault.resolveSibling("vault-aside");
+        final Path registry = context.paths().vault().credentialRegistry();
+        final byte[] registryBefore = Files.readAllBytes(registry);
+
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    credentials.forget(
+                                            provider,
+                                            context.opener().orElseThrow(),
+                                            new CredentialDeclarations(context)
+                                                    .steppingThrough(
+                                                            at(
+                                                                    CredentialDeclarations.Step
+                                                                            .VAULT_HELD,
+                                                                    () -> occupy(vault, aside)))))
+                    .as("forgetting fails with the vault's reason")
+                    .isInstanceOf(VaultException.class)
+                    .hasMessageContaining("Cannot write " + vault);
+        } finally {
+            free(vault, aside);
+        }
+
+        assertThat(Files.readAllBytes(registry))
+                .as("the records are not written before the vault lost the secrets")
+                .isEqualTo(registryBefore);
+        final Credential kept =
+                credentials.answer(provider, ProviderCredentials.API_KEY, List.of());
+        assertThat(lent(kept)).as("the record still names its secret").isEqualTo("key-marker");
+    }
+
+    @Test
+    void aRegistryThatCannotBeWrittenWhileForgettingLeavesARecordWithoutASecretForgottenAgain()
+            throws Exception {
+        credentials.store(provider, key("key-marker"));
+        final Credential record =
+                credentials.answer(provider, ProviderCredentials.API_KEY, List.of());
+        final Path registry = context.paths().vault().credentialRegistry();
+        final Path aside = registry.resolveSibling("registry-aside");
+
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    credentials.forget(
+                                            provider,
+                                            context.opener().orElseThrow(),
+                                            new CredentialDeclarations(context)
+                                                    .steppingThrough(
+                                                            at(
+                                                                    CredentialDeclarations.Step
+                                                                            .VAULT_WRITTEN,
+                                                                    () ->
+                                                                            occupy(
+                                                                                    registry,
+                                                                                    aside)))))
+                    .as("the failed registry write is said as it is")
+                    .isInstanceOf(IOException.class);
+        } finally {
+            free(registry, aside);
+        }
+
+        assertThat(credentials.kept(provider, ProviderCredentials.API_KEY))
+                .as("the record stays")
+                .isTrue();
+        assertThat(credentials.lend(record))
+                .as("its secret is gone, which reads as a missing secret")
+                .isEmpty();
+        assertThat(credentials.forget(provider, context.opener().orElseThrow()))
+                .as("forgetting again finds the record")
+                .isEqualTo(1);
+        assertThat(credentials.kept(provider, ProviderCredentials.API_KEY)).isFalse();
     }
 
     @Test

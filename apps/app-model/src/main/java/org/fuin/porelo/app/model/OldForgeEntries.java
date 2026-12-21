@@ -50,9 +50,9 @@ import org.jspecify.annotations.Nullable;
  * nothing can say which is meant. An entry that cannot be placed stays and is looked at again at
  * the next opening.
  *
- * <p>The whole move is one vault update under the vault's lock, with the records written inside it,
- * so that a failure leaves the vault as it was. Every credential written and every deletion is one
- * line in Porelo's log naming the entries, never a secret.
+ * <p>The whole move is one vault update under the records' lock, with the records written after it;
+ * a records write that fails puts the vault back as it was. Every credential written and every
+ * deletion is one line in Porelo's log naming the entries, never a secret.
  */
 public final class OldForgeEntries {
 

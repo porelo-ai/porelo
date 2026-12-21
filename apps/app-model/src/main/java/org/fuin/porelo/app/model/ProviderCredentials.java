@@ -322,8 +322,8 @@ public final class ProviderCredentials {
     }
 
     /**
-     * Keeps a sign-in or a key as a record and its secret, in one vault update under the records'
-     * lock, replacing the record of its kind.
+     * Keeps a sign-in or a key as a record and its secret under the records' lock, the vault
+     * written first and the record after it, replacing the record of its kind.
      *
      * @param provider The provider.
      * @param signed What was handed over.
@@ -693,8 +693,10 @@ public final class ProviderCredentials {
     }
 
     /**
-     * Forgets every record of a provider, and the secrets they bind, in one vault update under the
-     * records' lock.
+     * Forgets every record of a provider and the secrets they bind, under the records' lock: the
+     * vault update first, then the registry write. A vault update that fails leaves the records as
+     * they were; a registry write that fails leaves the records without their secrets, which reads
+     * as a missing secret, and forgetting again removes them.
      *
      * @param provider The provider.
      * @param way What opens the vault.
@@ -703,7 +705,15 @@ public final class ProviderCredentials {
      */
     public int forget(final ProviderDefinition provider, final VaultFile.Opener way)
             throws IOException {
-        final CredentialDeclarations declarations = new CredentialDeclarations(context);
+        return forget(provider, way, new CredentialDeclarations(context));
+    }
+
+    /** Forgets as {@link #forget(ProviderDefinition, VaultFile.Opener)} does, through these. */
+    int forget(
+            final ProviderDefinition provider,
+            final VaultFile.Opener way,
+            final CredentialDeclarations declarations)
+            throws IOException {
         final int[] forgotten = {0};
         declarations.underRegistryLockDoing(
                 () -> {
@@ -715,22 +725,19 @@ public final class ProviderCredentials {
                     if (gone.isEmpty()) {
                         return;
                     }
+                    // The secrets first and the records second: a record left without its secret
+                    // is forgotten again, where a secret no record names would be found by nothing.
                     context.vault()
                             .update(
                                     way,
                                     entries -> {
-                                        try {
-                                            declarations.write(
-                                                    now.stream()
-                                                            .filter(each -> !gone.contains(each))
-                                                            .toList());
-                                        } catch (IOException ex) {
-                                            throw new java.io.UncheckedIOException(ex);
-                                        }
+                                        declarations.step(CredentialDeclarations.Step.VAULT_HELD);
                                         gone.forEach(each -> entries.remove(each.vaultName()));
-                                        forgotten[0] = gone.size();
                                         return entries;
                                     });
+                    declarations.step(CredentialDeclarations.Step.VAULT_WRITTEN);
+                    declarations.write(now.stream().filter(each -> !gone.contains(each)).toList());
+                    forgotten[0] = gone.size();
                 });
         return forgotten[0];
     }

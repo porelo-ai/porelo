@@ -1,18 +1,30 @@
 package org.fuin.porelo.app.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.UncheckedIOException;
+import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import org.fuin.porelo.app.TestCredentials;
+import org.fuin.porelo.app.base.CredentialSecrets;
+import org.fuin.porelo.app.base.ForgeAdapters;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.build.api.ForgeContracts;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
+import org.fuin.porelo.vault.VaultException;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -383,9 +395,7 @@ class CredentialDeclarationsTest {
         final char[] passphrase = "test-passphrase".toCharArray();
         final PoreloContext writing = context(dir).asking(prompt -> passphrase.clone());
         writing.vault().write(entries, passphrase);
-        assertThat(
-                        writing.openerAsking(
-                                false, new java.io.PrintWriter(java.io.Writer.nullWriter())))
+        assertThat(writing.openerAsking(false, new PrintWriter(Writer.nullWriter())))
                 .as("the fixture opens its own vault")
                 .isPresent();
         return context(dir);
@@ -460,7 +470,7 @@ class CredentialDeclarationsTest {
     @Test
     void anHttpsAddressWithAUserIsToldItTakesNoImpliedToken(@TempDir final Path dir) {
         final CredentialDeclarations.Check check =
-                new NeedCredentials(holding(dir, java.util.Map.of()))
+                new NeedCredentials(holding(dir, Map.of()))
                         .checkGit("https://someone@forge.example/x.git");
 
         assertThat(check.outcome())
@@ -472,5 +482,468 @@ class CredentialDeclarationsTest {
                 .contains("drop the user part")
                 .contains("declare a credential")
                 .doesNotContain("under a name it implies");
+    }
+
+    private static final char[] PASSPHRASE = "correct horse battery staple".toCharArray();
+
+    private static final List<ForgeAdapters.Described> GIT =
+            List.of(new ForgeAdapters.Described("git", true, ForgeContracts.GIT, null));
+
+    /** A context with an empty vault, open. */
+    private PoreloContext withVault(final Path dir) {
+        final PoreloContext context = context(dir).asking(prompt -> PASSPHRASE.clone());
+        context.vault().write(Map.of(), PASSPHRASE);
+        context.openerAsking(false, new PrintWriter(Writer.nullWriter()));
+        return context;
+    }
+
+    /** Declarations whose instance answers as the probe does. */
+    private static CredentialDeclarations asking(
+            final PoreloContext context, final CredentialDeclarations.AccountProbe probe) {
+        return new CredentialDeclarations(context, probe).describedBy(GIT);
+    }
+
+    /** A token for a forge, of robin's account, not confirmed. */
+    private static Credential token(final String id, final String address) {
+        return new Credential(
+                id,
+                Credential.Instance.at("git", address),
+                null,
+                new Credential.Holder("PERSON", null),
+                new Credential.Account(null, "robin"),
+                "token",
+                Map.of(),
+                Map.of(),
+                Credential.Source.VAULT,
+                null,
+                null,
+                false);
+    }
+
+    private static Credential recorded(final PoreloContext context, final String id) {
+        return context.credentialRegistry().all().stream()
+                .filter(each -> each.id().equals(id))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private static @Nullable VaultEntry held(final PoreloContext context, final Credential record) {
+        return context.vault().read(context.opener().orElseThrow()).get(record.vaultName());
+    }
+
+    /** The secret the vault lends for a record, refused when it is bound to other fields. */
+    private static String lent(final PoreloContext context, final Credential record) {
+        return CredentialSecrets.release(record, Objects.requireNonNull(held(context, record)))
+                .value();
+    }
+
+    /** Writes an entry as another writer would, outside any credential write. */
+    private static void put(
+            final PoreloContext context, final String name, final VaultEntry entry) {
+        context.vault()
+                .update(
+                        context.opener().orElseThrow(),
+                        entries -> {
+                            entries.put(name, entry);
+                            return entries;
+                        });
+    }
+
+    /** Stores a forge token, not confirmed, holding the marker as its secret. */
+    private static Credential stored(final PoreloContext context, final String marker)
+            throws IOException {
+        asking(context, (credential, value) -> null)
+                .store(token("forge", "https://forge.example/"), marker, false);
+        return recorded(context, "forge");
+    }
+
+    @Test
+    void aVaultThatCannotBeWrittenWhileStoringLeavesTheRegistryAndTheSecretAsTheyWere(
+            @TempDir final Path dir) throws IOException {
+        final PoreloContext context = withVault(dir);
+        final Credential old = stored(context, "old-marker");
+        final Path vault = context.paths().vault().vaultFile();
+        final Path aside = vault.resolveSibling("vault-aside");
+        final Path registry = context.paths().vault().credentialRegistry();
+        final byte[] before = Files.readAllBytes(registry);
+
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    asking(context, (credential, value) -> null)
+                                            .steppingThrough(
+                                                    ProviderCredentialsTest.at(
+                                                            CredentialDeclarations.Step.VAULT_HELD,
+                                                            () ->
+                                                                    ProviderCredentialsTest.occupy(
+                                                                            vault, aside)))
+                                            .store(
+                                                    // Another account, so the record changes.
+                                                    token("forge", "https://forge.example/")
+                                                            .withAccount(
+                                                                    new Credential.Account(
+                                                                            null, "sam"),
+                                                                    false),
+                                                    "new-marker",
+                                                    false))
+                    .as("storing fails with the vault's reason")
+                    .isInstanceOf(VaultException.class)
+                    .hasMessageContaining("Cannot write " + vault);
+        } finally {
+            ProviderCredentialsTest.free(vault, aside);
+        }
+
+        assertThat(Files.readAllBytes(registry))
+                .as("the record is not written before the vault holds its secret")
+                .isEqualTo(before);
+        assertThat(lent(context, old)).isEqualTo("old-marker");
+    }
+
+    @Test
+    void aRegistryThatCannotBeWrittenWhileReplacingPutsTheOldSecretBack(@TempDir final Path dir)
+            throws IOException {
+        final PoreloContext context = withVault(dir);
+        final Credential old = stored(context, "old-marker");
+        final Path registry = context.paths().vault().credentialRegistry();
+        final Path aside = registry.resolveSibling("registry-aside");
+        final byte[] before = Files.readAllBytes(registry);
+
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    asking(
+                                                    context,
+                                                    (credential, value) -> {
+                                                        // The registry was read; its write fails.
+                                                        try {
+                                                            ProviderCredentialsTest.occupy(
+                                                                    registry, aside);
+                                                        } catch (IOException ex) {
+                                                            throw new UncheckedIOException(ex);
+                                                        }
+                                                        return null;
+                                                    })
+                                            .store(
+                                                    token("forge", "https://forge.example/"),
+                                                    "new-marker",
+                                                    false))
+                    .as("the registry's own failure, not one wrapped as unchecked")
+                    .isInstanceOf(IOException.class);
+        } finally {
+            ProviderCredentialsTest.free(registry, aside);
+        }
+
+        assertThat(Files.readAllBytes(registry)).isEqualTo(before);
+        assertThat(lent(context, old))
+                .as("the old record is lent its old secret again")
+                .isEqualTo("old-marker");
+    }
+
+    @Test
+    void aRegistryThatCannotBeWrittenWhileStoringANewCredentialRemovesItsSecret(
+            @TempDir final Path dir) throws IOException {
+        final PoreloContext context = withVault(dir);
+        stored(context, "other-marker");
+        final Path registry = context.paths().vault().credentialRegistry();
+        final Path aside = registry.resolveSibling("registry-aside");
+        final byte[] before = Files.readAllBytes(registry);
+        final Credential fresh = token("fresh", "https://fresh.example/");
+
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    asking(
+                                                    context,
+                                                    (credential, value) -> {
+                                                        try {
+                                                            ProviderCredentialsTest.occupy(
+                                                                    registry, aside);
+                                                        } catch (IOException ex) {
+                                                            throw new UncheckedIOException(ex);
+                                                        }
+                                                        return null;
+                                                    })
+                                            .store(fresh, "fresh-marker", false))
+                    .isInstanceOf(IOException.class);
+        } finally {
+            ProviderCredentialsTest.free(registry, aside);
+        }
+
+        assertThat(Files.readAllBytes(registry)).isEqualTo(before);
+        assertThat(held(context, fresh)).as("no secret is left that no record names").isNull();
+    }
+
+    @Test
+    void aRestoreThatFailsIsAddedToTheRegistrysFailure(@TempDir final Path dir) throws IOException {
+        final PoreloContext context = withVault(dir);
+        stored(context, "old-marker");
+        final Path vault = context.paths().vault().vaultFile();
+        final Path vaultAside = vault.resolveSibling("vault-aside");
+        final Path registry = context.paths().vault().credentialRegistry();
+        final Path aside = registry.resolveSibling("registry-aside");
+
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    asking(context, (credential, value) -> null)
+                                            .steppingThrough(
+                                                    ProviderCredentialsTest.at(
+                                                            CredentialDeclarations.Step
+                                                                    .VAULT_WRITTEN,
+                                                            () -> {
+                                                                ProviderCredentialsTest.occupy(
+                                                                        registry, aside);
+                                                                ProviderCredentialsTest.occupy(
+                                                                        vault, vaultAside);
+                                                            }))
+                                            .store(
+                                                    token("forge", "https://forge.example/"),
+                                                    "new-marker",
+                                                    false))
+                    .as("the registry's failure, with the failed restore on it")
+                    .isInstanceOf(IOException.class)
+                    .satisfies(
+                            thrown ->
+                                    assertThat(thrown.getSuppressed())
+                                            .hasAtLeastOneElementOfType(VaultException.class));
+        } finally {
+            ProviderCredentialsTest.free(registry, aside);
+            ProviderCredentialsTest.free(vault, vaultAside);
+        }
+    }
+
+    @Test
+    void aRestoreLeavesASecretAnotherWriterChangedMeanwhileAndSaysSo(@TempDir final Path dir)
+            throws IOException {
+        final PoreloContext context = withVault(dir);
+        final Credential old = stored(context, "old-marker");
+        final Path registry = context.paths().vault().credentialRegistry();
+        final Path aside = registry.resolveSibling("registry-aside");
+
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    asking(context, (credential, value) -> null)
+                                            .steppingThrough(
+                                                    ProviderCredentialsTest.at(
+                                                            CredentialDeclarations.Step
+                                                                    .VAULT_WRITTEN,
+                                                            () -> {
+                                                                put(
+                                                                        context,
+                                                                        old.vaultName(),
+                                                                        CredentialSecrets.bind(
+                                                                                old,
+                                                                                "renewed-marker"));
+                                                                ProviderCredentialsTest.occupy(
+                                                                        registry, aside);
+                                                            }))
+                                            .store(
+                                                    token("forge", "https://forge.example/"),
+                                                    "new-marker",
+                                                    false))
+                    .isInstanceOf(IOException.class)
+                    .satisfies(
+                            thrown ->
+                                    assertThat(thrown.getSuppressed())
+                                            .as("the entry left is said")
+                                            .anySatisfy(
+                                                    said ->
+                                                            assertThat(said.getMessage())
+                                                                    .contains("changed")
+                                                                    .contains(old.vaultName())));
+        } finally {
+            ProviderCredentialsTest.free(registry, aside);
+        }
+
+        assertThat(lent(context, old))
+                .as("another writer's secret is never overwritten")
+                .isEqualTo("renewed-marker");
+    }
+
+    @Test
+    void aVaultThatCannotBeWrittenWhileConfirmingLeavesTheRegistryAndTheSecretAsTheyWere(
+            @TempDir final Path dir) throws IOException {
+        final PoreloContext context = withVault(dir);
+        final Credential old = stored(context, "old-marker");
+        final VaultEntry value = Objects.requireNonNull(held(context, old));
+        final Path vault = context.paths().vault().vaultFile();
+        final Path aside = vault.resolveSibling("vault-aside");
+        final Path registry = context.paths().vault().credentialRegistry();
+        final byte[] before = Files.readAllBytes(registry);
+
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    asking(
+                                                    context,
+                                                    (credential, secret) ->
+                                                            new Credential.Account("42", "robin"))
+                                            .steppingThrough(
+                                                    ProviderCredentialsTest.at(
+                                                            CredentialDeclarations.Step.VAULT_HELD,
+                                                            () ->
+                                                                    ProviderCredentialsTest.occupy(
+                                                                            vault, aside)))
+                                            .confirm(old, value))
+                    .isInstanceOf(VaultException.class)
+                    .hasMessageContaining("Cannot write " + vault);
+        } finally {
+            ProviderCredentialsTest.free(vault, aside);
+        }
+
+        assertThat(Files.readAllBytes(registry))
+                .as("the confirmed record is not written before the vault binds its secret")
+                .isEqualTo(before);
+        assertThat(lent(context, old)).isEqualTo("old-marker");
+    }
+
+    @Test
+    void aRegistryThatCannotBeWrittenWhileConfirmingPutsTheSecretBackForTheOldRecord(
+            @TempDir final Path dir) throws IOException {
+        final PoreloContext context = withVault(dir);
+        final Credential old = stored(context, "old-marker");
+        final VaultEntry value = Objects.requireNonNull(held(context, old));
+        final Path registry = context.paths().vault().credentialRegistry();
+        final Path aside = registry.resolveSibling("registry-aside");
+        final byte[] before = Files.readAllBytes(registry);
+
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    asking(
+                                                    context,
+                                                    (credential, secret) ->
+                                                            new Credential.Account("42", "robin"))
+                                            .steppingThrough(
+                                                    ProviderCredentialsTest.at(
+                                                            CredentialDeclarations.Step
+                                                                    .VAULT_WRITTEN,
+                                                            () ->
+                                                                    ProviderCredentialsTest.occupy(
+                                                                            registry, aside)))
+                                            .confirm(old, value))
+                    .as("nothing is answered as confirmed; the registry's own failure is thrown")
+                    .isInstanceOf(IOException.class);
+        } finally {
+            ProviderCredentialsTest.free(registry, aside);
+        }
+
+        assertThat(Files.readAllBytes(registry)).isEqualTo(before);
+        assertThat(recorded(context, "forge").confirmed()).isFalse();
+        assertThat(lent(context, old))
+                .as("the secret is bound for the old record again, so it is not withheld")
+                .isEqualTo("old-marker");
+    }
+
+    @Test
+    void aRestoreLeavesAnEntryAnotherWriterAlreadyPutBackAndHasNothingToSay(@TempDir final Path dir)
+            throws IOException {
+        final PoreloContext context = withVault(dir);
+        final Credential old = stored(context, "old-marker");
+        final VaultEntry kept = Objects.requireNonNull(held(context, old));
+        final Path registry = context.paths().vault().credentialRegistry();
+        final Path aside = registry.resolveSibling("registry-aside");
+
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    asking(context, (credential, value) -> null)
+                                            .steppingThrough(
+                                                    ProviderCredentialsTest.at(
+                                                            CredentialDeclarations.Step
+                                                                    .VAULT_WRITTEN,
+                                                            () -> {
+                                                                put(
+                                                                        context,
+                                                                        old.vaultName(),
+                                                                        new VaultEntry(
+                                                                                kept.value(),
+                                                                                kept.type(),
+                                                                                kept.settings()));
+                                                                ProviderCredentialsTest.occupy(
+                                                                        registry, aside);
+                                                            }))
+                                            .store(
+                                                    token("forge", "https://forge.example/"),
+                                                    "new-marker",
+                                                    false))
+                    .isInstanceOf(IOException.class)
+                    .satisfies(
+                            thrown ->
+                                    assertThat(thrown.getSuppressed())
+                                            .as("an entry already as it was is no change to report")
+                                            .isEmpty());
+        } finally {
+            ProviderCredentialsTest.free(registry, aside);
+        }
+
+        assertThat(lent(context, old)).as("the entry put back stays").isEqualTo("old-marker");
+    }
+
+    @Test
+    void aRestoreLeavesANewCredentialsEntryAnotherWriterChangedAndSaysSo(@TempDir final Path dir)
+            throws IOException {
+        final PoreloContext context = withVault(dir);
+        stored(context, "other-marker");
+        final Path registry = context.paths().vault().credentialRegistry();
+        final Path aside = registry.resolveSibling("registry-aside");
+        final Credential fresh = token("fresh", "https://fresh.example/");
+
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    asking(context, (credential, value) -> null)
+                                            .steppingThrough(
+                                                    ProviderCredentialsTest.at(
+                                                            CredentialDeclarations.Step
+                                                                    .VAULT_WRITTEN,
+                                                            () -> {
+                                                                put(
+                                                                        context,
+                                                                        fresh.vaultName(),
+                                                                        CredentialSecrets.bind(
+                                                                                fresh,
+                                                                                "renewed-marker"));
+                                                                ProviderCredentialsTest.occupy(
+                                                                        registry, aside);
+                                                            }))
+                                            .store(fresh, "fresh-marker", false))
+                    .isInstanceOf(IOException.class)
+                    .satisfies(
+                            thrown ->
+                                    assertThat(thrown.getSuppressed())
+                                            .as("the entry left is said")
+                                            .anySatisfy(
+                                                    said ->
+                                                            assertThat(said.getMessage())
+                                                                    .contains("changed")
+                                                                    .contains(fresh.vaultName())));
+        } finally {
+            ProviderCredentialsTest.free(registry, aside);
+        }
+
+        assertThat(lent(context, fresh))
+                .as("another writer's secret is not removed")
+                .isEqualTo("renewed-marker");
+    }
+
+    @Test
+    void aSecretChangedBeforeConfirmingLeavesTheRecordUnconfirmedAndTheRegistryAsItWas(
+            @TempDir final Path dir) throws IOException {
+        final PoreloContext context = withVault(dir);
+        final Credential old = stored(context, "old-marker");
+        final VaultEntry value = Objects.requireNonNull(held(context, old));
+        put(context, old.vaultName(), CredentialSecrets.bind(old, "changed-marker"));
+        final Path registry = context.paths().vault().credentialRegistry();
+        final byte[] before = Files.readAllBytes(registry);
+
+        final Credential answered =
+                asking(context, (credential, secret) -> new Credential.Account("42", "robin"))
+                        .confirm(old, value);
+
+        assertThat(answered.confirmed()).as("nothing is confirmed for another secret").isFalse();
+        assertThat(Files.readAllBytes(registry)).isEqualTo(before);
+        assertThat(lent(context, old)).isEqualTo("changed-marker");
     }
 }

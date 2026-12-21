@@ -16,7 +16,12 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 import org.fuin.porelo.app.base.CredentialAdapters;
 import org.fuin.porelo.app.base.CredentialSecrets;
 import org.fuin.porelo.app.base.ForgeAdapters;
@@ -98,6 +103,34 @@ public final class CredentialDeclarations {
     CredentialDeclarations describedBy(final List<ForgeAdapters.Described> rows) {
         this.described = rows;
         return this;
+    }
+
+    /** A point in a write of a credential's secret and its record, where a test makes one fail. */
+    enum Step {
+        /** Inside the vault update, the vault read and not yet written. */
+        VAULT_HELD,
+        /** The vault update returned and the registry is not yet written. */
+        VAULT_WRITTEN
+    }
+
+    /** Runs at each {@link Step}; nothing outside a test. */
+    private Consumer<Step> steps = step -> {};
+
+    /**
+     * Runs something at each step of a write of a secret and its record, for a test that fails the
+     * vault or the registry at a step.
+     *
+     * @param hook What runs at a step.
+     * @return This.
+     */
+    CredentialDeclarations steppingThrough(final Consumer<Step> hook) {
+        this.steps = hook;
+        return this;
+    }
+
+    /** Runs what a test put at a step. */
+    void step(final Step step) {
+        steps.accept(step);
     }
 
     /** Why a credential is ready or refused. */
@@ -702,28 +735,111 @@ public final class CredentialDeclarations {
                     for (final Credential each : now) {
                         next.add(each.id().equals(record.id()) ? confirmed : each);
                     }
-                    final boolean[] bound = {false};
-                    // The record and the binding of its secret change in one vault update.
-                    context.vault()
-                            .update(
-                                    opener.get(),
-                                    entries -> {
-                                        final VaultEntry held = entries.get(record.vaultName());
-                                        if (!value.equals(held)) return entries;
-                                        try {
-                                            write(next);
-                                        } catch (IOException ex) {
-                                            throw new java.io.UncheckedIOException(ex);
-                                        }
-                                        entries.put(
-                                                record.vaultName(),
-                                                CredentialSecrets.bind(confirmed, secretOf(value)));
-                                        bound[0] = true;
-                                        return entries;
-                                    });
-                    if (bound[0]) result[0] = confirmed;
+                    if (bindThenRecord(
+                            opener.get(),
+                            record.vaultName(),
+                            value::equals,
+                            CredentialSecrets.bind(confirmed, secretOf(value)),
+                            next)) result[0] = confirmed;
                 });
         return result[0];
+    }
+
+    /**
+     * Binds a secret in the vault, then writes the records that describe it, so that a record never
+     * describes a secret the vault did not get.
+     *
+     * <p>The caller holds the registry lock; the vault update runs under the vault's own lock and
+     * the registry write after it returns, so the two are two writes with a gap between them. A
+     * vault update that fails leaves the records as they were. A registry write that fails puts
+     * back, in a second vault update, the entry the first one replaced, or removes the one it
+     * added, but only while the entry there is still the one this call wrote: one another writer
+     * changed meanwhile is left, and the failure says so. A crash in the gap leaves the new secret
+     * beside the old record, which withholds it until it is stored again.
+     *
+     * @param opener What opens the vault.
+     * @param name The vault entry's name.
+     * @param still Whether the entry held is still the one this write replaces; when it is not,
+     *     nothing is written.
+     * @param entry The entry to bind.
+     * @param next The records to write once the vault holds the entry.
+     * @return Whether the entry was bound and the records written.
+     * @throws IOException When the registry cannot be written, with a failed restore added to it.
+     */
+    boolean bindThenRecord(
+            final VaultFile.Opener opener,
+            final String name,
+            final Predicate<@Nullable VaultEntry> still,
+            final VaultEntry entry,
+            final List<Credential> next)
+            throws IOException {
+        // Taken inside the update, so it is what this write replaced, not what an earlier read saw.
+        final AtomicReference<VaultEntry> kept = new AtomicReference<>();
+        final AtomicBoolean bound = new AtomicBoolean();
+        context.vault()
+                .update(
+                        opener,
+                        entries -> {
+                            step(Step.VAULT_HELD);
+                            final VaultEntry held = entries.get(name);
+                            if (!still.test(held)) return entries;
+                            kept.set(held);
+                            entries.put(name, entry);
+                            bound.set(true);
+                            return entries;
+                        });
+        if (!bound.get()) return false;
+        step(Step.VAULT_WRITTEN);
+        try {
+            write(next);
+        } catch (IOException | RuntimeException ex) {
+            restore(opener, name, entry, kept.get(), ex);
+            throw ex;
+        }
+        return true;
+    }
+
+    /**
+     * Puts back the entry a write replaced, or removes the one it added, while the entry there is
+     * still the one it wrote, and leaves one already as it was before the write; adds to the
+     * failure a restore that fails or an entry left as another writer changed it.
+     */
+    private void restore(
+            final VaultFile.Opener opener,
+            final String name,
+            final VaultEntry written,
+            final @Nullable VaultEntry kept,
+            final Exception failure) {
+        final AtomicBoolean left = new AtomicBoolean();
+        try {
+            context.vault()
+                    .update(
+                            opener,
+                            entries -> {
+                                final VaultEntry there = entries.get(name);
+                                // Already as it was before this write: nothing to put back.
+                                if (kept == null
+                                        ? there == null
+                                        : there != null && there.sameAs(kept)) return entries;
+                                if (there == null || !there.sameAs(written)) {
+                                    left.set(true);
+                                } else if (kept == null) {
+                                    entries.remove(name);
+                                } else {
+                                    entries.put(name, kept);
+                                }
+                                return entries;
+                            });
+        } catch (RuntimeException failed) {
+            failure.addSuppressed(failed);
+            return;
+        }
+        if (left.get())
+            failure.addSuppressed(
+                    new CredentialException(
+                            "the vault entry '"
+                                    + name
+                                    + "' changed after this write and is left as it is"));
     }
 
     /** The secret a bound entry holds, in the form it was bound in. */
@@ -834,19 +950,8 @@ public final class CredentialDeclarations {
                                                                 .get("secret_form"))
                                         ? Objects.requireNonNull(Json.parseExact(value.value()))
                                         : value.value());
-                // The record is published only inside the same locked vault update as its value.
-                context.vault()
-                        .update(
-                                opener,
-                                entries -> {
-                                    try {
-                                        write(next);
-                                    } catch (IOException ex) {
-                                        throw new java.io.UncheckedIOException(ex);
-                                    }
-                                    entries.put(record.vaultName(), bound);
-                                    return entries;
-                                });
+                // The record is published only once the vault holds its value.
+                bindThenRecord(opener, record.vaultName(), held -> true, bound, next);
             } else write(next);
         }
         return new Stored(
@@ -980,7 +1085,7 @@ public final class CredentialDeclarations {
      *     never stored as one whose account is merely not confirmed.
      */
     static Credential.@Nullable Account accountFrom(
-            java.util.function.Supplier<org.fuin.porelo.build.api.ReviewAccount> asking) {
+            Supplier<org.fuin.porelo.build.api.ReviewAccount> asking) {
         try {
             final var found = asking.get();
             return new Credential.Account(found.id(), found.login());

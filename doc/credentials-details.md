@@ -167,7 +167,7 @@ kind its start settled. A start that names a kind (`--credential-type`) takes it
 answers a start that names none, and two kinds with no `--credential-type` are refused naming both. A record's renewal client (the
 token address and the client id) lies in its `parameters`, the refresh token and the client secret are named
 parts of its secret, and a call's fields, such as an account id sent as a header, are `carried` values. A
-renewal rewrites the secret's parts and `expires` in one vault update under the records' lock; the binding
+renewal rewrites the secret's parts in the vault and then `expires` in the record, under the records' lock; the binding
 leaves `expires` out, so it holds, while a changed renewal client withholds the secret.
 
 **Every writer stores through that record, and every reader finds it by need.** `vault put`, `vault login`,
@@ -830,6 +830,32 @@ secret, and a record's secret never replaces such an entry. A secret whose recor
 `porelo vault remove credential/<id>`; while the record exists, that is refused.
 When `credentials.yml` is changed so that these fields differ, the next use is refused by name
 (`CredentialFieldsChanged`) and the secret does not leave the vault: store it again with `credentials declare`.
+
+### The order of a write
+
+Every write that stores or removes a secret in the vault runs under the records' lock, a file beside
+`credentials.yml`, in two steps: the vault is updated first, under the vault's own lock, and `credentials.yml` is
+written after it. These are two files with two locks, so there is a gap between the two writes. A record never
+describes a secret the vault did not get.
+
+- **Storing and confirming** bind the secret in the vault first. A vault that cannot be written leaves the record as
+  it was. When the record cannot be written after it, a second vault update puts back the entry the first one
+  replaced, or removes the one it added, so the old record is lent its old secret again; an entry another writer
+  changed in between is left as it is, and the failure says so. The command fails with the record's own reason, a
+  restore that failed added to it.
+- **A provider's renewal** writes the new secret first and the record's new end after it. A record that cannot be
+  written leaves the old end beside the new secret, and the next call renews again with the refresh token the vault
+  holds.
+- **Moving old forge entries** changes the vault first and the records after it, and puts the vault back when the
+  records cannot be written.
+- **Forgetting a provider** (`vault remove <provider>`) removes its secrets first and its records after them. When
+  the records cannot be written, they stay without their secrets, which reads as a missing secret, and forgetting
+  again removes them. `credentials forget` changes the record alone and leaves the secret on purpose.
+
+A crash exactly in the gap leaves the new secret beside the old record, which withholds it until it is stored again;
+a provider forgotten in the gap keeps its records without their secrets. A reader in the gap of a write that changes
+a record's bound fields, such as a confirmation, finds the new secret beside the old record and has it withheld for
+that moment (`CredentialFieldsChanged`); once the record is written, the next read lends it.
 
 ### Whose it is, asked once
 
