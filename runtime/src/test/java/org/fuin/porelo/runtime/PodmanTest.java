@@ -260,7 +260,10 @@ class PodmanTest {
 
         podman.create(
                 new ContainerDescription("porelo-uc-shell-1", "porelo/uc")
-                        .volume(Path.of("/home/tester/src"), "/workspace"));
+                        .volume(
+                                Path.of("/home/tester/src"),
+                                "/workspace",
+                                ContainerDescription.Volume.Purpose.HAND_IN));
 
         // Without ':Z' the mount is unreadable on an enforcing host.
         assertThat(runner.only("create").describe()).contains("/home/tester/src:/workspace:Z");

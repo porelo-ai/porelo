@@ -15,6 +15,7 @@ import org.fuin.porelo.app.signing.SigningShim;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.runtime.ContainerDescription;
+import org.fuin.porelo.runtime.ContainerDescription.Volume.Purpose;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.runtime.container.ContainerRuntime;
 import org.fuin.porelo.runtime.container.Terminal;
@@ -372,47 +373,48 @@ public class TaskRunner {
         specification.environment(org.fuin.porelo.wire.LimitFactors.ENVIRONMENT, started.line());
         if (authority != null) {
             specification
-                    .volumeReadOnly(authority, TaskCertificates.MOUNT)
+                    .volumeReadOnly(authority, TaskCertificates.MOUNT, Purpose.HAND_IN)
                     .environment("NODE_EXTRA_CA_CERTS", TaskCertificates.MOUNT);
         }
         if (wiring.mailbox() != null) {
             // The agent's own inbox and outbox, and nothing else of the mailbox: what the host
             // keeps on the other side of this mount includes the originals of refused messages,
             // which hold in clear text exactly what the filter refused to let out.
-            specification.volume(wiring.mailbox(), Mailbox.MOUNT);
+            specification.volume(wiring.mailbox(), Mailbox.MOUNT, Purpose.LIVE_CHANNEL);
         }
         // The agent's screen, written by the task's root where the agent cannot write, so reading
         // it costs a file.
-        specification.volume(ScreenFile.prepare(state), ScreenFile.MOUNT);
+        specification.volume(ScreenFile.prepare(state), ScreenFile.MOUNT, Purpose.LIVE_CHANNEL);
         if (environment.containsValue(SigningShim.MOUNT)) {
             // A certified task's git signs through its gate with this, read-only: its key is on
             // the host, and the program that asks for a signature is not the agent's to change.
             specification.volumeReadOnly(
-                    SigningShim.prepare(state, factors.get()), SigningShim.MOUNT);
+                    SigningShim.prepare(state, factors.get()), SigningShim.MOUNT, Purpose.HAND_IN);
         }
         final TaskGuide guide = new TaskGuide(paths, container);
         if (guide.exists()) {
             // What Porelo gives the agent here, which it takes in when it starts: written by the
             // launch before this.
-            specification.volume(guide.directory(), TaskGuide.MOUNT);
+            specification.volume(guide.directory(), TaskGuide.MOUNT, Purpose.HAND_IN);
         }
         final TaskResult result = new TaskResult(paths);
         if (result.hasBox(container)) {
             // The one file the task hands back, written there by its agent and taken by the host
             // at its end; nothing else of the result's directory is mounted.
-            specification.volume(result.box(container), TaskResult.MOUNT);
+            specification.volume(result.box(container), TaskResult.MOUNT, Purpose.RESULT);
         }
         final TaskGiven given = new TaskGiven(paths);
         if (given.has(container)) {
             // The files it was given at its start, written by the launch before this: read only,
             // so what it reads there is what it was given.
-            specification.volumeReadOnly(given.files(container), TaskGiven.MOUNT);
+            specification.volumeReadOnly(given.files(container), TaskGiven.MOUNT, Purpose.HAND_IN);
         }
         final TaskRepositories reading = new TaskRepositories(paths, container);
         if (reading.exists()) {
             // A task that reads its whole project: every repository's main, assembled by the launch
             // before this, and read only, so nothing the agent does there can be kept or pushed.
-            specification.volumeReadOnly(reading.directory(), TaskRepositories.MOUNT);
+            specification.volumeReadOnly(
+                    reading.directory(), TaskRepositories.MOUNT, Purpose.HAND_IN);
         }
         // The id podman gives back is what makes it Porelo's task, never its name: recorded before
         // it first starts, so every act on it after this, and its hooks, go to this container and

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.util.Arrays;
 import org.fuin.porelo.core.project.Limits;
+import org.fuin.porelo.runtime.ContainerDescription.Volume.Purpose;
 import org.junit.jupiter.api.Test;
 
 /** Tests for {@link ContainerDescription}: a task container described by values, no flag named. */
@@ -19,8 +20,8 @@ class ContainerDescriptionTest {
                         .command("sleep", "infinity")
                         .annotation("org.fuin.porelo", "task")
                         .label("porelo.project", "uc")
-                        .volume(workspace, "/workspace")
-                        .volumeReadOnly(authority, "/porelo/host-ca.pem")
+                        .volume(workspace, "/workspace", Purpose.HAND_IN)
+                        .volumeReadOnly(authority, "/porelo/host-ca.pem", Purpose.HAND_IN)
                         .environment("ONE", "first")
                         .environment("TWO", "second")
                         .resolver("10.88.0.53")
@@ -34,10 +35,13 @@ class ContainerDescriptionTest {
         assertThat(description.volumes())
                 .containsExactly(
                         java.util.Map.entry(
-                                workspace, new ContainerDescription.Volume("/workspace", false)),
+                                workspace,
+                                new ContainerDescription.Volume(
+                                        "/workspace", false, Purpose.HAND_IN)),
                         java.util.Map.entry(
                                 authority,
-                                new ContainerDescription.Volume("/porelo/host-ca.pem", true)));
+                                new ContainerDescription.Volume(
+                                        "/porelo/host-ca.pem", true, Purpose.HAND_IN)));
         assertThat(description.environment())
                 .containsOnly(entry("ONE", "first"), entry("TWO", "second"));
         assertThat(description.environmentNames())

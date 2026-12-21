@@ -42,8 +42,24 @@ public class ContainerDescription {
      *
      * @param mountPoint Path inside the container.
      * @param readOnly Whether the container may only read it.
+     * @param purpose What the mount is for, independently of whether it is writable.
      */
-    public record Volume(String mountPoint, boolean readOnly) {}
+    public record Volume(String mountPoint, boolean readOnly, Purpose purpose) {
+
+        /** What passes between the host and the task through a mount. */
+        public enum Purpose {
+            /**
+             * Files handed in: what is there at each start, including when a task is brought back.
+             */
+            HAND_IN,
+
+            /** A result written by the agent and taken out at the end of the task. */
+            RESULT,
+
+            /** A live channel between the host and the task, read and written all the time. */
+            LIVE_CHANNEL
+        }
+    }
 
     private final List<String> resolvers = new ArrayList<>();
 
@@ -115,10 +131,11 @@ public class ContainerDescription {
      *
      * @param host Directory on the host.
      * @param mountPoint Path inside the container.
+     * @param purpose What the mount is for.
      * @return This instance.
      */
-    public ContainerDescription volume(Path host, String mountPoint) {
-        volumes.put(host, new Volume(mountPoint, false));
+    public ContainerDescription volume(Path host, String mountPoint, Volume.Purpose purpose) {
+        volumes.put(host, new Volume(mountPoint, false, purpose));
         return this;
     }
 
@@ -127,10 +144,12 @@ public class ContainerDescription {
      *
      * @param host File on the host.
      * @param mountPoint Path inside the container.
+     * @param purpose What the mount is for.
      * @return This instance.
      */
-    public ContainerDescription volumeReadOnly(Path host, String mountPoint) {
-        volumes.put(host, new Volume(mountPoint, true));
+    public ContainerDescription volumeReadOnly(
+            Path host, String mountPoint, Volume.Purpose purpose) {
+        volumes.put(host, new Volume(mountPoint, true, purpose));
         return this;
     }
 

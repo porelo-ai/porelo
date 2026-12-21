@@ -14,7 +14,10 @@ class PodmanArgumentsTest {
         final var file = java.nio.file.Path.of("/state/task/authority.pem");
         final var specification =
                 new ContainerDescription("box", "ubuntu:24.04")
-                        .volumeReadOnly(file, "/porelo/host-ca.pem");
+                        .volumeReadOnly(
+                                file,
+                                "/porelo/host-ca.pem",
+                                ContainerDescription.Volume.Purpose.HAND_IN);
 
         assertThat(PodmanArguments.create(specification))
                 .as("a task must neither change its authority nor take another task's label")

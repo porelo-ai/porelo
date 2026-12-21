@@ -520,6 +520,10 @@ final class KeywordExceptions {
                             "OMP_NUM_THREADS, the OpenMP thread-count variable",
                             "omp"),
                     sense(
+                            "apps/app/src/test/java/org/fuin/porelo/app/TaskRunnerVolumesTest.java",
+                            "OMP_NUM_THREADS, the OpenMP thread-count variable",
+                            "omp"),
+                    sense(
                             "runtime/src/test/java/org/fuin/porelo/runtime/ContainerfileTest.java",
                             "OMP_NUM_THREADS, the OpenMP thread-count variable",
                             "omp"),
