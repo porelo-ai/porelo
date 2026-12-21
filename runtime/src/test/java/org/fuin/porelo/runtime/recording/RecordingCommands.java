@@ -10,6 +10,7 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.runtime.ContainerException;
 import org.fuin.porelo.runtime.PinnedBinary;
+import org.fuin.porelo.runtime.RunTimedOut;
 import org.fuin.porelo.runtime.container.RunClient;
 import org.fuin.porelo.runtime.container.TaskCommands;
 import org.jspecify.annotations.Nullable;
@@ -76,8 +77,8 @@ public final class RecordingCommands implements TaskCommands {
     }
 
     /**
-     * Writes what the command answers into the log; the timeout and the run's client are not
-     * honored, as nothing runs that could outlast one or leave anything behind.
+     * Writes what the command answers into the log and reports a timeout when its recorded duration
+     * exceeds the limit, without waiting. The run's client is not used, as no process starts.
      */
     @Override
     public int execute(
@@ -90,6 +91,9 @@ public final class RecordingCommands implements TaskCommands {
         state.ask("execute " + container);
         final RecordingRuntime.Reply reply =
                 run(container, AGENT, command, environment, null, false);
+        if (reply.duration().compareTo(timeout) > 0) {
+            throw new RunTimedOut(timeout);
+        }
         try {
             Files.writeString(output, reply.output());
         } catch (final IOException ex) {

@@ -9,7 +9,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
@@ -32,6 +31,8 @@ final class StandInPodman {
 
     private final Path program;
 
+    private final Path files;
+
     /**
      * Writes the stand-in.
      *
@@ -44,6 +45,7 @@ final class StandInPodman {
     StandInPodman(final Path directory, final String target, final List<String> answers) {
         this.calls = directory.resolve("stand-in-calls");
         this.program = directory.resolve("stand-in-podman");
+        this.files = directory.resolve("stand-in-files");
         final String script =
                 String.join(
                         "\n",
@@ -55,6 +57,14 @@ final class StandInPodman {
                         "for a in \"$@\"; do",
                         "  if [ \"$a\" = --interactive ]; then cat > \"$d/$n.input\"; fi",
                         "done",
+                        "if [ \"$1\" = cp ]; then",
+                        "  [ \"$#\" -eq 3 ] || exit 125",
+                        "  case \"$2\" in",
+                        "    " + quoted(target + ":") + "/*) source=${2#*:};;",
+                        "    *) exit 125;;",
+                        "  esac",
+                        "  exec cp -R -- " + quoted(files.toString()) + "\"$source\" \"$3\"",
+                        "fi",
                         "found=no; word=",
                         "for a in \"$@\"; do",
                         "  if [ \"$found\" = yes ]; then word=$a; break; fi",
@@ -91,6 +101,16 @@ final class StandInPodman {
     /** Names the stand-in as the program the runtime starts. */
     void named() {
         System.setProperty(Podman.NAMED, program.toString());
+    }
+
+    /** Returns the program for calls that go through a command runner. */
+    String executable() {
+        return program.toString();
+    }
+
+    /** Returns the directory standing in for the container's filesystem. */
+    Path files() {
+        return files;
     }
 
     /** Names none again. */
@@ -140,24 +160,5 @@ final class StandInPodman {
 
     private static int number(final String name) {
         return Integer.parseInt(name.substring(0, name.indexOf('.')));
-    }
-
-    /**
-     * Returns the arms of a shell case that answer each word with its output and exit code.
-     *
-     * @param answers By word: its output and exit code.
-     * @return The arms.
-     */
-    static List<String> arms(final Map<String, Map.Entry<String, Integer>> answers) {
-        return answers.entrySet().stream()
-                .map(
-                        answer ->
-                                quoted(answer.getKey())
-                                        + ") printf '%s' "
-                                        + quoted(answer.getValue().getKey())
-                                        + "; exit "
-                                        + answer.getValue().getValue()
-                                        + ";;")
-                .toList();
     }
 }

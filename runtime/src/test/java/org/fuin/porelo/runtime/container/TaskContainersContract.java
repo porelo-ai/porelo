@@ -34,7 +34,7 @@ public abstract class TaskContainersContract {
      * Returns the task containers of a machine holding these containers, recognizing tasks by the
      * ids recorded for them.
      *
-     * @param rows The containers, in the runtime's order.
+     * @param rows The containers, in the order they were created.
      * @param logins The login containers, each with the value of the label asked for.
      * @return The task containers.
      */
@@ -138,6 +138,19 @@ public abstract class TaskContainersContract {
                         new IdentityState("d4e5f6", ContainerState.TERMINAL),
                         new IdentityState("ffff00", ContainerState.UNCONFIRMED),
                         new IdentityState("0a0b0c", ContainerState.UNCONFIRMED));
+    }
+
+    @Test
+    void listsContainerStatesInCreationOrder() {
+        final TaskContainers containers = given(List.of(STOPPED, FOREIGN, REAL), Map.of());
+
+        assertThat(containers.containerStates())
+                .as(
+                        "the runtime's listing order, which is creation order, is kept, running or stopped")
+                .containsExactly(
+                        new IdentityState("d4e5f6", ContainerState.TERMINAL),
+                        new IdentityState("0a0b0c", ContainerState.UNCONFIRMED),
+                        new IdentityState("a1b2c3", ContainerState.UNCONFIRMED));
     }
 
     @Test

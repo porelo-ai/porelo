@@ -1,11 +1,15 @@
 package org.fuin.porelo.runtime;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.runtime.container.TaskFiles;
 import org.fuin.porelo.runtime.container.TaskFilesContract;
-import org.fuin.porelo.testing.FakeCommandRunner;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 
@@ -19,7 +23,7 @@ class PodmanFilesTest extends TaskFilesContract {
     /** The id Porelo recorded for the task. */
     private static final String ID = "a1b2c3";
 
-    private final FakeCommandRunner runner = new FakeCommandRunner();
+    private final ProcessCommandRunner runner = new ProcessCommandRunner();
 
     private @Nullable StandInPodman standIn;
 
@@ -47,8 +51,21 @@ class PodmanFilesTest extends TaskFilesContract {
         // 'exec --user agent ID sh -c SCRIPT sh PATH MOST': the path is the ninth argument.
         standIn =
                 new StandInPodman(directory, ID, List.of("sh) " + String.join("\n", read) + ";;"));
+        try {
+            for (final Map.Entry<String, There> entry : paths.entrySet()) {
+                final Path file = standIn.files().resolve(entry.getKey().substring(1));
+                if (entry.getValue() instanceof Regular regular) {
+                    Files.createDirectories(file.getParent());
+                    Files.writeString(file, regular.content());
+                } else if (entry.getValue() instanceof NotAFile) {
+                    Files.createDirectories(file);
+                }
+            }
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
         standIn.named();
-        return new Podman(runner).recognizing(Map.of(TASK, ID)::get).files();
+        return new Podman(runner, standIn.executable()).recognizing(Map.of(TASK, ID)::get).files();
     }
 
     @AfterEach
@@ -90,6 +107,6 @@ class PodmanFilesTest extends TaskFilesContract {
 
     @Override
     protected boolean reached() {
-        return !runner.invocations().isEmpty() || standIn != null && !standIn.calls().isEmpty();
+        return standIn != null && !standIn.calls().isEmpty();
     }
 }

@@ -1,5 +1,6 @@
 package org.fuin.porelo.runtime.recording;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -182,8 +183,20 @@ public final class RecordingRuntime implements ContainerRuntime {
      *
      * @param exit Its exit code.
      * @param output What it prints on standard output.
+     * @param duration How long it runs before answering, without waiting in the test.
      */
-    public record Reply(int exit, String output) {}
+    public record Reply(int exit, String output, Duration duration) {
+
+        /**
+         * A command that answers at once.
+         *
+         * @param exit Its exit code.
+         * @param output What it prints on standard output.
+         */
+        public Reply(final int exit, final String output) {
+            this(exit, output, Duration.ZERO);
+        }
+    }
 
     /**
      * One command as it reached a task.

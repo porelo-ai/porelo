@@ -12,6 +12,7 @@ import java.util.Map;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.runtime.ContainerException;
 import org.fuin.porelo.runtime.PinnedBinary;
+import org.fuin.porelo.runtime.RunTimedOut;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -33,8 +34,20 @@ public abstract class TaskCommandsContract {
      *
      * @param exit Its exit code.
      * @param output What it prints on standard output.
+     * @param duration How long it runs before answering.
      */
-    public record Answer(int exit, String output) {}
+    public record Answer(int exit, String output, Duration duration) {
+
+        /**
+         * A command that answers at once.
+         *
+         * @param exit Its exit code.
+         * @param output What it prints on standard output.
+         */
+        public Answer(final int exit, final String output) {
+            this(exit, output, Duration.ZERO);
+        }
+    }
 
     /**
      * One command as it reached the task's container.
@@ -152,6 +165,27 @@ public abstract class TaskCommandsContract {
         assertThat(exit).isEqualTo(3);
         assertThat(log).content().isEqualTo("marker\n");
         assertThat(ran()).containsExactly(new Ran("agent", List.of("echo", "marker"), null, false));
+    }
+
+    @Test
+    void aCommandThatOutlastsItsLimitThrowsRunTimedOut() throws IOException {
+        final Duration limit = Duration.ofMillis(100);
+        final Path output = directory.resolve("task.log");
+        final TaskCommands commands =
+                given(Map.of("slow", new Answer(0, "finished\n", Duration.ofSeconds(2))));
+
+        assertThatThrownBy(
+                        () ->
+                                commands.execute(
+                                        TASK, Map.of(), List.of("slow"), output, limit, null))
+                .as("a caller must be told that the command exceeded its limit")
+                .isInstanceOf(RunTimedOut.class)
+                .extracting(failure -> ((RunTimedOut) failure).limit())
+                .as("the timeout identifies the limit supplied by the caller")
+                .isEqualTo(limit);
+        assertThat(Files.exists(output) ? Files.readString(output) : "")
+                .as("a reply produced only after the limit is not written to the log")
+                .isEmpty();
     }
 
     @Test

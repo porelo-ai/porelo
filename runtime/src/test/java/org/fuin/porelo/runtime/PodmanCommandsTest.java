@@ -1,7 +1,6 @@
 package org.fuin.porelo.runtime;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.core.process.Command;
@@ -26,7 +25,7 @@ class PodmanCommandsTest extends TaskCommandsContract {
 
     @Override
     protected TaskCommands given(final Map<String, Answer> answers) {
-        final Map<String, Map.Entry<String, Integer>> arms = new LinkedHashMap<>();
+        final List<String> arms = new ArrayList<>();
         answers.forEach(
                 (word, answer) -> {
                     if (answer.exit() == 0) {
@@ -34,9 +33,21 @@ class PodmanCommandsTest extends TaskCommandsContract {
                     } else {
                         runner.failing(" " + ID + " " + word, answer.exit(), answer.output(), "");
                     }
-                    arms.put(word, Map.entry(answer.output(), answer.exit()));
+                    arms.add(
+                            StandInPodman.quoted(word)
+                                    + ") "
+                                    + (answer.duration().isZero()
+                                            ? ""
+                                            : "sleep "
+                                                    + answer.duration().toMillis() / 1000.0
+                                                    + "; ")
+                                    + "printf '%s' "
+                                    + StandInPodman.quoted(answer.output())
+                                    + "; exit "
+                                    + answer.exit()
+                                    + ";;");
                 });
-        standIn = new StandInPodman(directory, ID, StandInPodman.arms(arms));
+        standIn = new StandInPodman(directory, ID, arms);
         standIn.named();
         return new Podman(runner).recognizing(Map.of(TASK, ID)::get).commands();
     }

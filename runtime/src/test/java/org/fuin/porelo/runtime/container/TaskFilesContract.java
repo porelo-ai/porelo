@@ -7,10 +7,13 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.fuin.porelo.runtime.ContainerException;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * What every {@link TaskFiles} does with the same task's files: written against the interface
@@ -124,6 +127,54 @@ public abstract class TaskFilesContract {
         assertThat(failure).isNull();
         assertThat(written("/home/agent/.config/example/settings"))
                 .isEqualTo(new Written("marker\n", "600", "agent"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void copiesADirectoryOutWithItsNamesAndContents(final boolean targetExists) throws IOException {
+        final TaskFiles files =
+                given(
+                        Map.of(
+                                "/workspace/results/notes.txt", new Regular("one\n"),
+                                "/workspace/results/nested/other file.txt", new Regular("two\n")));
+        final Path target = directory.resolve("copy");
+        if (targetExists) {
+            Files.createDirectory(target);
+        }
+
+        files.copyOut(TASK, "/workspace/results", target);
+
+        final Path copied = targetExists ? target.resolve("results") : target;
+        assertThat(copied)
+                .as("the source is copied into an existing directory, or as a new target")
+                .isDirectory();
+        try (Stream<Path> paths = Files.walk(copied)) {
+            assertThat(
+                            paths.filter(path -> !path.equals(copied))
+                                    .map(path -> copied.relativize(path).toString())
+                                    .toList())
+                    .as("copying a directory preserves every relative name")
+                    .containsExactlyInAnyOrder("notes.txt", "nested", "nested/other file.txt");
+        }
+        assertThat(copied.resolve("notes.txt"))
+                .as("the top-level file keeps its contents")
+                .content()
+                .isEqualTo("one\n");
+        assertThat(copied.resolve("nested/other file.txt"))
+                .as("a nested file keeps its contents and its name with a space")
+                .content()
+                .isEqualTo("two\n");
+    }
+
+    @Test
+    void aFailedCopyOutThrows() {
+        final TaskFiles files = given(Map.of());
+
+        assertThatThrownBy(() -> files.copyOut(TASK, "/workspace/gone", directory.resolve("copy")))
+                .as("a failed copy must not look like a successful export")
+                .isInstanceOf(RuntimeException.class)
+                .hasMessageContaining("/workspace/gone");
+        assertThat(directory.resolve("copy")).as("nothing arrives of a failed copy").doesNotExist();
     }
 
     @Test

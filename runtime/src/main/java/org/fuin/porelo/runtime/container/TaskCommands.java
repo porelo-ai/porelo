@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.runtime.PinnedBinary;
+import org.fuin.porelo.runtime.RunTimedOut;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -75,6 +76,9 @@ public interface TaskCommands {
      * answers its exit code; a runtime that cannot be run throws {@link
      * org.fuin.porelo.runtime.ContainerException}.
      *
+     * <p>At the time limit only the client is ended; the command goes on in the container until the
+     * caller stops it.
+     *
      * @param container Container name.
      * @param environment Extra variables for this command only.
      * @param command Program and arguments.
@@ -82,6 +86,7 @@ public interface TaskCommands {
      * @param timeout How long the command may run.
      * @param client What a run's client leaves for whoever settles the run, or {@code null}.
      * @return Exit code of the command.
+     * @throws RunTimedOut If the command outlasts the limit.
      */
     int execute(
             String container,

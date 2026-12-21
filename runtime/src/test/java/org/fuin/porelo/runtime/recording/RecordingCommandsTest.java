@@ -30,7 +30,9 @@ class RecordingCommandsTest extends TaskCommandsContract {
         answers.forEach(
                 (word, answer) ->
                         task.answers.put(
-                                word, new RecordingRuntime.Reply(answer.exit(), answer.output())));
+                                word,
+                                new RecordingRuntime.Reply(
+                                        answer.exit(), answer.output(), answer.duration())));
         runtime.state().tasks.put(TASK, task);
         return runtime.commands();
     }

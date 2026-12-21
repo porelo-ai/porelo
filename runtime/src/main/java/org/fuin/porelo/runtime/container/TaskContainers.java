@@ -21,7 +21,7 @@ public interface TaskContainers {
      * Lists Porelo's task containers with the state the runtime reports for each. A runtime that
      * cannot be asked throws {@link org.fuin.porelo.core.process.CommandException}.
      *
-     * @return Summaries, running or not, in the runtime's own order.
+     * @return Summaries, running or not, in the order the containers were created.
      */
     List<ContainerSummary> poreloTasks();
 
@@ -29,7 +29,7 @@ public interface TaskContainers {
      * Lists the containers shaped like a task, whether or not their id is the one Porelo recorded.
      * A runtime that cannot be asked throws {@link org.fuin.porelo.core.process.CommandException}.
      *
-     * @return Summaries, running or not, in the runtime's own order.
+     * @return Summaries, running or not, in the order the containers were created.
      */
     List<ContainerSummary> taskCandidates();
 
@@ -42,8 +42,8 @@ public interface TaskContainers {
     List<String> poreloContainers();
 
     /**
-     * Lists all container identities in the runtime's order, failing if the inventory cannot be
-     * read. A runtime that cannot be asked throws {@link
+     * Lists all container identities in the order the containers were created, failing if the
+     * inventory cannot be read. A runtime that cannot be asked throws {@link
      * org.fuin.porelo.core.process.CommandException}.
      *
      * @return Full ids and states from one query.
