@@ -1,6 +1,10 @@
 package org.fuin.porelo.runtime;
 
+import java.util.EnumSet;
+import java.util.Optional;
+import java.util.Set;
 import org.fuin.porelo.runtime.container.ContainerRuntime;
+import org.fuin.porelo.runtime.container.Guarantee;
 import org.fuin.porelo.runtime.container.ProbeResult;
 import org.fuin.porelo.runtime.container.RuntimeFactory;
 import org.fuin.porelo.runtime.container.RuntimeFacts;
@@ -37,7 +41,18 @@ public final class TestRuntimes {
      * @return The factory.
      */
     public static RuntimeFactory probing(final TaskNetwork network) {
-        return settings -> new Probed(Podman.of(settings), network, true);
+        return settings -> new Probed(Podman.of(settings), network, true, Set.of());
+    }
+
+    /**
+     * Podman over the context's own runner, its network probe holding, as a runtime that does not
+     * keep the guarantee given: for a test of what Porelo does on such a runtime.
+     *
+     * @param guarantee The guarantee it lacks.
+     * @return The factory.
+     */
+    public static RuntimeFactory lacking(final Guarantee guarantee) {
+        return settings -> new Probed(Podman.of(settings), HOLDING, true, Set.of(guarantee));
     }
 
     /**
@@ -48,7 +63,7 @@ public final class TestRuntimes {
      * @return The factory.
      */
     public static RuntimeFactory withoutRestarts(final TaskNetwork network) {
-        return settings -> new Probed(Podman.of(settings), network, false);
+        return settings -> new Probed(Podman.of(settings), network, false, Set.of());
     }
 
     /**
@@ -57,8 +72,13 @@ public final class TestRuntimes {
      * @param runtime The runtime.
      * @param network The probe.
      * @param restarting Whether it has the runtime's restarts or none.
+     * @param lacking The guarantees its facts leave out of the runtime's own.
      */
-    private record Probed(ContainerRuntime runtime, TaskNetwork network, boolean restarting)
+    private record Probed(
+            ContainerRuntime runtime,
+            TaskNetwork network,
+            boolean restarting,
+            Set<Guarantee> lacking)
             implements ContainerRuntime {
 
         @Override
@@ -67,8 +87,8 @@ public final class TestRuntimes {
         }
 
         @Override
-        public java.util.Optional<TaskRestarts> restarts() {
-            return restarting ? runtime.restarts() : java.util.Optional.empty();
+        public Optional<TaskRestarts> restarts() {
+            return restarting ? runtime.restarts() : Optional.empty();
         }
 
         @Override
@@ -93,7 +113,7 @@ public final class TestRuntimes {
 
         @Override
         public RuntimeFacts facts() {
-            return runtime.facts();
+            return lacking.isEmpty() ? runtime.facts() : new Lacking(runtime.facts(), lacking);
         }
 
         @Override
@@ -104,6 +124,38 @@ public final class TestRuntimes {
         @Override
         public RuntimeHost host() {
             return runtime.host();
+        }
+    }
+
+    /**
+     * A runtime's facts without the guarantees given.
+     *
+     * @param facts The runtime's own facts.
+     * @param lacking The guarantees left out.
+     */
+    private record Lacking(RuntimeFacts facts, Set<Guarantee> lacking) implements RuntimeFacts {
+
+        @Override
+        public String kind() {
+            return facts.kind();
+        }
+
+        @Override
+        public String version() {
+            return facts.version();
+        }
+
+        @Override
+        public Set<Guarantee> guarantees() {
+            final Set<Guarantee> kept = EnumSet.noneOf(Guarantee.class);
+            kept.addAll(facts.guarantees());
+            kept.removeAll(lacking);
+            return Set.copyOf(kept);
+        }
+
+        @Override
+        public Optional<String> unsupported() {
+            return facts.unsupported();
         }
     }
 }

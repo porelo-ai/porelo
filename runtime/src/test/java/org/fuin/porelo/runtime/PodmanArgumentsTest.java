@@ -2,8 +2,14 @@ package org.fuin.porelo.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Predicate;
 import org.fuin.porelo.core.project.Limits;
+import org.fuin.porelo.runtime.container.Guarantee;
+import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
 
 /** Tests for {@link PodmanArguments}, covering the flags that are not negotiable. */
@@ -97,6 +103,70 @@ class PodmanArgumentsTest {
                     .as("names and values come from the same spec")
                     .containsEntry("OMP_NUM_THREADS", "7");
         }
+    }
+
+    @Test
+    void givesEveryGuaranteePodmanClaimsWithAnArgumentOfItsOwn() {
+
+        // What podman's facts claim for a task is what these arguments do: a guarantee claimed with
+        // no argument here behind it, or one added to the enum without one, fails this test.
+        final Map<Guarantee, Predicate<List<String>>> given = new EnumMap<>(Guarantee.class);
+        // A container that is not removed when it stops keeps its filesystem until it is.
+        given.put(
+                Guarantee.KEEPS_WORK_OVER_STOP,
+                arguments -> arguments.stream().noneMatch(argument -> argument.startsWith("--rm")));
+        given.put(
+                Guarantee.NO_NEW_PRIVILEGES,
+                arguments ->
+                        java.util.Collections.indexOfSubList(
+                                        arguments, List.of("--security-opt", "no-new-privileges"))
+                                >= 0);
+        given.put(
+                Guarantee.CAPABILITIES_DROPPED,
+                arguments ->
+                        java.util.Collections.indexOfSubList(
+                                        arguments, List.of("--cap-drop", "ALL"))
+                                >= 0);
+        given.put(
+                Guarantee.PRIVATE_NETWORK,
+                arguments ->
+                        java.util.Collections.indexOfSubList(
+                                        arguments, List.of("--network", "private"))
+                                >= 0);
+        given.put(Guarantee.REAPING_INIT, arguments -> arguments.contains("--init"));
+        given.put(
+                Guarantee.MEMORY_LIMIT,
+                arguments ->
+                        java.util.Collections.indexOfSubList(arguments, List.of("--memory", "3g"))
+                                >= 0);
+        given.put(
+                Guarantee.PROCESSOR_LIMIT,
+                arguments ->
+                        java.util.Collections.indexOfSubList(arguments, List.of("--cpus", "1.5"))
+                                >= 0);
+        given.put(
+                Guarantee.PROCESS_LIMIT,
+                arguments ->
+                        java.util.Collections.indexOfSubList(
+                                        arguments, List.of("--pids-limit", "321"))
+                                >= 0);
+        final List<String> arguments =
+                PodmanArguments.create(
+                        new ContainerDescription("box", "ubuntu:24.04")
+                                .limits(new Limits("3g", "1.5", 321, Limits.DEFAULT_HAND_IN))
+                                .command("sleep", "infinity"));
+
+        assertThat(new Podman(new FakeCommandRunner()).facts().guarantees())
+                .as("podman claims every guarantee")
+                .containsExactlyInAnyOrder(Guarantee.values());
+        assertThat(given.keySet())
+                .as("every guarantee has the argument that gives it")
+                .isEqualTo(EnumSet.allOf(Guarantee.class));
+        given.forEach(
+                (guarantee, argument) ->
+                        assertThat(argument.test(arguments))
+                                .as("%s is given by %s", guarantee, arguments)
+                                .isTrue());
     }
 
     @Test

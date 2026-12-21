@@ -242,6 +242,19 @@ final class TaskResumer {
                     logs,
                     List.of());
         }
+        // Beside it, before anything is touched: it comes back only where every protection Porelo
+        // counts on for a task is kept, as it was started only where they were.
+        final java.util.Optional<String> missing =
+                RuntimeGuarantees.missing(context.facts().guarantees());
+        if (missing.isPresent()) {
+            return new Resumed(
+                    Outcome.GUARANTEE_MISSING,
+                    0,
+                    recorded.helpers().size(),
+                    null,
+                    logs,
+                    List.of(missing.get()));
+        }
 
         // Before anything is put back or started, as at a first start: a part of the installation
         // the task needs that is being taken out refuses it.

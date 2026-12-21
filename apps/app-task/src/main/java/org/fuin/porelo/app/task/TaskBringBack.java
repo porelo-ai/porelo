@@ -237,6 +237,20 @@ final class TaskBringBack {
                     null,
                     RESTART_UNSUPPORTED);
         }
+        // Beside it: it comes back only where every protection Porelo counts on is kept.
+        if (!summary.get().running()) {
+            final Optional<String> missing =
+                    RuntimeGuarantees.missing(context.facts().guarantees());
+            if (missing.isPresent()) {
+                return refused(
+                        reporter,
+                        container,
+                        project.name(),
+                        StartRefusal.MACHINE_UNSUPPORTED,
+                        null,
+                        missing.get());
+            }
+        }
         final BringBackOutcome kept;
         try {
             kept =
@@ -666,7 +680,7 @@ final class TaskBringBack {
             case NOT_A_TASK -> StartRefusal.WRONG_USE;
             case NO_CONTAINER -> StartRefusal.CONTAINER_GONE;
             case RUNTIME_UNREACHABLE -> StartRefusal.RECORD_UNREADABLE;
-            case RESTART_UNSUPPORTED -> StartRefusal.MACHINE_UNSUPPORTED;
+            case RESTART_UNSUPPORTED, GUARANTEE_MISSING -> StartRefusal.MACHINE_UNSUPPORTED;
             case BLOCK_OPEN -> StartRefusal.NETWORK_BLOCK_OPEN;
             case BLOCK_UNREADABLE, BLOCK_UNREADABLE_KEPT -> StartRefusal.NETWORK_BLOCK_UNREADABLE;
             case EGRESS_RULES_DIFFER -> StartRefusal.EGRESS_RULES_DIFFER;

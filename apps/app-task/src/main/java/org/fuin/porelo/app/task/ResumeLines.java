@@ -63,6 +63,16 @@ final class ResumeLines {
                 err.flush();
                 return 69;
             }
+            case GUARANTEE_MISSING -> {
+                err.println(
+                        "porelo: "
+                                + container
+                                + " cannot be started again: "
+                                + String.join("; ", result.problems())
+                                + "; the task is as it was");
+                err.flush();
+                return 69;
+            }
             case ALREADY_RUNNING -> {
                 out.println("running   " + container + " is already up; nothing to resume");
                 if (result.state() != null) {

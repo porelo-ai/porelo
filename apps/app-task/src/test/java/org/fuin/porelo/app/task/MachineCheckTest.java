@@ -126,9 +126,10 @@ class MachineCheckTest {
         assertThat(notices.lines).isEmpty();
     }
 
-    @Test
-    void aRuntimeThatDoesNotKeepATasksWorkOverAStopRefusesFirstAndWritesNoHooks() {
-        guarantees = Set.of();
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(Guarantee.class)
+    void aRuntimeWithoutOneGuaranteeRefusesFirstNamesItAndWritesNoHooks(final Guarantee lacking) {
+        guarantees = EnumSet.complementOf(EnumSet.of(lacking));
         podman = Optional.of("podman marker");
         hooks.first = HookInstaller.Registration.MISSING;
         final RecordedNotices notices = new RecordedNotices();
@@ -137,10 +138,33 @@ class MachineCheckTest {
 
         assertThat(refused.reason()).isEqualTo(StartRefusal.MACHINE_UNSUPPORTED);
         assertThat(refused.detail())
-                .as("the line naming the reason, before podman's floor")
-                .containsExactly(MachineCheck.LOSES_WORK);
+                .as("the line naming what is missing, before podman's floor")
+                .containsExactly(RuntimeGuarantees.MISSING + RuntimeGuarantees.named(lacking));
         assertThat(hooks.installed).as("no hooks written into the configuration").isFalse();
         assertThat(notices.lines).isEmpty();
+    }
+
+    @Test
+    void aRuntimeWithoutSeveralGuaranteesNamesEachInOneLine() {
+        guarantees =
+                EnumSet.complementOf(
+                        EnumSet.of(Guarantee.KEEPS_WORK_OVER_STOP, Guarantee.PROCESS_LIMIT));
+
+        final StartResult.Refused refused = refusal(check(new RecordedNotices()));
+
+        assertThat(refused.detail())
+                .containsExactly(
+                        "this machine's container runtime does not give every task what Porelo"
+                                + " counts on: its work kept over a stop, a process limit");
+    }
+
+    @Test
+    void everyGuaranteeHasANameOfItsOwn() {
+        assertThat(
+                        java.util.Arrays.stream(Guarantee.values())
+                                .map(RuntimeGuarantees::named)
+                                .distinct())
+                .hasSize(Guarantee.values().length);
     }
 
     @Test

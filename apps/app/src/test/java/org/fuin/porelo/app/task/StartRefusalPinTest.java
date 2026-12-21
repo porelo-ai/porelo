@@ -500,20 +500,20 @@ class StartRefusalPinTest {
     }
 
     @Test
-    void runtimeThatLosesTheWorkOverAStop(@TempDir Path dir) throws Exception {
+    void runtimeWithoutAProcessLimit(@TempDir Path dir) throws Exception {
         final org.fuin.porelo.runtime.recording.RecordingRuntime recording =
                 new org.fuin.porelo.runtime.recording.RecordingRuntime();
         recording
                 .state()
                 .guarantees
-                .remove(org.fuin.porelo.runtime.container.Guarantee.KEEPS_WORK_OVER_STOP);
+                .remove(org.fuin.porelo.runtime.container.Guarantee.PROCESS_LIMIT);
 
         assertRefusal(
                 context(dir).withRuntimes(settings -> recording),
                 request(projectFile(dir, MINIMAL)).dryRun(false),
                 69,
                 """
-                porelo: this machine's container runtime does not keep a task's work over a stop, so a stop would lose it; Porelo starts tasks only on a runtime that keeps it
+                porelo: this machine's container runtime does not give every task what Porelo counts on: a process limit
                 """);
         assertThat(described())
                 .as("how the start ended, as a value")

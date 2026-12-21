@@ -11,8 +11,8 @@ import org.fuin.porelo.runtime.container.Guarantee;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Refuses a machine whose container runtime does not keep a task's work over a stop, one below
- * podman's, OpenSSH's or pasta's floor, or one with unset commit hooks.
+ * Refuses a machine whose container runtime does not keep every {@link Guarantee} for a task, one
+ * below podman's, OpenSSH's or pasta's floor, or one with unset commit hooks.
  *
  * <p>A start that finds the hooks missing or out of date registers them with podman before it goes
  * on, and says so; that write is not undone when a later step refuses.
@@ -58,11 +58,6 @@ final class MachineCheck implements LaunchStep<Requested, MachineAccepted> {
         HookInstaller hooks();
     }
 
-    /** What a start is refused with on a runtime that does not keep a task's work over a stop. */
-    static final String LOSES_WORK =
-            "this machine's container runtime does not keep a task's work over a stop, so a stop"
-                    + " would lose it; Porelo starts tasks only on a runtime that keeps it";
-
     private final Ports ports;
 
     /**
@@ -77,10 +72,11 @@ final class MachineCheck implements LaunchStep<Requested, MachineAccepted> {
     /** {@inheritDoc} */
     @Override
     public StepOutcome<MachineAccepted> run(final Requested input, final StartNotices notices) {
-        // First, before the hooks are written into the operator's configuration: every stop of a
-        // task, at the end of its session or in a panic, is safe only where its work is kept.
-        if (!ports.guarantees().contains(Guarantee.KEEPS_WORK_OVER_STOP)) {
-            return refused(LOSES_WORK);
+        // First, before the hooks are written into the operator's configuration: a task starts
+        // only where every protection Porelo counts on is kept, its work over a stop among them.
+        final Optional<String> missing = RuntimeGuarantees.missing(ports.guarantees());
+        if (missing.isPresent()) {
+            return refused(missing.get());
         }
         final Optional<String> tooOld = ports.unsupportedPodman();
         if (tooOld.isPresent()) {

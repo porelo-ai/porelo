@@ -3350,7 +3350,7 @@ public final class TaskLaunch {
     }
 
     /**
-     * Refuses a machine whose runtime does not keep a task's work over a stop, one below podman's,
+     * Refuses a machine whose runtime does not keep every guarantee for a task, one below podman's,
      * OpenSSH's or pasta's floor, or one with unset commit hooks.
      */
     private java.util.Optional<StartResult> refusedByMachine(final LaunchReporter reporter) {

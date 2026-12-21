@@ -100,6 +100,12 @@ public final class TaskControl {
          */
         RESTART_UNSUPPORTED,
 
+        /**
+         * Not started: this machine's container runtime does not keep every protection Porelo
+         * counts on for a task, each one missing named; the task is as it was.
+         */
+        GUARANTEE_MISSING,
+
         /** Resumed, but the task recorded no helpers for this version to start. */
         NO_HELPERS_RECORDED,
 

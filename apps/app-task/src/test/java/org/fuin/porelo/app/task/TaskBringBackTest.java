@@ -307,6 +307,74 @@ class TaskBringBackTest {
     }
 
     @Test
+    void aStoppedTaskOverARuntimeWithoutAGuaranteeIsRefusedBeforeAnythingOfItIsTouched(
+            @TempDir final Path dir) throws Exception {
+        final Ports ports = new Ports();
+        runner.answering("ps", STOPPED);
+        final PoreloContext context =
+                context(
+                        dir,
+                        org.fuin.porelo.runtime.TestRuntimes.lacking(
+                                org.fuin.porelo.runtime.container.Guarantee.PROCESS_LIMIT));
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "gate",
+                                        List.of("porelo", "gate", "serve"),
+                                        Map.of(),
+                                        TaskHelpers.AFTER)))
+                .writeTo(Files.createDirectories(context.paths().tasks().taskRecord(CONTAINER)));
+
+        final BringBackOutcome outcome = bring(context, request(dir).build(), ports, false);
+
+        assertThat(outcome)
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.MACHINE_UNSUPPORTED, null));
+        assertThat(((BringBackOutcome.Answered) outcome).code()).isEqualTo(69);
+        assertThat(notices.lines)
+                .containsExactly(
+                        "porelo: this machine's container runtime does not give every task what"
+                                + " Porelo counts on: a process limit");
+        assertThat(ports.reserved).as("not reserved, so no ended run settled").isEmpty();
+        assertThat(ports.credentialsAsked).as("no credential checked").isZero();
+        assertThat(ports.informed).as("no mailbox or guide written").isEmpty();
+        assertThat(ports.begun).as("no run begun").isEmpty();
+        assertThat(context.paths().tasks().containerState(CONTAINER))
+                .as("nothing put back, nothing enrolled")
+                .doesNotExist();
+        assertThat(runner.lines()).noneMatch(line -> line.contains(" start "));
+    }
+
+    @Test
+    void aRunningTaskOverARuntimeWithoutAGuaranteeIsStillAnsweredRunning(@TempDir final Path dir)
+            throws Exception {
+        // Harm: a person going into a task that runs is refused only because a stopped one could
+        // not come back.
+        final Ports ports = new Ports();
+        runner.answering("ps", UP);
+        final PoreloContext context =
+                context(
+                        dir,
+                        org.fuin.porelo.runtime.TestRuntimes.lacking(
+                                org.fuin.porelo.runtime.container.Guarantee.PROCESS_LIMIT));
+
+        final BringBackOutcome outcome = bring(context, request(dir).build(), ports, true);
+
+        assertThat(outcome).isEqualTo(new BringBackOutcome.Running(CONTAINER, "p", 0, null));
+    }
+
+    @Test
+    void aResumeOverARuntimeWithoutAGuaranteeRefusesAsAnUnsupportedMachine() {
+        assertThat(TaskBringBack.resumeRefusal(TaskControl.Outcome.GUARANTEE_MISSING))
+                .isEqualTo(StartRefusal.MACHINE_UNSUPPORTED);
+        assertThat(TaskBringBack.resumeAnswer("c", "p", 69, TaskControl.Outcome.GUARANTEE_MISSING))
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                "c", "p", StartRefusal.MACHINE_UNSUPPORTED, null));
+    }
+
+    @Test
     void aResumeOverARuntimeThatCannotStartATaskAgainRefusesAsAnUnsupportedMachine() {
         assertThat(TaskBringBack.resumeRefusal(TaskControl.Outcome.RESTART_UNSUPPORTED))
                 .isEqualTo(StartRefusal.MACHINE_UNSUPPORTED);

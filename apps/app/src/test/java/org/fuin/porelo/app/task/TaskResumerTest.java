@@ -269,6 +269,87 @@ class TaskResumerTest {
         }
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(org.fuin.porelo.runtime.container.Guarantee.class)
+    void aRuntimeWithoutAGuaranteeRefusesAResumeNamesItAndChangesNothing(
+            final org.fuin.porelo.runtime.container.Guarantee lacking) throws Exception {
+        final PoreloContext context =
+                RulesLoadedAsPrepared.on(
+                        enforcedTask(
+                                "Exited (0)",
+                                org.fuin.porelo.runtime.TestRuntimes.lacking(lacking)));
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        final Path record = context.paths().tasks().taskRecord(CONTAINER);
+        final Path helpers = dir.resolve("helpers");
+        final Path standIn = HelperStandIn.write(helpers, true);
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "first",
+                                        List.of(
+                                                standIn.toString(),
+                                                "--pid-file",
+                                                state.resolve("first.pid").toString()),
+                                        Map.of(),
+                                        TaskHelpers.BEFORE)))
+                .writeTo(state);
+        // What a resume clears or closes: an ended run's marker and the last run's time limit.
+        new org.fuin.porelo.app.taskstate.TaskDone(context.paths()).record(CONTAINER);
+        final Map<Path, String> stateBefore = contents(state);
+        final Map<Path, String> recordBefore = contents(record);
+        final int asked = runner.lines().size();
+        try {
+            final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+            assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.GUARANTEE_MISSING);
+            assertThat(HelperStandIn.started(helpers)).as("no helper started").isZero();
+            assertThat(contents(state)).as("its state as it was").isEqualTo(stateBefore);
+            assertThat(contents(record)).as("its record as it was").isEqualTo(recordBefore);
+            assertThat(runner.lines().subList(asked, runner.lines().size()))
+                    .as("the runtime only asked, nothing started")
+                    .allMatch(
+                            line ->
+                                    line.startsWith("podman ps ")
+                                            || line.startsWith("podman container inspect "));
+            final java.io.StringWriter output = new java.io.StringWriter();
+            final java.io.StringWriter error = new java.io.StringWriter();
+            assertThat(
+                            ResumeLines.render(
+                                    resumed,
+                                    CONTAINER,
+                                    new java.io.PrintWriter(output),
+                                    new java.io.PrintWriter(error),
+                                    null))
+                    .isEqualTo(69);
+            assertThat(output.toString()).isEmpty();
+            assertThat(error.toString())
+                    .isEqualTo(
+                            "porelo: "
+                                    + CONTAINER
+                                    + " cannot be started again: "
+                                    + RuntimeGuarantees.MISSING
+                                    + RuntimeGuarantees.named(lacking)
+                                    + "; the task is as it was\n");
+        } finally {
+            HelperStandIn.stop(helpers);
+        }
+    }
+
+    @Test
+    void aRunningTaskOverARuntimeWithoutAGuaranteeIsStillAnsweredRunning() throws Exception {
+        // Harm: a task that runs is refused only because a stopped one could not come back.
+        final PoreloContext context =
+                RulesLoadedAsPrepared.on(
+                        enforcedTask(
+                                "Up 4 minutes",
+                                org.fuin.porelo.runtime.TestRuntimes.lacking(
+                                        org.fuin.porelo.runtime.container.Guarantee
+                                                .PROCESS_LIMIT)));
+
+        assertThat(new TaskResumer(context).resume(CONTAINER).outcome())
+                .isEqualTo(TaskControl.Outcome.ALREADY_RUNNING);
+    }
+
     private static Map<Path, String> contents(final Path directory) throws java.io.IOException {
         final Map<Path, String> contents = new java.util.HashMap<>();
         try (var files = Files.walk(directory)) {
