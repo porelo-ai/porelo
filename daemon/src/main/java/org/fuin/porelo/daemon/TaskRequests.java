@@ -36,7 +36,7 @@ import org.fuin.porelo.app.task.TaskRequest;
 import org.fuin.porelo.app.task.VerifySignatureRequest;
 import org.fuin.porelo.daemon.TypedMethods.RequestType;
 
-/** The requests of the contract part 15-task, each with its record and reading. */
+/** The requests of the contract's task functions, each with its record and reading. */
 final class TaskRequests {
 
     static final RequestType<NoRequest> LIST = NoRequest.type("List");

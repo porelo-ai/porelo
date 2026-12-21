@@ -1099,7 +1099,7 @@ class InterfaceDescriptionTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({
-        "15-task, Task",
+        "15-task 16-task-files 17-task-reports 18-task-history 19-task-certificates 19-task-care, Task",
         "20-project, Project",
         "25-egress, Egress",
         "30-vault, Vault",
@@ -1109,8 +1109,8 @@ class InterfaceDescriptionTest {
         "50-machine, Machine",
         "55-events, Event"
     })
-    void eachAreaRegistersExactlyTheMethodsOfItsOwnPart(String part, String area, @TempDir Path dir)
-            throws Exception {
+    void eachAreaRegistersExactlyTheMethodsOfItsOwnPart(
+            String parts, String area, @TempDir Path dir) throws Exception {
 
         // The point of one file per area is that an area's change stays in its files: a method
         // registered by one area and described in another's part would be the two files that have
@@ -1167,24 +1167,51 @@ class InterfaceDescriptionTest {
                                 .map(name -> name.substring(PoreloDaemon.INTERFACE.length() + 1))
                                 .toList());
 
-        final String text;
-        try (java.io.InputStream in =
-                PoreloDaemon.class.getResourceAsStream(
-                        "/varlink/" + PoreloDaemon.INTERFACE + "/" + part + ".varlink")) {
-            text =
-                    new String(
-                            java.util.Objects.requireNonNull(in, part).readAllBytes(),
-                            java.nio.charset.StandardCharsets.UTF_8);
+        final Set<String> described = new TreeSet<>();
+        for (final String part : parts.split(" ")) {
+            try (java.io.InputStream in =
+                    PoreloDaemon.class.getResourceAsStream(
+                            "/varlink/" + PoreloDaemon.INTERFACE + "/" + part + ".varlink")) {
+                described.addAll(
+                        names(
+                                METHOD,
+                                new String(
+                                        java.util.Objects.requireNonNull(in, part).readAllBytes(),
+                                        java.nio.charset.StandardCharsets.UTF_8)));
+            }
         }
         // A method a task's own socket alone carries is described in its area's part and
         // registered on that socket, by the area's own code, never on the person's.
-        final Set<String> described = new TreeSet<>(names(METHOD, text));
         described.removeAll(PoreloDaemon.TASK_SOCKET_ONLY);
+        // The methods the contract places under another function than the area that still
+        // answers them: described in the one, registered by the other.
+        STILL_ANSWERED_BY.forEach(
+                (method, answering) -> {
+                    if (answering.equals(area)) {
+                        described.add(method);
+                    } else {
+                        described.remove(method);
+                    }
+                });
         assertThat(registered)
-                .as(area + "Methods versus " + part)
+                .as(area + "Methods versus " + parts)
                 .isNotEmpty()
                 .isEqualTo(described);
     }
+
+    /**
+     * The methods whose function's part is another area's than the one that registers them, each
+     * with the area that does: the function's own classes take them over method by method.
+     */
+    private static final java.util.Map<String, String> STILL_ANSWERED_BY =
+            java.util.Map.of(
+                    "AllowSettings", "Task",
+                    "FirstStart", "Task",
+                    "ConfirmFirstStart", "Task",
+                    "BeginRun", "Task",
+                    "Lock", "Task",
+                    "Projects", "Project",
+                    "Agents", "Agent");
 
     @Test
     void theHeaderAndTheCommonPartDescribeNoMethod() throws IOException {

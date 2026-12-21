@@ -23,7 +23,7 @@ tasks, projects and their records are).
 | the vault, credentials, grants | `app-vault` | `VaultMethods` | `30-vault` | `VaultPaths` |
 | messages and their conversation | `app-messaging` | `MessagingMethods` | `45-messaging` | `MessagingPaths` |
 | egress, the shield, clearance | `app-egress` | `EgressMethods` | `25-egress` | `EgressPaths` |
-| tasks | `app-task` | `TaskMethods` | `15-task` | `TaskPaths` |
+| tasks | `app-task` | `TaskMethods` | `15-task` (the core) to `19-task-care`, one part per function | `TaskPaths` |
 | projects, backups, clearing | `app-project` | `ProjectMethods` | `20-project` | `ProjectPaths` |
 | the gate and review | `app-gate` | `GateMethods` | `35-gate` | `GatePaths` |
 | the organization's commands: `org`, `project member\|repository\|address\|create-repository\|show`, `setup --organization` | `app-organization` | - | - | - |

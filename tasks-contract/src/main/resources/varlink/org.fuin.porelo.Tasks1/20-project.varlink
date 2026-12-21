@@ -1,120 +1,4 @@
 
-# A project this machine knows about.
-#
-# Not something Porelo creates: a project is somebody's directory with a project.yml in it, and
-# this reports what has been seen of one rather than owning it.
-type Project (
-  # Project name, as its file declares it.
-  name: string,
-  # offline, guarded or online. "" when no task has recorded one.
-  securityClass: string,
-  # Absolute path of its project.yml on the daemon's machine, which every gate method and Start
-  # take. "" when nothing recorded one, or when the recorded file is no longer there - reported
-  # absent rather than as a path nothing can read, so a call made with it cannot fail for a
-  # reason that looks like a fault in the daemon.
-  file: string,
-  # A host carries it for this person and it has no file here yet, so file is "". Nothing fetched
-  # it to say so. TakeProject brings the file, when the person acts on this row; false everywhere
-  # else, and once the file is here.
-  carried: bool,
-  # The host the organization places it on, as this machine last read the organization; "" where it is placed on
-  # none. Absent where that is not known: no reading kept, one that cannot be read or that waits
-  # and does not name it, or a host that carries it and does not say its own name. Never read as none.
-  host: ?string,
-  # The host's published project progress: pending, carried, taking, waiting-for-token, held or refused.
-  # cannot-say when the checked publication is unavailable or refused. Absent off a host and
-  # for a valid older publication without progress. A state other than carried withholds carrying.
-  hostState: ?string,
-  # The host's explanation, or a bounded printable refusal naming the rejected field/value.
-  # Absent when there is no explanation. waiting-for-token needs the person's forge token once
-  # per new repository to install its read key and copy it; the host keeps no token.
-  hostWhy: ?string,
-  # Completed copies in the current taking run. Absent in every other state and while counting.
-  hostTakingDone: ?int,
-  # Deduplicated repositories to copy in this taking run. Absent while counting or outside taking.
-  hostTakingTotal: ?int,
-  # UTC instant when this project's current taking run began. Absent outside taking.
-  hostTakingSince: ?string,
-  # The project's host file and why it does not read. Absent when the file reads or this machine
-  # is no host of the project for this person; other projects remain listed when one file fails.
-  hostFileError: ?string,
-  # Whether this machine is a host of the project for this person: true where the host's file for it
-  # is here, readable or not (hostFileError then says why not), false everywhere else. The one field
-  # that decides "this machine is the project's host"; never read that from hostState, which is also
-  # absent on a host for a valid older publication without progress.
-  hostedHere: bool,
-  # The gate's mirror for it. "" when it has never used the gate.
-  mirror: string,
-  # How many pushes are waiting for review in that mirror.
-  pending: int,
-  # How many of its tasks exist right now, running or stopped.
-  tasks: int,
-  # How many of those are up. A project with none is the ordinary case - between tasks, or after
-  # one was stopped and can still be resumed - so both numbers are given rather than one being
-  # inferred from the other. This list is every project, not only the busy ones.
-  running: int,
-  # Whether a task image for this project exists, so work can start here without building one
-  # first. That is the whole claim: it does NOT say the image still matches the project file as
-  # it stands now. A project that has never run answers false, which is a normal state and not a
-  # fault - it means the first task here will spend minutes building before anything happens.
-  prepared: bool,
-  # Latest recorded task start or message event of this project on this machine, ISO-8601 instant.
-  # "" when none can be read. Not a judgment that the project is unused.
-  lastUsed: string,
-  # The repositories this project has, its own first.
-  #
-  # Never empty for a project whose file can be read: every project has its own repository. Empty
-  # means the file could not be read, which is NOT the same as a project with one repository - do
-  # not render it as one.
-  #
-  # A project 'carried' and not taken here yet has no file: its rows are the repositories the
-  # host's file names, each carriedHere and nothing measured; none where the host carries it whole.
-  #
-  # Objects rather than parallel lists of names, mirrors and counts: lists indexed together drift
-  # the moment one is built from a different source, and the drift is silent.
-  repositories: []Repository,
-  # ABSENT, READY, STALE or UNKNOWN - what 'prepared' cannot say.
-  #
-  # STALE means an image exists and was built before the project file changed under it, so work
-  # would start in something the file no longer describes and nothing would mention it. That is
-  # the state this field exists for; a bool could only ever say whether something was there.
-  #
-  # UNKNOWN is an image that does not record what it was built from - built by an older Porelo, or
-  # belonging to a project whose file has moved. Not stale: nothing here knows either way, and
-  # reporting it as stale would send somebody rebuilding for no reason.
-  #
-  # Only the base image and the image snippet decide this. Egress, limits and the upstream change
-  # what a task may do rather than what it is built from, and counting them would call an image
-  # stale after an edit that could not have changed it - which teaches people to ignore the word.
-  preparedState: string,
-  # Commits the upstream has that this project's mirror does not. MEANINGLESS unless
-  # behindReason is MEASURED - it is 0 for every other reason, and 0 there does not mean up to
-  # date. Never render this number without behindMeasured beside it.
-  behind: int,
-  # When 'behind' was measured, RFC 3339. "" when it never was.
-  #
-  # Not optional decoration. The daemon measures on a timer, because a reply field that fetched
-  # would make this list occasionally take thirty seconds for reasons nothing on screen explains
-  # - so what you get is a number with an age, and the only thing worse than a stale answer is a
-  # stale answer that looks fresh.
-  behindMeasured: string,
-  # Why 'behind' is what it is. New values may appear; render an unrecognised one rather than
-  # throwing, by the same rule as every other enumeration here.
-  #
-  #   MEASURED       the number is real, and behindMeasured says when it was taken
-  #   NEVER_CHECKED  nothing has looked yet. NOT the same as being up to date
-  #   NO_UPSTREAM    the mirror was created empty, so there is nothing to be behind
-  #   OFFLINE        the project reaches nothing by class, so asking would break that promise
-  #   FAILED         looking failed; behindDetail says what git said
-  behindReason: string,
-  # What went wrong, for FAILED. "" otherwise. Prose for a person - never parsed, and never
-  # rendered as a number.
-  behindDetail: string,
-  # What project.yml names under 'credentials:': a vault entry's name to the destination it is for, which
-  # every task of the project holds. Names only, never a value.
-  credentials: [string]string
-)
-
 # What a host offers, so a person can compare it with what they were told.
 #
 # Shown, never recorded: recording is TrustHostKey, which takes the fingerprint back. Accepting a
@@ -168,9 +52,6 @@ type Removal (
   # The thing itself - a path, an image name, a container name - as a person would recognise it.
   what: string
 )
-
-# x-mcp: true
-method Projects() -> (projects: []Project)
 
 # Brings the file of a project Project.carried names, as a start would. For a person's act, never
 # for a list: it fetches once, and on a host replaces the person's forge token.
@@ -593,116 +474,6 @@ type PrunedThing (
   holds: string
 )
 
-# One repository of a project, and the state that belongs to it rather than to the project.
-#
-# A project is a unit of work over one or more repositories and a task works on exactly one of
-# them, so each of these has its own mirror, its own review branch and its own distance from its
-# own upstream. A screen that showed one of each per PROJECT would be showing one repository's
-# numbers against all of them.
-type Repository (
-  # What Start and the gate methods take as 'repository'.
-  name: string,
-  # Whether this is the project's own repository - where project.yml and what the project is run by
-  # live. Reported rather than left to be worked out by comparing this to the project's name.
-  own: bool,
-  # Where approved work goes, or "" when it has none. A repository without an upstream is one
-  # whose work stays on this machine, which is a legitimate state.
-  upstream: string,
-  # The bare mirror on this machine, or "" when it has never been used.
-  mirror: string,
-  # Pushes waiting for review in that mirror. The project's own 'pending' is the sum of these.
-  pending: int,
-  # Commits this repository's upstream has that its mirror does not. MEANINGLESS unless
-  # behindReason is MEASURED, exactly as on the project. Never render it without behindMeasured.
-  behind: int,
-  # When 'behind' was measured, RFC 3339. "" when it never was.
-  behindMeasured: string,
-  # Why 'behind' is what it is. Same values as the project's.
-  behindReason: string,
-  behindDetail: string,
-  # Commits the host forge's copy of this repository has that its central forge lacks, as the
-  # host last answered: the commits for 'central' ahead, 0 for up-to-date. Absent where no answer
-  # gave a number, which is NOT 0: 0 says nothing waits to reach central. Absent off a host.
-  ahead: ?int,
-  # When 'ahead' was answered, RFC 3339; absent with it. A later answer that was refused keeps
-  # both as they were.
-  aheadMeasured: ?string,
-  # How the host forge's copy stands against central, as the host last said: up-to-date, ahead,
-  # moved-on (central has commits the copy lacks, and the copy none central lacks, or which is not
-  # known), diverged (each holds commits the other lacks: a task merges central/main), cannot-say or
-  # no-central. cannot-say is also
-  # what Porelo records when the host's answer was refused or could not be asked. New values may
-  # appear. Absent off a host, before the host's first answer, and where carriedHere is not
-  # true; ahead, aheadMeasured and centralWhy with it.
-  central: ?string,
-  # Why 'central' is cannot-say, one line: the host's own (no-read-key, unreachable,
-  # no-central-main, local) or Porelo's (host-answer-refused: <field/value>, host-command-failed). Absent
-  # otherwise.
-  centralWhy: ?string,
-  # Whether this machine, a host of the project, carries this repository: the host's file names
-  # it or carries the project whole, and its forge keeps a copy. A start on one it does not carry
-  # is refused. Absent on a machine that is no host of the project.
-  carriedHere: ?bool,
-  # The project's hostState/hostWhy while it waits or cannot be read. Otherwise the repository's
-  # own progress when published: taken, waiting, not-carried, held or no-central; a legacy project
-  # progress without repository progress uses carried. Unknown states refuse the whole publication.
-  # Placement is always necessary: host progress can only withhold carriedHere, never grant it.
-  hostState: ?string,
-  hostWhy: ?string,
-  # The project's tasks on this repository, running or stopped; a task naming no repository counts
-  # on the project's own. A task of a repository the file no longer names counts on the project
-  # alone.
-  tasks: int,
-  # How many of those are up.
-  running: int,
-  # Everything a task on this repository may reach, each saying which block granted it: always the
-  # project's, since what a task may reach is the project's alone.
-  egress: []Grant,
-  # What a task on this repository may consume, and where each key came from: always the project.
-  limits: ResolvedLimits,
-  # The agent the project file names for this repository, by the name Agents reports; "" when it
-  # names none. Start takes it when its own 'agent' is omitted. Whether it is installed here is
-  # CanStart's question.
-  agent: string,
-  # The nickname the project file gives this repository's agent, or "" when it gives none.
-  nickname: string,
-  # The name this repository's agent goes by in a conversation and on its commits: "Agent
-  # <nickname>", or "Agent <Name>", capitalized, without one. Show it as it is; never build it.
-  goesBy: string,
-  # Whether it is a checkout Porelo made for the project on this machine, which no project file names and no other
-  # machine offers. Absent when it is not.
-  keptHere: ?bool,
-  # With keptHere: the repositories it holds, as Subtrees answers them, their addresses not asked: moved is absent.
-  subtrees: ?[]Subtree
-)
-
-# One thing a repository may reach.
-type Grant (
-  # The set name or the host.
-  value: string,
-  # "set" or "domain".
-  kind: string,
-  # Which block declared it: "project", since what a task may reach is the project's alone.
-  from: string
-)
-
-# What a task on one repository may consume, resolved.
-#
-# What a task may consume is the project's alone, so the three '...From' fields say "project" - which
-# covers BOTH a value the project file wrote and Porelo's own default, which this side cannot tell
-# apart today. Do not render "project" as "written by hand".
-type ResolvedLimits (
-  # Memory limit, or "" for no limit.
-  memory: string,
-  # CPU limit, or "" for no limit.
-  cpus: string,
-  # Process limit.
-  pids: int,
-  memoryFrom: string,
-  cpusFrom: string,
-  pidsFrom: string
-)
-
 # Removes a project of this machine alone: a file a person wrote, and what Porelo built for it.
 #
 # It deletes, so it refuses first: a mirror may hold pushes nobody has reviewed and tasks may still
@@ -996,3 +767,62 @@ method RepositoryBranches(
 method RepositoryBranchesPage(reading: string, from: int) -> (branches: []BranchRow, next: ?int)
 
 type BranchRow (name: string, commit: string)
+
+# A person's yes to the settings a SETTINGS_NOT_ALLOWED answer showed, for a repository of 'default',
+# or of the project named, which CanStart was asked about. outcome is ALLOWED, after which CanStart
+# answers READY for them, or CHANGED when porelo.yml moved since the hash was answered: nothing is
+# allowed, and CanStart shows the new list. A name that is no repository of the project is CHANGED
+# too, with nothing to allow.
+# x-mcp: false the person's own decision about a start or a project
+method AllowSettings(repository: string, hash: string, project: ?string) -> (outcome: string)
+
+# A package, a tool or another setting a first start found, and the file it was read from. Where
+# something is set and could not be read without running something, value starts with "unknown: " and
+# says why.
+type Finding (
+  what: string,
+  value: string,
+  source: string,
+  note: string
+)
+
+# What a first start in a checkout on this computer is to do, changing no checkout or project. outcome is ASK_NEW
+# (nothing is configured and something was recognized), ASK_UNKNOWN_FILE (a project.yml this machine has
+# not approved), KNOWN (nothing to ask), NOT_DEFAULT (a repository of an organization's project),
+# NO_PLUGIN or NOTHING_RECOGNIZED. A new draft is porelo.yml and project is 'default'; an existing
+# porelo.yml is KNOWN, with its settings still checked by CanStart. An existing local project keeps its
+# project.yml approval and the files it names. found, hosts and marked are for a person to read before a
+# yes, and 'marked' names the hosts only the checkout names, in no curated set,
+# for which a yes is not the default. file is the text that would be written; for a project.yml already
+# there, every line of it and of each file it names, under a line '--- <name> ---', made printable. hash is
+# what the answer names: exactly the draft's text and filename, or an existing project file and each
+# file it names, with their names. An interface then starts as usual, by the project's name.
+# refusal says why a project.yml here cannot be taken, for a person to read as a warning, and "" otherwise: the outcome is then
+# ASK_UNKNOWN_FILE with no file and no hash, and the start goes on in 'default' without it.
+# notes are for a person to read above the question, for any outcome: an adapter that failed or was refused, what an
+# adapter read and could place nowhere, and a lookup that failed. An approved local project's checkout
+# gets one line of advice about porelo.yml, once per checkout on this machine, remembered in state.
+# A note is not part of what a hash names.
+# Where a file would be made, each adapter first looks up what it read (Resolve), the one time an adapter opens a
+# connection: the lines it fetched are in found, each 'image line' whole, and in the file and its hash. proxy holds the
+# caller's HTTP_PROXY, HTTPS_PROXY, NO_PROXY and their lower-case forms, as its environment has them; only these names are
+# read, and only an adapter's process gets them. They never appear in an answer, a note or a log. Without proxy, an
+# adapter looks up with none.
+# fileName names the file a yes writes or approves: "porelo.yml" for a new repository draft in 'default',
+# "project.yml" for an existing local project, or "" when no file is named.
+# x-mcp: false the person's own decision about a start or a project
+method FirstStart(checkout: string, proxy: ?[string]string) -> (outcome: string, found: []Finding, hosts: []string, marked: []string, file: string, fileName: string, project: string, hash: string, notes: []string, refusal: string)
+
+# A person's yes to the text a hash names: writes a new porelo.yml into the checkout, adds the checkout to
+# 'default' and allows what its repository settings ask, so the following start asks nothing again.
+# For an existing project.yml it makes this machine's copy the project, which a start by the project's
+# name reads whatever the checkout then holds. A
+# No has no call, and nothing is kept. The lookup FirstStart made answers the yes; one no longer kept is made
+# anew, through proxy as FirstStart takes it, and a text that changed with it is MOVED_ON.
+# x-mcp: false the person's own judgement
+method ConfirmFirstStart(checkout: string, hash: string, proxy: ?[string]string) -> (project: string)
+
+# A first start's yes cannot be taken. reason is NOT_A_CHECKOUT, NAME_TAKEN (the name is 'default', another
+# local project's, or a project approved for another host, port or path), NO_NAME, FILE_UNREADABLE, MOVED_ON (the text is no longer what the hash named),
+# NOTHING_ASKED or NOT_WRITTEN; detail says it in words.
+error FirstStartRefused(reason: string, detail: string)

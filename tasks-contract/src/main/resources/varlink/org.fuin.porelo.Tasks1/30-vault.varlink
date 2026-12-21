@@ -63,17 +63,6 @@ method Credentials() -> (
 
 # ---------------------------------------------------------------------------- connecting out
 
-# Where a credential is used: one instance of an adapter, and optionally a part of it.
-type CredentialInstance (
-  # The adapter serving the instance, as Adapters names it: "forge-a", "git" for Porelo's own.
-  adapter: string,
-  # Scheme, host and port, ending in "/": "https://forge.example/".
-  address: string,
-  # A part below the address, without a leading "/": "acme/" for one organization. Absent for the
-  # whole instance. A record for a part is chosen over one for the whole.
-  path: ?string
-)
-
 # The one service, and optionally the functions of it, a record is narrowed to. Absent on a record
 # that serves every service of its instance.
 type CredentialException (
@@ -83,14 +72,6 @@ type CredentialException (
   service: string,
   # Functions of that service as its describe names them; empty for all of them.
   functions: []string
-)
-
-# Whose credential it is. A task's credential is never another task's, a project's never a person's.
-type CredentialHolder (
-  # PERSON, TASK, PROJECT, HOST or ORGANIZATION. Read as a string; a new one is never an error.
-  kind: string,
-  # A task's id or a project's name; absent for PERSON, HOST and ORGANIZATION.
-  identity: ?string
 )
 
 # The account on the instance the credential acts as.
@@ -148,24 +129,6 @@ type CredentialRecord (
   # Whether the instance confirmed the account when the credential was stored. False where the
   # adapter does not serve the question; shown, never refused.
   confirmed: bool
-)
-
-# What something needs a credential for. Exactly one of instance and address is given.
-type Need (
-  instance: ?CredentialInstance,
-  # A repository's address. Mapped to its instance as a project file without git or reviews is: the
-  # installed adapter whose git addresses cover it (INSTANCE_UNKNOWN when none does,
-  # INSTANCE_AMBIGUOUS when two do).
-  address: ?string,
-  # The service the credential is used with: "git", "review", "build", ...
-  service: string,
-  # The function of that service, when only one is needed.
-  function: ?string,
-  holder: CredentialHolder,
-  # The account's login, when it must be that one.
-  account: ?string,
-  # The kind, when it must be that one.
-  kind: ?string
 )
 
 # Records a credential this machine may use. NO SECRET CROSSES THIS SOCKET.
@@ -813,3 +776,19 @@ error HostIdentityExists(host: string)
 # This daemon's vault is a host's: the private halves of a host's identity are kept in and read
 # from the person's own vault alone, so HostIdentityKeep and HostIdentityRead are refused here.
 error HostIdentityNotReadOnAHost()
+
+# Drops the cached passphrase, device share and daemon-owned host share.
+# x-mcp: false the vault is the person's own
+method Lock(
+  # When supplied, must resolve to this daemon's vault.
+  vault: ?string
+) -> (
+  # Whether the kernel keyring exists. A host share uses the daemon's locked memory instead.
+  keyring: bool,
+  # Whether a cached way in was held and has now been dropped. False means it was already locked.
+  wasCached: bool,
+  # Running tasks whose credential proxy already read the credential and holds it in its own
+  # memory, where locking cannot reach. Stopping them is what ends that. An interface reporting
+  # "locked" without this would be claiming more than happened.
+  holding: int
+)

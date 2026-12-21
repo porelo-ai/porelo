@@ -205,4 +205,269 @@ class TasksContractTest {
                 .contains("subAgent: ?string")
                 .doesNotContain("issue: ?string");
     }
+
+    /** The core every daemon offers: the methods a client needs to start and follow a task. */
+    private static final List<String> CORE =
+            List.of(
+                    "CanStart",
+                    "Start",
+                    "List",
+                    "Watch",
+                    "Show",
+                    "Screen",
+                    "Tail",
+                    "Result",
+                    "Stop",
+                    "Remove",
+                    "Projects",
+                    "Agents");
+
+    @Test
+    void everyMethodBelongsToExactlyOneFunctionAndTheCoreIsTheTwelve() {
+        final Map<String, List<String>> functions = TasksContract.functions();
+        final java.util.regex.Matcher declared =
+                java.util.regex.Pattern.compile("(?m)^method\\s+([A-Za-z0-9]+)\\s*\\(")
+                        .matcher(TasksContract.description());
+        final List<String> methods = new java.util.ArrayList<>();
+        while (declared.find()) {
+            methods.add(declared.group(1));
+        }
+        final List<String> placed =
+                functions.values().stream().flatMap(List::stream).sorted().toList();
+
+        assertThat(placed).as("each method under one function").doesNotHaveDuplicates();
+        assertThat(placed).isEqualTo(methods.stream().sorted().toList());
+        assertThat(functions.get("TaskControl")).containsExactlyInAnyOrderElementsOf(CORE);
+        assertThat(functions.get("TaskFiles"))
+                .containsExactlyInAnyOrder("HandIn", "HandIns", "TakeBack");
+        assertThat(functions.get("TaskReports"))
+                .containsExactlyInAnyOrder("Done", "Report", "Reports", "Shown", "ShownContent");
+        assertThat(functions.get("TaskHistory"))
+                .containsExactlyInAnyOrder(
+                        "Logs",
+                        "LogArchive",
+                        "LogBefore",
+                        "ScreenBefore",
+                        "Usage",
+                        "Records",
+                        "RecordCalls");
+        assertThat(functions.get("TaskCertificates"))
+                .containsExactlyInAnyOrder(
+                        "SignFor",
+                        "VerifySignature",
+                        "Certify",
+                        "KeyStock",
+                        "CertifyStock",
+                        "EndStock",
+                        "StockLeft");
+        assertThat(functions.get("TaskCare"))
+                .containsExactlyInAnyOrder(
+                        "RefreshTask",
+                        "WorkHeld",
+                        "Label",
+                        "Prepare",
+                        "ImageSettings",
+                        "Panic",
+                        "LiftStartsHold");
+        assertThat(functions)
+                .containsOnlyKeys(
+                        "TaskControl",
+                        "TaskFiles",
+                        "TaskReports",
+                        "TaskHistory",
+                        "TaskCertificates",
+                        "TaskCare",
+                        "Projects",
+                        "Egress",
+                        "Vault",
+                        "Gate",
+                        "Agents",
+                        "Messaging",
+                        "Machine",
+                        "Events");
+    }
+
+    @Test
+    void aPartWithMethodsAndNoFunctionIsRefused() throws IOException {
+        final ClassLoader loader =
+                loader(
+                        Map.of(
+                                "parts", "00-header\n10-a\n",
+                                "00-header.varlink", "interface org.fuin.porelo.Tasks1\n",
+                                "10-a.varlink", "method A() -> ()\n"));
+
+        assertThatThrownBy(() -> TasksContract.functions(loader))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("'10-a'")
+                .hasMessageContaining("names no function");
+    }
+
+    @Test
+    void aFunctionNamedByTwoPartsIsRefused() throws IOException {
+        final ClassLoader loader =
+                loader(
+                        Map.of(
+                                "parts", "00-header\n10-a Alpha\n20-b Alpha\n",
+                                "00-header.varlink", "interface org.fuin.porelo.Tasks1\n",
+                                "10-a.varlink", "method A() -> ()\n",
+                                "20-b.varlink", "method B() -> ()\n"));
+
+        assertThatThrownBy(() -> TasksContract.functions(loader))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("'Alpha'")
+                .hasMessageContaining("twice");
+    }
+
+    @Test
+    void aFunctionBesideAPartIsNoPartOfItsName() throws IOException {
+        final ClassLoader loader =
+                loader(
+                        Map.of(
+                                "parts", "00-header\n10-a Alpha  # the first\n",
+                                "00-header.varlink", "interface org.fuin.porelo.Tasks1\n",
+                                "10-a.varlink", "method A() -> ()\nmethod B() -> ()\n"));
+
+        assertThat(TasksContract.parts(loader)).containsExactly("00-header", "10-a");
+        assertThat(TasksContract.functions(loader))
+                .containsExactly(Map.entry("Alpha", List.of("A", "B")));
+    }
+
+    @Test
+    void aTypeTwoFunctionsUseLiesInTheCommonPart() throws IOException {
+        final Map<String, String> parts = new java.util.LinkedHashMap<>();
+        for (final String part : TasksContract.parts()) {
+            parts.put(part, read(part + ".varlink"));
+        }
+
+        assertThat(sharedOutsideCommon(TasksContract.functionsOfParts(), parts)).isEmpty();
+    }
+
+    @Test
+    void aTypeReachedThroughAnotherTypeOrAnErrorCountsForEachFunctionThatReachesIt() {
+        final Map<String, String> parts =
+                Map.of(
+                        "10-common", "type Shared (a: string)\n",
+                        "20-a",
+                                "type Inner (b: string)\ntype Outer (c: Inner)\n"
+                                        + "method A() -> (y: Outer)\n",
+                        "30-b", "error Failed (inner: Inner)\nmethod B() -> ()\n");
+
+        assertThat(sharedOutsideCommon(Map.of("20-a", "Alpha", "30-b", "Beta"), parts))
+                .containsExactly("Inner in 20-a: Alpha, Beta");
+    }
+
+    @Test
+    void theCommonPartNamesNoTypeOfAFunction() {
+        final Map<String, String> parts =
+                Map.of(
+                        "10-common", "error Failed (inner: Mine)\n",
+                        "20-a", "type Mine (b: string)\nmethod A() -> (y: Mine)\n");
+
+        assertThat(sharedOutsideCommon(Map.of("20-a", "Alpha"), parts))
+                .containsExactly("Mine in 20-a: 10-common, Alpha");
+    }
+
+    @Test
+    void aTypeDeclaredTwiceIsFound() {
+        final Map<String, String> parts =
+                Map.of(
+                        "10-common", "type Twice (a: string)\n",
+                        "20-a", "type Twice (b: string)\nmethod A() -> (y: Twice)\n");
+
+        assertThatThrownBy(() -> sharedOutsideCommon(Map.of("20-a", "Alpha"), parts))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("Twice");
+    }
+
+    @Test
+    void aTypeTwoFunctionsUseOutsideTheCommonPartIsFound() {
+        final Map<String, String> parts =
+                Map.of(
+                        "10-common", "type Shared (a: string)\n",
+                        "20-a", "type Mine (b: string)\nmethod A(x: Mine) -> (y: Shared)\n",
+                        "30-b", "method B() -> (z: Mine)\n");
+
+        assertThat(sharedOutsideCommon(Map.of("20-a", "Alpha", "30-b", "Beta"), parts))
+                .containsExactly("Mine in 20-a: Alpha, Beta");
+    }
+
+    /**
+     * The types outside {@code 10-common} that the methods of more than one function reach, through
+     * other types too, each as "type in part: functions".
+     */
+    private static List<String> sharedOutsideCommon(
+            final Map<String, String> functionOfPart, final Map<String, String> parts) {
+        final java.util.regex.Pattern declaration =
+                java.util.regex.Pattern.compile(
+                        "(?ms)^(method|type|error)\\s+([A-Za-z0-9_]+)\\s*(.*?)(?=^(?:method|type|error)\\s|\\z)");
+        final java.util.regex.Pattern word =
+                java.util.regex.Pattern.compile("\\b[A-Z][A-Za-z0-9_]*\\b");
+        final Map<String, String> typePart = new java.util.HashMap<>();
+        final Map<String, java.util.Set<String>> typeRefs = new java.util.HashMap<>();
+        final Map<String, java.util.Set<String>> functionRefs = new java.util.TreeMap<>();
+        for (final Map.Entry<String, String> part : parts.entrySet()) {
+            final java.util.regex.Matcher found = declaration.matcher(part.getValue());
+            while (found.find()) {
+                final java.util.Set<String> refs = new java.util.TreeSet<>();
+                for (final String line : found.group(3).lines().toList()) {
+                    final int comment = line.indexOf('#');
+                    final java.util.regex.Matcher name =
+                            word.matcher(comment < 0 ? line : line.substring(0, comment));
+                    while (name.find()) {
+                        refs.add(name.group());
+                    }
+                }
+                if ("type".equals(found.group(1))) {
+                    assertThat(typePart.put(found.group(2), part.getKey()))
+                            .as("the type %s declared once", found.group(2))
+                            .isNull();
+                    typeRefs.put(found.group(2), refs);
+                } else if ("method".equals(found.group(1))) {
+                    final String function = functionOfPart.get(part.getKey());
+                    assertThat(function).as("the function of %s", part.getKey()).isNotNull();
+                    functionRefs
+                            .computeIfAbsent(function, key -> new java.util.TreeSet<>())
+                            .addAll(refs);
+                } else {
+                    // An error is answered by the function of its part; one in the common part
+                    // by several, so what it names counts as the common part's.
+                    functionRefs
+                            .computeIfAbsent(
+                                    functionOfPart.getOrDefault(part.getKey(), part.getKey()),
+                                    key -> new java.util.TreeSet<>())
+                            .addAll(refs);
+                }
+            }
+        }
+        final Map<String, java.util.Set<String>> users = new java.util.TreeMap<>();
+        for (final Map.Entry<String, java.util.Set<String>> function : functionRefs.entrySet()) {
+            final java.util.Deque<String> todo = new java.util.ArrayDeque<>(function.getValue());
+            final java.util.Set<String> seen = new java.util.HashSet<>();
+            while (!todo.isEmpty()) {
+                final String type = todo.pop();
+                if (typePart.containsKey(type) && seen.add(type)) {
+                    if ("10-common".equals(typePart.get(type))
+                            && !"10-common".equals(function.getKey())) {
+                        // What a common type names is reached by every function that uses it.
+                        todo.addAll(typeRefs.get(type));
+                        continue;
+                    }
+                    users.computeIfAbsent(type, key -> new java.util.TreeSet<>())
+                            .add(function.getKey());
+                    todo.addAll(typeRefs.get(type));
+                }
+            }
+        }
+        return users.entrySet().stream()
+                .filter(type -> type.getValue().size() > 1)
+                .filter(type -> !"10-common".equals(typePart.get(type.getKey())))
+                .map(
+                        type ->
+                                type.getKey()
+                                        + " in "
+                                        + typePart.get(type.getKey())
+                                        + ": "
+                                        + String.join(", ", type.getValue()))
+                .toList();
+    }
 }

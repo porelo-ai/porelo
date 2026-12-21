@@ -50,12 +50,22 @@ class RightsPageTest {
         return Files.readAllLines(Path.of("../doc/rights.md"), StandardCharsets.UTF_8);
     }
 
+    /**
+     * The contract's common part, which holds the rights, and the core's, which holds the rules.
+     */
     private static String contract() throws IOException {
-        return Files.readString(
-                Path.of(
-                        "../tasks-contract/src/main/resources/varlink/org.fuin.porelo.Tasks1/"
-                                + "15-task.varlink"),
-                StandardCharsets.UTF_8);
+        final StringBuilder text = new StringBuilder();
+        for (final String part : List.of("10-common", "15-task")) {
+            text.append(
+                    Files.readString(
+                            Path.of(
+                                    "../tasks-contract/src/main/resources/varlink/"
+                                            + "org.fuin.porelo.Tasks1/"
+                                            + part
+                                            + ".varlink"),
+                            StandardCharsets.UTF_8));
+        }
+        return text.toString();
     }
 
     private static List<String> contractRights() throws IOException {

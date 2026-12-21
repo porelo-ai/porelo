@@ -999,3 +999,16 @@ method VerifyCommitSignature(commit: string, allowedSigners: []string) -> (
 # one included). badSignature: the signature does not verify over the commit. signerNotAllowed: it verifies, but its
 # key is on no allowed-signers line.
 error CommitSignatureRefused(reason: (unsigned, notASignature, badSignature, signerNotAllowed), detail: string)
+
+# Begins a task's run at the pull request its start recorded as its place, in this daemon, which keeps
+# every task's current run: its head pinned, its whole conversation read and checked, and what passed
+# handed to the task's mailbox. A start that is not the daemon's own asks this once the task's gate,
+# recorded place and mailbox exist and before its agent runs, so its agent's first look finds the
+# conversation. run is the run's number at that place, head the commit it is pinned to. A task whose
+# recorded place is no pull request is InvalidParameter("task"); the refusals are Start's:
+# NoSuchPullRequest, UnknownForge, NotTheTasksPush, PlaceUnreadable. Never offered on a task's socket.
+# x-mcp: false a run begins for a task its start placed, never at a task's own asking
+method BeginRun(
+  # Container name.
+  task: string
+) -> (run: int, head: string)

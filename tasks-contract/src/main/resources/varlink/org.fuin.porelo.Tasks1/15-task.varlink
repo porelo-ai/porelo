@@ -32,76 +32,6 @@ type Activity (
   UNKNOWN
 )
 
-# How a task's agent ended its run, as the agent read its own last event.
-type AgentEnded (
-  # When the task's log was last written, ISO-8601.
-  at: string,
-  # Whether the prompt was answered to its end.
-  finished: bool,
-  # "" when finished; else the text as the agent or its provider gave it.
-  error: string,
-  # Whose the error is: "provider" or "agent". A provider's is named as the provider's, so a person
-  # looks there - credits, key, limits - and not at Porelo. "porelo" when Porelo ended the run at its
-  # time limit.
-  source: string,
-  # The provider's HTTP status, when the provider refused: 402, 401, 429, 403.
-  status: ?int,
-  # Changed files and commits in the workspace that never reached the gate: work an agent wrote
-  # before it ended and did not push.
-  unpushed: int,
-  # What the agent answered: its last message, as the record its definition declares as the last
-  # message gives it, "" when it declares none or wrote none. A long answer keeps its end, at most
-  # 16 KiB of its UTF-8 and starting at a whole character, since a work order asks for its last line.
-  answer: string,
-  # Whether the answer was longer and only its end is kept.
-  answerCut: bool,
-  # Whether Porelo ended the run because its time limit passed (Start's minutes): its container was
-  # stopped as a stop does, its log, workspace and result kept. finished is false and error names
-  # the minutes.
-  limit: bool,
-  # What was taken of the file the task hands back, once its end took it. Absent for a task started
-  # without Start's result, and while nothing was taken.
-  result: ?TaskResult
-)
-
-# How the work ended. FAILED is derived, never declared by a task.
-type EndOutcome (DONE, BLOCKED, FAILED)
-
-type TaskEnded (
-  outcome: EndOutcome,
-  # The task's reason, or agentEnded.error for a derived FAILED.
-  why: string,
-  # When the task declared it, or agentEnded.at for a derived FAILED, ISO-8601.
-  at: string
-)
-
-# Something a task reported back to whoever started it: plain text, numbered per task.
-type TaskReport (
-  # The task's own sequence, 1, 2, ...; never reused, also after the task is removed.
-  seq: int,
-  # One line the caller's brief asks for; Porelo passes it through unread and never checks it.
-  kind: string,
-  # At most 65,536 characters; it may hold line breaks.
-  text: string,
-  # When the host kept it, ISO-8601 UTC.
-  at: string
-)
-
-# What the host took of the one file a task hands back, named by Start's result.
-type TaskResult (
-  # The file's name, as Start was given it.
-  name: string,
-  # "handed": taken whole, its text answered by Result. "missing": no file of that name was there.
-  # "too-large": larger than 1 MiB (1048576 bytes). "unreadable": a link, a directory or anything but
-  # a regular file, one the host may not read, or one that is not UTF-8 text or holds a control
-  # character other than tab, line feed and carriage return. A client shows a word it does not know
-  # by itself; this list may grow.
-  state: string,
-  # What was read; for "too-large" the size the file's attributes give. 0 for "missing", and for
-  # "unreadable" where nothing could be read.
-  bytes: int
-)
-
 # How a person is meant to be involved in a task.
 type Mode (
   # A terminal in the container, driven by hand.
@@ -160,22 +90,6 @@ type StartAction (
 # the same thing as a healthy task.
 # What an agent's screen says about waiting for a person. See Task.screen.
 type ScreenState (WAITING, NOT_WAITING, UNDECLARED, UNSEEN)
-
-# Whether a finished run's last message was a question. See Task.asked.
-type Asked (ASKED, DID_NOT_ASK, CANNOT_SAY)
-
-# Where a task's reviewed work landed.
-type Landed (
-  # The branch it was forwarded to, such as porelo/shell.
-  branch: string,
-  # The ref a reading task fetches it by, refs/porelo/landed/<task>/<branch>.
-  ref: string,
-  # What a reading task's clone holds it as after git fetch, origin/landed/<task>/<branch>: the name
-  # its order gives, copied unchanged.
-  remote: string,
-  # The commit forwarded there.
-  commit: string
-)
 
 # Work another task of the same project landed in the same repository, for a new task to start on.
 type LandedBase (
@@ -482,113 +396,6 @@ type Task (
   checkoutMade: ?MadeCheckout
 )
 
-# What a task may do at its place and through its own endpoint: the actions push, reply, openThreads and
-# resolveThreads, the endpoint rights start, stop, done and report, and the one judgment, reject.
-type Right (push, reply, openThreads, resolveThreads, start, stop, done, report, reject)
-
-# Where a run works. Exactly one field is set; a Place with none or several is refused as
-# org.varlink.service.InvalidParameter.
-type Place (
-  # A push at this machine's gate.
-  gatePush: ?GatePush,
-  # A pull request by its https address, such as "https://forge.example/owner/repo/pull/12": no user, query or
-  # fragment, at most 2048 ASCII characters, otherwise org.varlink.service.InvalidParameter. Its host names a
-  # forge instance this machine knows, otherwise UnknownForge.
-  pullRequest: ?string,
-  # The task's own pull request, the one its pushes opened.
-  ownPullRequest: ?bool
-)
-
-# A push at the gate. Its threads follow the task's container and the push's name, whatever its head.
-type GatePush (
-  # The project's repository; absent for the task's own.
-  repository: ?string,
-  # The push's name, which is its task's name (PendingPush.name).
-  name: string,
-  # The full commit (40 or 64 lower-case hex digits) the push's head must still be, for another task's waiting
-  # push only: a start that tries reviewed work names the commit reviewed, and is refused as PlaceUnreadable
-  # MovedSinceReview when the head has moved since. Absent: whatever its head is.
-  commit: ?string
-)
-
-# The build of one commit the task pushed, as Porelo handed it into the task: build-<first 12 of commit>.txt in
-# /porelo/files, and each delivered log beside it. A log's text is in the task only.
-type Build (
-  commit: string,
-  # "queued" | "running" | "success" | "failure" | "cancelled" | "unknown"
-  verdict: string,
-  # Every job the forge reports for the commit, in its order, once the verdict is "failure" or final: with the
-  # project's builds.logs "failure" (the default) a log for each failed job, with "all" a log for every job once
-  # the verdict is final. Empty while queued or running, and for "unknown". At most 50.
-  jobs: []BuildJob,
-  # UTC, when the verdict last changed.
-  since: string,
-  # Why "unknown" - a rate limit, a credential the forge refused, the vault shut, no build for that commit, no
-  # verdict within the deadline - or what more the forge said; empty otherwise.
-  detail: string,
-  # Each run of a workflow for the commit, with its own state, at every answer of the reader - also while queued or
-  # running, one line each on a tile. Empty when the reader names none. At most 50.
-  runs: []BuildRun
-)
-
-# One run of a workflow for a commit.
-type BuildRun (
-  # As the forge spells it, one line of printable text.
-  name: string,
-  # What became of it, lower case, or its state while it is not finished: "queued" | "in_progress" | ...
-  result: string,
-  # What started it, lower case as the forge spells it: "push", "pull_request", ...; at most 64 code points.
-  event: ?string,
-  # The forge's run id, one printable line of at most 64 code points; absent when the reader names none.
-  id: ?string
-)
-
-# One job of a build.
-type BuildJob (
-  # As the forge spells it, workflow and job: "Build / unit tests".
-  name: string,
-  # What became of it, as the forge says it, lower case: "success" | "failure" | "cancelled" | "skipped" | ...;
-  # while it is not finished, its state: "queued" | "in_progress" | ... A client shows one it does not know as it
-  # comes.
-  result: string,
-  # Its log's name in /porelo/files, the log's last 64 KiB: build-<first 12 of commit>-<n>.log, n counting from 1 in
-  # this list; empty when no log of it was delivered.
-  log: string,
-  # The id of one of this build's runs; absent when the reader names none or an unknown run.
-  run: ?string,
-  # For a failed job, at most 50 failed tests as the runner names them, each one printable line of at most
-  # 200 code points. Absent when the reader names none.
-  failedTests: ?[]string,
-  # The forge's HTTPS job page, at most 2048 ASCII characters without spaces or user information; absent when
-  # the reader gives none of that form. Build status prints a page only on the repository upstream's host;
-  # it groups jobs under their run's trigger and id, lists unassigned jobs apart, and prints a failed job's
-  # tests instead of its log when tests are named.
-  url: ?string
-)
-
-# One file handed to a running task, as the record holds it.
-type HandedFile (
-  # As it appears in /porelo/files.
-  name: string,
-  bytes: int,
-  # Of the content, lower-case hex.
-  sha256: string,
-  # UTC, when it was complete in the task.
-  at: string,
-  # Who handed it in: the account the call came from, or "porelo" for what Porelo hands in itself (a build's
-  # verdict and log). A client compares against "porelo", never guesses from the file's name.
-  by: string,
-  # The task's run it went to: Task.run then.
-  run: string
-)
-
-# One line of a task's hand-in record.
-type HandIn (
-  # "given", "replaced" (a file of that name was there and is replaced) or "taken back".
-  event: string,
-  file: HandedFile
-)
-
 # What became of a Stop or a Remove.
 #
 # One enumeration serves both because one enumeration implements both. A client should render
@@ -613,26 +420,6 @@ type Outcome (
   REMOVED,
   # Remove: refused because the task is running. Stop it, or ask again with force.
   STILL_RUNNING
-)
-
-# One log a task has written.
-type Log (
-  # Pass this to Tail unchanged.
-  name: string,
-  # How large it is now.
-  bytes: int,
-  # When it was last written, ISO-8601.
-  at: string,
-  # What this log holds, for a name that does not say - absent where it does.
-  #
-  # Two files need it and they are the two somebody looks for: 'events.jsonl' is what the firewall
-  # stopped, and 'reader.err' is the process that records those complaining. A table of names at
-  # the client end would drift the day a file is added - the list grows, the new one has no
-  # sentence, and it looks like the ordinary case. Only this side knows which files exist.
-  #
-  # Absent, empty and whitespace all mean the same thing: nothing to say. Sent absent rather than
-  # empty, because an empty line under a name reads as a description that failed.
-  what: ?string
 )
 
 # ---------------------------------------------------------------------------- what exists
@@ -673,101 +460,7 @@ type Deputy (
   task: ?string
 )
 
-# One thing that keeps the account's unattended starts back. kind is restart, after a restart of the host
-# until the person says Go on; emergency, after an emergency stop (Panic) until the person lifts it; host,
-# set by the host's administration while it locks the person or is taken down, and lifted only by it. A
-# client shows a kind it does not know by its word, never as no hold. id names this one hold: a lift names
-# it, and a hold set anew (a second restart) has another. since is when it began, ISO-8601 UTC, "" where it
-# cannot be read. by names who set it, as "<kind>:<id>" (person:cli, person:socket, host:porelo-host);
-# absent for a restart. reasons, for kind host only: lock, down, or both.
-type StartsHold (
-  kind: string,
-  id: string,
-  since: string,
-  by: ?string,
-  reasons: ?[]string
-)
-
-# The person's Go on: lifts the hold kind/id for this account alone; no other account on the host is
-# released. For kind restart it keeps the host's present boot as the one the person let go on, and every
-# unattended task of the account that the restart interrupted comes back with its own rights,
-# certificate and session (afterRestart on its row says how it fares); listed names those tasks.
-# A second lift of the same hold brings nothing back twice. For kind emergency it ends that hold alone and
-# starts nothing again: listed is empty. NotHeld when kind/id no longer stands, NotLiftable when kind is none
-# a person lifts (host), NotAllowed (the project part's error) over a task's endpoint.
-# x-mcp: false the person's own decision to let unattended starts go on
-method LiftStartsHold(kind: string, id: string) -> (listed: []string)
-
 error StartsHeld(holds: []StartsHold)
-error NotHeld(kind: string, id: string)
-error NotLiftable(kind: string)
-
-# The task's own declaration of how its work ended, carried only by a task socket whose project's
-# mcp.methods includes Done. task must be that socket's task, never even a child or another project.
-# A call over the person's socket, or naming anybody else, is NotItsOwn. outcome defaults to DONE.
-# why is the one free text accepted: at most 1024 UTF-8 bytes, one line, no control characters,
-# refused rather than trimmed or cut. BLOCKED requires a non-blank why; DONE without why stores "".
-# It reaches only the task's reader, never another agent's prompt. Task sockets without Logs or Tail
-# receive no ended in List or Watch. The daemon stores outcome, why and its time in its private
-# durable task record, outside the mailbox mount. A declared DONE gives stopped or IDLE work
-# activity DONE and state "done"; BLOCKED leaves activity as observed. Work that resumes output is WORKING
-# again without losing the declaration; ENDED is unchanged. A later start clears the declaration.
-# This replaces no completion message to the room, and neither stops nor removes the container.
-# x-mcp: true
-method Done(task: string, outcome: ?(DONE, BLOCKED), why: ?string) -> ()
-
-# The task reports back to whoever started it: plain text and a one-line kind, kept with the task's
-# records and numbered in the task's own sequence. On the task socket only, when the project's
-# limits.reports is above 0 and its mcp.methods includes Report; past the bound, NotAllowed names it.
-# task must be that socket's task, else NotItsOwn. Porelo passes kind through unread and never checks it.
-# x-mcp: true
-method Report(task: string, kind: string, text: string) -> (seq: int)
-
-# Signs one request a task's porelo-mcp sends a service its project names in the project file's signed list, so that service
-# knows which task wrote. Served only on a task's own socket, and only while the project file's signed list names
-# a service; any other socket answers MethodNotFound and its description lacks the method. The task is the
-# socket's, never a parameter. service is checked first: one not shaped [a-z][a-z0-9-]*, at most 32 characters,
-# is InvalidParameter naming service, and one the project file's signed list does not name is ServiceNotSigned. bytes is the
-# standard base64 of the request form, at most 4096 bytes decoded, beginning with the label
-# porelo-service-<service>-task-request-1 and a zero byte, else InvalidParameter names bytes; porelod checks the
-# label and the size, never the fields after it. signature is the armored SSHSIG, as ssh-keygen -Y sign writes
-# it, in the namespace porelo-service-<service>, made with the task's key and naming its certificate, read from
-# the vault at each call; principal is task:<project>:<task>. TaskUncertified when the task has no key or
-# certificate, its certificate names another principal, or the vault is locked; CertificateEnded when the
-# certificate is no longer valid. Nothing is kept of the call.
-# x-mcp: false porelo-mcp's own call to sign for a service, never an agent's tool
-method SignFor(service: string, bytes: string) -> (signature: string, principal: string)
-
-# The reports after `after` (all when absent), oldest first, at most 1 MiB; `more` when some were
-# left out. Kept as long as the task's records (records.kept_days), a removed task's included. Porelo
-# keeps nothing about who read what: a reader keeps the last seq it took. last is the task's last
-# sequence number.
-# x-mcp: false what any task reported back, for whoever started it: never another agent's prompt
-method Reports(task: string, after: ?int) -> (reports: []TaskReport, last: int, more: bool)
-
-# A picture a task showed its person, as Porelo kept it: Porelo's own copy, named by Porelo's number.
-type ShownDraft (
-  # The task's own sequence, 1, 2, ...; never reused, also after the task is removed.
-  number: int,
-  # When the host kept it, ISO-8601 UTC.
-  at: string,
-  # png, jpeg, webp, gif or svg, as Porelo read it from the bytes, never from the file's name.
-  kind: string,
-  # The kept bytes; for an svg, the cleaned ones.
-  size: int,
-  # Lower-case hex SHA-256 of the kept bytes; for an svg, of the cleaned ones.
-  sha256: string,
-  # In pixels, read from the picture's header; for an svg from its root's width and height, else its
-  # viewBox, and absent when it states none.
-  width: ?int,
-  height: ?int,
-  # The file name the agent gave, cleaned to display text (at most 128 characters, no control or
-  # bidirectional characters, no path). Shown only as text: never a path, link or name to open.
-  name: string,
-  # true when this draft was pushed out past limits.shown: Porelo no longer keeps it, and ShownContent
-  # answers NoSuchDraft for it. Absent otherwise.
-  dropped: ?bool
-)
 
 # The task shows its person a picture: a file in its /workspace. The daemon takes a copy out of the
 # container, never following a link, keeps it only when its bytes are a PNG, JPEG, WebP, GIF or SVG
@@ -788,21 +481,6 @@ type ShownDraft (
 # x-mcp: true
 method Show(task: string, path: string) -> (number: int)
 
-# The task's kept drafts, oldest first, then, called with "more", one answer per change: a new draft,
-# or one it was sent pushed out, again with dropped: true; each change is sent once. A draft kept and
-# pushed out again between two looks, about twice a second, may never be sent. Without "more" it
-# answers once with every kept draft. The drafts of a removed task are kept too: neither removing
-# the task nor records.kept_days removes them, only limits.shown pushes them out. Never over a task
-# socket.
-# x-mcp: false a task's pictures are for its person, never another agent's prompt
-method Shown(task: string) -> (drafts: []ShownDraft)
-
-# The kept bytes of one draft from offset (0 when absent), standard base64, at most 262,144 bytes
-# decoded per answer; more when bytes follow. NoSuchDraft for a number not kept. Never over a task
-# socket.
-# x-mcp: false a task's pictures are for its person, never another agent's prompt
-method ShownContent(task: string, number: int, offset: ?int) -> (data: string, more: bool)
-
 # The file a task hands back, as the host took it, read from this machine's files alone: also after
 # its container is gone and after the task was removed, until the next start of its name, which
 # forgets it. The host takes the file at the task's end: at Done, at the end of a prompt run, when a
@@ -813,25 +491,6 @@ method ShownContent(task: string, number: int, offset: ?int) -> (data: string, m
 # nothing was kept for.
 # x-mcp: false what any task handed back, another project's too, for the person to read
 method Result(task: string) -> (name: string, state: string, bytes: int, content: ?string)
-
-# Whose task signed a request to a service, for that service to know who wrote it: the signature verifies in the
-# namespace porelo-service-<service>, through a certificate naming exactly one task of the project, issued by a
-# person the organization lists for the project today, and valid now. service is one the project file's signed list
-# names; it names the namespace, and a caller never gives one. bytes is the request form, its label
-# porelo-service-<service>-task-request-1 and a zero byte first and at most 4096 bytes; signature is the SSH
-# signature over it, not armored. Both are base64, base64url taken too. A service or project name of another shape,
-# or a text that is no base64, answers InvalidParameter. Where the project's file is on this machine and the service is one the project file's signed list does not name, the answer is ServiceNotSigned, and a file found that cannot be read is CheckImpossible
-# (listingUnreadable); where no file is here the list is not consulted, the namespace already binding the service,
-# since SignFor signs only for a service the project lists, and the signature is judged as always, so a name that is
-# no project of the organization is SignatureRefused (projectNotListed). Answered on the person's own socket alone.
-# x-mcp: false a service's check of who signed a request to it, never an agent's tool
-method VerifySignature(service: string, project: string, bytes: string, signature: string) -> (
-  # task:<project>:<task>, the certificate's one principal.
-  principal: string,
-  project: string,
-  # The task's name within the project.
-  task: string
-)
 
 # The same answer, again whenever it changes.
 #
@@ -878,46 +537,9 @@ type NewCheckout (
   name: string
 )
 
-# A checkout Porelo made: its path on the machine, and the project and repository a start names to run there again.
-type MadeCheckout (path: string, project: string, repository: string)
-
 # Why a new checkout cannot be made at a place: the folder is not there or is no directory, cannot be written,
 # already holds the name, or the name is not one a checkout takes.
 type CheckoutReason (FOLDER_MISSING, NOT_WRITABLE, NAME_TAKEN, NAME_REFUSED)
-
-# Where one source's builds are read, as project.yml's builds keys spell them; kept on this machine alone.
-# credential is the vault entry's name, never its value.
-type SourceBuild (adapter: string, address: string, api: ?string, credential: ?string, logs: ?string)
-
-# A subtree of a checkout, as its history and this machine say.
-type Subtree (
-  # Its prefix in the checkout, of one path component or several (vendor/lib).
-  directory: string,
-  # Where it comes from. Absent while no remote of the checkout holds its split commit and nothing is kept for it
-  # on this machine.
-  address: ?string,
-  # How the address was found: remote (a remote of the checkout holds the split commit), kept (KeepSubtreeSource),
-  # project (project.yml names it) or made (this machine made the checkout). Absent with address. Found by remote
-  # or project it is a suggestion: a start uses it only once the person keeps it with KeepSubtreeSource.
-  addressFrom: ?(remote, kept, project, made),
-  # The remote, with addressFrom remote.
-  remote: ?string,
-  # The branch it is pulled from, as kept, made, or the remote's branch that holds the split commit. Absent when
-  # none is known.
-  branch: ?string,
-  # The source's commit it was last added or pulled at (git-subtree-split).
-  split: string,
-  # Whether it was added and pulled with --squash. A false one refuses a start, since its whole history would reach
-  # the task.
-  squashed: bool,
-  # Whether the source's branch moved past split, as its address answered. Absent where it was not asked, as an
-  # address only suggested, or could not be; movedWhy then says why.
-  moved: ?bool,
-  movedWhy: ?string,
-  # The build source kept for it. Absent where none is kept; the project's builds then serve it where they read its
-  # address.
-  build: ?SourceBuild
-)
 
 # Whether one source can take part in a start. New values may appear; show an unknown one by SourceCheck.detail.
 type SourceOutcome (
@@ -969,45 +591,6 @@ type SourceCheck (
   # With UNKNOWN_HOST_KEY: the host as TrustHostKey wants it, and what it offers now.
   host: ?string,
   hostKeys: ?[]HostKey
-)
-
-# What one source got from a release of the task's work.
-type SourcePush (
-  directory: string,
-  address: string,
-  # The branch at the source.
-  branch: string,
-  # pushed: branch holds the task's work, put there by this release or an earlier one of the same work.
-  # unchanged: the task changed nothing in the directory, so no branch was made.
-  # refused: nothing went, and detail says why.
-  # uncertain: a push was sent and its end is not known. Releasing again is safe: no push is forced, and work that
-  # did land answers pushed.
-  state: (pushed, unchanged, refused, uncertain),
-  # The commit split out, and when it was pushed (ISO-8601 UTC), both of the push that put it there; "" unless
-  # pushed.
-  commit: string,
-  at: string,
-  # For a person; "" when there is nothing to say.
-  detail: string
-)
-
-# One source of a task, as its start recorded it.
-type TaskSource (
-  directory: string,
-  # "" in what a task itself is answered, as in its push: where a source lies is the person's alone.
-  address: string,
-  # The branch its changes go to.
-  branch: string,
-  # As SourceCheck.pushChecked was at the start.
-  pushChecked: bool,
-  # Its last release, kept in every state until the next one replaces it; absent before the first.
-  push: ?SourcePush,
-  # As Task.builds, buildReader, buildProblem and buildsCredential, for this source's branch. Followed in an online
-  # project alone.
-  builds: []Build,
-  buildReader: string,
-  buildProblem: string,
-  buildsCredential: ?MissingCredential
 )
 
 # Start's sources cannot all take part: nothing was made, or what was made is removed again. sources as CanStart
@@ -1519,86 +1102,6 @@ type CertifyRequest (
   certifiers: []string
 )
 
-# Answers a start waiting for its certificate, with the certificate or with the words it ends with,
-# one of them. What comes back is checked as any other, and the start refuses what does not hold. A
-# start waits five minutes, or until its stream closes. An id no start waits by is NoSuchStart.
-# x-mcp: false the person's own decision about a start or a project
-method Certify(start: string, certificate: ?string, refused: ?string) -> ()
-
-# ---------------------------------------------------------------------------- keys certified ahead
-
-# A key of a stock: the task name Porelo chose for it (ahead-<8 hex>), its principal
-# task:<project>:<name>, its public key in OpenSSH form, and the key id its certificate carries,
-# porelo task <name> by <login>, as every certificate of a task does and a host checks.
-type StockKey (
-  name: string,
-  principal: string,
-  key: string,
-  key_id: string
-)
-
-# A certified key left in a stock, by the task name it will give, and the end of its certificate,
-# ISO-8601 UTC.
-type StockLeftKey (
-  name: string,
-  until: string
-)
-
-# The person's own agent fills a stock of task keys for one project and one purpose. purpose is the
-# caller's opaque text, 1 to 200 characters without control characters (else
-# org.varlink.service.InvalidParameter, in every stock method); Porelo reads no structure from it and keeps
-# one stock per project and purpose. Makes keys on this machine up to count and answers in wanted those
-# that lack a certificate; left counts the certified keys left. A higher count later adds keys, the
-# same count adds none; until (ISO-8601 UTC) holds for the keys made by this call only. Certifying starts
-# nothing. The private halves lie in the person's vault: VaultLocked while it is locked. Never over a
-# task's endpoint or an MCP client. certifiers are the keys that may certify the project's keys, as a
-# start's CertifyRequest gives them, once for the whole answer; empty for the default project, which its
-# starter's key certifies. Each certificate's key id is its key's key_id.
-# x-mcp: false the person's own certificates for tasks not yet started
-method KeyStock(project: string, purpose: string, count: int, until: string) -> (wanted: []StockKey, left: int, certifiers: []string)
-
-# Takes back the certificates for the keys KeyStock wanted, one OpenSSH certificate each. Each is
-# checked as a start checks one: this key, exactly its principal, valid now, ending no later than its
-# key's until and at most task.certificate_days away, signed by a certifier of the project; one that
-# does not hold is refused StockCertificateRefused and none of the call is kept. VaultLocked while the
-# vault is locked.
-# x-mcp: false the person's own certificates for tasks not yet started
-method CertifyStock(project: string, purpose: string, certificates: []string) -> (left: int)
-
-# Drops the keys of the stock not yet drawn. A key a start has drawn belongs to its task and keeps its
-# certificate until its own end, so ending right after a start that drew is safe.
-# x-mcp: false the person's own certificates for tasks not yet started
-method EndStock(project: string, purpose: string) -> ()
-
-# The certified keys left in the stock and the end of each; a key past its end is dropped and counts as
-# missing at the next KeyStock. Makes none and needs no open vault.
-# x-mcp: false the person's own certificates for tasks not yet started
-method StockLeft(project: string, purpose: string) -> (left: []StockLeftKey)
-
-# CertifyStock refused a certificate; name is the stock key's task name, reason says which check failed.
-error StockCertificateRefused(name: string, reason: string)
-
-# Begins a task's run at the pull request its start recorded as its place, in this daemon, which keeps
-# every task's current run: its head pinned, its whole conversation read and checked, and what passed
-# handed to the task's mailbox. A start that is not the daemon's own asks this once the task's gate,
-# recorded place and mailbox exist and before its agent runs, so its agent's first look finds the
-# conversation. run is the run's number at that place, head the commit it is pinned to. A task whose
-# recorded place is no pull request is InvalidParameter("task"); the refusals are Start's:
-# NoSuchPullRequest, UnknownForge, NotTheTasksPush, PlaceUnreadable. Never offered on a task's socket.
-# x-mcp: false a run begins for a task its start placed, never at a task's own asking
-method BeginRun(
-  # Container name.
-  task: string
-) -> (run: int, head: string)
-
-# Brings a task's repository at the gate up to its source - the checkout it was started in, or its remote - and,
-# when a branch moved, tells its agent through its mailbox, so 'git fetch porelo' in the task brings it. Starting a
-# stopped task does the same on its own. outcome: MOVED (moved names each branch that moved and the commit it names
-# now; told says whether the agent heard), UNCHANGED, NOT_GATED (an online task, which fetches its upstream itself),
-# FAILED (detail says why). A name that is no task here is NoSuchTask.
-# x-mcp: false reaches the network or the person's forge with the person's credentials, and writes into a task's inbox as the person
-method RefreshTask(task: string) -> (outcome: string, moved: [string]string, detail: string, told: bool)
-
 # Stops a task and the helpers Porelo started beside it.
 #
 # The container is stopped, NOT removed: its filesystem is the task's workspace, so removing it
@@ -1659,81 +1162,6 @@ method Remove(
   # that any of it existed. Absent when it was removed but the runtime could not count them: the
   # number is unknown, never zero.
   discarded: ?int
-)
-
-# One task a panic stopped, or would have stopped.
-type PanickedTask (
-  # Container name, which is what Start takes to bring it back.
-  name: string,
-  # How many helper processes it had.
-  helpers: int,
-  # Helpers, and the container, that outlived the stop and have to be stopped by hand. Empty is the
-  # normal case.
-  surviving: []string
-)
-
-# Stops every running task and every helper any of them started, and holds the account's unattended
-# starts until the person lifts the hold (see hold below); a stop with nothing running holds them too.
-#
-# No task names, on purpose: somebody reaching for this is not in a position to list what is
-# running first, and a stop that needs an inventory is one they will get wrong.
-#
-# IT STOPS; IT NEVER REMOVES. Every workspace, log and unpushed commit survives, and Start brings
-# a task back with the work it had. An interface that presented this as a cleanup would send
-# somebody looking for work that is still exactly where it was. Discarding is a separate decision,
-# made afterwards, by name, with Remove.
-# x-mcp: false it stops every task at once
-method Panic(
-  # Lists what would be stopped and stops nothing.
-  dryRun: ?bool
-) -> (
-  # Every task that was running, in the order they were stopped. Empty means nothing was running.
-  tasks: []PanickedTask,
-  # Every helper and container that outlived its stop, across all tasks. Non-empty means somebody has
-  # processes to stop by hand, and they are named rather than counted.
-  surviving: []string,
-  # Every stopped task whose end could not be written into its work record, each with why. Non-empty
-  # means the stop happened and its record stays open, so the task can come back as interrupted.
-  unrecorded: []string,
-  # Whether this only listed what would happen.
-  previewed: bool,
-  # The line written to the account's stop journal, stops.log: when, who, from where, what stopped and what
-  # survived. Empty for a dry run, or when it could not be written - the stop happened all the same.
-  journalled: string,
-  # The emergency hold that stands after the stop: written before the tasks are listed, or the one already
-  # standing, whose id and since a second stop keeps. It keeps back every start that runs an agent with
-  # nobody attached, whoever makes it, until the person lifts it (LiftStartsHold); an attended start goes
-  # on. On a dry run the one already standing. Absent when none stands or it could not be written.
-  hold: ?StartsHold,
-  # Absent when the hold was written (on a dry run: would be); otherwise why it could not be, in words. The
-  # tasks are stopped all the same.
-  holdFailed: ?string
-)
-
-# Drops the cached passphrase, device share and daemon-owned host share.
-# x-mcp: false the vault is the person's own
-method Lock(
-  # When supplied, must resolve to this daemon's vault.
-  vault: ?string
-) -> (
-  # Whether the kernel keyring exists. A host share uses the daemon's locked memory instead.
-  keyring: bool,
-  # Whether a cached way in was held and has now been dropped. False means it was already locked.
-  wasCached: bool,
-  # Running tasks whose credential proxy already read the credential and holds it in its own
-  # memory, where locking cannot reach. Stopping them is what ends that. An interface reporting
-  # "locked" without this would be claiming more than happened.
-  holding: int
-)
-
-# A value a task was started with, and where it came from: "command line", "file <path>", "environment",
-# "default", or what a client of Start says, such as "form" - "client" when it says nothing. values holds exactly
-# one value for a parameter project.yml does not declare a list, and 1 to 16 values, in the order given, each
-# once, for one it declares with list: true. Each value is checked against the declaration on its own and holds
-# no control character, so no newline.
-type ParameterValue (
-  values: []string,
-  origin: string
 )
 
 # Why work could not start here, or that it could.
@@ -1894,34 +1322,6 @@ type SettingToAllow (
   removed: bool
 )
 
-# Something a later source took away from what the project sets, and which source did.
-type RemovedSetting (
-  # As SettingToAllow.key.
-  key: string,
-  # The source that removed it: "porelo.yml of <repository>" or "the local override".
-  by: string
-)
-
-# A credential this machine lacks for something beside the agent: what it is for, what is needed, and what to run
-# ON THAT MACHINE to make it. storeCommand reads nothing on standard input.
-type MissingCredential (
-  # "builds" for now; show an unknown one as it comes.
-  for: string,
-  # The id of the credential that answers the need and whose value this machine does not hold, or that the
-  # project file names. Absent when no credential answers the need.
-  credential: ?string,
-  # What is needed: the instance of the adapter that reads the builds, the service "build" and the function
-  # "read-status", the holder (the person), as a credential is found by.
-  need: Need,
-  # The adapter that reads the builds, by the name the project's builds.adapter gives it ("forge-a" for one); ""
-  # for a task whose record was kept before this field.
-  forge: string,
-  storeCommand: []string,
-  # What it takes after storeCommand ran: "ask-again" (CanStart answers anew) or "restart" (a running task
-  # follows its builds only from its next start). Show an unknown one as it comes.
-  afterStore: string
-)
-
 # Whether work could start here, asked before anything is created.
 #
 # This exists because the only other way to find out was to start a task and read an exit code and
@@ -2066,181 +1466,6 @@ method CanStart(
   checkoutReason: ?CheckoutReason
 )
 
-# A person's yes to the settings a SETTINGS_NOT_ALLOWED answer showed, for a repository of 'default',
-# or of the project named, which CanStart was asked about. outcome is ALLOWED, after which CanStart
-# answers READY for them, or CHANGED when porelo.yml moved since the hash was answered: nothing is
-# allowed, and CanStart shows the new list. A name that is no repository of the project is CHANGED
-# too, with nothing to allow.
-# x-mcp: false the person's own decision about a start or a project
-method AllowSettings(repository: string, hash: string, project: ?string) -> (outcome: string)
-
-# Gives a task a changeable caption, or removes one.
-#
-# NOT a rename. A task's name is its identity in four places - the container, the gate ref it
-# pushes to, the workspace and the log files - and moving a ref that may have unreviewed pushes
-# behind it is a different and much larger thing. This changes what a person reads in a list and
-# nothing else.
-# x-mcp: false a caption is the person's, on any task
-method Label(
-  # Task name, as List reports it.
-  task: string,
-  # The caption. Omitted or blank removes it.
-  label: ?string
-) -> (
-  #   LABELLED      the caption was written down
-  #   CLEARED       the caption was removed
-  #   NOT_A_TASK    no such task, or its state directory is gone
-  #   NOT_RECORDED  it exists but recorded nothing about itself - started by an older Porelo
-  #   FAILED        the profile could not be written
-  outcome: string,
-  # What the task's caption is now. "" after CLEARED, and "" for every outcome that changed
-  # nothing.
-  label: string
-)
-
-# Builds a project's task image without starting anything.
-#
-# The first task in a project otherwise waits minutes for something that has nothing to do with
-# the work. Use with "more": a build takes minutes, and showing nothing for that long is
-# indistinguishable from having hung.
-# x-mcp: false reaches the network or the person's forge with the person's credentials, and builds for minutes
-method Prepare(
-  # The name of a project, or the absolute path of its file as Projects reports it, which answers
-  # for that name. An organization's project is read anew as a start reads it, with a start's
-  # refusals in detail under FAILED. A path this machine does not report is NO_SUCH_PROJECT.
-  project: string,
-  # Whose tooling to install. Omit when only one agent is installed. An image with no agent is a
-  # real thing to want - it is what somebody working in the container by hand needs - so this is
-  # not refused when no agent is found.
-  agent: ?string,
-  # CACHED, AGENT or EVERYTHING. Default CACHED.
-  #
-  # CACHED is not "skip the build": the build runs and podman's cache decides layer by layer, so
-  # an edited project file rebuilds what it changed and nothing else. It is what every task start
-  # already does.
-  #
-  # AGENT replaces the agent's tooling and keeps the base image and its packages. There is no
-  # podman flag for "rebuild from here" - it works by changing a build argument placed where the
-  # agent's layers begin, which invalidates the cache from that line down. So it is real, and it
-  # is a mechanism rather than a switch.
-  #
-  # EVERYTHING discards the base image's packages too, which means downloading them again.
-  rebuild: ?string,
-  # Says what it would do and does nothing.
-  dryRun: ?bool
-) -> (
-  # PREPARED, PREVIEWED, NO_SUCH_PROJECT or FAILED.
-  outcome: string,
-  # The image name, or "" when nothing was built.
-  image: string,
-  # The depth actually used, so an unrecognised one is visible rather than silently defaulted.
-  rebuild: string,
-  # Progress, when this was not called with "more". Empty when it was streamed.
-  output: []string,
-  # Why it failed, naming the step. "" otherwise.
-  detail: string
-)
-
-# Which logs a task has.
-#
-# Ask rather than assume: what a task writes depends on what it started - a task with no gate
-# has no gate.log, one run with --clearance off has no clearance.log - so a client holding a
-# list of names would show an empty viewer for a file that was never going to exist, and would
-# never show one a later release adds. Empty for a task whose state directory is gone, which is
-# what removal does.
-# x-mcp: true
-method Logs(task: string) -> (logs: []Log)
-
-# Keeps a task's logs, and what Porelo says about it, in one archive on this machine.
-#
-# Written under $XDG_STATE_HOME/porelo/archives/, readable by the account only, as
-# 'porelo task logs <task> --zip' writes it: the helpers' logs and events.jsonl, the task's
-# status, files and talk log as text, and SHA256SUMS. A daemon has no current directory, so it is
-# written there and 'path' says where; an interface offers to save it from there. What the agent
-# itself printed (task.log) goes in only with 'withAgentOutput', since it may hold confidential data.
-# x-mcp: false an export for the person: writes an archive on every call
-method LogArchive(task: string, withAgentOutput: ?bool) -> (path: string, files: []string)
-
-# What a task holds that never reached the gate.
-#
-# Asked for ONE task, never on a listing. Every other field about a task comes from one 'ps' and
-# the state directory; this one runs git inside the container, which on a list a client redraws
-# would be a call per row - the cost 'since' and 'behindMeasured' both exist to avoid.
-#
-# 'readable' is not "holds nothing". Holding nothing is readable with two zeros. Unreadable means
-# nobody could look: a task killed, or stopped by a Porelo that left no note. Absence rendering as
-# nothing-to-worry-about is the failure this separation exists to prevent - the same one that put
-# 'readable' on Credentials and Providers.
-#
-# 'asOf' is absent while the task runs, because the answer is current. For a stopped task it is
-# when the answer was true: the workspace lives inside the container, so once it stops the only
-# source is what the stop wrote down.
-# x-mcp: true
-method WorkHeld(
-  # Container name.
-  task: string
-) -> (
-  # Whether what it holds could be established at all.
-  readable: bool,
-  # Files changed and not committed.
-  changedFiles: int,
-  # Commits on no remote.
-  unpushedCommits: int,
-  # When this was true, ISO-8601. Absent while the task runs.
-  asOf: ?string
-)
-
-# One thing an image was built with, and where it came from: "project.yml", "porelo" for Porelo's own settings
-# (all of the project default's that no checkout overrides, and the tools of every image), "agent package" for the
-# agent, or the file a repository's own image was read from, as a start names it. Show an unknown one as it comes.
-type ImageSetting (
-  value: string,
-  source: string
-)
-
-# What a task's image was built with, as the image recorded it at its build, whatever the settings say now.
-#
-# Answered for the image the task's container was made from, also after the project's image was built anew.
-# A task whose image recorded nothing - built before Porelo recorded this - answers known false, with every
-# value "" and every list empty: it does not know, and nothing is read from the project's file in its place. A
-# label over 1 MiB answers the same. One limit stays: an image built before this, from a base image that itself
-# carries this label, answers with the base image's claim, as nothing covered it.
-# Empty lists with known true are an answer. A name that is no task here is NoSuchTask.
-# x-mcp: true
-method ImageSettings(
-  # Container name.
-  task: string
-) -> (
-  # Whether the image recorded its settings.
-  known: bool,
-  baseImage: ImageSetting,
-  # What the install commands (apt-get, apt, dnf, yum, microdnf, apk) in the build lines' RUN lines name, as
-  # written, each with its line's source. Read from those lines, never run: an installer counts as a command's own
-  # word, and a word after an option not known to stand alone is left out. What they fetch some other way is in
-  # lines and not here.
-  packages: []ImageSetting,
-  # What Porelo asks for in every image, source "porelo". A base image may bring its own instead.
-  tools: []ImageSetting,
-  # The project's or repository's own build lines, each with its own source: an image's lines can come from
-  # several places. As written, except that an ENV line (from image.env or a snippet) holds its names and
-  # "<withheld>" for each value, and so does a URL's user and password (https://<withheld>@host). That catches
-  # nothing else: a secret written into a snippet in any other way is shown as written. A record over 64 KiB loses
-  # lines from the end, and its last line then says, with source "porelo", that it was cut.
-  lines: []ImageSetting,
-  # The agent whose tooling it carries. value "" for an image with none.
-  agent: ImageSetting,
-  # That agent's version; "" when its definition names none, or names anything that is not a version. From the
-  # same source as agent.
-  agentVersion: string,
-  # offline, guarded or online.
-  securityClass: ImageSetting,
-  # When the image was built, ISO-8601. A later start that changed nothing reuses the image and keeps this.
-  recorded: string,
-  # What a repository's porelo.yml or the local override took away from the project's image. Empty for an
-  # image that recorded none, and for every image built before the allowance of a repository's settings.
-  removed: []RemovedSetting
-)
-
 # x-mcp: true
 method Tail(
   # Container name.
@@ -2263,35 +1488,6 @@ method Tail(
   # What offset is a position in: an opaque name of this log, from its file key and creation time.
   # A new run's log, made anew in its place, has another; a client passes it on to LogBefore.
   of: string
-)
-
-# A task log's lines before a position, for a client scrolling up past what Tail sent. A page, not a
-# stream; the client asks again with the offset it got. A page fits one message as sent, escaped and
-# formatted: fewer lines than asked when they are long, and one line too long alone comes cut.
-# x-mcp: true
-method LogBefore(
-  # Container name.
-  task: string,
-  # File name within the task's state directory, ending in .log. Not a path.
-  log: string,
-  # Tail's of for the log the position is in. A log made anew since, as a new run's, is NoSuchLog,
-  # though the new one has grown past the position; a call without it is InvalidParameter.
-  of: string,
-  # A byte position Tail or this method returned as offset; the lines end just before it. Any line
-  # start is taken, and so is the start of a piece of a line longer than a page, which comes in
-  # pieces from its end; any other position inside a line, or below 0, is InvalidParameter, never a
-  # guess, and one past the log's end is NoSuchLog.
-  before: int,
-  # How many lines at most, 1 to 1000; anything else is InvalidParameter.
-  lines: int,
-  # As for Tail.
-  formatted: ?bool
-) -> (
-  lines: []string,
-  # Byte position where the first returned line starts: the next call's before.
-  offset: int,
-  # True when offset is 0: nothing lies before.
-  atStart: bool
 )
 
 # What a task's terminal session shows, read without attaching: for work in a terminal, which has
@@ -2319,116 +1515,6 @@ method Screen(
   of: string
 )
 
-# A terminal session's earlier output, from the recording porelod keeps of it, for scrolling past
-# the lines Screen gives. Output older than the recording's start, which is kept as records.kept_days
-# says, answers atStart true.
-# x-mcp: false the person's own terminal sessions
-method ScreenBefore(
-  # Container name.
-  task: string,
-  # Screen's of for the recording the position is in. A recording begun anew since, as a new
-  # session's, is NoSuchLog, though the new one has grown past the position; a call without it is
-  # InvalidParameter.
-  of: string,
-  # A byte position Screen gave as end or this method gave as offset; the lines end just before it.
-  # Any line start is taken, and so is a piece's start in a line longer than a page; any other
-  # position inside a line, or below 0, is InvalidParameter, one past the recording's end is
-  # NoSuchLog, and one older than what is kept answers atStart true.
-  before: int,
-  # How many lines at most, 1 to 1000; anything else is InvalidParameter.
-  lines: int,
-  # As for Screen.
-  escapes: ?bool
-) -> (
-  lines: []string,
-  # Byte position where the first returned line starts: the next call's before.
-  offset: int,
-  # True when nothing older is kept.
-  atStart: bool
-)
-
-# ---------------------------------------------------------------------------- files handed to a task
-
-# Hands a file to a running task. It appears in the container as /porelo/files/<name>, owned by root and
-# readable by the agent, which cannot change or remove it, and it appears whole or not at all: nothing reaches
-# the task until the last part has arrived and the content's sha256 is what the caller said.
-#
-# In parts, because a reply is one message: a whole request, the JSON around 'part' included, may be at most
-# 4 MiB (4 194 304 bytes), so a part's base64 stays below about 4 000 000 characters. Any part from 1 byte up
-# is accepted; parts of at most 2 MiB decoded are recommended, and a client on a slow link sends smaller ones.
-# Every part repeats name, bytes and sha256, and 'offset' is where it starts. A client on another machine
-# carries bytes over this, never a path, so the same call works from anywhere the socket reaches.
-#
-# A part whose offset is not what the daemon holds for that name, bytes and sha256 is refused as
-# PartOutOfOrder, which says where to go on: a client resumes there after a lost connection. A hand-in nobody
-# continues for 10 minutes is dropped, and the record says nothing of it - it never reached the task. A second
-# hand-in of the same name with other bytes or sha256 while one is in flight is refused as HandInInProgress.
-#
-# A name already in /porelo/files is replaced, and the record says so. The task must be running. Nothing comes
-# back out of a task through this or any other method here.
-# x-mcp: false what a person hands into a task
-method HandIn(
-  task: string,
-  # A plain file name: not empty, at most 255 bytes, no '/', not starting with '.', no control characters.
-  name: string,
-  # The whole file's size.
-  bytes: int,
-  # The whole file's sha256, lower-case hex.
-  sha256: string,
-  # Where this part starts.
-  offset: int,
-  # The part, base64.
-  part: string
-) -> (
-  # Bytes the daemon holds for this file.
-  received: int,
-  # Set once the last part made it complete and it is in the task.
-  file: ?HandedFile
-)
-
-# Takes a handed-in file out of /porelo/files again. The task must be running.
-# x-mcp: false what a person hands into a task
-method TakeBack(task: string, name: string) -> (file: HandedFile)
-
-# Every hand-in, replacement and removal under a task's name, oldest first: of every run that carried the
-# name, told apart by 'run' - and also after the task is gone, since the record is kept in the state
-# directory. It names the files and never holds their content. It records what these methods did; a file
-# copied into a container by other means is not in it.
-# x-mcp: true
-method HandIns(task: string) -> (record: []HandIn)
-
-# A file goes only to a running task, and only a running task gives one back.
-error NoSuchStart(start: string)
-
-error NotRunning(task: string)
-
-# The file has more bytes than the task's handInLimit. Refused before any byte is kept.
-error FileTooLarge(bytes: int, limit: int)
-
-error FileNameRefused(name: string, reason: string)
-
-# The parts did not add up to the sha256 that was said, or ran past 'bytes'. Nothing was placed.
-error FileDiffers(expected: string, actual: string)
-
-# The part does not start where the daemon is: go on at 'received'.
-error PartOutOfOrder(name: string, received: int)
-
-# Another file of that name is being handed in: 'received' of its 'bytes' are here.
-error HandInInProgress(name: string, received: int, bytes: int)
-
-# The task holds no handed-in file of that name.
-error NoSuchFile(task: string, name: string)
-
-# Start refuses a repository reached over ssh at a host this machine never met, before anything is
-# made: CanStart answers the same as UNKNOWN_HOST_KEY. detail says what to do.
-error UnknownHostKey(host: string, hostKeys: []HostKey, detail: string)
-
-# Start refuses a repository whose upstream cannot be read when there is no mirror yet to start from,
-# before anything is made: CanStart answers the same as UPSTREAM_<cause>. 'cause' is KEY_REFUSED,
-# NOT_FOUND, UNREACHABLE or UNREADABLE, or UNKNOWN_HOST_KEY for a host whose key changed since it was
-# trusted; 'fix' is the command that helps, or "".
-error UpstreamUnreadable(cause: string, detail: string, fix: string)
-
 # Start of a guarded or offline task whose name's earlier work still waits at the gate: nothing was created. 'commit'
 # and 'subject' are that work's. Approve or reject it first, or start under another name. In every class also
 # while work rescued from an earlier task waits, if that task had a landed base or the start names fromLanded:
@@ -2449,21 +1535,8 @@ error BranchTaken(task: string, branch: string, detail: string)
 error ContainerNameTaken(container: string, project: string, task: string, ownerProject: ?string, ownerTask: ?string)
 
 
-error NoSuchTask(task: string)
-
 # Result for a task that was started without Start's result: it hands nothing back.
 error NoResultNamed(task: string)
-
-# The task keeps no draft of that number: never shown, pushed out, or gone with the task's records.
-error NoSuchDraft(task: string, number: int)
-
-# Show's file is not a picture Porelo keeps; kind is what its bytes were read as ("svg" for an SVG
-# Porelo refuses to clean, "html", "unknown", ...). Nothing was kept.
-error NotAPicture(kind: string)
-
-# Show's file, or an SVG as cleaned, has more bytes than the project's limits.shown_bytes. Nothing was
-# kept.
-error PictureTooLarge(limit: int)
 
 # The refusals of a task's MCP socket, the per-task socket porelod serves a task's porelo-mcp on
 # when its project's file has an 'mcp' section. Over that socket the caller is the socket's task, never
@@ -2478,25 +1551,11 @@ error RunTooLong(minutes: int, limit: int)
 # A Start named an agent, or a model of it, that 'mcp.agents' does not allow, or named no agent. 'model'
 # is "" for none; 'allowed' names each allowed agent, as agent:model where its models are listed.
 error AgentNotAllowed(agent: string, model: string, allowed: []string)
-# A Stop, a Start bringing a task back, or another call naming a task, named a task the caller did not
-# start, or none; any call but Stop may also name the caller itself. 'parent' is the task that did, ""
-# for one a person started or none.
-error NotItsOwn(task: string, parent: string)
 # A Start carried a parameter a task may not set. It may set rights, readLanded, projectServices, task,
 # project, repository, branch, from, prompt, agent, model, effort, minutes, mode, maxTurns, parameters,
 # dryRun and steps; whatever widens what the started task may reach, hold or spend is the project file's or
 # a person's. certifiedAhead and callerKey are not a task's to set: a child draws no key from a stock.
 error ParameterNotAllowed(parameter: string)
-# The service named is not one the project file's signed list names, so no task of the project signs for it and no
-# signature for it is judged. 'service' is the name as the call gave it.
-error ServiceNotSigned(service: string)
-# SignFor found no certified key of the task's own: none kept, the vault locked, or a certificate
-# naming another principal. 'reason' says which, never a key.
-error TaskUncertified(reason: string)
-# SignFor's task holds a certificate that is no longer valid; 'ended' is its end, ISO-8601 UTC.
-error CertificateEnded(principal: string, ended: string)
-# A Start named another project than the caller's own, or none. 'own' is the caller's.
-error ProjectNotItsOwn(project: string, own: string)
 # A Start's callerKey names a task of the project already: task is that task's container name,
 # startedAt its start (ISO-8601 UTC), ended whether it has ended or was removed. Nothing was made and no key
 # left a stock.
@@ -2515,33 +1574,12 @@ error RunTooShort(minutes: int)
 error MadeWithAnother(task: string, agent: string, model: string)
 # A Start named a task another Start is making or bringing back now.
 error AlreadyStarting(task: string)
-# A Start, CanStart or ReviewOpen named a pull request at a host that is no forge instance this machine knows.
-error UnknownForge(host: string)
-# A Start or CanStart named ownPullRequest, and no pull request comes from the task's branch.
-error NoPullRequest(branch: string)
-# A Start or CanStart named a gate push that is not this task's own; 'head' is the push's head.
-error NotTheTasksPush(head: string)
 # A Start or CanStart broke one of the rules Porelo keeps itself, refused before anything is made. 'rule' is
 # foreignWorkLeadsOut (another task's work with project services, push, added credentials or a clearance of
 # allow or off), foreignWorkNamesNoRights (another task's work and no rights named), rejectWithPush,
 # rejectOverOwnWork, pushWithoutOwnWork, or exceedsParent (a start through a task's endpoint asking more
 # than the starting task holds); 'detail' names the part that breaks it.
 error StartRuleBroken(rule: string, detail: string)
-# VerifySignature judged and refused: nothing was verified. 'detail' is for a person.
-# notARequest: the bytes are no request form. notASignature: no SSH signature. notCertified: not made through a
-# certificate. wrongPrincipal: the certificate names not exactly one task of the project. notValidNow: the certificate
-# has ended or not begun. certifierNotListed: its signer is not listed for the project today. projectNotListed: the
-# organization lists no such project. noPersonListed: it lists no person's key for it. notVerified: ssh-keygen does not
-# verify it.
-error SignatureRefused(
-  reason: (notARequest, notASignature, notCertified, wrongPrincipal, notValidNow, certifierNotListed, projectNotListed,
-    noPersonListed, notVerified),
-  detail: string
-)
-# VerifySignature could not judge, so nothing is known of the signature: never read as a refusal of it, nor as an
-# answer. listingUnreadable: the organization's listing cannot be read. verifierFailed: ssh-keygen did not run or did
-# not answer in time.
-error CheckImpossible(reason: (listingUnreadable, verifierFailed), detail: string)
 # A start or run asked an agent of a task started without one (Start.noAgent); nothing was started.
 error NoAgent(task: string)
 # No method answers a missing right: no caller of this interface can lack one. A task meets it as the rule
@@ -2550,278 +1588,148 @@ error NoAgent(task: string)
 # org.varlink.service.MethodNotFound.
 # A Start of an existing task named parts other than the ones its first start recorded.
 error RightsChanged()
-# A Start or CanStart named a place that could not be read; nothing was made. 'detail' is for a person.
-error PlaceUnreadable(
-  reason: (NoSuchPush, NotInProject, MovedSinceReview, MissingForgeToken, ForgeAdapterMissing, Unreachable, HeadNotFetched),
-  detail: string
-)
-
-# The named log is not a file in that task's state directory.
-# A log or a session recording that is not there, is not the one a client's of names, or ends before
-# the position a client holds, as after a new run: the client starts again from Tail or Screen.
-error NoSuchLog(task: string, log: string)
-
-# A gate method was called without naming a project file.
-# A rebuild depth this daemon does not know.
-#
-# Refused rather than treated as the default: quietly doing the cheapest thing when somebody asked
-# for the most expensive is exactly the failure the depths exist to prevent.
-error UnknownRebuild(rebuild: string)
-# Reported token totals. tokens is null only where no request of the set reported the kind; missing
-# counts only the requests whose format reports the kind and whose reply left it out (a cut stream, a
-# failed request), never one whose format does not report it. A line of a format Porelo does not know
-# counts every kind it left out as missing.
-type UsageCount (
-    tokens: ?int,
-    missing: int
-)
-
-# output includes reasoning in every format; reasoning is the part of it a format names, and absent
-# for a format that names none. A total of tokens is input + cacheRead + cacheWrite + output, never
-# output plus reasoning.
-type UsageTotals (
-    requests: int,
-    input: UsageCount,
-    cacheRead: UsageCount,
-    cacheWrite: UsageCount,
-    output: UsageCount,
-    reasoning: UsageCount
-)
-
-type UsageGroup (
-    name: string,
-    totals: UsageTotals
-)
-
-# Local hours include the UTC offset so repeated hours remain separate.
-type Usage (
-    state: (available, absent, unreadable),
-    totals: UsageTotals,
-    models: []UsageGroup,
-    agents: []UsageGroup,
-    days: []UsageGroup,
-    hours: []UsageGroup
-)
-
-# Reads current usage or the last retained record of a removed task, without network access.
-# x-mcp: true
-method Usage(task: string) -> (usage: Usage)
-
-# One tool call of a task's unattended run, in Porelo's own format: each agent maps its stream into it, and porelod
-# keeps no provider's shape.
-type ToolCall (
-  # The task's container name.
-  task: string,
-  # The agent's own id of the call, 1 to 128 characters of printable ASCII without a space; with run, it names one
-  # call of the record. Absent in older records.
-  id: ?string,
-  # The id of the sub-agent call of the same run it ran under, when that call started before it and had not ended;
-  # absent outside any sub-agent.
-  parent: ?string,
-  # The unattended run of the task it came from, counted from 1; absent in older records.
-  run: ?int,
-  # The agent's own name for the tool, 1 to 128 characters of printable ASCII, else "".
-  tool: string,
-  # shell, edit, read, search, web, sub-agent, mcp or other; a kind the agent cannot tell is other. A later release
-  # may add one; show an unknown one by its text.
-  kind: string,
-  # ISO-8601, and where it came from: stream (the agent's own time), duration (the other end's time less or plus
-  # the duration the end gave) or arrival (when porelod read the line).
-  start: string,
-  startFrom: string,
-  # Absent for a call the run never ended. A call in the background ends when its job ends, joined by the job's id.
-  end: ?string,
-  endFrom: ?string,
-  # A shell call's whole command line, masked by porelod before it was stored: a token, password or key given as an
-  # option's value, an Authorization header's value, an environment value whose name ends in _TOKEN, _KEY, _SECRET
-  # or _PASSWORD, a URL's user information, a string shaped like a known credential (also inside a longer word) and
-  # every non-blank value of the vault read as ***, the rest of the line kept. Every command line is *** whole when
-  # the vault could not be read. Absent for any other kind.
-  command: ?string,
-  background: bool,
-  # The name a sub-agent was given by its agent: for a sub-agent call its own, else the sub-agent's it ran under,
-  # followed up through nested sub-agents. Absent outside any named sub-agent.
-  subAgent: ?string,
-  # For a sub-agent call, the tokens the sub-agent spent as its agent's stream gave them at its first end, each kind
-  # absent where it gave none; absent for every other call and where the stream gives none. The task's totals stay
-  # the usage record's.
-  tokens: ?SubAgentTokens
-)
-
-# A sub-agent's tokens as its agent's stream counts them, each kind as UsageTotals names it.
-type SubAgentTokens (
-  input: ?int,
-  cacheRead: ?int,
-  cacheWrite: ?int,
-  output: ?int,
-  reasoning: ?int
-)
-
-# What one task worked on, from when to when, and with what: written when the task is made, completed at each run's
-# end, at a stop and at its removal, and kept past the removal as its usage record is.
-type TaskRecord (
-  # The task's container name.
-  task: string,
-  # The task's own name, read from its identity: the name its branch porelo/<name> and a start's readLanded
-  # name it by. "" only for a record older than this field whose task's identity is gone.
-  name: string,
-  project: string,
-  repository: ?string,
-  # The values it was started with, as Task.parameters; absent in older records.
-  parameters: ?[string]ParameterValue,
-  agent: ?string,
-  # Absent for the agent's default; modelFrom as Task.modelFrom.
-  model: ?string,
-  modelFrom: string,
-  # The reasoning effort, as Task.effort; absent when the start named none.
-  effort: ?string,
-  # ISO-8601. endedAt and end are absent while it works. A run whose waiting process is gone, a restarted porelod's
-  # too, gets them within a minute of its end; one a restart of the machine interrupted keeps them absent.
-  startedAt: string,
-  # ISO-8601 time of the record's last write, preserved by keep and restore; absent in older records.
-  updatedAt: ?string,
-  # As Task.callerKey; absent when its start was given none.
-  callerKey: ?string,
-  # As Task.afterRestart and afterRestartWhy; absent for a task no restart took.
-  afterRestart: ?(HELD, WAITING, BACK, NOT_BACK, PERSON),
-  afterRestartWhy: ?string,
-  # When Go on last brought the task back after a restart of the host, ISO-8601 UTC; the record stays the
-  # same one, not ended, with its name and caller key. Absent when it was never brought back.
-  resumedAt: ?string,
-  # As Task.agentEnded, ended and landed, kept with the record at a run's end and at the task's removal,
-  # so a reader that comes after the task left the list still reads how its run ended, what its task
-  # declared and where its work landed. Absent where the record kept none, and in older records.
-  agentEnded: ?AgentEnded,
-  ended: ?TaskEnded,
-  landed: ?[]Landed,
-  endedAt: ?string,
-  # done or failed for a run's exit code, else stopped or removed, whichever came first since its last run.
-  end: ?string,
-  # The usage record's totals, as Usage answers them: live while the task is there, as kept at its removal after.
-  totals: UsageTotals,
-  # ASKED when its agent read its runs' tool calls, CANNOT_SAY when it could not (never read as no tool having run),
-  # DID_NOT_ASK when no unattended run was read: an attended session is not measured. A run that ended after the
-  # process waiting for it is CANNOT_SAY.
-  toolCallsAsked: Asked,
-  # Every call of all its runs, in their order; only the first of them when toolCallsNext is present.
-  toolCalls: []ToolCall,
-  # Present when the record with all its calls would not fit one message: toolCalls holds its first calls, and
-  # RecordCalls from this position gives the rest. Absent when toolCalls is whole.
-  toolCallsNext: ?int,
-  # The unattended runs whose calls the record holds; absent in older records.
-  runs: ?int,
-  # As Task.workspace, rights, readLanded and projectServices, for the record's start.
-  workspace: (own, foreign, readOnly, allRepositories, none),
-  rights: []Right,
-  readLanded: []string,
-  projectServices: bool,
-  # As Task.place, for the record's last run; absent in older records.
-  place: ?Place,
-  # As Task.held; absent in older records.
-  held: ?int,
-  # As Task.sources, built and checkoutMade; absent in older records.
-  sources: ?[]TaskSource,
-  built: ?(pending, success, failure),
-  checkoutMade: ?MadeCheckout
-)
-
-# Where the next page of Records starts: given by the daemon, passed back whole, never made by a client.
-type RecordsFrom (
-  # When the first page was read, ISO-8601: no later page answers a record started after it.
-  asOf: string,
-  # The startedAt and task of the first record the next page answers, which together name it.
-  startedAt: string,
-  task: string
-)
-
-# Answers a project's task records whose task ended at since or later, or works still, removed tasks' among them,
-# oldest start first. since is ISO-8601: a time with its offset, or a date in the machine's zone. An empty project
-# or a since that is no time answers InvalidParameter. Read as the person, never from a task's socket.
-# A reply fits one message. What does not fit comes in pages: next is present when more records follow, and Records
-# with the same project and since and with from set to that next answers them; the pages together give every
-# record once, in order. A record too large alone for one message comes first in its page, alone, with its first
-# calls and toolCallsNext. Records started after the first page was read (asOf) are left to the next Records
-# without from; a record already answered that changes meanwhile is not answered again. A later page is answered
-# from the records the first page read, which the daemon keeps five minutes (the 4 newest readings, at most 64 MiB
-# of them together), so a run of pages reads the record files once; a page whose reading is no longer kept reads
-# them again. A from whose record is then no longer stored answers RecordChanged; a from that is no RecordsFrom the
-# daemon gave answers InvalidParameter naming from.
-# x-mcp: false every task's command lines, a project's whole: the person's service reads them
-method Records(project: string, since: string, from: ?RecordsFrom) -> (records: []TaskRecord, next: ?RecordsFrom)
-
-# The rest of one record's tool calls, page by page, in the record's order, for the record as Records answered it.
-# Each page fits one message; next is absent when this page holds the record's last call.
-# x-mcp: false every task's command lines, a project's whole: the person's service reads them
-method RecordCalls(
-  project: string,
-  # The record's task, startedAt and updatedAt, as Records answered them; updatedAt absent where the record had none.
-  task: string,
-  startedAt: string,
-  updatedAt: ?string,
-  # The record's toolCallsNext, or a page's next. A position at or past the record's last call, or below 0, answers
-  # InvalidParameter naming from.
-  from: int
-) -> (toolCalls: []ToolCall, next: ?int)
-
-# The record a position was given for is no longer stored as it was answered: gone, or written since (its
-# updatedAt differs), so pages from it would skip or repeat calls. The client reads Records again from its start.
-error RecordChanged(task: string)
-
-# A package, a tool or another setting a first start found, and the file it was read from. Where
-# something is set and could not be read without running something, value starts with "unknown: " and
-# says why.
-type Finding (
-  what: string,
-  value: string,
-  source: string,
-  note: string
-)
-
-# What a first start in a checkout on this computer is to do, changing no checkout or project. outcome is ASK_NEW
-# (nothing is configured and something was recognized), ASK_UNKNOWN_FILE (a project.yml this machine has
-# not approved), KNOWN (nothing to ask), NOT_DEFAULT (a repository of an organization's project),
-# NO_PLUGIN or NOTHING_RECOGNIZED. A new draft is porelo.yml and project is 'default'; an existing
-# porelo.yml is KNOWN, with its settings still checked by CanStart. An existing local project keeps its
-# project.yml approval and the files it names. found, hosts and marked are for a person to read before a
-# yes, and 'marked' names the hosts only the checkout names, in no curated set,
-# for which a yes is not the default. file is the text that would be written; for a project.yml already
-# there, every line of it and of each file it names, under a line '--- <name> ---', made printable. hash is
-# what the answer names: exactly the draft's text and filename, or an existing project file and each
-# file it names, with their names. An interface then starts as usual, by the project's name.
-# refusal says why a project.yml here cannot be taken, for a person to read as a warning, and "" otherwise: the outcome is then
-# ASK_UNKNOWN_FILE with no file and no hash, and the start goes on in 'default' without it.
-# notes are for a person to read above the question, for any outcome: an adapter that failed or was refused, what an
-# adapter read and could place nowhere, and a lookup that failed. An approved local project's checkout
-# gets one line of advice about porelo.yml, once per checkout on this machine, remembered in state.
-# A note is not part of what a hash names.
-# Where a file would be made, each adapter first looks up what it read (Resolve), the one time an adapter opens a
-# connection: the lines it fetched are in found, each 'image line' whole, and in the file and its hash. proxy holds the
-# caller's HTTP_PROXY, HTTPS_PROXY, NO_PROXY and their lower-case forms, as its environment has them; only these names are
-# read, and only an adapter's process gets them. They never appear in an answer, a note or a log. Without proxy, an
-# adapter looks up with none.
-# fileName names the file a yes writes or approves: "porelo.yml" for a new repository draft in 'default',
-# "project.yml" for an existing local project, or "" when no file is named.
-# x-mcp: false the person's own decision about a start or a project
-method FirstStart(checkout: string, proxy: ?[string]string) -> (outcome: string, found: []Finding, hosts: []string, marked: []string, file: string, fileName: string, project: string, hash: string, notes: []string, refusal: string)
-
-# A person's yes to the text a hash names: writes a new porelo.yml into the checkout, adds the checkout to
-# 'default' and allows what its repository settings ask, so the following start asks nothing again.
-# For an existing project.yml it makes this machine's copy the project, which a start by the project's
-# name reads whatever the checkout then holds. A
-# No has no call, and nothing is kept. The lookup FirstStart made answers the yes; one no longer kept is made
-# anew, through proxy as FirstStart takes it, and a text that changed with it is MOVED_ON.
-# x-mcp: false the person's own judgement
-method ConfirmFirstStart(checkout: string, hash: string, proxy: ?[string]string) -> (project: string)
-
-# A first start's yes cannot be taken. reason is NOT_A_CHECKOUT, NAME_TAKEN (the name is 'default', another
-# local project's, or a project approved for another host, port or path), NO_NAME, FILE_UNREADABLE, MOVED_ON (the text is no longer what the hash named),
-# NOTHING_ASKED or NOT_WRITTEN; detail says it in words.
-error FirstStartRefused(reason: string, detail: string)
 
 # The agent's selected model credential is missing. No task, hooks or helpers were made;
 # no upstream probe or token purchase ran. running names this agent's sign-in, when one runs;
 # it is "" while that sign-in is being prepared and has no container name yet.
 error SignInNeeded(agent: string, running: ?string)
 
-# The vault cannot be read. Unlock it before starting again; nothing was made.
-error VaultLocked()
+# x-mcp: true
+method Projects() -> (projects: []Project)
+
+# An agent binary installed on this machine.
+type Agent (
+  # Name the binary calls itself by, which is what Start takes.
+  name: string,
+  # Human-readable name.
+  label: string,
+  # The command it runs inside the container.
+  binary: string,
+  # The build this agent pins, from its own manifest, or "" when it pins none. NOT what the
+  # binary answers if asked its version: nothing here executes it to find out, so two machines
+  # showing the same value are running the same declared build.
+  version: string,
+  # Where the binary was found.
+  from: string,
+  # The services its describe names, each with its contract, version and functions.
+  services: []AdapterServiceDescribed,
+  # What the agent finds of itself on this machine, and presence only: SIGNED_IN, NOT_SIGNED_IN or
+  # CANNOT_SAY, which an agent built before it can be asked answers and is never not signed in. It
+  # and the fields after it are as the reading before this call found them: the daemon reads them
+  # when the agent's program is new or changed and again in the background after an answer, at
+  # most once in 10 seconds (under the polling factor), so a sign-in shows within about 10 seconds
+  # and one call.
+  found: string,
+  # The provider it was found signed in to, or "".
+  foundProvider: string,
+  # The paths found, its command on this account's PATH included.
+  foundPaths: []string,
+  # How it was found SIGNED_IN where not by sign-in files of its own: "vault" when the vault
+  # holds the credential a start of it takes, for foundProvider, as the start judges it. Absent
+  # when its own sign-in files were found. A shut vault is CANNOT_SAY, never NOT_SIGNED_IN. A
+  # client starting this agent passes foundProvider as the start's provider: it may not be the default.
+  foundVia: ?string,
+  # The reasoning efforts this agent takes, in its definition's order, as Start's effort takes them.
+  # Empty for an agent whose definition declares none: it takes no effort. An older daemon omits it,
+  # and a client takes that as empty.
+  efforts: ?[]string,
+  # The flag its definition declares for a model, which Start's model is passed with. Absent for
+  # an agent that takes no model: Start refuses a model for it, so a client orders none.
+  modelFlag: ?string,
+  # Hosts this agent needs, added to a task's egress on top of the project's own.
+  # How this agent logs itself in, as arguments to its own binary, and where that is described.
+  #
+  # Declared by the agent, never guessed here: some agents open a browser and some print a link
+  # and a code, and only the second kind works on a machine somebody reaches over ssh. A client
+  # runs these in a TERMINAL on that machine - the login writes into the agent's own config
+  # directory, and 'porelo vault import <agent>' then takes what it wrote into the vault.
+  #
+  # canLogIn is false for most agents: one whose credential is an API key has nothing to log in
+  # to, and the manifest saying nothing is how it says so.
+  canLogIn: bool,
+  # What to run ON THAT MACHINE, in a terminal, to log this agent in. Empty when it cannot.
+  #
+  # Answered rather than composed by a client: a client that spells out 'porelo vault login
+  # <agent>' is right until the day that verb moves, and then every client is wrong at once.
+  loginCommand: []string,
+  # What that command will run inside its throwaway container - the agent's own binary and
+  # whatever it declared. Shown so a person can see what they are about to start; running it is
+  # loginCommand's business, not a client's.
+  loginArguments: []string,
+  # Where that login is described, or "". Worth reading BEFORE running one on a remote machine.
+  loginDocumentation: string,
+  # How its sign-in works: "paste-code", "device-code" or "loopback". Absent when the definition
+  # names none. A loopback sign-in is refused over SSH, before its container starts.
+  loginFlow: ?string,
+  allowedDomains: []string,
+  # Hosts this agent declares and is deliberately NOT given. Not the same as absent from
+  # allowedDomains: these were asked for and refused on purpose, which is worth showing beside
+  # what was granted rather than leaving as a silence.
+  refusedDomains: []string,
+  # What this agent fetches when its image is built, each with the digest that pins it. Empty is
+  # a real state and not a gap: an agent that writes its tool into the image fetches nothing, so
+  # it has a pinned version and no digest at all.
+  artifacts: []InstallArtifact,
+  # The identity this agent's commits carry, from its own manifest. This is what tells a person
+  # looking at a commit whether an agent or a person wrote it, and it is what the pre-push guard
+  # on an operator's own checkout matches on.
+  commitsAs: GitIdentity
+)
+
+# How an agent signs its work.
+type GitIdentity (
+  # Author name on its commits.
+  name: string,
+  # Author address on its commits.
+  email: string
+)
+
+# One file an agent fetches while its image is built.
+type InstallArtifact (
+  # Where it is fetched from.
+  url: string,
+  # Expected SHA-256, or "" when there is none - in which case 'unverified' says whether that is
+  # deliberate.
+  sha256: string,
+  # Absolute path it is installed at.
+  target: string,
+  # Whether it is knowingly unverifiable. An artifact with no digest and no reason is a mistake;
+  # one with a reason is a decision somebody made and can be shown as such.
+  unverified: bool,
+  # Why it cannot be verified. "" unless 'unverified'.
+  reason: string,
+  # Who installs it: "root", before the agent's root steps, or "agent", as the agent's user.
+  # Absent, from a daemon older than the field, means "agent".
+  owner: ?string
+)
+
+# An installed agent binary that never runs: either an earlier location holds one of the same
+# file name, or another binary claimed the same declared name first.
+type ShadowedAgent (
+  # The binary that is installed and not in use.
+  path: string,
+  # The one that runs instead. Locations are searched most specific first - the operator's own
+  # directory, then the packaged one - so this is a rule and not an accident of scan order.
+  usedInstead: string
+)
+
+# Agent binaries installed on this machine. An agent is started only when its program is new or
+# changed (path, size, modification time, inode or mode), so an unchanged machine is answered in
+# milliseconds. One that would not start for a lasting reason is asked again only once its program
+# changed; one that timed out or failed to start is asked again by the next call. A second program
+# saying a name another has already is in 'failures'.
+# x-mcp: false the person's installed agents and their sign-ins
+method Agents() -> (
+  # One entry per agent NAME, never two: they are held by name, so a name appears once whatever
+  # is installed. A second binary claiming a name already taken does not appear here at all - it
+  # lands in 'failures'.
+  agents: []Agent,
+  # Binaries that are installed and could not be asked what they are, by file name. An agent
+  # that fails to describe itself is unusable, and leaving it out would read as not installed.
+  # A name collision is NOT here: nothing is broken in that case, one copy runs.
+  failures: [string]string,
+  # Binaries that are installed and never run. Two causes, one consequence: an earlier location
+  # holds the same file name, or another binary claimed the same declared name first. Neither has
+  # an Agent entry to carry a flag, which is why this is a list rather than a field on one.
+  shadowed: []ShadowedAgent
+)

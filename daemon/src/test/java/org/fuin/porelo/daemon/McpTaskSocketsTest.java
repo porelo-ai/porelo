@@ -2702,31 +2702,33 @@ class McpTaskSocketsTest {
     }
 
     /**
-     * The methods of the contract's task part that declare a task and that a project file may carry
-     * to a task's socket, but Start, which holds its task itself, and Stop, children-only.
+     * The methods of the contract's task functions that declare a task and that a project file may
+     * carry to a task's socket, but Start, which holds its task itself, and Stop, children-only.
      */
-    private static Set<String> offeredTaskMethods() throws IOException {
-        final String part;
-        try (java.io.InputStream in =
-                org.fuin.porelo.wire.varlink.TasksContract.class
-                        .getClassLoader()
-                        .getResourceAsStream(
-                                "varlink/"
-                                        + org.fuin.porelo.wire.varlink.TasksContract.INTERFACE
-                                        + "/15-task.varlink")) {
-            assertThat(in).as("the contract's task part").isNotNull();
-            part = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        }
+    private static final Set<String> TASK_FUNCTIONS =
+            Set.of(
+                    "TaskControl",
+                    "TaskFiles",
+                    "TaskReports",
+                    "TaskHistory",
+                    "TaskCertificates",
+                    "TaskCare");
+
+    private static Set<String> offeredTaskMethods() {
         final Set<String> offered = new TreeSet<>();
-        final Matcher method =
-                Pattern.compile("(?m)^method\\s+([A-Za-z0-9]+)\\s*\\(").matcher(part);
-        while (method.find()) {
-            final String name = method.group(1);
-            if (TaskRightsPolicy.takingATask().contains(name)
-                    && TaskRightsPolicy.refusals(List.of(name)).isEmpty()) {
-                offered.add(name);
-            }
-        }
+        org.fuin.porelo.wire.varlink.TasksContract.functions()
+                .forEach(
+                        (function, methods) -> {
+                            if (!TASK_FUNCTIONS.contains(function)) {
+                                return;
+                            }
+                            for (final String name : methods) {
+                                if (TaskRightsPolicy.takingATask().contains(name)
+                                        && TaskRightsPolicy.refusals(List.of(name)).isEmpty()) {
+                                    offered.add(name);
+                                }
+                            }
+                        });
         offered.removeAll(Set.of("Start", "Stop"));
         return offered;
     }
