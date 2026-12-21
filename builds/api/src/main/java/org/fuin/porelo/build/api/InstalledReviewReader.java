@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
@@ -25,10 +26,16 @@ import org.jspecify.annotations.Nullable;
  * is read elsewhere, and a submission is sent as it was given.
  *
  * <p>One caller at a time: a question and its answer share one connection.
+ *
+ * <p>Every call with a token asks the supplied {@link Lending} to hold its destinations before
+ * anything is sent, and releases those holds after the call. A refusal is passed to the caller
+ * unchanged.
  */
 public final class InstalledReviewReader extends InstalledService {
 
     private static final String SERVICE = ForgeContracts.REVIEW.name();
+
+    private final Lending lending;
 
     /**
      * Finds, starts and checks the installed adapter of a forge in the running account's catalog,
@@ -36,11 +43,15 @@ public final class InstalledReviewReader extends InstalledService {
      *
      * @param forge The adapter that must serve the forge, by name.
      * @param limits The factors its time limits follow.
+     * @param lending What holds each destination while its token is lent.
      * @throws BuildReaderException When that adapter is not installed, is refused, serves no review
      *     service or does not start.
      */
-    public InstalledReviewReader(final String forge, final LimitFactors limits) {
+    public InstalledReviewReader(
+            final String forge, final LimitFactors limits, final Lending lending) {
+        Objects.requireNonNull(lending);
         super(SERVICE, forge, limits);
+        this.lending = lending;
     }
 
     /**
@@ -50,11 +61,18 @@ public final class InstalledReviewReader extends InstalledService {
      * @param forge The adapter that must serve the forge, by name.
      * @param socket Where it creates its socket; owner-only, since every call carries the token.
      * @param limits The factors its time limits follow.
+     * @param lending What holds each destination while its token is lent.
      * @throws BuildReaderException When that adapter is not installed, is refused, serves no review
      *     service or does not start.
      */
-    public InstalledReviewReader(final String forge, final Path socket, final LimitFactors limits) {
+    public InstalledReviewReader(
+            final String forge,
+            final Path socket,
+            final LimitFactors limits,
+            final Lending lending) {
+        Objects.requireNonNull(lending);
         super(SERVICE, forge, AdapterDirectory.account(), socket, limits);
+        this.lending = lending;
     }
 
     /**
@@ -64,12 +82,16 @@ public final class InstalledReviewReader extends InstalledService {
      * @param forge The adapter that must serve the forge, by name.
      * @param catalog Where the installed adapters are found.
      * @param socket Where it creates its socket; owner-only, since every call carries the token.
+     * @param lending What holds each destination while its token is lent.
      * @throws BuildReaderException As {@link #InstalledReviewReader(String, AdapterDirectory, Path,
-     *     LimitFactors)}.
+     *     LimitFactors, Lending)}.
      */
     public InstalledReviewReader(
-            final String forge, final AdapterDirectory catalog, final Path socket) {
-        this(forge, catalog, socket, LimitFactors.DEFAULT);
+            final String forge,
+            final AdapterDirectory catalog,
+            final Path socket,
+            final Lending lending) {
+        this(forge, catalog, socket, LimitFactors.DEFAULT, lending);
     }
 
     /**
@@ -79,6 +101,7 @@ public final class InstalledReviewReader extends InstalledService {
      * @param catalog Where the installed adapters are found.
      * @param socket Where it creates its socket; owner-only, since every call carries the token.
      * @param limits The factors its time limits follow.
+     * @param lending What holds each destination while its token is lent.
      * @throws BuildReaderException When that adapter is not installed, is refused, serves no review
      *     service or does not start.
      */
@@ -86,8 +109,11 @@ public final class InstalledReviewReader extends InstalledService {
             final String forge,
             final AdapterDirectory catalog,
             final Path socket,
-            final LimitFactors limits) {
+            final LimitFactors limits,
+            final Lending lending) {
+        Objects.requireNonNull(lending);
         super(SERVICE, forge, catalog, socket, limits);
+        this.lending = lending;
     }
 
     /** Starts with the contracts held by the caller, used by contract compatibility tests. */
@@ -96,8 +122,11 @@ public final class InstalledReviewReader extends InstalledService {
             final AdapterDirectory catalog,
             final Path socket,
             final LimitFactors limits,
-            final List<ServiceContract> known) {
+            final List<ServiceContract> known,
+            final Lending lending) {
+        Objects.requireNonNull(lending);
         super(SERVICE, forge, catalog, socket, limits, known);
+        this.lending = lending;
     }
 
     /**
@@ -247,7 +276,7 @@ public final class InstalledReviewReader extends InstalledService {
 
     private Map<String, Object> written(
             final ForgeAccess access, final String method, final Map<String, Object> parameters) {
-        return call(method, parameters, access.token(), true);
+        return lent(access, method, parameters, true);
     }
 
     /**
@@ -421,7 +450,7 @@ public final class InstalledReviewReader extends InstalledService {
         parameters.put("document", utf8(document));
         parameters.put("opens", Boolean.valueOf(opens));
         final Map<String, Object> answer =
-                call(ForgeContracts.REVIEW.wireName("Post"), parameters, access.token(), true);
+                written(access, ForgeContracts.REVIEW.wireName("Post"), parameters);
         if (!(answer.get("thread") instanceof String thread)
                 || !thread.matches("[0-9]{1," + AdapterText.MOST_ID + "}")) {
             throw new BuildReaderException(
@@ -646,7 +675,34 @@ public final class InstalledReviewReader extends InstalledService {
 
     private Map<String, Object> read(
             final ForgeAccess access, final String method, final Map<String, Object> parameters) {
-        return call(method, parameters, access.token(), false);
+        return lent(access, method, parameters, false);
+    }
+
+    /** Every token-bearing call passes here, after the method's own argument checks. */
+    private Map<String, Object> lent(
+            final ForgeAccess access,
+            final String method,
+            final Map<String, Object> parameters,
+            final boolean write) {
+        lendable(access);
+        final @Nullable String destination;
+        if (parameters.get("url") instanceof String url) {
+            bound(access, url);
+            destination = url;
+        } else if (access.api().isEmpty()
+                && parameters.get("upstream") instanceof String upstream
+                && ReviewAddress.isWeb(upstream)) {
+            destination = upstream;
+        } else {
+            destination = null;
+        }
+        try (Lending.Held instance = Objects.requireNonNull(lending.hold(access.api()));
+                Lending.Held named =
+                        destination == null
+                                ? () -> {}
+                                : Objects.requireNonNull(lending.hold(destination))) {
+            return call(method, parameters, access.token(), write);
+        }
     }
 
     @Override

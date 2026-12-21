@@ -136,14 +136,17 @@ public final class AdapterForgeDirectory implements ForgeDirectory {
 
     @Override
     public Optional<Profile> account() {
-        if (token == null) {
+        if (token == null || !lendable()) {
             return Optional.empty();
         }
         try {
             final org.fuin.porelo.build.api.ReviewAccount account =
                     adapter.review(reader -> reader.account(new ForgeAccess(api, token)));
             return Optional.of(new Profile(account.login(), null, null));
-        } catch (ForgeReviewRefused | BuildReaderException | FunctionNotSupported ex) {
+        } catch (ForgeReviewRefused
+                | BuildReaderException
+                | FunctionNotSupported
+                | org.fuin.porelo.build.api.LendingRefused ex) {
             return Optional.empty();
         }
     }
@@ -152,6 +155,10 @@ public final class AdapterForgeDirectory implements ForgeDirectory {
     public TokenAccount tokenAccount() {
         if (token == null) {
             return new TokenAccount(TokenState.NONE, null);
+        }
+        if (!lendable()) {
+            // The review reader lends no token to this address: nothing is asked.
+            return new TokenAccount(TokenState.NOT_REACHED, null);
         }
         try {
             final org.fuin.porelo.build.api.ReviewAccount account =
@@ -163,11 +170,19 @@ public final class AdapterForgeDirectory implements ForgeDirectory {
             // An adapter that does not describe account leaves it unsaid: never none, never
             // accepted.
             return new TokenAccount(TokenState.CANNOT_SAY, null);
-        } catch (BuildReaderException ex) {
+        } catch (BuildReaderException | org.fuin.porelo.build.api.LendingRefused ex) {
             // An adapter that is missing, too slow, fails or answers no account with an id and a
             // login did not answer: that is its availability, not a word about the token.
             return new TokenAccount(TokenState.NOT_REACHED, null);
         }
+    }
+
+    /**
+     * Tells whether the review reader lends a token to this directory's address at all, the check
+     * it makes before anything is sent; any other refusal of the adapter's is its own.
+     */
+    private boolean lendable() {
+        return org.fuin.porelo.build.api.ReviewAddress.isLendable(api);
     }
 
     /**

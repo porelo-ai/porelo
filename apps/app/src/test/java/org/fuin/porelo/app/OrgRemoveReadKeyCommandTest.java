@@ -99,7 +99,8 @@ class OrgRemoveReadKeyCommandTest {
                                                 RawForgeAdapter.NAME),
                                         RawForgeAdapter.NAME,
                                         Files.createDirectories(dir.resolve("sockets")),
-                                        LimitFactors.DEFAULT),
+                                        LimitFactors.DEFAULT,
+                                        held -> () -> {}),
                                 address,
                                 token);
                     } catch (IOException ex) {

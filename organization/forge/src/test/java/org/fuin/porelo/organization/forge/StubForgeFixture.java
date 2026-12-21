@@ -80,7 +80,8 @@ final class StubForgeFixture {
                 org.fuin.porelo.testing.Adapters.catalogOf(file, StubReader.FORGE),
                 StubReader.FORGE,
                 sockets,
-                LimitFactors.DEFAULT);
+                LimitFactors.DEFAULT,
+                address -> () -> {});
     }
 
     /** The lines the stub recorded for writes to deploy keys. */

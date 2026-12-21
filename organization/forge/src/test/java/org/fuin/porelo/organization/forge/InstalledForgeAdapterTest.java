@@ -30,7 +30,8 @@ class InstalledForgeAdapterTest {
                 StubReader.FORGE,
                 Files.createDirectories(directory.resolve("sockets")),
                 LimitFactors.DEFAULT,
-                covering);
+                covering,
+                address -> () -> {});
     }
 
     @Test

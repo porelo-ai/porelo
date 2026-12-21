@@ -244,6 +244,9 @@ class StubLoopbackListTest {
                         + "' \"$@\"\n");
         Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
         return new InstalledReviewReader(
-                StubReader.FORGE, Catalogs.of(file, StubReader.FORGE), directory.resolve("r.sock"));
+                StubReader.FORGE,
+                Catalogs.of(file, StubReader.FORGE),
+                directory.resolve("r.sock"),
+                address -> () -> {});
     }
 }

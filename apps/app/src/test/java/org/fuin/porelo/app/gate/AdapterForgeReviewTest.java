@@ -5,8 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -14,7 +12,6 @@ import org.fuin.porelo.build.api.ConversationPage;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
 import org.fuin.porelo.build.api.ReviewFacts;
-import org.fuin.porelo.core.feature.FeatureLocks;
 import org.fuin.porelo.gate.review.ForgeAccount;
 import org.fuin.porelo.gate.review.ForgeCredential;
 import org.fuin.porelo.gate.review.ForgePages;
@@ -27,7 +24,6 @@ import org.fuin.porelo.gate.review.WriteOutcome;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 /** A forge's review calls through its adapter, started for each call, the adapter a stand-in. */
 class AdapterForgeReviewTest {
@@ -345,200 +341,39 @@ class AdapterForgeReviewTest {
                 .isEqualTo(new WriteOutcome.Refused("Unreachable"));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {77, 75, 69})
+    void aReaderLendingRefusalKeepsItsReasonForEveryReviewOperation(final int code) {
+        final var refused =
+                new org.fuin.porelo.build.api.LendingRefused("the forge loan is withheld", code);
+        adapter.answers.add(refused);
+        assertThatThrownBy(() -> review.facts(REF, LENT))
+                .isInstanceOfSatisfying(
+                        PlaceUnreadable.class,
+                        ex -> assertThat(ex.reason()).isEqualTo(PlaceUnreadable.Reason.UNREACHABLE))
+                .hasMessage("the forge loan is withheld");
+        adapter.answers.add(refused);
+        assertThatThrownBy(() -> review.conversation(REF, LENT))
+                .isInstanceOf(PlaceUnreadable.class)
+                .hasMessage("the forge loan is withheld");
+        adapter.answers.add(refused);
+        assertThat(review.post(REF, new byte[] {'x'}, true, LENT))
+                .isEqualTo(new WriteOutcome.Refused("Unreachable: the forge loan is withheld"));
+        adapter.answers.add(refused);
+        assertThat(review.resolve(REF, "7", LENT))
+                .isEqualTo(new WriteOutcome.Refused("Unreachable: the forge loan is withheld"));
+        assertThat(adapter.closed).as("every opened session is closed").isEqualTo(4);
+    }
+
     @Test
-    void overPlainHttpATokenIsLentOnlyToTheHostsForgeAtThePortItsFileNames(@TempDir final Path host)
-            throws Exception {
-        final Path forgeConf = Files.writeString(host.resolve("forge.conf"), "git_port=3000\n");
-        final AdapterForgeReview lent =
-                new AdapterForgeReview(
-                        () -> {
-                            adapter.opened++;
-                            return adapter;
-                        },
-                        AdapterForgeReview.lendingAt(
-                                forgeConf, FeatureLocks.at(host.resolve("features"))));
-        final PullRequestRef onTheForge =
-                PullRequestRef.of(URI.create("http://127.0.0.1:3000/uc/shop/pulls/7"));
+    void aReaderLendingRefusalAfterOnePageKeepsThePageAndTheReason() throws Exception {
+        adapter.answers.add(ConversationPage.of("first", "next"));
         adapter.answers.add(
-                new ReviewFacts(
-                        "http://127.0.0.1:3000/uc/shop",
-                        "a".repeat(40),
-                        "b".repeat(40),
-                        "c".repeat(40),
-                        ReviewFacts.State.OPEN,
-                        false,
-                        null,
-                        null,
-                        null,
-                        null,
-                        org.fuin.porelo.build.api.PullRequestOpening.UNKNOWN));
-
-        assertThat(lent.facts(onTheForge, LENT).repository())
-                .as("the host's forge, at the port its file names")
-                .isEqualTo("http://127.0.0.1:3000/uc/shop");
-        assertThat(adapter.accesses)
-                .as("lent with the forge's own origin as the API")
-                .containsExactly(new ForgeAccess("http://127.0.0.1:3000/", TOKEN));
-
-        final String elsewhere = "http://127.0.0.1:3001/uc/shop/pulls/7";
-        final PullRequestRef another = PullRequestRef.of(URI.create(elsewhere));
-        assertThatThrownBy(() -> lent.facts(another, LENT))
-                .as("another loopback port, which anybody on the machine may listen on")
-                .isInstanceOf(PlaceUnreadable.class)
-                .hasMessageContaining(elsewhere)
-                .hasMessageNotContaining(TOKEN);
-        assertThatThrownBy(() -> lent.conversation(another, LENT))
-                .as("its conversation")
-                .isInstanceOf(PlaceUnreadable.class)
-                .hasMessageContaining(elsewhere);
-        assertThat(lent.post(another, "{}".getBytes(StandardCharsets.UTF_8), true, LENT))
-                .as("a post to it, refused naming the address")
-                .isInstanceOfSatisfying(
-                        WriteOutcome.Refused.class,
-                        refused ->
-                                assertThat(refused.reason())
-                                        .startsWith("Unreachable")
-                                        .contains(elsewhere));
-        assertThat(lent.resolve(another, "1834527690", LENT))
-                .as("a resolve at it, refused naming the address")
-                .isInstanceOfSatisfying(
-                        WriteOutcome.Refused.class,
-                        refused ->
-                                assertThat(refused.reason())
-                                        .startsWith("Unreachable")
-                                        .contains(elsewhere));
-        assertThat(adapter.opened).as("no adapter started for the other port").isEqualTo(1);
-        assertThat(adapter.accesses).as("the token lent once, to the forge").hasSize(1);
-    }
-
-    @Test
-    void withoutAForgeFileNoTokenIsLentOverPlainHttp() {
-        final PullRequestRef loopback =
-                PullRequestRef.of(URI.create("http://127.0.0.1:3000/uc/shop/pulls/7"));
-
-        assertThatThrownBy(() -> review.facts(loopback, LENT))
-                .as("a host that names no forge")
-                .isInstanceOf(PlaceUnreadable.class);
-        assertThat(adapter.opened).as("no adapter started").isZero();
-    }
-
-    @Test
-    void whileTheForgeIsBeingTakenOutNoTokenIsLentAndNoAdapterAsked(@TempDir final Path host)
-            throws Exception {
-        final Path forgeConf = Files.writeString(host.resolve("forge.conf"), "git_port=3000\n");
-        final Path features = Files.createDirectories(host.resolve("features"));
-        Files.createFile(features.resolve("forge.lock"));
-        Files.createDirectory(features.resolve("forge.d"));
-        final FeatureLocks locks = FeatureLocks.at(features);
-        final AdapterForgeReview lent =
-                new AdapterForgeReview(
-                        () -> {
-                            adapter.opened++;
-                            return adapter;
-                        },
-                        AdapterForgeReview.lendingAt(forgeConf, locks));
-        final PullRequestRef onTheForge =
-                PullRequestRef.of(URI.create("http://127.0.0.1:3000/uc/shop/pulls/7"));
-
-        final var removal = (FeatureLocks.Taken) locks.take("forge");
-        try (AutoCloseable taken = removal.lock()) {
-            assertThatThrownBy(() -> lent.facts(onTheForge, LENT))
-                    .as("facts while the forge is being taken out")
-                    .isInstanceOf(PlaceUnreadable.class)
-                    .hasMessageContaining("being taken out");
-            assertThat(lent.post(onTheForge, "{}".getBytes(StandardCharsets.UTF_8), true, LENT))
-                    .as("a post then")
-                    .isInstanceOf(WriteOutcome.Refused.class);
-            assertThat(lent.resolve(onTheForge, "1834527690", LENT))
-                    .as("a resolve then")
-                    .isInstanceOf(WriteOutcome.Refused.class);
-        }
-        assertThat(adapter.opened).as("no adapter started").isZero();
-        assertThat(adapter.accesses).as("no token lent").isEmpty();
-    }
-
-    @Test
-    void theForgeIsHeldWhileTheAdapterHasTheTokenAndLetGoAfterwards(@TempDir final Path host)
-            throws Exception {
-        final Path forgeConf = Files.writeString(host.resolve("forge.conf"), "git_port=3000\n");
-        final Path features = Files.createDirectories(host.resolve("features"));
-        Files.createFile(features.resolve("forge.lock"));
-        Files.createDirectory(features.resolve("forge.d"));
-        final FeatureLocks locks = FeatureLocks.at(features);
-        final List<Object> duringTheCall = new ArrayList<>();
-        final AdapterForgeReview lent =
-                new AdapterForgeReview(
-                        () ->
-                                new AdapterForgeReview.Session() {
-                                    @Override
-                                    public ReviewFacts pullRequest(
-                                            final ForgeAccess access, final String url) {
-                                        final FeatureLocks.TakeOutcome outcome =
-                                                locks.take("forge");
-                                        duringTheCall.add(outcome);
-                                        if (outcome instanceof FeatureLocks.Taken taken) {
-                                            try {
-                                                taken.lock().close();
-                                            } catch (final Exception ex) {
-                                                throw new IllegalStateException(ex);
-                                            }
-                                        }
-                                        return new ReviewFacts(
-                                                "http://127.0.0.1:3000/uc/shop",
-                                                "a".repeat(40),
-                                                "b".repeat(40),
-                                                "c".repeat(40),
-                                                ReviewFacts.State.OPEN,
-                                                false,
-                                                null,
-                                                null,
-                                                null,
-                                                null,
-                                                org.fuin.porelo.build.api.PullRequestOpening
-                                                        .UNKNOWN);
-                                    }
-
-                                    @Override
-                                    public ConversationPage comments(
-                                            final ForgeAccess access,
-                                            final String url,
-                                            final @Nullable String cursor) {
-                                        throw new UnsupportedOperationException();
-                                    }
-
-                                    @Override
-                                    public String post(
-                                            final ForgeAccess access,
-                                            final String url,
-                                            final byte[] document,
-                                            final boolean opens) {
-                                        throw new UnsupportedOperationException();
-                                    }
-
-                                    @Override
-                                    public void resolve(
-                                            final ForgeAccess access,
-                                            final String url,
-                                            final String thread) {
-                                        throw new UnsupportedOperationException();
-                                    }
-
-                                    @Override
-                                    public void close() {}
-                                },
-                        AdapterForgeReview.lendingAt(forgeConf, locks));
-
-        lent.facts(PullRequestRef.of(URI.create("http://127.0.0.1:3000/uc/shop/pulls/7")), LENT);
-
-        assertThat(duringTheCall)
-                .as("a removal is refused while the adapter has the token")
-                .singleElement()
-                .isInstanceOf(FeatureLocks.HeldBy.class);
-        final var after = locks.take("forge");
-        assertThat(after)
-                .as("the forge let go after the call")
-                .isInstanceOf(FeatureLocks.Taken.class);
-        ((FeatureLocks.Taken) after).lock().close();
+                new org.fuin.porelo.build.api.LendingRefused("the forge is being taken out", 75));
+        final ForgePages read = review.conversation(REF, LENT);
+        assertThat(read.pages()).hasSize(1);
+        assertThat(read.pages().getFirst()).isEqualTo("first".getBytes(StandardCharsets.UTF_8));
+        assertThat(read.reason()).isEqualTo("the forge is being taken out");
     }
 
     @Test

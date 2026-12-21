@@ -1237,7 +1237,7 @@ class InstalledServiceTest {
         assertThat(Modifier.isPublic(InstalledService.class.getModifiers())).isTrue();
         assertThat(Modifier.isAbstract(InstalledService.class.getModifiers())).isTrue();
         assertThat(
-                        Modifier.isPublic(
+                        Modifier.isProtected(
                                 InstalledService.class
                                         .getDeclaredMethod(
                                                 "callMore",
@@ -1248,7 +1248,8 @@ class InstalledServiceTest {
                                                 Duration.class,
                                                 int.class)
                                         .getModifiers()))
-                .as("a caller outside this package streams through the started adapter")
+                .as(
+                        "a subclass streams through its started adapter; no caller passes a token past its hold")
                 .isTrue();
         assertThat(
                         Modifier.isProtected(

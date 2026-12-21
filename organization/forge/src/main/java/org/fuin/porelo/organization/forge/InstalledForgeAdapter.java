@@ -8,6 +8,7 @@ import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.InstalledAdminWriter;
 import org.fuin.porelo.build.api.InstalledDirectoryReader;
 import org.fuin.porelo.build.api.InstalledReviewReader;
+import org.fuin.porelo.build.api.Lending;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
@@ -23,6 +24,8 @@ public final class InstalledForgeAdapter implements ForgeAdapter {
 
     private final LimitFactors limits;
 
+    private final Lending lending;
+
     private final Predicate<AdapterDescription> covering;
 
     /**
@@ -32,13 +35,15 @@ public final class InstalledForgeAdapter implements ForgeAdapter {
      * @param name The adapter's name, which is the forge kind it serves.
      * @param socketFolder An owner-only folder its sockets are made in.
      * @param limits The factors its time limits follow.
+     * @param lending What holds each review call while its token is lent.
      */
     public InstalledForgeAdapter(
             final AdapterDirectory catalog,
             final String name,
             final Path socketFolder,
-            final LimitFactors limits) {
-        this(catalog, name, socketFolder, limits, described -> true);
+            final LimitFactors limits,
+            final Lending lending) {
+        this(catalog, name, socketFolder, limits, described -> true, lending);
     }
 
     /**
@@ -50,18 +55,21 @@ public final class InstalledForgeAdapter implements ForgeAdapter {
      * @param limits The factors its time limits follow.
      * @param covering Whether the describe the adapter gives at its handshake still covers what it
      *     was chosen for; one that does not is refused before anything is asked of it.
+     * @param lending What holds each review call while its token is lent.
      */
     public InstalledForgeAdapter(
             final AdapterDirectory catalog,
             final String name,
             final Path socketFolder,
             final LimitFactors limits,
-            final Predicate<AdapterDescription> covering) {
+            final Predicate<AdapterDescription> covering,
+            final Lending lending) {
         this.catalog = catalog;
         this.name = name;
         this.socketFolder = socketFolder;
         this.limits = limits;
         this.covering = covering;
+        this.lending = java.util.Objects.requireNonNull(lending);
     }
 
     private void cover(final AdapterDescription described) {
@@ -83,7 +91,7 @@ public final class InstalledForgeAdapter implements ForgeAdapter {
     @Override
     public <T> T review(final Function<InstalledReviewReader, T> ask) {
         try (InstalledReviewReader reader =
-                new InstalledReviewReader(name, catalog, socket(), limits)) {
+                new InstalledReviewReader(name, catalog, socket(), limits, lending)) {
             cover(reader.description());
             return ask.apply(reader);
         }

@@ -17,6 +17,7 @@ import org.fuin.porelo.app.messaging.AgentWake;
 import org.fuin.porelo.app.model.BuildsNeed;
 import org.fuin.porelo.app.model.HandIns;
 import org.fuin.porelo.app.model.HostCentral;
+import org.fuin.porelo.app.model.HostForgeLending;
 import org.fuin.porelo.app.model.MissingCredential;
 import org.fuin.porelo.app.model.TaskBuilds;
 import org.fuin.porelo.app.model.TaskSources;
@@ -24,6 +25,7 @@ import org.fuin.porelo.build.api.Build;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.InstalledBuildReader;
 import org.fuin.porelo.build.api.InstalledReviewReader;
+import org.fuin.porelo.build.api.Lending;
 import org.fuin.porelo.build.api.PullRequest;
 import org.fuin.porelo.build.api.Target;
 import org.fuin.porelo.core.project.Builds;
@@ -291,7 +293,8 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
                 new ReviewSide(
                         () -> new ReviewAdapter(catalog, forge),
                         state.resolve("review.sock"),
-                        context.limits());
+                        context.limits(),
+                        HostForgeLending.forReview(context));
         try (InstalledBuildReader reader =
                         new InstalledBuildReader(
                                 forge, catalog, state.resolve(name + ".sock"), context.limits());
@@ -449,7 +452,8 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
                 new ReviewSide(
                         () -> new ReviewAdapter(catalog, instance.adapter()),
                         state.resolve("review.sock"),
-                        context.limits())) {
+                        context.limits(),
+                        HostForgeLending.forReview(context))) {
             return openedThrough(
                     side::opening,
                     () -> BuildTarget.pullRequest(context, upstream, instance),
@@ -468,15 +472,19 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
 
         private final org.fuin.porelo.wire.LimitFactors limits;
 
+        private final Lending lending;
+
         private @Nullable InstalledReviewReader started;
 
         ReviewSide(
                 final java.util.function.Supplier<ReviewAdapter> adapters,
                 final Path socket,
-                final org.fuin.porelo.wire.LimitFactors limits) {
+                final org.fuin.porelo.wire.LimitFactors limits,
+                final Lending lending) {
             this.adapters = adapters;
             this.socket = socket;
             this.limits = limits;
+            this.lending = lending;
         }
 
         synchronized Opening opening() {
@@ -484,7 +492,7 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
                 final ReviewAdapter adapter = adapters.get();
                 started =
                         new InstalledReviewReader(
-                                adapter.name(), adapter.catalog(), socket, limits);
+                                adapter.name(), adapter.catalog(), socket, limits, lending);
             }
             final InstalledReviewReader reader = started;
             return new Opening() {

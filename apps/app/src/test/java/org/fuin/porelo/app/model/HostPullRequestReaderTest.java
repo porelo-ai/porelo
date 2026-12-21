@@ -72,7 +72,12 @@ class HostPullRequestReaderTest {
         final Path file = dir.resolve("project.yml");
         Files.writeString(
                 file,
-                "project:\n  name: demo\n  security_class: guarded\n  central: https://central.example/demo.git\nimage:\n  from: ubuntu:24.04\n");
+                "project:\n"
+                        + "  name: demo\n"
+                        + "  security_class: guarded\n"
+                        + "  central: https://central.example/demo.git\n"
+                        + "image:\n"
+                        + "  from: ubuntu:24.04\n");
         final Path carried = conf.resolveSibling("organization/projects");
         Files.createDirectories(carried);
         Files.writeString(
@@ -114,7 +119,10 @@ class HostPullRequestReaderTest {
                                                         "GIT_COMMITTER_EMAIL",
                                                         "signer@example.org"))
                                         .withInput(
-                                                "Reviewed work\n\nAssisted-by: Tool\nCo-Authored-By: Helper <help@example.org>\n"))
+                                                "Reviewed work\n\n"
+                                                        + "Assisted-by: Tool\n"
+                                                        + "Co-Authored-By: Helper"
+                                                        + " <help@example.org>\n"))
                         .trimmedOutput();
     }
 
@@ -1002,7 +1010,9 @@ class HostPullRequestReaderTest {
                                                     "reason",
                                                     "forge-answer",
                                                     "message",
-                                                    "the host forge returned an unusable review answer; repair the forge and ask again"));
+                                                    "the host forge returned an unusable review"
+                                                            + " answer; repair the forge and ask"
+                                                            + " again"));
                         });
     }
 
@@ -1340,6 +1350,23 @@ class HostPullRequestReaderTest {
                 .hasMessageContaining("held");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {77, 75, 69})
+    void aWithheldReviewLoanOfAnyCodeKeepsOnlyItsWordsInTheHostsRead(final int code) {
+        // The host's read answers a reason and words, no exit code: every code ends the same.
+        final var reader =
+                reader(
+                        ask -> {
+                            throw new org.fuin.porelo.build.api.LendingRefused(
+                                    "the forge loan is withheld", code);
+                        });
+        assertThatThrownBy(() -> reader.open(project))
+                .isInstanceOfSatisfying(
+                        HostPullRequestReader.Refused.class,
+                        refused -> assertThat(refused.reason()).isEqualTo("forge"))
+                .hasMessage("the forge loan is withheld");
+    }
+
     @Test
     void aRefusedTokenRefusesTheWholeReadAndSaysHowToRenewIt() {
         // A token the forge refuses is shared by every repository; the person must learn to renew
@@ -1355,7 +1382,8 @@ class HostPullRequestReaderTest {
                                         .as("the token's own reason")
                                         .isEqualTo("forge-token"))
                 .hasMessage(
-                        "the host forge refuses the person token; renew it with porelo host forge-token")
+                        "the host forge refuses the person token; renew it with porelo host"
+                                + " forge-token")
                 .satisfies(
                         ex ->
                                 assertThat(ex.getMessage())
@@ -1365,9 +1393,13 @@ class HostPullRequestReaderTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({
-        "NO_SUCH_REPOSITORY,forge-access,the host forge's repository is not there for this person - its first copy is not made yet or the person is not admitted; an administrator of the host makes it or admits them",
-        "UNREACHABLE,forge,the host forge failed or could not be asked through its adapter; ask for reviews again later",
-        "RATE_LIMITED,forge,the host forge failed or could not be asked through its adapter; ask for reviews again later"
+        "NO_SUCH_REPOSITORY,forge-access,the host forge's repository is not there for this person -"
+                + " its first copy is not made yet or the person is not admitted; an administrator of"
+                + " the host makes it or admits them",
+        "UNREACHABLE,forge,the host forge failed or could not be asked through its adapter; ask for"
+                + " reviews again later",
+        "RATE_LIMITED,forge,the host forge failed or could not be asked through its adapter; ask"
+                + " for reviews again later"
     })
     void oneRepositorysErrorRefusesThatRepositoryAloneAndSaysWhy(
             ForgeReviewRefused.Reason said, String reason, String words) throws Exception {
@@ -1395,7 +1427,8 @@ class HostPullRequestReaderTest {
                         refusal ->
                                 assertThat(refusal.asMap())
                                         .as(
-                                                "the reply map pinned: its keys and values, with no status and no path")
+                                                "the reply map pinned: its keys and values, with no"
+                                                        + " status and no path")
                                         .isEqualTo(
                                                 Map.of(
                                                         "repository",

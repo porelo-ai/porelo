@@ -86,7 +86,13 @@ class InstalledMinorCompatibilityTest {
         final List<ServiceContract> known = later(service);
         return switch (service) {
             case "review" ->
-                    new InstalledReviewReader("fake", catalog, socket, LimitFactors.DEFAULT, known);
+                    new InstalledReviewReader(
+                            "fake",
+                            catalog,
+                            socket,
+                            LimitFactors.DEFAULT,
+                            known,
+                            address -> () -> {});
             case "build" ->
                     new InstalledBuildReader("fake", catalog, socket, LimitFactors.DEFAULT, known);
             case "directory" ->

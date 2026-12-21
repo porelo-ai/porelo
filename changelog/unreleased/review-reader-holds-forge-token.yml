@@ -1,0 +1,2 @@
+title: Every installed review reader call holds the host forge before lending a token over plain http, and refuses another port or an unchecked forge file or feature lock before sending anything
+type: security

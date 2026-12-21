@@ -272,7 +272,8 @@ public final class ForgeServices {
                             adapter,
                             sockets,
                             context.limits(),
-                            each -> covering(List.of(each), adapter, instance))
+                            each -> covering(List.of(each), adapter, instance),
+                            HostForgeLending.forReview(context))
                     .directory(ask);
         }
     }
@@ -351,7 +352,8 @@ public final class ForgeServices {
                                     name,
                                     sockets,
                                     context.limits(),
-                                    each -> covers(each, repository, name, api)),
+                                    each -> covers(each, repository, name, api),
+                                    HostForgeLending.forReview(context)),
                             api));
         } catch (BuildReaderException | IOException ex) {
             throw new Refused(

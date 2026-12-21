@@ -449,6 +449,9 @@ public final class HostPullRequestReader {
      * only the repository asked, whose reason says whether the forge or its answer failed.
      */
     private static RuntimeException translated(HostReviews.Refusal ex, boolean repository) {
+        if (ex.getCause() instanceof org.fuin.porelo.build.api.LendingRefused) {
+            return new Refused("forge", String.valueOf(ex.getMessage()));
+        }
         return switch (ex.kind()) {
             case TOKEN ->
                     new Refused(

@@ -963,7 +963,8 @@ public final class CredentialDeclarations {
                                                     new ForgeAccess(
                                                             record.instance().address(),
                                                             CredentialSecrets.token(value)))));
-        } catch (org.fuin.porelo.build.api.BuildReaderException ex) {
+        } catch (org.fuin.porelo.build.api.BuildReaderException
+                | org.fuin.porelo.build.api.LendingRefused ex) {
             // The reader could not be started: nothing was asked of the instance.
             return null;
         }
@@ -988,7 +989,8 @@ public final class CredentialDeclarations {
                     == org.fuin.porelo.build.api.ForgeReviewRefused.Reason.CREDENTIAL_REFUSED)
                 throw new CredentialRefusal("KEY_REFUSED", "the instance refused the token");
             return null;
-        } catch (org.fuin.porelo.build.api.BuildReaderException ex) {
+        } catch (org.fuin.porelo.build.api.BuildReaderException
+                | org.fuin.porelo.build.api.LendingRefused ex) {
             return null;
         }
     }

@@ -264,19 +264,19 @@ class StubLoopbackReviewTest {
 
     private static byte[] submission(final String replyTo) {
         return ("""
-                {"version": "2.1.0", "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
-                 "properties": {"porelo/profileVersion": "2", "porelo/documentKind": "submission"},
-                 "runs": [{"tool": {"driver": {"name": "Porelo"}},
-                   "versionControlProvenance": [{"repositoryUri": "%s", "revisionId": "%s"}],
-                   "columnKind": "unicodeCodePoints",
-                   "properties": {"porelo/pullRequest": "%s", "porelo/baseRevisionId": "%s"},
-                   "results": [{"kind": "review", "level": "none",
-                   "message": {"text": "Moved the check up."},
-                   "locations": [{"physicalLocation": {"artifactLocation": {"uri": "src/Login.java"},
-                                                       "region": {"startLine": 41, "endLine": 43}}}],
-                   "properties": {"porelo/anchorKind": "line", "porelo/diffSide": "new",
-                                  "porelo/replyTo": "%s"}}]}]}
-                """
+        {"version": "2.1.0", "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+         "properties": {"porelo/profileVersion": "2", "porelo/documentKind": "submission"},
+         "runs": [{"tool": {"driver": {"name": "Porelo"}},
+           "versionControlProvenance": [{"repositoryUri": "%s", "revisionId": "%s"}],
+           "columnKind": "unicodeCodePoints",
+           "properties": {"porelo/pullRequest": "%s", "porelo/baseRevisionId": "%s"},
+           "results": [{"kind": "review", "level": "none",
+           "message": {"text": "Moved the check up."},
+           "locations": [{"physicalLocation": {"artifactLocation": {"uri": "src/Login.java"},
+                                               "region": {"startLine": 41, "endLine": 43}}}],
+           "properties": {"porelo/anchorKind": "line", "porelo/diffSide": "new",
+                          "porelo/replyTo": "%s"}}]}]}
+        """
                         .formatted(REPOSITORY, HEAD, PR, BASE, replyTo))
                 .getBytes(StandardCharsets.UTF_8);
     }
@@ -309,6 +309,9 @@ class StubLoopbackReviewTest {
                         + "' \"$@\"\n");
         Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
         return new InstalledReviewReader(
-                StubReader.FORGE, Catalogs.of(file, StubReader.FORGE), directory.resolve("r.sock"));
+                StubReader.FORGE,
+                Catalogs.of(file, StubReader.FORGE),
+                directory.resolve("r.sock"),
+                address -> () -> {});
     }
 }

@@ -69,7 +69,9 @@ final class OrgOutput {
                 String.valueOf(refused.getMessage()),
                 refused.revision(),
                 refused.entry(),
-                EXITS.getOrDefault(refused.reason(), FAILED),
+                refused.getCause() instanceof org.fuin.porelo.build.api.LendingRefused lending
+                        ? lending.exitCode()
+                        : EXITS.getOrDefault(refused.reason(), FAILED),
                 extra);
     }
 

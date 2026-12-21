@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
+import org.fuin.porelo.build.api.LendingRefused;
 import org.fuin.porelo.build.api.PullRequestPage;
 import org.fuin.porelo.build.api.PullRequestRow;
 import org.fuin.porelo.build.api.ReviewFacts;
@@ -57,10 +58,22 @@ final class HostReviews {
         private static final long serialVersionUID = 1L;
 
         private final Kind kind;
+        private final int exitCode;
 
         Refusal(final Kind kind) {
             super(kind.words, null, false, false);
             this.kind = kind;
+            this.exitCode = 70;
+        }
+
+        Refusal(final LendingRefused refused) {
+            super(refused.getMessage(), refused, false, false);
+            this.kind = Kind.FORGE;
+            this.exitCode = refused.exitCode();
+        }
+
+        int exitCode() {
+            return exitCode;
         }
 
         /**
@@ -200,6 +213,9 @@ final class HostReviews {
     private static Refusal refused(final RuntimeException ex) {
         if (ex instanceof Refusal refusal) {
             return refusal;
+        }
+        if (ex instanceof LendingRefused refused) {
+            return new Refusal(refused);
         }
         if (ex instanceof ForgeReviewRefused refused) {
             return new Refusal(

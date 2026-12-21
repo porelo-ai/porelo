@@ -274,6 +274,18 @@ class CredentialRecordUseTest {
                 .isEqualTo(new Credential.Account("7", "robin"));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {77, 75, 69})
+    void aWithheldLoanLeavesTheAccountUnconfirmed(final int code) {
+        assertThat(
+                        CredentialDeclarations.accountFrom(
+                                () -> {
+                                    throw new org.fuin.porelo.build.api.LendingRefused(
+                                            "the forge loan is withheld", code);
+                                }))
+                .isNull();
+    }
+
     @Test
     void anSshKeyAtAPlainGitHostIsNotRefusedForAUserThatWasOnlyGuessed() throws IOException {
         final Path key = Files.writeString(dir.resolve("key"), "marker-not-a-key");

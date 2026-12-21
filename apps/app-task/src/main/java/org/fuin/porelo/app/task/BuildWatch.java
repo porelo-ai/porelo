@@ -504,7 +504,10 @@ public final class BuildWatch {
                     ("branch: " + branch + "\nurl: " + opened.url() + "\n")
                             .getBytes(StandardCharsets.UTF_8));
             builds.pullRequest(container, opened.url(), "");
-        } catch (BuildRefused | BuildReaderException | ForgeReviewRefused ex) {
+        } catch (BuildRefused
+                | BuildReaderException
+                | ForgeReviewRefused
+                | org.fuin.porelo.build.api.LendingRefused ex) {
             pullRequestSettled = false;
             pullRequestAgain = now.plus(refusedWait);
             final String why =

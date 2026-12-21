@@ -72,6 +72,8 @@ class BuildWatchTest {
 
     private BuildRefused pullRequestRefusal;
 
+    private org.fuin.porelo.build.api.LendingRefused pullRequestWithheld;
+
     /** An adapter that named open in its describe and still refuses the call. */
     private org.fuin.porelo.wire.adapter.FunctionNotSupported pullRequestNotSupported;
 
@@ -137,6 +139,7 @@ class BuildWatchTest {
                     public PullRequest openPullRequest(final String branch) {
                         refuse();
                         opening.add(branch);
+                        if (pullRequestWithheld != null) throw pullRequestWithheld;
                         if (pullRequestRefusal != null) {
                             throw pullRequestRefusal;
                         }
@@ -700,7 +703,8 @@ class BuildWatchTest {
         assertThat(files.get("build-111111111111.txt"))
                 .contains("verdict: failure")
                 .contains(
-                        "job: Build / unit tests - failure - /porelo/files/build-111111111111-1.log")
+                        "job: Build / unit tests - failure -"
+                                + " /porelo/files/build-111111111111-1.log")
                 .contains("job: Build / docs - skipped\n");
         assertThat(builds.current(TASK))
                 .singleElement()
@@ -726,7 +730,8 @@ class BuildWatchTest {
                                     .filter(Files::isRegularFile)
                                     .filter(file -> contains(file, "MARKER-7f3a")))
                     .as(
-                            "the log's text is nowhere on the host: not in the record, not in the task's state")
+                            "the log's text is nowhere on the host: not in the record, not in the"
+                                    + " task's state")
                     .isEmpty();
         }
     }
@@ -964,7 +969,8 @@ class BuildWatchTest {
 
         assertThat(opening)
                 .as(
-                        "a guarded watch must never spend the person's credential opening a pull request")
+                        "a guarded watch must never spend the person's credential opening a pull"
+                                + " request")
                 .isEmpty();
         assertThat(files.keySet())
                 .as("the task may receive only its failed-job log and build verdict")
@@ -1040,6 +1046,31 @@ class BuildWatchTest {
         assertThat(opening).hasSize(2);
         assertThat(builds.view(TASK).pullRequest())
                 .isEqualTo("https://forge.example/owner/name/pulls/7");
+        assertThat(builds.view(TASK).pullRequestProblem()).isEmpty();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {77, 75, 69})
+    void aRefusedLoanBacksOffAndLeavesTheBuildsTold(final int code) throws IOException {
+        pullRequest = OPENED;
+        pullRequestWithheld =
+                new org.fuin.porelo.build.api.LendingRefused("the forge loan is withheld", code);
+        head = "";
+        final BuildWatch watch = watch();
+        watch.round();
+        head = FIRST;
+        forge.put(FIRST, new Build(Build.SUCCESS, ""));
+        watch.round();
+        watch.round();
+        assertThat(files).containsKey("build-111111111111.txt");
+        assertThat(troubles).containsExactly("");
+        assertThat(builds.view(TASK).pullRequestProblem()).contains("the forge loan is withheld");
+        assertThat(opening).hasSize(1);
+        pullRequestWithheld = null;
+        later(BuildWatch.REFUSED);
+        watch.round();
+        assertThat(opening).hasSize(2);
+        assertThat(builds.view(TASK).pullRequest()).isEqualTo(OPENED.url());
         assertThat(builds.view(TASK).pullRequestProblem()).isEmpty();
     }
 

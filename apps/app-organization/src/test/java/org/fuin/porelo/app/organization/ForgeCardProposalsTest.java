@@ -141,6 +141,45 @@ class ForgeCardProposalsTest {
                 });
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {77, 75, 69})
+    void aCloseWhoseLoanIsWithheldKeepsTheWordsAndExitCodeAndIsNeverRetried(final int code)
+            throws IOException {
+        stub.answers(answers);
+        final var refusal =
+                new org.fuin.porelo.build.api.LendingRefused("the forge loan is withheld", code);
+        final ForgeCardProposals proposals =
+                new ForgeCardProposals(
+                        ForgeAddress.of(UPSTREAM),
+                        StubReader.FORGE,
+                        StubAdapter.ACCESS,
+                        stub.reviews(
+                                address -> {
+                                    throw refusal;
+                                }));
+        assertThatThrownBy(() -> proposals.close(MIAS, "Declined."))
+                .isInstanceOfSatisfying(
+                        Refused.class,
+                        refused -> {
+                            assertThat(refused.reason()).isEqualTo(Refused.CANNOT_SAY);
+                            assertThat(refused.getCause()).isSameAs(refusal);
+                            final var command =
+                                    new picocli.CommandLine(
+                                            picocli.CommandLine.Model.CommandSpec.create()
+                                                    .name("test"));
+                            final java.io.StringWriter output = new java.io.StringWriter();
+                            final java.io.StringWriter error = new java.io.StringWriter();
+                            command.setOut(new java.io.PrintWriter(output));
+                            command.setErr(new java.io.PrintWriter(error));
+                            assertThat(OrgOutput.refuse(command.getCommandSpec(), true, refused))
+                                    .isEqualTo(code);
+                            assertThat(output.toString()).contains("the forge loan is withheld");
+                            assertThat(error.toString()).contains("the forge loan is withheld");
+                        })
+                .hasMessage("the forge loan is withheld");
+        assertThat(stub.calls()).isEmpty();
+    }
+
     private static void cannotSay(final Refused refused) {
         assertThat(refused.reason()).isEqualTo(Refused.CANNOT_SAY);
     }

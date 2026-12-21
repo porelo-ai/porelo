@@ -91,7 +91,10 @@ class StubReviewTest {
         final Path answers = answers();
         try (InstalledReviewReader reader =
                 new InstalledReviewReader(
-                        StubReader.FORGE, Catalogs.of(stub(answers), StubReader.FORGE), socket())) {
+                        StubReader.FORGE,
+                        Catalogs.of(stub(answers), StubReader.FORGE),
+                        socket(),
+                        address -> () -> {})) {
 
             assertThat(reader.pullRequest(ACCESS, PR))
                     .as("the facts the answers hold")
@@ -590,7 +593,10 @@ class StubReviewTest {
                 StandardCharsets.UTF_8);
         try (InstalledReviewReader reader =
                 new InstalledReviewReader(
-                        StubReader.FORGE, Catalogs.of(stub(answers), StubReader.FORGE), socket())) {
+                        StubReader.FORGE,
+                        Catalogs.of(stub(answers), StubReader.FORGE),
+                        socket(),
+                        address -> () -> {})) {
 
             assertThat(reader.pullRequest(ACCESS, PR).account())
                     .as("the account the answers name for the token the call lent, as a post's")
@@ -615,7 +621,10 @@ class StubReviewTest {
                 StandardCharsets.UTF_8);
         try (InstalledReviewReader reader =
                 new InstalledReviewReader(
-                        StubReader.FORGE, Catalogs.of(stub(answers), StubReader.FORGE), socket())) {
+                        StubReader.FORGE,
+                        Catalogs.of(stub(answers), StubReader.FORGE),
+                        socket(),
+                        address -> () -> {})) {
             assertThatThrownBy(() -> reader.account(ACCESS))
                     .isInstanceOfSatisfying(
                             ForgeReviewRefused.class,
@@ -633,7 +642,10 @@ class StubReviewTest {
                 .doesNotContain("account");
         try (InstalledReviewReader reader =
                 new InstalledReviewReader(
-                        StubReader.FORGE, Catalogs.of(stub(answers), StubReader.FORGE), socket())) {
+                        StubReader.FORGE,
+                        Catalogs.of(stub(answers), StubReader.FORGE),
+                        socket(),
+                        address -> () -> {})) {
             assertThatThrownBy(() -> reader.account(ACCESS))
                     .as("the reader refuses before any call is made")
                     .isInstanceOf(RuntimeException.class);
@@ -655,7 +667,10 @@ class StubReviewTest {
                 StandardCharsets.UTF_8);
         try (InstalledReviewReader reader =
                 new InstalledReviewReader(
-                        StubReader.FORGE, Catalogs.of(stub(answers), StubReader.FORGE), socket())) {
+                        StubReader.FORGE,
+                        Catalogs.of(stub(answers), StubReader.FORGE),
+                        socket(),
+                        address -> () -> {})) {
 
             final ReviewFacts facts = reader.pullRequest(ACCESS, PR);
 
@@ -713,18 +728,18 @@ class StubReviewTest {
     private static byte[] submission(final String replyTo, final String text) {
         final String reply = replyTo == null ? "" : ", \"porelo/replyTo\": \"" + replyTo + "\"";
         return ("""
-                {"version": "2.1.0", "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
-                 "properties": {"porelo/profileVersion": "2", "porelo/documentKind": "submission"},
-                 "runs": [{"tool": {"driver": {"name": "Porelo"}},
-                   "versionControlProvenance": [{"repositoryUri": "https://forge.example/shop/app",
-                                                 "revisionId": "%s"}],
-                   "columnKind": "unicodeCodePoints",
-                   "properties": {"porelo/pullRequest": "%s", "porelo/baseRevisionId": "%s"},
-                   "results": [{"kind": "review", "level": "none", "message": {"text": "%s"},
-                   "locations": [{"physicalLocation": {"artifactLocation": {"uri": "src/Login.java"},
-                                                       "region": {"startLine": 41, "endLine": 43}}}],
-                   "properties": {"porelo/anchorKind": "line", "porelo/diffSide": "new"%s}}]}]}
-                """
+        {"version": "2.1.0", "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+         "properties": {"porelo/profileVersion": "2", "porelo/documentKind": "submission"},
+         "runs": [{"tool": {"driver": {"name": "Porelo"}},
+           "versionControlProvenance": [{"repositoryUri": "https://forge.example/shop/app",
+                                         "revisionId": "%s"}],
+           "columnKind": "unicodeCodePoints",
+           "properties": {"porelo/pullRequest": "%s", "porelo/baseRevisionId": "%s"},
+           "results": [{"kind": "review", "level": "none", "message": {"text": "%s"},
+           "locations": [{"physicalLocation": {"artifactLocation": {"uri": "src/Login.java"},
+                                               "region": {"startLine": 41, "endLine": 43}}}],
+           "properties": {"porelo/anchorKind": "line", "porelo/diffSide": "new"%s}}]}]}
+        """
                         .formatted(HEAD, PR, BASE, text, reply))
                 .getBytes(StandardCharsets.UTF_8);
     }

@@ -78,11 +78,16 @@ final class StubAdapter {
      * @return A new started adapter each time.
      */
     Supplier<InstalledReviewReader> reviews() {
+        return reviews(address -> () -> {});
+    }
+
+    Supplier<InstalledReviewReader> reviews(final org.fuin.porelo.build.api.Lending lending) {
         return () ->
                 new InstalledReviewReader(
                         StubReader.FORGE,
                         org.fuin.porelo.testing.Adapters.catalogOf(executable, StubReader.FORGE),
-                        directory.resolve("r" + sockets++ + ".sock"));
+                        directory.resolve("r" + sockets++ + ".sock"),
+                        lending);
     }
 
     /**

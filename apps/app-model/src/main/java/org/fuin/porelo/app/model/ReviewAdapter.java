@@ -58,7 +58,8 @@ public final class ReviewAdapter {
                 adapter,
                 ForgeAdapters.of(context).catalog(),
                 socket(context, adapter),
-                context.limits());
+                context.limits(),
+                HostForgeLending.forReview(context));
     }
 
     /**

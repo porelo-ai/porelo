@@ -17,6 +17,7 @@ import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
 import org.fuin.porelo.build.api.InstalledBuildReader;
 import org.fuin.porelo.build.api.InstalledReviewReader;
+import org.fuin.porelo.build.api.LendingRefused;
 import org.fuin.porelo.gate.review.ForgeCredential;
 import org.fuin.porelo.gate.review.ForgeInstance;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
@@ -97,38 +98,23 @@ public final class OwnPullRequests {
                             PlaceUnreadable.Reason.FORGE_ADAPTER_MISSING,
                             "the forge adapter " + name + " is not installed");
                 }
-                final HostForgeLending.Held held;
-                try {
-                    // Over plain http a token goes only to the host's own forge, while it is held.
-                    held =
-                            HostForgeLending.heldForReview(
-                                    api,
-                                    context.paths().hostDirectory().resolve("forge.conf"),
-                                    org.fuin.porelo.core.feature.FeatureLocks.system());
-                } catch (HostForgeLending.ForgeRefused ex) {
-                    throw new PlaceUnreadable(
-                            PlaceUnreadable.Reason.UNREACHABLE, String.valueOf(ex.getMessage()));
-                }
-                final Path directory;
-                try {
-                    directory = directory(context);
-                } catch (PlaceUnreadable ex) {
-                    held.close();
-                    throw ex;
-                }
-                try (held;
-                        InstalledReviewReader reader =
-                                new InstalledReviewReader(
-                                        name,
-                                        catalog,
-                                        directory.resolve("review.sock"),
-                                        context.limits())) {
+                final Path directory = directory(context);
+                try (InstalledReviewReader reader =
+                        new InstalledReviewReader(
+                                name,
+                                catalog,
+                                directory.resolve("review.sock"),
+                                context.limits(),
+                                HostForgeLending.forReview(context))) {
                     return Optional.ofNullable(
                             reader.pullRequestOf(
                                     new ForgeAccess(api, credential.token()),
                                     upstream,
                                     branch,
                                     null));
+                } catch (LendingRefused ex) {
+                    throw new PlaceUnreadable(
+                            PlaceUnreadable.Reason.UNREACHABLE, String.valueOf(ex.getMessage()));
                 } catch (ForgeReviewRefused ex) {
                     throw ex.reason() == ForgeReviewRefused.Reason.CREDENTIAL_REFUSED
                             ? new PlaceUnreadable(

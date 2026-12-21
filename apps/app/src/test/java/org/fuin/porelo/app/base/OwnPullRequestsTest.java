@@ -171,6 +171,57 @@ class OwnPullRequestsTest {
     }
 
     @Test
+    void aMachineLookupKeepsTheReadersLendingRefusalAsUnreachable() throws Exception {
+        final XdgPaths xdg =
+                XdgPaths.of(
+                        name ->
+                                "XDG_RUNTIME_DIR".equals(name)
+                                        ? dir.resolve("run").toString()
+                                        : null,
+                        dir);
+        final PoreloPaths paths =
+                new PoreloPaths(
+                        xdg,
+                        dir.resolve("bin"),
+                        dir.resolve("hooks"),
+                        dir.resolve("packaged"),
+                        dir.resolve("host-program"),
+                        dir.resolve("host"));
+        final PoreloContext context = new PoreloContext(new FakeCommandRunner(), paths, a -> 0);
+        final Path answers = java.nio.file.Files.writeString(dir.resolve("answers.json"), "{}");
+        org.fuin.porelo.testing.Adapters.install(
+                paths.adapterRoots().getFirst(),
+                org.fuin.porelo.build.stub.StubReader.FORGE,
+                "#!/bin/sh\n"
+                        + org.fuin.porelo.build.stub.StubReader.ANSWERS
+                        + "='"
+                        + answers
+                        + "' exec '"
+                        + Path.of(System.getProperty("java.home"), "bin", "java")
+                        + "' -cp '"
+                        + System.getProperty("java.class.path")
+                        + "' '"
+                        + org.fuin.porelo.build.stub.StubReader.class.getName()
+                        + "' \"$@\"\n");
+        final String api = "http://127.0.0.1:32123/";
+        final PlaceUnreadable refused =
+                catchThrowableOfType(
+                        () ->
+                                OwnPullRequests.Adapter.of(context)
+                                        .pullRequestOf(
+                                                org.fuin.porelo.build.stub.StubReader.FORGE,
+                                                api,
+                                                new ForgeCredential("read-token", "marker"),
+                                                api + "o/r",
+                                                "branch"),
+                        PlaceUnreadable.class);
+        assertThat(refused).isNotNull();
+        assertThat(refused.reason()).isEqualTo(PlaceUnreadable.Reason.UNREACHABLE);
+        assertThat(refused.getMessage())
+                .containsAnyOf("no token is lent to", "being taken out", "cannot be checked");
+    }
+
+    @Test
     void theMachinesCredentialsLendNothingFromAVaultThatIsNotThere() {
         final XdgPaths xdg =
                 XdgPaths.of(

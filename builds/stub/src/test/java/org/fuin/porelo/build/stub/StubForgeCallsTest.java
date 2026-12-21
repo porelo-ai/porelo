@@ -264,7 +264,8 @@ class StubForgeCallsTest {
         return new InstalledReviewReader(
                 StubReader.FORGE,
                 Catalogs.of(stub(answers), StubReader.FORGE),
-                directory.resolve("r.sock"));
+                directory.resolve("r.sock"),
+                address -> () -> {});
     }
 
     private InstalledAdminWriter writer(final Path answers) throws IOException {

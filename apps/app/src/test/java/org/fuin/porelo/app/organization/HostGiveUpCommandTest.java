@@ -123,7 +123,9 @@ class HostGiveUpCommandTest {
         Files.createDirectories(config);
         Files.writeString(
                 config.resolve("organization.yml"),
-                "adapter: git\nsettings:\n  repository: https://forge.example.org/acme/organization.git\n");
+                "adapter: git\n"
+                        + "settings:\n"
+                        + "  repository: https://forge.example.org/acme/organization.git\n");
         Files.writeString(
                 context.paths().vault().credentialRegistry(),
                 TestCredentials.adminYaml(
@@ -269,7 +271,8 @@ class HostGiveUpCommandTest {
                                                     RawForgeAdapter.NAME),
                                             RawForgeAdapter.NAME,
                                             Files.createDirectories(dir.resolve("sockets")),
-                                            LimitFactors.DEFAULT),
+                                            LimitFactors.DEFAULT,
+                                            address -> () -> {}),
                                     forge,
                                     owner,
                                     name,

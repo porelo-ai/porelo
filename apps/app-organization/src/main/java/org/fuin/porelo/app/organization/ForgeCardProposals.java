@@ -399,6 +399,10 @@ final class ForgeCardProposals implements Proposals.Forge {
     private <T> T asking(final String function, final Function<InstalledReviewReader, T> ask) {
         try (InstalledReviewReader reader = adapters.get()) {
             return ask.apply(reader);
+        } catch (org.fuin.porelo.build.api.LendingRefused ex) {
+            final Refused refused = failed(String.valueOf(ex.getMessage()));
+            refused.initCause(ex);
+            throw refused;
         } catch (ForgeReviewRefused ex) {
             if (ex.reason() == ForgeReviewRefused.Reason.WRITE_OUTCOME_UNKNOWN
                     && "close".equals(function)) {

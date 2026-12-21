@@ -54,8 +54,8 @@ class HostPullRequestsTest {
         assertThat(asked)
                 .as("the loopback instance, the copy's git address, the branch, title and body")
                 .containsExactly(
-                        "http://127.0.0.1:3456/|http://127.0.0.1:3456/owner/repo.git|branch-new|Subject"
-                                + "|Reviewed work from Porelo task task.|token");
+                        "http://127.0.0.1:3456/|http://127.0.0.1:3456/owner/repo.git|branch-new|Subject|Reviewed"
+                                + " work from Porelo task task.|token");
     }
 
     @Test
@@ -100,6 +100,22 @@ class HostPullRequestsTest {
                     .hasMessageEndingWith("; the approval remains pending; retry gate approve")
                     .hasMessageNotContaining(TOKEN);
         }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {77, 75, 69})
+    void aWithheldLoanKeepsItsWordsAndExitCode(final int code) {
+        final var pulls =
+                pulls(
+                        (access, upstream, branch, title, body) -> {
+                            throw new org.fuin.porelo.build.api.LendingRefused(
+                                    "the forge loan is withheld", code);
+                        });
+        assertThatThrownBy(() -> pulls.open("task", "branch-new", "Subject"))
+                .isInstanceOfSatisfying(
+                        GateException.class, ex -> assertThat(ex.exitCode()).isEqualTo(code))
+                .hasMessageContaining("the forge loan is withheld")
+                .hasMessageEndingWith("; the approval remains pending; retry gate approve");
     }
 
     @Test

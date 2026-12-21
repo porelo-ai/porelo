@@ -341,7 +341,7 @@ public abstract class InstalledService implements AutoCloseable {
      * @throws RuntimeException {@link #outcomeUnknown()}'s exception for a write, when a reply does
      *     not come in time, more replies come than {@code mostReplies}, or the connection breaks.
      */
-    public final List<Map<String, Object>> callMore(
+    protected final List<Map<String, Object>> callMore(
             final String method,
             final Map<String, Object> parameters,
             final @Nullable String token,

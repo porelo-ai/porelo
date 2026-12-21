@@ -29,6 +29,87 @@ class AdapterForgeDirectoryTest {
         return new AdapterForgeDirectory(new StubForgeFixture(directory).adapter(more), API, token);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {77, 75, 69})
+    void aWithheldReviewLoanAnswersNoAccountAndNotReached(final int code) throws IOException {
+        new StubForgeFixture(directory).adapter("");
+        final java.util.concurrent.atomic.AtomicInteger holds =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final ForgeAdapter adapter =
+                new InstalledForgeAdapter(
+                        org.fuin.porelo.testing.Adapters.catalogOf(
+                                directory.resolve(org.fuin.porelo.build.stub.StubReader.FORGE),
+                                org.fuin.porelo.build.stub.StubReader.FORGE),
+                        org.fuin.porelo.build.stub.StubReader.FORGE,
+                        directory.resolve("sockets"),
+                        LimitFactors.DEFAULT,
+                        address -> {
+                            holds.incrementAndGet();
+                            throw new org.fuin.porelo.build.api.LendingRefused(
+                                    "the forge loan is withheld", code);
+                        });
+        final ForgeDirectory forge =
+                new AdapterForgeDirectory(
+                        adapter, "http://127.0.0.1:32123", StubForgeFixture.TOKEN);
+        assertThat(forge.account()).isEmpty();
+        assertThat(forge.tokenAccount())
+                .isEqualTo(new ForgeDirectory.TokenAccount(TokenState.NOT_REACHED, null));
+        assertThat(holds).hasValue(2);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {"http://[::1]:3000", "http://localhost:3000", "http://other.example:3000"})
+    void anAddressTheReviewReaderRefusesAnswersNoAccountAndNotReached(final String api)
+            throws IOException {
+        final ForgeDirectory forge =
+                new AdapterForgeDirectory(
+                        new StubForgeFixture(directory).adapter(""), api, StubForgeFixture.TOKEN);
+        assertThat(forge.account()).isEmpty();
+        assertThat(forge.tokenAccount())
+                .isEqualTo(new ForgeDirectory.TokenAccount(TokenState.NOT_REACHED, null));
+    }
+
+    @Test
+    void anAdaptersOwnIllegalArgumentStillSurfaces() {
+        final IllegalArgumentException own = new IllegalArgumentException("the adapter's marker");
+        final ForgeDirectory forge =
+                new AdapterForgeDirectory(
+                        new ForgeAdapter() {
+                            @Override
+                            public <T> T directory(
+                                    final java.util.function.Function<
+                                                    org.fuin.porelo.build.api
+                                                            .InstalledDirectoryReader,
+                                                    T>
+                                            ask) {
+                                throw new AssertionError("only the review service is asked");
+                            }
+
+                            @Override
+                            public <T> T review(
+                                    final java.util.function.Function<
+                                                    org.fuin.porelo.build.api.InstalledReviewReader,
+                                                    T>
+                                            ask) {
+                                throw own;
+                            }
+
+                            @Override
+                            public <T> T admin(
+                                    final java.util.function.Function<
+                                                    org.fuin.porelo.build.api.InstalledAdminWriter,
+                                                    T>
+                                            ask) {
+                                throw new AssertionError("only the review service is asked");
+                            }
+                        },
+                        API,
+                        StubForgeFixture.TOKEN);
+        org.assertj.core.api.Assertions.assertThatThrownBy(forge::account).isSameAs(own);
+        org.assertj.core.api.Assertions.assertThatThrownBy(forge::tokenAccount).isSameAs(own);
+    }
+
     @Test
     void aLoginsAuthenticationAndSigningKeysAreOneCompleteList() throws IOException {
         assertThat(directory("", null).keys("alice"))
@@ -191,7 +272,8 @@ class AdapterForgeDirectoryTest {
                                 RawForgeAdapter.install(directory, answers), RawForgeAdapter.NAME),
                         RawForgeAdapter.NAME,
                         Files.createDirectories(directory.resolve("sockets")),
-                        LimitFactors.DEFAULT),
+                        LimitFactors.DEFAULT,
+                        address -> () -> {}),
                 API,
                 token);
     }
@@ -236,7 +318,8 @@ class AdapterForgeDirectoryTest {
                                         List.of(directory.resolve("no-adapters"))),
                                 RawForgeAdapter.NAME,
                                 Files.createDirectories(directory.resolve("sockets")),
-                                LimitFactors.DEFAULT),
+                                LimitFactors.DEFAULT,
+                                address -> () -> {}),
                         API,
                         StubForgeFixture.TOKEN);
         assertThat(missing.tokenAccount().state()).isEqualTo(TokenState.NOT_REACHED);

@@ -49,16 +49,27 @@ public final class HostPullRequests implements GitGate.PullRequests {
                     subject,
                     "Reviewed work from Porelo task " + task + ".");
         } catch (HostReviews.Refusal ex) {
-            throw failed(branch, String.valueOf(ex.getMessage()));
+            throw failed(branch, String.valueOf(ex.getMessage()), ex.exitCode());
         }
     }
 
     private static GateException failed(String branch, String why) {
+        return failed(branch, why, 70);
+    }
+
+    private static GateException failed(String branch, String why, int exitCode) {
         return new GateException(
                 "pushed to "
                         + branch
                         + ", but the pull request failed: "
                         + why
-                        + "; the approval remains pending; retry gate approve");
+                        + "; the approval remains pending; retry gate approve") {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public int exitCode() {
+                return exitCode;
+            }
+        };
     }
 }
