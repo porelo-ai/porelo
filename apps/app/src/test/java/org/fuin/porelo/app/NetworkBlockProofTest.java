@@ -156,6 +156,60 @@ class NetworkBlockProofTest {
     }
 
     @Test
+    void aRuntimeWithoutImagesOrAHostLeavesTheProofOutAndSaysWhichRole() {
+        final org.fuin.porelo.runtime.recording.BareRuntime bare =
+                new org.fuin.porelo.runtime.recording.BareRuntime();
+        final PoreloContext without = context.withRuntimes(settings -> bare);
+
+        final Probe found =
+                new NetworkBlockProof(
+                                without,
+                                Clock.fixed(Instant.ofEpochMilli(NOW), ZoneOffset.UTC),
+                                hooks,
+                                PID)
+                        .probe();
+
+        assertThat(found.state()).isEqualTo(Probe.State.UNKNOWN);
+        assertThat(found.detail())
+                .isEqualTo(
+                        "left out: this machine's container runtime has no image and host roles,"
+                                + " so no throwaway task could be made to probe");
+        assertThat(bare.state().asked).as("nothing made").isEmpty();
+        assertThat(added).as("no removal registered").isEmpty();
+    }
+
+    @Test
+    void aRuntimeWithImagesButNoHostLeavesTheProofOutAndNamesTheHostRole() {
+        final org.fuin.porelo.runtime.recording.LackingRuntime lacking =
+                org.fuin.porelo.runtime.recording.LackingRuntime.withoutHost();
+        lacking.state()
+                .images
+                .put(
+                        "porelo/demo",
+                        new org.fuin.porelo.runtime.recording.RecordingRuntime.Image(
+                                "porelo/demo", "built-here"));
+        final PoreloContext without = context.withRuntimes(settings -> lacking);
+
+        final Probe found =
+                new NetworkBlockProof(
+                                without,
+                                Clock.fixed(Instant.ofEpochMilli(NOW), ZoneOffset.UTC),
+                                hooks,
+                                PID)
+                        .probe();
+
+        assertThat(found.state()).isEqualTo(Probe.State.UNKNOWN);
+        assertThat(found.detail())
+                .isEqualTo(
+                        "left out: this machine's container runtime has no host role, so no"
+                                + " throwaway task could be made to probe");
+        assertThat(lacking.state().asked)
+                .as("nothing made")
+                .noneMatch(line -> line.startsWith("create "));
+        assertThat(added).as("no removal registered").isEmpty();
+    }
+
+    @Test
     void theThrowawayTaskGetsTheRulesetAndSidecarATaskGets() {
         runtime.state().probing =
                 () -> {

@@ -149,9 +149,21 @@ public final class ClearanceWiring {
         // The watcher edits the container's live nftables set, which means entering its network
         // namespace, which means knowing its pid. Starting one without it produces a watcher that
         // reaches a verdict and cannot act on it - which reads exactly like a working watcher.
+        final org.fuin.porelo.runtime.container.TaskProcesses processes =
+                context.processes().orElse(null);
+        if (processes == null) {
+            // Refused before anything is asked or written: a runtime that tells no process of its
+            // tasks gives no namespace to enter.
+            err.println(
+                    "porelo: no clearance watcher was started, since "
+                            + org.fuin.porelo.app.base.RuntimeRole.PROCESSES.refusal(
+                                    "a clearance watcher"));
+            err.flush();
+            return false;
+        }
         final java.util.Optional<TaskEntry> process;
         try {
-            process = TaskEntry.current(context.containers(), context.processes(), container);
+            process = TaskEntry.current(context.containers(), processes, container);
         } catch (final org.fuin.porelo.runtime.RuntimeUnreachable ex) {
             // Refused, not gone on without a watcher: the container may well run, and a start that
             // went on would leave it guarded by a watcher that is not there.

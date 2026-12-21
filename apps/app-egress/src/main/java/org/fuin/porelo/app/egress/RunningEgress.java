@@ -430,6 +430,18 @@ public final class RunningEgress {
         // No class refusal here, and deliberately: an offline project has granted nothing, so this
         // answers NO_CHANGE by itself. Taking a grant away can never widen anything, which is the
         // only thing a class exists to prevent.
+        // Its block is changed by entering its network through the runtime's processes: a runtime
+        // without them refuses before the grants lock is made, a dry run too, since what it would
+        // preview could not be applied.
+        if (context.processes().isEmpty()) {
+            return Withdrawal.refused(
+                    Outcome.FAILED,
+                    "cannot narrow "
+                            + container
+                            + ": "
+                            + org.fuin.porelo.app.base.RuntimeRole.PROCESSES.refusal(
+                                    "taking a name back from a running task"));
+        }
         final Path state = context.paths().tasks().containerState(container);
         try {
             if (dryRun) {

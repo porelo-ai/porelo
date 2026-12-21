@@ -236,7 +236,7 @@ public final class Prune {
         removes.stream()
                 .filter(item -> "PROJECT".equals(item.kind()))
                 .forEach(item -> named.addAll(item.what()));
-        images(remaining, named, apply, removes, keeps);
+        images(remaining, named, apply, removes, keeps, unchecked);
         records(remaining, named, apply, removes, keeps);
         vault(containers, remaining, apply, removes, unchecked);
         return new Result(apply, removes, keeps, unchecked);
@@ -619,24 +619,24 @@ public final class Prune {
         return String.join(" and ", said);
     }
 
+    /** What a prune says it left out on a runtime that holds no images of its own. */
+    static final String NO_IMAGES =
+            "this machine's container runtime holds no images of its own, so no image was looked at";
+
     private void images(
             final Set<String> remaining,
             final Set<String> named,
             final boolean apply,
             final List<Item> removes,
-            final List<Item> keeps) {
-        for (final String image : context.images().list()) {
-            final String project =
-                    org.fuin.porelo.core.project.Project.projectOfImage(
-                            image.substring("porelo/".length()));
-            if (!LOGIN.equals(project)
-                    && !remaining.contains(project)
-                    && !named.contains("image " + image)) {
-                if (apply) {
-                    context.images().remove(image);
-                }
-                removes.add(new Item("IMAGE", image, List.of("the image"), ""));
-            }
+            final List<Item> keeps,
+            final List<String> unchecked) {
+        final java.util.Optional<org.fuin.porelo.runtime.container.TaskImages> images =
+                context.images();
+        if (images.isPresent()) {
+            images(images.get(), remaining, named, apply, removes);
+        } else {
+            // The build contexts below are this machine's own files and go as ever.
+            unchecked.add(NO_IMAGES);
         }
         final Path builds = directoryOf(context.paths().tasks().buildContext("x"));
         for (final String entry : names(builds)) {
@@ -665,6 +665,28 @@ public final class Prune {
                     apply,
                     removes,
                     keeps);
+        }
+    }
+
+    /** Removes the images of the projects that are gone, through the runtime's images. */
+    private static void images(
+            final org.fuin.porelo.runtime.container.TaskImages images,
+            final Set<String> remaining,
+            final Set<String> named,
+            final boolean apply,
+            final List<Item> removes) {
+        for (final String image : images.list()) {
+            final String project =
+                    org.fuin.porelo.core.project.Project.projectOfImage(
+                            image.substring("porelo/".length()));
+            if (!LOGIN.equals(project)
+                    && !remaining.contains(project)
+                    && !named.contains("image " + image)) {
+                if (apply) {
+                    images.remove(image);
+                }
+                removes.add(new Item("IMAGE", image, List.of("the image"), ""));
+            }
         }
     }
 

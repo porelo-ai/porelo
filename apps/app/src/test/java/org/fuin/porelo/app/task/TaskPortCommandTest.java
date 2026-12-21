@@ -274,6 +274,36 @@ class TaskPortCommandTest {
     }
 
     @Test
+    void aRuntimeWithoutTheProcessRoleRefusesTheForwardBeforeItsLockOrRecordsAreTouched()
+            throws IOException {
+        final var runtime = org.fuin.porelo.runtime.recording.LackingRuntime.withoutProcesses();
+        final var task =
+                new org.fuin.porelo.runtime.recording.RecordingRuntime.Task(
+                        CONTAINER, "a".repeat(64));
+        task.running = true;
+        runtime.state().tasks.put(CONTAINER, task);
+        final Path socket = leftOverSocket();
+        final Map<String, String> before = files(state);
+
+        final Ran ran =
+                run(context.withRuntimes(settings -> runtime), "task", "port", CONTAINER, "8080");
+
+        assertThat(ran.code()).as("said: %s", ran.err()).isEqualTo(69);
+        assertThat(ran.err())
+                .isEqualTo(
+                        "porelo: no forward of port 8080 was opened, since a forward into a task"
+                                + " needs the container runtime's process role, which this"
+                                + " machine's runtime does not have: its tasks do not run as"
+                                + " processes of this machine\n");
+        assertThat(files(state)).as("no lock, record or socket made or cleared").isEqualTo(before);
+        assertThat(socket).as("the earlier socket is left").exists();
+        assertThat(context.paths().portJournal()).as("nothing journaled").doesNotExist();
+        assertThat(runtime.state().asked)
+                .as("only the task's name looked up, nothing of its run asked")
+                .containsExactly("taskCandidates");
+    }
+
+    @Test
     void leavesTheSocketOfARelayThatStillRunsInTheTask() throws IOException {
         final Path socket = leftOverSocket();
         org.fuin.porelo.wire.HelperPid.record(TaskPortCommand.taskRecord(state, 8080));

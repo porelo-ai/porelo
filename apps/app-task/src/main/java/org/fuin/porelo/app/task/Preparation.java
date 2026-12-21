@@ -102,6 +102,19 @@ public final class Preparation {
             boolean dryRun,
             PrintWriter out) {
 
+        // Asked first, before a file is read or an agent staged: without the role there is
+        // nothing this could build.
+        final java.util.Optional<org.fuin.porelo.runtime.container.TaskImages> held =
+                context.images();
+        if (held.isEmpty()) {
+            return new Result(
+                    Outcome.FAILED,
+                    "",
+                    rebuild,
+                    org.fuin.porelo.app.base.RuntimeRole.IMAGES.refusal(
+                            "building a project's image"));
+        }
+        final org.fuin.porelo.runtime.container.TaskImages images = held.get();
         final Project declared;
         try {
             declared = context.projectReader().read(projectFile);
@@ -215,21 +228,20 @@ public final class Preparation {
                 return new Result(Outcome.PREVIEWED, project.imageName(), rebuild, "");
             }
 
-            if (!context.images().has(project.baseImage())) {
+            if (!images.has(project.baseImage())) {
                 out.println("loading   " + project.baseImage());
                 out.flush();
-                context.images().load(project, layers);
+                images.load(project, layers);
             }
             out.println("building  " + project.imageName() + " from " + project.baseImage());
             out.flush();
             final String image =
-                    context.images()
-                            .build(
-                                    project,
-                                    context.paths().tasks().buildContext(project.imageKey()),
-                                    layers,
-                                    rebuild,
-                                    out::println);
+                    images.build(
+                            project,
+                            context.paths().tasks().buildContext(project.imageKey()),
+                            layers,
+                            rebuild,
+                            out::println);
             out.println("image     " + image);
             out.flush();
             return new Result(Outcome.PREPARED, image, rebuild, "");

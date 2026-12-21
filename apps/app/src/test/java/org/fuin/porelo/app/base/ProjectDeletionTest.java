@@ -292,6 +292,32 @@ class ProjectDeletionTest {
     }
 
     @Test
+    void aRuntimeWithoutImagesLeavesThemOutAndSaysSo(@TempDir Path dir) throws IOException {
+
+        final PoreloContext context =
+                context(dir)
+                        .withRuntimes(
+                                settings -> new org.fuin.porelo.runtime.recording.BareRuntime());
+        project("uc");
+        runner.answering("for-each-ref", "");
+
+        final ProjectDeletion.Result result =
+                new ProjectDeletion(context).delete("uc", false, false);
+
+        assertThat(result.outcome()).isEqualTo(ProjectDeletion.Outcome.DELETED);
+        assertThat(result.keeps())
+                .contains(
+                        "its images: this machine's container runtime holds no images of its own,"
+                                + " so none was looked at");
+        assertThat(result.removes())
+                .extracting(ProjectDeletion.Removal::kind)
+                .doesNotContain("IMAGE");
+        assertThat(Files.exists(dir.resolve("data/porelo/mirrors/uc.git"))).isFalse();
+        assertThat(Files.exists(dir.resolve("data/porelo/build/uc"))).isFalse();
+        assertThat(runner.lines()).noneMatch(line -> line.contains("rmi"));
+    }
+
+    @Test
     void finishesBesideALeftoverMirrorInProgressAndLeavesItWhereItIs(@TempDir Path dir)
             throws IOException {
 

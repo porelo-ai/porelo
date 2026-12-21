@@ -45,7 +45,7 @@ final class RunEndedReading {
     /**
      * Says whether the task's agent may run in its container: a process of its binary is there,
      * started by a run or by a person in the session alike, or the container's processes or the
-     * agent's binary cannot be read.
+     * agent's binary cannot be read, the runtime telling no process of its tasks among them.
      *
      * @param context The machine.
      * @param agents Where the installed agents come from.
@@ -62,8 +62,10 @@ final class RunEndedReading {
         if (binary == null) {
             return true;
         }
+        // A runtime that tells no process of its tasks reads as one that did not say: the agent may
+        // still run.
         final Optional<java.util.List<java.util.List<String>>> processes =
-                context.processes().processes(container);
+                context.processes().flatMap(told -> told.processes(container));
         return processes.isEmpty()
                 || processes.get().stream().anyMatch(words -> runsBinary(words, binary));
     }

@@ -22,7 +22,7 @@ import org.junit.jupiter.api.io.TempDir;
 class RecordingImagesTest extends TaskImagesContract {
 
     @Override
-    protected TaskImages given(final List<Image> images, final List<Running> containers) {
+    protected TaskImages given(final List<Image> images) {
         final RecordingRuntime runtime = new RecordingRuntime();
         final RecordingRuntime.State state = runtime.state();
         for (final Image image : images) {
@@ -39,14 +39,7 @@ class RecordingImagesTest extends TaskImagesContract {
             }
             state.images.put(image.name(), held);
         }
-        for (final Running container : containers) {
-            final RecordingRuntime.Task task =
-                    new RecordingRuntime.Task(container.name(), "c-" + container.name());
-            task.image = container.image();
-            task.imageId = container.imageId();
-            state.tasks.put(container.name(), task);
-        }
-        return runtime.images();
+        return runtime.images().orElseThrow();
     }
 
     private static final Project PROJECT =
@@ -64,11 +57,12 @@ class RecordingImagesTest extends TaskImagesContract {
 
         final String image =
                 runtime.images()
+                        .orElseThrow()
                         .build(PROJECT, context, ImageLayers.none(), Rebuild.CACHED, line -> {});
         runtime.containers().create(new ContainerDescription("porelo-uc-shell-1", image));
 
-        assertThat(runtime.images().list()).containsExactly("porelo/uc");
-        assertThat(runtime.images().of("porelo-uc-shell-1"))
+        assertThat(runtime.images().orElseThrow().list()).containsExactly("porelo/uc");
+        assertThat(runtime.containers().imageOf("porelo-uc-shell-1"))
                 .hasValueSatisfying(
                         made ->
                                 assertThat(made)
@@ -80,13 +74,13 @@ class RecordingImagesTest extends TaskImagesContract {
                         "build porelo/uc",
                         "create porelo-uc-shell-1",
                         "list",
-                        "of porelo-uc-shell-1");
+                        "imageOf porelo-uc-shell-1");
     }
 
     @Test
     void aRebuildGivesTheImageANewId(@TempDir Path context) {
         final RecordingRuntime runtime = new RecordingRuntime();
-        final TaskImages images = runtime.images();
+        final TaskImages images = runtime.images().orElseThrow();
         images.build(PROJECT, context, ImageLayers.none(), Rebuild.CACHED, line -> {});
         final String first = images.id("porelo/uc").orElseThrow();
 
@@ -99,10 +93,10 @@ class RecordingImagesTest extends TaskImagesContract {
     void loadsTheBaseImageABuildStartsFrom() {
         final RecordingRuntime runtime = new RecordingRuntime();
 
-        runtime.images().load(PROJECT, ImageLayers.none());
+        runtime.images().orElseThrow().load(PROJECT, ImageLayers.none());
 
-        assertThat(runtime.images().has("docker.io/library/ubuntu")).isTrue();
-        assertThat(runtime.images().list()).as("not one Porelo built").isEmpty();
+        assertThat(runtime.images().orElseThrow().has("docker.io/library/ubuntu")).isTrue();
+        assertThat(runtime.images().orElseThrow().list()).as("not one Porelo built").isEmpty();
         assertThat(runtime.state().asked).first().isEqualTo("load docker.io/library/ubuntu");
     }
 
@@ -113,7 +107,7 @@ class RecordingImagesTest extends TaskImagesContract {
         held.built = "2026-11-05T08:22:05Z";
         runtime.state().images.put("porelo/uc", held);
 
-        assertThat(runtime.images().built("a1b2c3")).contains("2026-11-05T08:22:05Z");
+        assertThat(runtime.images().orElseThrow().built("a1b2c3")).contains("2026-11-05T08:22:05Z");
     }
 
     @Test
@@ -138,7 +132,7 @@ class RecordingImagesTest extends TaskImagesContract {
         }
         state.logins.put(login.name, login);
 
-        assertThat(runtime.images().remove("porelo/uc")).isTrue();
+        assertThat(runtime.images().orElseThrow().remove("porelo/uc")).isTrue();
 
         assertThat(state.images).containsOnlyKeys("porelo/other");
         assertThat(state.tasks)

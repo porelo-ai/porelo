@@ -49,6 +49,26 @@ public abstract class TaskContainersContract {
      */
     protected abstract TaskContainers givenRuntimeUnreachable(Row row, String problem);
 
+    /**
+     * Returns a machine with one container made from an image.
+     *
+     * @param container The container's name.
+     * @param image The image's name.
+     * @param imageId The image's id when the container was made.
+     * @return The task containers.
+     */
+    protected abstract TaskContainers givenMadeFrom(String container, String image, String imageId);
+
+    @Test
+    void givesTheImageAContainerWasMadeFromByNameAndId() {
+        final TaskContainers containers = givenMadeFrom("porelo-uc-shell-1", "porelo/uc", "a1b2c3");
+
+        assertThat(containers.imageOf("porelo-uc-shell-1"))
+                .hasValueSatisfying(
+                        image -> assertThat(image).containsExactly("porelo/uc", "a1b2c3"));
+        assertThat(containers.imageOf("porelo-uc-shell-9")).isEmpty();
+    }
+
     @Test
     void anUnreachableRuntimeDoesNotConfirmAMissingContainer() {
         final TaskContainers containers = givenRuntimeUnreachable(REAL, "runtime is offline");

@@ -11394,6 +11394,72 @@ public class TaskRunCommandTest {
     }
 
     @Test
+    void aStartOverARuntimeWithoutTheProcessRoleTakesNoProjectAndAsksNoHost(@TempDir Path dir)
+            throws IOException {
+        // Harm: an organization's project is cloned, fetched and recorded, and its host's key
+        // asked, for a start the launch then refuses because it cannot enter its task.
+        final List<String> asked = new ArrayList<>();
+        startSet =
+                start ->
+                        start.starting =
+                                context ->
+                                        new TaskStarting(
+                                                new TaskStarting.Parts() {
+                                                    @Override
+                                                    public void take(final String project) {
+                                                        asked.add("take " + project);
+                                                    }
+
+                                                    @Override
+                                                    public String unknownHost(
+                                                            final Path projectFile,
+                                                            final String repository,
+                                                            final String upstream) {
+                                                        asked.add("host " + upstream);
+                                                        return null;
+                                                    }
+
+                                                    @Override
+                                                    public String undeclared(
+                                                            final Path projectFile,
+                                                            final java.util.Map<String, String>
+                                                                    credentials) {
+                                                        asked.add("credentials");
+                                                        return null;
+                                                    }
+                                                });
+        final PoreloContext context =
+                context(dir, true)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.withoutProcesses());
+
+        final int code =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "--no-input",
+                        "--upstream",
+                        "git@given-host.example.org:uc/uc.git",
+                        "-p",
+                        projectFile(dir, MINIMAL));
+
+        assertThat(code).as("refused: %s", err).isEqualTo(69);
+        assertThat(refusedWith).containsExactly(StartRefusal.MACHINE_UNSUPPORTED);
+        assertThat(err.toString())
+                .contains(
+                        "a task's start needs the container runtime's process role, which this"
+                                + " machine's runtime does not have");
+        assertThat(asked).as("no project taken, no host or credential asked").isEmpty();
+        assertThat(runner.lines())
+                .as("nothing cloned, fetched or scanned")
+                .noneMatch(line -> line.startsWith("git") || line.contains("ssh-keyscan"));
+        assertThat(context.vault().path()).as("no vault opened or made").doesNotExist();
+        assertThat(context.paths().projects().organizationProjects())
+                .as("nothing recorded")
+                .doesNotExist();
+    }
+
+    @Test
     void aMissingInitMakesNothing(@TempDir Path dir) throws IOException {
         // Discovering a missing init after preparation leaves unusable task state behind.
         final PoreloContext context = context(dir, false);

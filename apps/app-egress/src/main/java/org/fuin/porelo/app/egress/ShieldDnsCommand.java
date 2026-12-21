@@ -30,6 +30,10 @@ import picocli.CommandLine.Spec;
         description = "Runs the container's DNS resolver, answering only for allowed domains.")
 public class ShieldDnsCommand implements Callable<Integer>, PoreloFactory.ContextAware {
 
+    /** Why no resolver starts over a runtime that tells no process of its tasks. */
+    private static final String NO_PROCESSES =
+            org.fuin.porelo.app.base.RuntimeRole.PROCESSES.refusal("a resolver in a task");
+
     @Option(
             names = {"-p", "--project"},
             paramLabel = "<name>",
@@ -89,6 +93,13 @@ public class ShieldDnsCommand implements Callable<Integer>, PoreloFactory.Contex
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
 
+        if (configOnly == null && context.processes().isEmpty()) {
+            // Before its configuration is written: the resolver listens in the task's network
+            // namespace, which such a runtime never gives.
+            err.println("porelo: " + NO_PROCESSES);
+            err.flush();
+            return 69;
+        }
         final Project project = GateSupport.byName(context, projectName);
 
         final DnsPolicy policy = new DnsPolicy(project.securityClass());
@@ -135,7 +146,10 @@ public class ShieldDnsCommand implements Callable<Integer>, PoreloFactory.Contex
     Process startResolver(final Path config) throws IOException {
         final List<String> command =
                 org.fuin.porelo.shield.TaskEntry.given(
-                                context.processes(), containerPid, pidStarted)
+                                context.processes()
+                                        .orElseThrow(() -> new IOException(NO_PROCESSES)),
+                                containerPid,
+                                pidStarted)
                         .enter(pid -> resolver.apply(pid, config.toString()))
                         .orElseThrow(
                                 () ->

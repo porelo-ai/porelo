@@ -105,6 +105,7 @@ final class LoginSweeps {
      *
      * @param context The machine.
      * @param podman The runtime.
+     * @param host The runtime's host, which runs its command on this machine.
      * @param container The login container.
      * @param limit How long it may run.
      * @return {@code true} when it ended by itself; {@code false} when it was stopped.
@@ -112,6 +113,7 @@ final class LoginSweeps {
     static boolean waited(
             final PoreloContext context,
             final org.fuin.porelo.runtime.container.ContainerRuntime podman,
+            final org.fuin.porelo.runtime.container.RuntimeHost host,
             final String container,
             final java.time.Duration limit) {
         final Thread waiting =
@@ -120,11 +122,8 @@ final class LoginSweeps {
                                 () ->
                                         context.exec()
                                                 .applyAsInt(
-                                                        podman.host()
-                                                                .commandLine(
-                                                                        List.of(
-                                                                                "wait",
-                                                                                container))));
+                                                        host.commandLine(
+                                                                List.of("wait", container))));
         try {
             if (waiting.join(limit)) {
                 return true;

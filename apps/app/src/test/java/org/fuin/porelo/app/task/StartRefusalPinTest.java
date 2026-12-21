@@ -526,6 +526,90 @@ class StartRefusalPinTest {
     }
 
     @Test
+    void gatedStartOnARuntimeWithoutAHost(@TempDir Path dir) throws Exception {
+        final org.fuin.porelo.runtime.recording.BareRuntime bare =
+                new org.fuin.porelo.runtime.recording.BareRuntime();
+        final PoreloContext context = context(dir).withRuntimes(settings -> bare);
+
+        assertRefusal(
+                context,
+                request(projectFile(dir, MINIMAL)).dryRun(false),
+                69,
+                """
+                porelo: a task with its gate needs the container runtime's host role, which this machine's runtime does not have: it has no host of its own on this machine
+                porelo: nothing was created
+                """);
+        assertThat(described())
+                .as("how the start ended, as a value")
+                .isEqualTo("refused MACHINE_UNSUPPORTED, nothing created");
+        assertThat(bare.state().asked)
+                .as("made nothing")
+                .noneMatch(line -> line.startsWith("create ") || line.startsWith("start "));
+        assertThat(bare.state().tasks).isEmpty();
+        assertThat(context.paths().tasks().containerState("porelo-acme_t1"))
+                .as("no state of the task, so no mailbox, broker or enrollment")
+                .doesNotExist();
+        assertThat(context.paths().messaging().mailbox("porelo-acme_t1"))
+                .as("no mailbox")
+                .doesNotExist();
+        assertThat(context.paths().xdg().data().resolve("mirrors"))
+                .as("no workspace behind a gate")
+                .doesNotExist();
+        assertThat(context.paths().projects().projectRegistry())
+                .as("the project is not remembered")
+                .doesNotExist();
+        assertThat(org.fuin.porelo.app.model.MadeCheckouts.folder(context))
+                .as("no checkout")
+                .doesNotExist();
+        final TaskReservations reservations = new TaskReservations(context);
+        assertThat(reservations.owner("porelo-acme_t1")).as("no reservation").isNull();
+        assertThat(reservations.tasks("acme")).as("no reservation").isEmpty();
+    }
+
+    @Test
+    void startOnARuntimeWithoutTheProcessRole(@TempDir Path dir) throws Exception {
+        final org.fuin.porelo.runtime.recording.LackingRuntime lacking =
+                org.fuin.porelo.runtime.recording.LackingRuntime.withoutProcesses();
+        final PoreloContext context = context(dir).withRuntimes(settings -> lacking);
+        // A machine that passes its own checks: only the missing role refuses the start.
+        installHooks(context);
+
+        assertRefusal(
+                context,
+                request(projectFile(dir, MINIMAL)).dryRun(false),
+                69,
+                """
+                porelo: a task's start needs the container runtime's process role, which this machine's runtime does not have: its tasks do not run as processes of this machine
+                porelo: nothing was created
+                """);
+        assertThat(described())
+                .as("how the start ended, as a value")
+                .isEqualTo("refused MACHINE_UNSUPPORTED, nothing created");
+        assertThat(lacking.state().asked)
+                .as("made nothing")
+                .noneMatch(line -> line.startsWith("create ") || line.startsWith("start "));
+        assertThat(lacking.state().tasks).isEmpty();
+        assertThat(context.paths().tasks().containerState("porelo-acme_t1"))
+                .as("no state of the task, so no mailbox, broker or enrollment")
+                .doesNotExist();
+        assertThat(context.paths().messaging().mailbox("porelo-acme_t1"))
+                .as("no mailbox")
+                .doesNotExist();
+        assertThat(context.paths().xdg().data().resolve("mirrors"))
+                .as("no workspace behind a gate")
+                .doesNotExist();
+        assertThat(context.paths().projects().projectRegistry())
+                .as("the project is not remembered")
+                .doesNotExist();
+        assertThat(org.fuin.porelo.app.model.MadeCheckouts.folder(context))
+                .as("no checkout")
+                .doesNotExist();
+        final TaskReservations reservations = new TaskReservations(context);
+        assertThat(reservations.owner("porelo-acme_t1")).as("no reservation").isNull();
+        assertThat(reservations.tasks("acme")).as("no reservation").isEmpty();
+    }
+
+    @Test
     void oldOpenSsh(@TempDir Path dir) throws Exception {
         final PoreloContext context = context(dir);
         runner.answering("ssh -V", "", "OpenSSH_8.8p1\n");

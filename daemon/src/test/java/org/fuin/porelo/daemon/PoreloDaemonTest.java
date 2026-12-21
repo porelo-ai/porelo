@@ -6843,6 +6843,98 @@ class PoreloDaemonTest {
                 .noneMatch(line -> line.contains("podman") && line.contains("build"));
     }
 
+    /** An organization's project is cloned, fetched and recorded for an image never built. */
+    @Test
+    void prepareOverARuntimeWithoutTheImageRoleTakesNoProject(@TempDir Path dir) throws Exception {
+        organizationOutOfReach(dir);
+        final PoreloContext context =
+                context(dir)
+                        .withRuntimes(
+                                settings -> new org.fuin.porelo.runtime.recording.BareRuntime());
+
+        servingContext(
+                context,
+                dir,
+                socket -> {
+                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                        final Map<String, Object> reply =
+                                client.call(
+                                        PoreloDaemon.INTERFACE + ".Prepare",
+                                        Map.of("project", "not-here-yet"));
+
+                        assertThat(reply).containsEntry("outcome", "FAILED");
+                        assertThat(reply)
+                                .containsEntry(
+                                        "detail",
+                                        "building a project's image needs the container runtime's"
+                                                + " image role, which this machine's runtime does"
+                                                + " not have: it builds and holds no images of its"
+                                                + " own");
+                    }
+                });
+        assertThat(runner.lines())
+                .as("nothing cloned or fetched")
+                .noneMatch(line -> line.startsWith("git"));
+        assertThat(org.fuin.porelo.app.model.OrganizationProjects.of(context).names())
+                .as("nothing recorded")
+                .isEmpty();
+        assertThat(context.paths().projects().organizationClone("not-here-yet"))
+                .as("no clone")
+                .doesNotExist();
+    }
+
+    /**
+     * An organization's project is cloned, fetched and recorded, and a host's key or the vault
+     * asked, for a start the launch then refuses because it cannot enter its task.
+     */
+    @Test
+    void startOverARuntimeWithoutTheProcessRoleTakesNoProjectAndAsksNoHostOrVault(@TempDir Path dir)
+            throws Exception {
+        organizationOutOfReach(dir);
+        final PoreloContext context =
+                context(dir).withRuntimes(org.fuin.porelo.runtime.TestRuntimes.withoutProcesses());
+
+        servingContext(
+                context,
+                dir,
+                socket -> {
+                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                        final Map<String, Object> reply =
+                                client.call(
+                                        PoreloDaemon.INTERFACE + ".Start",
+                                        Map.of(
+                                                "project",
+                                                "not-here-yet",
+                                                "task",
+                                                "t",
+                                                "upstream",
+                                                "git@given-host.example.org:uc/uc.git"));
+
+                        assertThat(((Number) reply.get("exitCode")).intValue()).isEqualTo(69);
+                        assertThat(reply)
+                                .containsEntry("reason", "machine_unsupported")
+                                .containsEntry("action", "CREATE");
+                        @SuppressWarnings("unchecked")
+                        final List<String> output = (List<String>) reply.get("output");
+                        assertThat(String.join("\n", output))
+                                .contains(
+                                        "a task's start needs the container runtime's process"
+                                                + " role, which this machine's runtime does not"
+                                                + " have");
+                    }
+                });
+        assertThat(runner.lines())
+                .as("nothing cloned, fetched or scanned: %s", runner.lines())
+                .noneMatch(line -> line.startsWith("git") || line.contains("ssh-keyscan"));
+        assertThat(org.fuin.porelo.app.model.OrganizationProjects.of(context).names())
+                .as("nothing recorded")
+                .isEmpty();
+        assertThat(context.paths().projects().organizationClone("not-here-yet"))
+                .as("no clone")
+                .doesNotExist();
+        assertThat(context.vault().path()).as("no vault opened or made").doesNotExist();
+    }
+
     /** A path is what Projects reports, so a client that sends it gets what a name gets. */
     @Test
     void prepareOfAPathOfThisMachineAnswersForTheProjectItNames(@TempDir Path dir)

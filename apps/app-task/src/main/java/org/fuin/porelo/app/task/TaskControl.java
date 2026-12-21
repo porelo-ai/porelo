@@ -102,7 +102,8 @@ public final class TaskControl {
 
         /**
          * Not started: this machine's container runtime does not keep every protection Porelo
-         * counts on for a task, each one missing named; the task is as it was.
+         * counts on for a task, or lacks the role through which a task's run is entered, each one
+         * missing named; the task is as it was.
          */
         GUARANTEE_MISSING,
 

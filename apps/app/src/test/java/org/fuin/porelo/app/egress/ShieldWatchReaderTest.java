@@ -158,6 +158,57 @@ class ShieldWatchReaderTest {
     }
 
     @Test
+    void aRuntimeWithoutTheProcessRoleRefusesTheWatcherBeforeAnythingIsMade() {
+        final StringWriter out = new StringWriter();
+        final StringWriter err = new StringWriter();
+        final Path socket = dir.resolve("clearance.sock");
+        final Path pidFile = dir.resolve("watcher.pid");
+        final Path journal = dir.resolve("clearance.journal");
+        final org.fuin.porelo.runtime.recording.LackingRuntime runtime =
+                org.fuin.porelo.runtime.recording.LackingRuntime.withoutProcesses();
+        final ShieldWatchCommand command = new ShieldWatchCommand();
+        command.setContext(
+                new PoreloContext(
+                                new FakeCommandRunner(),
+                                new PoreloPaths(
+                                        XdgPaths.of(TaskProcessFixture.inside(dir)::apply, dir),
+                                        dir.resolve("bin")),
+                                args -> 0)
+                        .withRuntimes(settings -> runtime));
+
+        final int code =
+                new CommandLine(command)
+                        .setOut(new PrintWriter(out, true))
+                        .setErr(new PrintWriter(err, true))
+                        .execute(
+                                "--project",
+                                "example",
+                                "--pid",
+                                "42",
+                                "--pid-started",
+                                PROCESS.format(),
+                                "--socket",
+                                socket.toString(),
+                                "--journal",
+                                journal.toString(),
+                                "--pid-file",
+                                pidFile.toString(),
+                                "--deny-all");
+
+        assertThat(code).as("refused: %s", err).isEqualTo(69);
+        assertThat(err.toString())
+                .isEqualTo(
+                        "porelo: a clearance watcher needs the container runtime's process role,"
+                                + " which this machine's runtime does not have: its tasks do not"
+                                + " run as processes of this machine\n");
+        assertThat(out.toString()).as("nothing said started").isEmpty();
+        assertThat(socket).as("no socket is made").doesNotExist();
+        assertThat(pidFile).as("no pid file is written").doesNotExist();
+        assertThat(journal).as("no journal is opened").doesNotExist();
+        assertThat(runtime.state().asked).as("nothing asked of the runtime").isEmpty();
+    }
+
+    @Test
     void aStartInstantThatIsNoInstantIsAUsageErrorBeforeAnythingIsMade() {
         final StringWriter err = new StringWriter();
         final Path socket = dir.resolve("clearance.sock");

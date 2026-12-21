@@ -30,7 +30,7 @@ public enum StartRefusal {
 
     /**
      * This machine's container runtime, podman, OpenSSH or commit hooks are below what a task
-     * needs, or its runtime cannot start a stopped task again.
+     * needs, its runtime cannot start a stopped task again, or it lacks a role the start needs.
      */
     MACHINE_UNSUPPORTED(69),
 

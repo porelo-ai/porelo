@@ -589,9 +589,14 @@ final class TaskStopper {
         }
 
         // Counted before the container goes, because afterwards there is nothing left to ask; a
-        // count the runtime could not give is unknown, never zero.
+        // count the runtime could not give, or that a runtime without the process role cannot, is
+        // unknown, never zero.
         final java.util.OptionalLong discarded =
-                purge ? context.processes().addedPaths(container) : java.util.OptionalLong.of(0);
+                purge
+                        ? context.processes()
+                                .map(told -> told.addedPaths(container))
+                                .orElseGet(java.util.OptionalLong::empty)
+                        : java.util.OptionalLong.of(0);
 
         @Nullable String refused = null;
         if (purge) {

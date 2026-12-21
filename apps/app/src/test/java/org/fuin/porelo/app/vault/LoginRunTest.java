@@ -230,7 +230,7 @@ class LoginRunTest {
             }
 
             @Override
-            public TaskImages images() {
+            public java.util.Optional<TaskImages> images() {
                 return machine.images();
             }
 
@@ -240,12 +240,12 @@ class LoginRunTest {
             }
 
             @Override
-            public TaskProcesses processes() {
+            public java.util.Optional<TaskProcesses> processes() {
                 return machine.processes();
             }
 
             @Override
-            public RuntimeHost host() {
+            public java.util.Optional<RuntimeHost> host() {
                 return machine.host();
             }
 

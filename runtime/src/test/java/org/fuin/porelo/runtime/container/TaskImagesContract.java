@@ -35,22 +35,12 @@ public abstract class TaskImagesContract {
             @Nullable ImageSettings settings) {}
 
     /**
-     * One container on the machine and the image it was made from.
-     *
-     * @param name Its name.
-     * @param image The image's name.
-     * @param imageId The image's id when the container was made.
-     */
-    public record Running(String name, String image, String imageId) {}
-
-    /**
-     * Returns the images of a machine holding these images and containers.
+     * Returns the images of a machine holding these images.
      *
      * @param images The images.
-     * @param containers The containers.
      * @return The images.
      */
-    protected abstract TaskImages given(List<Image> images, List<Running> containers);
+    protected abstract TaskImages given(List<Image> images);
 
     private static final ImageSettings SETTINGS =
             new ImageSettings(
@@ -83,9 +73,7 @@ public abstract class TaskImagesContract {
                     .build();
 
     private TaskImages machine() {
-        return given(
-                List.of(TASK, OLD, FOREIGN),
-                List.of(new Running("porelo-uc-shell-1", "porelo/uc", "a1b2c3")));
+        return given(List.of(TASK, OLD, FOREIGN));
     }
 
     @Test
@@ -98,14 +86,6 @@ public abstract class TaskImagesContract {
     void givesAnImagesIdAndNoneForOneThatIsNotThere() {
         assertThat(machine().id("porelo/uc")).contains("a1b2c3");
         assertThat(machine().id("porelo/gone")).isEmpty();
-    }
-
-    @Test
-    void givesTheImageAContainerWasMadeFromByNameAndId() {
-        assertThat(machine().of("porelo-uc-shell-1"))
-                .hasValueSatisfying(
-                        image -> assertThat(image).containsExactly("porelo/uc", "a1b2c3"));
-        assertThat(machine().of("porelo-uc-shell-9")).isEmpty();
     }
 
     @Test

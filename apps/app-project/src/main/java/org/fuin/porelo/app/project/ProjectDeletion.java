@@ -343,6 +343,10 @@ public final class ProjectDeletion {
             keeps.add(summary.file());
         }
         keeps.add("the checkout and the real upstream, wherever they are");
+        if (context.images().isEmpty()) {
+            // Nothing of it is looked at or removed: said, so the preview does not pass over it.
+            keeps.add(NO_IMAGES);
+        }
 
         final List<Removal> removes = plan(project, summary, tasks, unlisted, gone);
 
@@ -381,6 +385,23 @@ public final class ProjectDeletion {
                 tasks,
                 unlisted,
                 gone);
+    }
+
+    /** What a deletion names as left alone on a runtime that holds no images of its own. */
+    static final String NO_IMAGES =
+            "its images: this machine's container runtime holds no images of its own, so none was"
+                    + " looked at";
+
+    /** Removes a project's image and its repositories' own images, which are named after it. */
+    private static void removeImages(
+            final org.fuin.porelo.runtime.container.TaskImages images, final String project) {
+        images.remove("porelo/" + project);
+        for (final String image : images.list()) {
+            if (image.startsWith(
+                    "porelo/" + project + org.fuin.porelo.core.project.Project.IMAGE_VARIANT)) {
+                images.remove(image);
+            }
+        }
     }
 
     /** Names the containers no task record verifies, which only force removes; "" when none. */
@@ -520,14 +541,7 @@ public final class ProjectDeletion {
                             prepared.gone().keySet())) {
                 forgetRecords(name);
             }
-            context.images().remove("porelo/" + project);
-            // Its repositories' own images too, which are named after it.
-            for (final String image : context.images().list()) {
-                if (image.startsWith(
-                        "porelo/" + project + org.fuin.porelo.core.project.Project.IMAGE_VARIANT)) {
-                    context.images().remove(image);
-                }
-            }
+            context.images().ifPresent(images -> removeImages(images, project));
             final SubtreeSources sources = new SubtreeSources(context);
             for (final Path mirror : mirrorsOf(project)) {
                 deleteTree(mirror);

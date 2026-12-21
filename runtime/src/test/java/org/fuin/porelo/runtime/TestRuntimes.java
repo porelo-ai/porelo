@@ -45,7 +45,7 @@ public final class TestRuntimes {
      * follows a container's end, its answer given here rather than stubbed in the test's runner.
      */
     public static final RuntimeFactory ENDED =
-            settings -> new Probed(started(settings), HOLDING, true, Set.of(), true);
+            settings -> new Probed(started(settings), HOLDING, true, Set.of(), true, true);
 
     private TestRuntimes() {}
 
@@ -56,7 +56,7 @@ public final class TestRuntimes {
      * @return The factory.
      */
     public static RuntimeFactory probing(final TaskNetwork network) {
-        return settings -> new Probed(started(settings), network, true, Set.of(), false);
+        return settings -> new Probed(started(settings), network, true, Set.of(), false, true);
     }
 
     /**
@@ -67,7 +67,8 @@ public final class TestRuntimes {
      * @return The factory.
      */
     public static RuntimeFactory lacking(final Guarantee guarantee) {
-        return settings -> new Probed(started(settings), HOLDING, true, Set.of(guarantee), false);
+        return settings ->
+                new Probed(started(settings), HOLDING, true, Set.of(guarantee), false, true);
     }
 
     /**
@@ -91,7 +92,17 @@ public final class TestRuntimes {
      * @return The factory.
      */
     public static RuntimeFactory withoutRestarts(final TaskNetwork network) {
-        return settings -> new Probed(started(settings), network, false, Set.of(), false);
+        return settings -> new Probed(started(settings), network, false, Set.of(), false, true);
+    }
+
+    /**
+     * Podman over the context's own runner, its network probe holding, as a runtime that tells no
+     * process of its tasks: for a test of what Porelo does on such a runtime.
+     *
+     * @return The factory.
+     */
+    public static RuntimeFactory withoutProcesses() {
+        return settings -> new Probed(started(settings), HOLDING, true, Set.of(), false, false);
     }
 
     /**
@@ -102,13 +113,15 @@ public final class TestRuntimes {
      * @param restarting Whether it has the runtime's restarts or none.
      * @param lacking The guarantees its facts leave out of the runtime's own.
      * @param ended Whether its containers answer every run as ended.
+     * @param processing Whether it has the runtime's processes or none.
      */
     private record Probed(
             ContainerRuntime runtime,
             TaskNetwork network,
             boolean restarting,
             Set<Guarantee> lacking,
-            boolean ended)
+            boolean ended,
+            boolean processing)
             implements ContainerRuntime {
 
         @Override
@@ -137,7 +150,7 @@ public final class TestRuntimes {
         }
 
         @Override
-        public TaskImages images() {
+        public java.util.Optional<TaskImages> images() {
             return runtime.images();
         }
 
@@ -147,12 +160,12 @@ public final class TestRuntimes {
         }
 
         @Override
-        public TaskProcesses processes() {
-            return runtime.processes();
+        public java.util.Optional<TaskProcesses> processes() {
+            return processing ? runtime.processes() : Optional.empty();
         }
 
         @Override
-        public RuntimeHost host() {
+        public java.util.Optional<RuntimeHost> host() {
             return runtime.host();
         }
     }
@@ -193,6 +206,11 @@ public final class TestRuntimes {
         @Override
         public Optional<String> idOf(final String container) {
             return containers.idOf(container);
+        }
+
+        @Override
+        public Optional<String[]> imageOf(final String container) {
+            return containers.imageOf(container);
         }
 
         @Override

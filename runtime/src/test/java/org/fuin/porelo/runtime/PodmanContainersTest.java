@@ -188,6 +188,18 @@ class PodmanContainersTest extends TaskContainersContract {
     }
 
     @Override
+    protected TaskContainers givenMadeFrom(
+            final String container, final String image, final String imageId) {
+        final FakeCommandRunner runner =
+                new FakeCommandRunner()
+                        .answering(
+                                "{{.ImageName}}\t{{.Image}} " + container,
+                                image + "\t" + imageId + "\n")
+                        .failing("{{.ImageName}}", 125, "Error: no such container");
+        return new Podman(runner).containers();
+    }
+
+    @Override
     protected TaskContainers givenRuntimeUnreachable(final Row row, final String problem) {
         final FakeCommandRunner runner = new FakeCommandRunner().failing("{{.Id}}", 125, problem);
         return new Podman(runner)

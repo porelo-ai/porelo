@@ -87,6 +87,18 @@ public final class RecordingContainers implements TaskContainers {
     }
 
     @Override
+    public Optional<String[]> imageOf(final String container) {
+        state.ask("imageOf " + container);
+        final RecordingRuntime.Task task = HeldTasks.find(state, container).orElse(null);
+        if (task == null) {
+            return Optional.empty();
+        }
+        final String name = task.image;
+        final String id = task.imageId;
+        return name == null || id == null ? Optional.empty() : Optional.of(new String[] {name, id});
+    }
+
+    @Override
     public Map<String, String> loginContainers(final String label) {
         state.ask("loginContainers " + label);
         final Map<String, String> logins = new LinkedHashMap<>();

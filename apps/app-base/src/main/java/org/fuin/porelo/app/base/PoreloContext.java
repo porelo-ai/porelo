@@ -1209,11 +1209,11 @@ public record PoreloContext(
     }
 
     /**
-     * Returns the tasks' images, from {@link #runtime()}.
+     * Returns the tasks' images, from {@link #runtime()}, where the runtime builds and holds them.
      *
-     * @return The images.
+     * @return The images, or empty when the runtime has no images of its own.
      */
-    public org.fuin.porelo.runtime.container.TaskImages images() {
+    public java.util.Optional<org.fuin.porelo.runtime.container.TaskImages> images() {
         return runtime().images();
     }
 
@@ -1227,20 +1227,23 @@ public record PoreloContext(
     }
 
     /**
-     * Returns the tasks' processes as the host sees them, from {@link #runtime()}.
+     * Returns the tasks' processes as the host sees them, from {@link #runtime()}, where its tasks
+     * run as processes of this machine.
      *
-     * @return The processes.
+     * @return The processes, or empty when no process of the runtime's tasks is one of this
+     *     machine's.
      */
-    public org.fuin.porelo.runtime.container.TaskProcesses processes() {
+    public java.util.Optional<org.fuin.porelo.runtime.container.TaskProcesses> processes() {
         return runtime().processes();
     }
 
     /**
-     * Returns what the runtime needs of this machine and tells about it, from {@link #runtime()}.
+     * Returns what the runtime needs of this machine and tells about it, from {@link #runtime()},
+     * where the runtime has a host of its own here.
      *
-     * @return The host.
+     * @return The host, or empty when the runtime has none.
      */
-    public org.fuin.porelo.runtime.container.RuntimeHost host() {
+    public java.util.Optional<org.fuin.porelo.runtime.container.RuntimeHost> host() {
         return runtime().host();
     }
 

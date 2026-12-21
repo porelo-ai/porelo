@@ -237,6 +237,18 @@ final class TaskBringBack {
                     null,
                     RESTART_UNSUPPORTED);
         }
+        // Beside it: its rules are verified and its helpers enter its run through the runtime's
+        // processes.
+        if (!summary.get().running() && context.processes().isEmpty()) {
+            return refused(
+                    reporter,
+                    container,
+                    project.name(),
+                    StartRefusal.MACHINE_UNSUPPORTED,
+                    null,
+                    org.fuin.porelo.app.base.RuntimeRole.PROCESSES.refusal(
+                            "starting a task again"));
+        }
         // Beside it: it comes back only where every protection Porelo counts on is kept.
         if (!summary.get().running()) {
             final Optional<String> missing =

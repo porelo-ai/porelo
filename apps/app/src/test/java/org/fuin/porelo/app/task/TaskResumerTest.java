@@ -99,6 +99,30 @@ class TaskResumerTest {
     }
 
     @Test
+    void aRuntimeWithoutTheImageRoleSaysNothingOfAChangedImage() {
+        final org.fuin.porelo.runtime.recording.BareRuntime bare =
+                new org.fuin.porelo.runtime.recording.BareRuntime();
+        final org.fuin.porelo.runtime.recording.RecordingRuntime.Task task =
+                new org.fuin.porelo.runtime.recording.RecordingRuntime.Task(CONTAINER, ID);
+        task.image = "porelo/uc";
+        task.imageId = "made-from";
+        bare.state().tasks.put(CONTAINER, task);
+        final PoreloContext context =
+                new PoreloContext(
+                                runner,
+                                new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(settings -> bare);
+
+        assertThat(context.containers().imageOf(CONTAINER))
+                .as("the task names the image it was made from")
+                .isPresent();
+        assertThat(new TaskResumer(context).imageDrift(CONTAINER))
+                .as("no newer build to compare with")
+                .isNull();
+    }
+
+    @Test
     void aNameOfNoTaskIsRefused() throws Exception {
         final PoreloContext context = task("Exited (0)");
 
@@ -431,6 +455,105 @@ class TaskResumerTest {
         assertThat(runner.lines().subList(asked, runner.lines().size()))
                 .as("no container start")
                 .noneMatch(line -> line.contains("podman start"));
+    }
+
+    @Test
+    void aRuntimeWithoutTheProcessRoleRefusesAResumeNamesItAndChangesNothing() throws Exception {
+        final PoreloContext context =
+                RulesLoadedAsPrepared.on(
+                        enforcedTask(
+                                "Exited (0)",
+                                org.fuin.porelo.runtime.TestRuntimes.withoutProcesses()));
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        final Path record = context.paths().tasks().taskRecord(CONTAINER);
+        final Path helpers = dir.resolve("helpers");
+        final Path standIn = HelperStandIn.write(helpers, true);
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "first",
+                                        List.of(
+                                                standIn.toString(),
+                                                "--pid-file",
+                                                state.resolve("first.pid").toString()),
+                                        Map.of(),
+                                        TaskHelpers.BEFORE)))
+                .writeTo(state);
+        // What a resume clears: an ended run's marker.
+        new org.fuin.porelo.app.taskstate.TaskDone(context.paths()).record(CONTAINER);
+        final Map<Path, String> stateBefore = contents(state);
+        final Map<Path, String> recordBefore = contents(record);
+        final int asked = runner.lines().size();
+        try {
+            final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+            assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.GUARANTEE_MISSING);
+            assertThat(HelperStandIn.started(helpers)).as("no helper started").isZero();
+            assertThat(contents(state)).as("its state as it was").isEqualTo(stateBefore);
+            assertThat(contents(record)).as("its record as it was").isEqualTo(recordBefore);
+            assertThat(TaskResumer.lockOf(state, CONTAINER)).as("no resume lock").doesNotExist();
+            assertThat(context.paths().tasks().reservationsLock())
+                    .as("no reservation taken")
+                    .doesNotExist();
+            assertThat(context.paths().tasks().identity(CONTAINER))
+                    .as("no reservation recorded")
+                    .doesNotExist();
+            assertThat(runner.lines().subList(asked, runner.lines().size()))
+                    .as("the runtime only asked, nothing started")
+                    .allMatch(
+                            line ->
+                                    line.startsWith("podman ps ")
+                                            || line.startsWith("podman container inspect "));
+            assertThat(TaskBringBack.resumeRefusal(resumed.outcome()))
+                    .isEqualTo(StartRefusal.MACHINE_UNSUPPORTED);
+            final java.io.StringWriter output = new java.io.StringWriter();
+            final java.io.StringWriter error = new java.io.StringWriter();
+            assertThat(
+                            ResumeLines.render(
+                                    resumed,
+                                    CONTAINER,
+                                    new java.io.PrintWriter(output),
+                                    new java.io.PrintWriter(error),
+                                    null))
+                    .isEqualTo(69);
+            assertThat(output.toString()).isEmpty();
+            assertThat(error.toString())
+                    .isEqualTo(
+                            "porelo: "
+                                    + CONTAINER
+                                    + " cannot be started again: starting a task again needs the"
+                                    + " container runtime's process role, which this machine's"
+                                    + " runtime does not have: its tasks do not run as processes"
+                                    + " of this machine; the task is as it was\n");
+        } finally {
+            HelperStandIn.stop(helpers);
+        }
+    }
+
+    @Test
+    void aRunningTaskOverARuntimeWithoutTheProcessRoleIsRefusedAndKeepsRunning() throws Exception {
+        // Harm: its rules check enters the task, cannot, writes hooks.log and stops the running
+        // container with its helpers, where the missing role is only to be named.
+        final PoreloContext context =
+                enforcedTask(
+                        "Up 4 minutes", org.fuin.porelo.runtime.TestRuntimes.withoutProcesses());
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        final Map<Path, String> stateBefore = contents(state);
+        final int asked = runner.lines().size();
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.GUARANTEE_MISSING);
+        assertThat(resumed.problems()).singleElement().asString().contains("process role");
+        assertThat(runner.lines().subList(asked, runner.lines().size()))
+                .as("neither stopped nor removed")
+                .noneMatch(
+                        line ->
+                                line.contains("podman stop")
+                                        || line.contains("podman kill")
+                                        || line.contains("podman rm"));
+        assertThat(state.resolve("hooks.log")).as("no hooks.log line").doesNotExist();
+        assertThat(contents(state)).as("its state as it was").isEqualTo(stateBefore);
     }
 
     @Test

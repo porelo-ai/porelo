@@ -81,6 +81,67 @@ class CredentialWiringTest {
         }
     }
 
+    @Test
+    void aRuntimeWithoutTheProcessRoleRefusesTheRelayBeforeAnythingIsAskedOrStarted(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        final org.fuin.porelo.runtime.recording.LackingRuntime runtime =
+                org.fuin.porelo.runtime.recording.LackingRuntime.withoutProcesses();
+        final var task =
+                new org.fuin.porelo.runtime.recording.RecordingRuntime.Task(
+                        "porelo-uc-example", "a1b2c3d4e5f6");
+        task.running = true;
+        runtime.state().tasks.put("porelo-uc-example", task);
+        final var runner = new org.fuin.porelo.testing.FakeCommandRunner();
+        final var paths =
+                new PoreloPaths(
+                        org.fuin.porelo.core.config.XdgPaths.of(
+                                org.fuin.porelo.app.TaskProcessFixture.inside(dir)::apply, dir),
+                        dir.resolve("bin"));
+        final var context =
+                new PoreloContext(runner, paths, args -> 0).withRuntimes(settings -> runtime);
+        final java.util.List<String> recorded = new java.util.ArrayList<>();
+        final var wiring =
+                new CredentialWiring(
+                        context,
+                        new CredentialChoice(context, null, null, null),
+                        (name, command, environment, phase) -> recorded.add(name),
+                        "example",
+                        8,
+                        null);
+        final var helpers = dir.resolve("helpers");
+        final var standIn = HelperStandIn.write(helpers, true);
+        wiring.namespace = (pid, command) -> java.util.List.of(standIn.toString());
+        final var err = new java.io.StringWriter();
+        try {
+            assertThat(
+                            wiring.startRelay(
+                                    TaskRunner.of(context),
+                                    "porelo-uc-example",
+                                    dir.resolve("broker.sock"),
+                                    true,
+                                    true,
+                                    new java.io.PrintWriter(java.io.Writer.nullWriter()),
+                                    new java.io.PrintWriter(err, true)))
+                    .as("the start fails, never goes on without its relay")
+                    .isFalse();
+            assertThat(err.toString())
+                    .isEqualTo(
+                            "porelo: no relay was started, since a relay into the task needs the"
+                                    + " container runtime's process role, which this machine's"
+                                    + " runtime does not have: its tasks do not run as processes"
+                                    + " of this machine\n");
+            assertThat(recorded).as("nothing recorded").isEmpty();
+            assertThat(HelperStandIn.started(helpers)).as("no relay").isZero();
+            assertThat(runtime.state().asked).as("nothing asked of the runtime").isEmpty();
+            assertThat(runner.invocations()).as("nothing run").isEmpty();
+            assertThat(paths.tasks().containerState("porelo-uc-example"))
+                    .as("no pid file or state")
+                    .doesNotExist();
+        } finally {
+            HelperStandIn.stop(helpers);
+        }
+    }
+
     private static final Map<String, VaultEntry> HOLDING =
             Map.of("provider-a", VaultEntry.of("sk-test-value"));
 

@@ -23,7 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
 class PodmanImagesTest extends TaskImagesContract {
 
     @Override
-    protected TaskImages given(final List<Image> images, final List<Running> containers) {
+    protected TaskImages given(final List<Image> images) {
         final FakeCommandRunner machine = new FakeCommandRunner();
         final StringBuilder listed = new StringBuilder();
         // Matched by the first entry the command line contains, so each image's own answers go
@@ -43,11 +43,6 @@ class PodmanImagesTest extends TaskImagesContract {
                     (recorded == null ? "<no value>" : recorded.json()) + "\n");
             machine.answering("rmi --force " + name, "");
         }
-        for (final Running container : containers) {
-            machine.answering(
-                    "{{.ImageName}}\t{{.Image}} " + container.name(),
-                    container.image() + "\t" + container.imageId() + "\n");
-        }
         listed.append("<none>\n");
         machine.failing("image exists", 1, "");
         machine.failing("{{.Id}}", 125, "Error: no such image");
@@ -55,9 +50,8 @@ class PodmanImagesTest extends TaskImagesContract {
         machine.failing("org.fuin.porelo.recipe", 125, "Error: no such image");
         machine.failing(ImageSettings.LABEL, 125, "Error: no such image");
         machine.failing("rmi", 1, "Error: image not known");
-        machine.failing("{{.ImageName}}", 125, "Error: no such container");
         machine.answering("images --format", listed.toString());
-        return new Podman(machine).images();
+        return new Podman(machine).images().orElseThrow();
     }
 
     private static final Project PROJECT =

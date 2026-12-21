@@ -74,6 +74,16 @@ public class TaskPrepareCommand implements Callable<Integer>, PoreloFactory.Cont
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
 
+        if (context.images().isEmpty()) {
+            // Asked before the project is taken: an organization's is cloned or fetched and
+            // recorded there, for an image this runtime could never build.
+            err.println(
+                    "porelo: "
+                            + org.fuin.porelo.app.base.RuntimeRole.IMAGES.refusal(
+                                    "building a project's image"));
+            err.flush();
+            return 70;
+        }
         try {
             ProjectTaking.take(context, projectName);
         } catch (final ProjectTaking.Refused ex) {

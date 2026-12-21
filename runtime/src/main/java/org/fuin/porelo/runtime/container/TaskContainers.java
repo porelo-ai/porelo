@@ -70,6 +70,15 @@ public interface TaskContainers {
     Optional<String> idOf(String container);
 
     /**
+     * Returns the image a container was made from, by name and id: every runtime knows it of its
+     * own containers, whether or not it builds images.
+     *
+     * @param container Container name or id.
+     * @return The image's name and id, or empty when the container is unknown.
+     */
+    Optional<String[]> imageOf(String container);
+
+    /**
      * Lists the login containers on this machine, running or not, each with the value of one label.
      * A runtime that cannot be asked throws {@link org.fuin.porelo.core.process.CommandException}.
      *

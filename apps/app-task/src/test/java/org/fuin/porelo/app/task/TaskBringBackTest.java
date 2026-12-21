@@ -347,6 +347,44 @@ class TaskBringBackTest {
     }
 
     @Test
+    void aStoppedTaskOverARuntimeWithoutTheProcessRoleIsRefusedBeforeAnythingOfItIsTouched(
+            @TempDir final Path dir) throws Exception {
+        final Ports ports = new Ports();
+        runner.answering("ps", STOPPED);
+        final PoreloContext context =
+                context(dir, org.fuin.porelo.runtime.TestRuntimes.withoutProcesses());
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "gate",
+                                        List.of("porelo", "gate", "serve"),
+                                        Map.of(),
+                                        TaskHelpers.AFTER)))
+                .writeTo(Files.createDirectories(context.paths().tasks().taskRecord(CONTAINER)));
+
+        final BringBackOutcome outcome = bring(context, request(dir).build(), ports, false);
+
+        assertThat(outcome)
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.MACHINE_UNSUPPORTED, null));
+        assertThat(((BringBackOutcome.Answered) outcome).code()).isEqualTo(69);
+        assertThat(notices.lines)
+                .containsExactly(
+                        "porelo: starting a task again needs the container runtime's process"
+                                + " role, which this machine's runtime does not have: its tasks"
+                                + " do not run as processes of this machine");
+        assertThat(ports.reserved).as("not reserved, so no ended run settled").isEmpty();
+        assertThat(ports.credentialsAsked).as("no credential checked").isZero();
+        assertThat(ports.informed).as("no mailbox or guide written").isEmpty();
+        assertThat(ports.begun).as("no run begun").isEmpty();
+        assertThat(context.paths().tasks().containerState(CONTAINER))
+                .as("nothing put back, nothing enrolled")
+                .doesNotExist();
+        assertThat(runner.lines()).noneMatch(line -> line.contains(" start "));
+    }
+
+    @Test
     void aRunningTaskOverARuntimeWithoutAGuaranteeIsStillAnsweredRunning(@TempDir final Path dir)
             throws Exception {
         // Harm: a person going into a task that runs is refused only because a stopped one could

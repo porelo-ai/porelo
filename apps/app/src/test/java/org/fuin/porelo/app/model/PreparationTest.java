@@ -103,6 +103,34 @@ class PreparationTest {
     }
 
     @Test
+    void aRuntimeWithoutTheImageRoleIsRefusedByNameBeforeAnythingIsDone(@TempDir Path dir)
+            throws Exception {
+        final org.fuin.porelo.runtime.recording.BareRuntime bare =
+                new org.fuin.porelo.runtime.recording.BareRuntime();
+        final PoreloContext context = context(dir).withRuntimes(settings -> bare);
+
+        final Preparation.Result result =
+                Preparation.prepare(
+                        context,
+                        projectFile(dir),
+                        null,
+                        org.fuin.porelo.runtime.container.Rebuild.CACHED,
+                        false,
+                        new PrintWriter(out, true));
+
+        assertThat(result.outcome()).isEqualTo(Preparation.Outcome.FAILED);
+        assertThat(result.detail())
+                .isEqualTo(
+                        "building a project's image needs the container runtime's image role,"
+                                + " which this machine's runtime does not have: it builds and"
+                                + " holds no images of its own");
+        assertThat(out.toString()).as("no agent chosen or staged, nothing built").isEmpty();
+        assertThat(context.paths().tasks().buildContext("demo")).doesNotExist();
+        assertThat(runner.invocations()).isEmpty();
+        assertThat(bare.state().asked).isEmpty();
+    }
+
+    @Test
     void aPreparedImageRecordsThatItsSettingsAreTheProjectFiles(@TempDir Path dir)
             throws Exception {
         final Path file = dir.resolve("project.yml");

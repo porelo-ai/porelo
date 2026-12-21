@@ -272,6 +272,30 @@ class ProjectInventoryTest {
     }
 
     @Test
+    void aRuntimeWithoutImagesLeavesThemOutAndSaysTheImageIsUnknownNotAbsent(@TempDir Path dir)
+            throws IOException {
+
+        // No image is asked about, and none is said to be missing: an interface told "absent"
+        // would tell somebody to build one over a runtime that builds none.
+        final PoreloContext context =
+                context(dir)
+                        .withRuntimes(
+                                settings -> new org.fuin.porelo.runtime.recording.BareRuntime());
+        mirror("uc");
+
+        assertThat(projectsOf(context))
+                .singleElement()
+                .satisfies(
+                        project -> {
+                            assertThat(project.prepared()).isFalse();
+                            assertThat(project.readiness()).isEqualTo(Readiness.UNKNOWN);
+                        });
+        assertThat(runner.lines())
+                .as("nothing asked of podman")
+                .noneMatch(line -> line.startsWith("podman"));
+    }
+
+    @Test
     void doesNotMistakeAnImageWhoseNameMerelyStartsTheSame(@TempDir Path dir) throws IOException {
 
         // 'porelo/uc-staging' is a different project. Matching on a prefix would mark a project

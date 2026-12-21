@@ -177,6 +177,15 @@ public final class RunningClearance {
         if (!Files.isDirectory(state)) {
             return new Result(Outcome.NO_SUCH_TASK, "", "", "nothing here knows " + container);
         }
+        if (!"off".equals(mode) && context.processes().isEmpty()) {
+            // Before any lock is taken or anything is read or stopped: a watcher enters the task's
+            // network namespace, which a runtime that tells no process of its tasks never gives.
+            return new Result(
+                    Outcome.FAILED,
+                    "",
+                    "",
+                    org.fuin.porelo.app.base.RuntimeRole.PROCESSES.refusal("a clearance watcher"));
+        }
         if (dryRun) {
             return change(context, container, state, mode, true, out, by);
         }
@@ -237,11 +246,17 @@ public final class RunningClearance {
                     "",
                     "no verified identity recorded for " + container);
         }
+        // Turning it off never needs the container, nor the runtime's processes; turning it on
+        // over a runtime without them was refused before the change began.
+        final org.fuin.porelo.runtime.container.TaskProcesses processes =
+                context.processes().orElse(null);
         java.util.Optional<org.fuin.porelo.shield.TaskEntry> process;
         try {
             process =
-                    org.fuin.porelo.shield.TaskEntry.current(
-                            context.containers(), context.processes(), container);
+                    processes == null
+                            ? java.util.Optional.empty()
+                            : org.fuin.porelo.shield.TaskEntry.current(
+                                    context.containers(), processes, container);
         } catch (final org.fuin.porelo.runtime.RuntimeUnreachable ex) {
             if (!"off".equals(mode)) {
                 // Not "not running": the container may well run, and nothing about it is known.

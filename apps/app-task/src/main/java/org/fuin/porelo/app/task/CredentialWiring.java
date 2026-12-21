@@ -369,9 +369,21 @@ public final class CredentialWiring {
             PrintWriter out,
             PrintWriter err) {
 
+        final org.fuin.porelo.runtime.container.TaskProcesses processes =
+                context.processes().orElse(null);
+        if (processes == null) {
+            // Refused before anything is asked or started: a runtime that tells no process of its
+            // tasks gives no namespace to listen in.
+            err.println(
+                    "porelo: no relay was started, since "
+                            + org.fuin.porelo.app.base.RuntimeRole.PROCESSES.refusal(
+                                    "a relay into the task"));
+            err.flush();
+            return false;
+        }
         java.util.Optional<TaskEntry> process;
         try {
-            process = TaskEntry.current(context.containers(), context.processes(), container);
+            process = TaskEntry.current(context.containers(), processes, container);
         } catch (final org.fuin.porelo.runtime.RuntimeUnreachable ex) {
             process = java.util.Optional.empty();
         }

@@ -530,6 +530,11 @@ public final class PoreloDaemon {
                 needs);
     }
 
+    /** What the daemon says when its runtime has no host to make a scope of its own on. */
+    static final String NO_NAMESPACE =
+            "porelod: the container runtime has no host role here, so no scope of its own was made"
+                    + " for its first call";
+
     /**
      * Makes the daemon's first podman call in a scope of its own, so that stopping the daemon's
      * unit while it runs does not end the pause process podman starts in it. One that fails is said
@@ -540,7 +545,15 @@ public final class PoreloDaemon {
      */
     static void firstPodmanCall(final PoreloContext context, final java.io.PrintStream log) {
         try {
-            context.host().startNamespace();
+            final java.util.Optional<org.fuin.porelo.runtime.container.RuntimeHost> host =
+                    context.host();
+            if (host.isEmpty()) {
+                // A runtime without a host of its own here starts no process on this machine.
+                log.println(NO_NAMESPACE);
+                log.flush();
+                return;
+            }
+            host.get().startNamespace();
         } catch (RuntimeException ex) {
             log.println("porelod: podman's first call failed: " + ex.getMessage());
             log.flush();

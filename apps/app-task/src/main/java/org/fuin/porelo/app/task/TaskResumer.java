@@ -111,6 +111,20 @@ final class TaskResumer {
         if (!ContainerName.isTask(container)) {
             return new Resumed(Outcome.NOT_A_TASK, 0, 0, null, null, List.of());
         }
+        // Its rules are verified and its helpers enter its run through the runtime's processes: a
+        // runtime without them refuses before a reservation, a lock or a rules check is made, so a
+        // stopped task stays stopped and a running one keeps running with its helpers.
+        if (context.processes().isEmpty()) {
+            return new Resumed(
+                    Outcome.GUARANTEE_MISSING,
+                    0,
+                    0,
+                    null,
+                    null,
+                    List.of(
+                            org.fuin.porelo.app.base.RuntimeRole.PROCESSES.refusal(
+                                    "starting a task again")));
+        }
         // One resume of a task at a time, across the daemon and 'task attach': both passed the "is
         // it running" check, both started the helpers, and the second set overwrote the first's pid
         // files and was left running.
@@ -242,6 +256,21 @@ final class TaskResumer {
                     null,
                     logs,
                     List.of());
+        }
+        // Beside it: its rules are verified and its helpers enter its run through the runtime's
+        // processes, so a runtime without them leaves the task as it was.
+        final org.fuin.porelo.runtime.container.TaskProcesses processes =
+                context.processes().orElse(null);
+        if (processes == null) {
+            return new Resumed(
+                    Outcome.GUARANTEE_MISSING,
+                    0,
+                    recorded.helpers().size(),
+                    null,
+                    logs,
+                    List.of(
+                            org.fuin.porelo.app.base.RuntimeRole.PROCESSES.refusal(
+                                    "starting a task again")));
         }
         // Beside it, before anything is touched: it comes back only where every protection Porelo
         // counts on for a task is kept, as it was started only where they were.
@@ -473,8 +502,7 @@ final class TaskResumer {
             String unasked = null;
             try {
                 process =
-                        TaskEntry.current(context.containers(), context.processes(), container)
-                                .orElse(null);
+                        TaskEntry.current(context.containers(), processes, container).orElse(null);
             } catch (final org.fuin.porelo.runtime.RuntimeUnreachable ex) {
                 process = null;
                 unasked = ex.getMessage();
@@ -1071,16 +1099,22 @@ final class TaskResumer {
      * <p>The task deliberately keeps the image it has - everything installed in the container since
      * it started would be lost otherwise, which is the opposite of what resuming is for. The
      * operator is told rather than upgraded, because only they know whether the difference matters.
+     * A runtime without images of its own has no newer build to compare with, and nothing is said.
      *
      * @param container Container name.
      * @return The image name when it has drifted, otherwise {@code null}.
      */
     @Nullable String imageDrift(String container) {
-        return context.images()
-                .of(container)
+        final java.util.Optional<org.fuin.porelo.runtime.container.TaskImages> images =
+                context.images();
+        if (images.isEmpty()) {
+            return null;
+        }
+        return context.containers()
+                .imageOf(container)
                 .flatMap(
                         image ->
-                                context.images()
+                                images.get()
                                         .id(image[0])
                                         .filter(now -> !now.equals(image[1]))
                                         .map(now -> image[0]))

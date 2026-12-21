@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.runtime.ImageSettings;
+import org.fuin.porelo.runtime.container.TaskImages;
 
 /** Answers what a task's image was built with, from the image its container was made from. */
 public final class TaskImageSettings {
@@ -17,21 +18,26 @@ public final class TaskImageSettings {
     /**
      * Reads what a task's image recorded.
      *
-     * <p>By the id its container holds, since the image's name may name a newer build by now.
+     * <p>By the id its container holds, since the image's name may name a newer build by now. A
+     * runtime without images of its own holds no settings, and the answer is unknown.
      *
      * @param context The machine.
      * @param task The task's container name.
      * @return The answer, as the contract names its fields.
      */
     public static Map<String, Object> read(final PoreloContext context, final String task) {
-        final Optional<String> image = context.images().of(task).map(found -> found[1]);
+        final Optional<TaskImages> images = context.images();
+        if (images.isEmpty()) {
+            return unknown();
+        }
+        final Optional<String> image = context.containers().imageOf(task).map(found -> found[1]);
         if (image.isEmpty()) {
             return unknown();
         }
-        final Optional<ImageSettings> recorded = context.images().settings(image.get());
+        final Optional<ImageSettings> recorded = images.get().settings(image.get());
         return recorded.isEmpty()
                 ? unknown()
-                : known(recorded.get(), context.images().built(image.get()).orElse(""));
+                : known(recorded.get(), images.get().built(image.get()).orElse(""));
     }
 
     private static Map<String, Object> known(final ImageSettings settings, final String built) {

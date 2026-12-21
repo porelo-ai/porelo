@@ -84,6 +84,59 @@ class ClearanceWiringTest {
         assertThat(recorded).isEmpty();
     }
 
+    @Test
+    void aRuntimeWithoutTheProcessRoleRefusesTheWatcherBeforeAnythingIsAskedOrStarted()
+            throws Exception {
+        final String container = "porelo-uc-example";
+        final org.fuin.porelo.runtime.recording.LackingRuntime runtime =
+                org.fuin.porelo.runtime.recording.LackingRuntime.withoutProcesses();
+        final RecordingRuntime.Task task = new RecordingRuntime.Task(container, "a".repeat(64));
+        task.running = true;
+        runtime.state().tasks.put(container, task);
+        final var paths =
+                new PoreloPaths(
+                        XdgPaths.of(org.fuin.porelo.app.TaskProcessFixture.inside(dir)::apply, dir),
+                        dir.resolve("bin"));
+        final var context =
+                new PoreloContext(new FakeCommandRunner(), paths, args -> 0)
+                        .withRuntimes(settings -> runtime);
+        final List<List<String>> recorded = new ArrayList<>();
+        final List<List<String>> started = new ArrayList<>();
+        final var wiring =
+                new ClearanceWiring(
+                        context,
+                        (name, command, environment, phase) -> recorded.add(command),
+                        "example",
+                        "deny",
+                        builder -> {
+                            started.add(builder.command());
+                            throw new java.io.IOException("no watcher may start");
+                        });
+        final var err = new StringWriter();
+
+        final boolean went =
+                wiring.startClearance(
+                        TaskRunner.of(context),
+                        project(),
+                        container,
+                        new PrintWriter(java.io.Writer.nullWriter()),
+                        new PrintWriter(err, true));
+
+        assertThat(went).as("the start fails, never goes on without a watcher: %s", err).isFalse();
+        assertThat(err.toString())
+                .isEqualTo(
+                        "porelo: no clearance watcher was started, since a clearance watcher needs"
+                                + " the container runtime's process role, which this machine's"
+                                + " runtime does not have: its tasks do not run as processes of"
+                                + " this machine\n");
+        assertThat(started).as("no watcher").isEmpty();
+        assertThat(recorded).as("nothing recorded").isEmpty();
+        assertThat(runtime.state().asked).as("nothing asked of the runtime").isEmpty();
+        assertThat(paths.tasks().containerState(container))
+                .as("no lock or file in the task's state")
+                .doesNotExist();
+    }
+
     private static org.fuin.porelo.core.project.Project project() throws Exception {
         return ProjectReader.read(
                 new StringReader(

@@ -64,6 +64,57 @@ class VaultRelayCommandTest {
         assertThat(err.toString()).contains("--pid-started");
     }
 
+    @Test
+    void aRuntimeWithoutTheProcessRoleRefusesASocketInTheTaskBeforeAnythingIsBound() {
+        final org.fuin.porelo.runtime.recording.LackingRuntime runtime =
+                org.fuin.porelo.runtime.recording.LackingRuntime.withoutProcesses();
+        final VaultRelayCommand command = new VaultRelayCommand();
+        command.setContext(
+                new PoreloContext(
+                                new FakeCommandRunner(),
+                                new PoreloPaths(
+                                        XdgPaths.of(TaskProcessFixture.inside(dir)::apply, dir),
+                                        dir.resolve("bin")),
+                                args -> 0)
+                        .withRuntimes(settings -> runtime));
+        final List<Path> opened = new ArrayList<>();
+        command.bind =
+                (root, at) -> {
+                    opened.add(root);
+                    throw new IOException("bind reached");
+                };
+        final Path pidFile = dir.resolve("relay.pid");
+        final StringWriter out = new StringWriter();
+        final StringWriter err = new StringWriter();
+
+        final int code =
+                new CommandLine(command)
+                        .setOut(new PrintWriter(out, true))
+                        .setErr(new PrintWriter(err, true))
+                        .execute(
+                                "--bind-in",
+                                "42",
+                                "--at",
+                                "/run/porelo/relay.sock",
+                                "--pid-started",
+                                Instant.EPOCH.plusNanos(123456789).toString(),
+                                "--socket",
+                                dir.resolve("broker.sock").toString(),
+                                "--pid-file",
+                                pidFile.toString());
+
+        assertThat(code).as("refused: %s", err).isEqualTo(69);
+        assertThat(err.toString())
+                .isEqualTo(
+                        "porelo: a socket bound in a task needs the container runtime's process"
+                                + " role, which this machine's runtime does not have: its tasks do"
+                                + " not run as processes of this machine\n");
+        assertThat(opened).as("no task root reached").isEmpty();
+        assertThat(out.toString()).as("nothing relayed").isEmpty();
+        assertThat(pidFile).as("no pid recorded").doesNotExist();
+        assertThat(runtime.state().asked).as("nothing asked of the runtime").isEmpty();
+    }
+
     private VaultRelayCommand relay(final boolean holding, final List<Path> opened) {
         final TaskPid process = new TaskPid(42, Instant.EPOCH.plusNanos(123456789));
         final TaskProcessFixture processes = new TaskProcessFixture(process, () -> holding);

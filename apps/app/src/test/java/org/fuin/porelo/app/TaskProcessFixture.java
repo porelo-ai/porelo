@@ -112,8 +112,13 @@ public final class TaskProcessFixture implements TaskProcesses {
     }
 
     private record WithProcesses(
-            ContainerRuntime runtime, TaskProcesses processes, TaskContainers containers)
+            ContainerRuntime runtime, TaskProcesses told, TaskContainers containers)
             implements ContainerRuntime {
+
+        @Override
+        public java.util.Optional<TaskProcesses> processes() {
+            return java.util.Optional.of(told);
+        }
 
         @Override
         public java.util.Optional<org.fuin.porelo.runtime.container.TaskRestarts> restarts() {
@@ -136,7 +141,7 @@ public final class TaskProcessFixture implements TaskProcesses {
         }
 
         @Override
-        public TaskImages images() {
+        public java.util.Optional<TaskImages> images() {
             return runtime.images();
         }
 
@@ -146,7 +151,7 @@ public final class TaskProcessFixture implements TaskProcesses {
         }
 
         @Override
-        public RuntimeHost host() {
+        public java.util.Optional<RuntimeHost> host() {
             return runtime.host();
         }
 
@@ -203,6 +208,11 @@ public final class TaskProcessFixture implements TaskProcesses {
         @Override
         public Optional<String> idOf(final String container) {
             return runtime.idOf(container);
+        }
+
+        @Override
+        public Optional<String[]> imageOf(final String container) {
+            return runtime.imageOf(container);
         }
 
         @Override

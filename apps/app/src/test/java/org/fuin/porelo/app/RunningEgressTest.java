@@ -390,6 +390,70 @@ class RunningEgressTest {
     }
 
     @Test
+    void narrowingOverARuntimeWithoutTheProcessRoleFailsBeforeItsLockAndChangesNothing(
+            @TempDir Path dir) throws IOException {
+
+        // Harm: the grants lock is made for a block that cannot be entered, and a preview promises
+        // a withdrawal that could never be applied.
+        final PoreloContext context = context(dir);
+        final Path state = task("porelo-uc-shell-1", "guarded");
+        widen(context, "example.test");
+        org.fuin.porelo.wire.GrantedAddresses.add(state, "example.test", "203.0.113.7");
+        // The widening's own lock, so that one made by the narrowing shows.
+        Files.deleteIfExists(state.resolve(GrantedNames.LOCK));
+        final org.fuin.porelo.runtime.recording.LackingRuntime lacking =
+                org.fuin.porelo.runtime.recording.LackingRuntime.withoutProcesses();
+        final org.fuin.porelo.runtime.recording.RecordingRuntime.Task running =
+                new org.fuin.porelo.runtime.recording.RecordingRuntime.Task(
+                        "porelo-uc-shell-1", ID);
+        running.running = true;
+        lacking.state().tasks.put("porelo-uc-shell-1", running);
+        final PoreloContext without = context.withRuntimes(settings -> lacking);
+        final java.util.Map<Path, String> before = files(state);
+        final int ran = runner.lines().size();
+
+        for (final boolean dryRun : List.of(false, true)) {
+            final RunningEgress.Withdrawal taken =
+                    new RunningEgress(without)
+                            .narrow(
+                                    "porelo-uc-shell-1",
+                                    List.of("example.test"),
+                                    RunningEgress.Scope.RUN,
+                                    dryRun);
+
+            assertThat(taken.outcome())
+                    .as("dry run %s", dryRun)
+                    .isEqualTo(RunningEgress.Outcome.FAILED);
+            assertThat(taken.detail()).as("dry run %s", dryRun).contains("process role");
+            assertThat(state.resolve(GrantedNames.LOCK))
+                    .as("no grants lock, dry run %s", dryRun)
+                    .doesNotExist();
+            assertThat(files(state))
+                    .as("its state files as they were, dry run %s", dryRun)
+                    .isEqualTo(before);
+        }
+        assertThat(runner.lines().subList(ran, runner.lines().size()))
+                .as("nothing signalled or run")
+                .isEmpty();
+    }
+
+    /** Every file under a directory, by its path, with its content. */
+    private static java.util.Map<Path, String> files(final Path directory) throws IOException {
+        final java.util.Map<Path, String> files = new java.util.TreeMap<>();
+        try (var walk = Files.walk(directory)) {
+            for (final Path file : walk.toList()) {
+                files.put(
+                        directory.relativize(file),
+                        Files.isDirectory(file)
+                                ? "directory"
+                                : java.util.Base64.getEncoder()
+                                        .encodeToString(Files.readAllBytes(file)));
+            }
+        }
+        return files;
+    }
+
+    @Test
     void narrowingRefusesATaskThatIsNotRunning(@TempDir Path dir) {
 
         assertThat(narrow(context(dir), "example.test").outcome())

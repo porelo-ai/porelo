@@ -96,18 +96,6 @@ public final class RecordingImages implements TaskImages {
     }
 
     @Override
-    public Optional<String[]> of(final String container) {
-        state.ask("of " + container);
-        final RecordingRuntime.Task task = HeldTasks.find(state, container).orElse(null);
-        if (task == null) {
-            return Optional.empty();
-        }
-        final String name = task.image;
-        final String id = task.imageId;
-        return name == null || id == null ? Optional.empty() : Optional.of(new String[] {name, id});
-    }
-
-    @Override
     public Optional<String> built(final String image) {
         state.ask("built " + image);
         return Optional.ofNullable(image(image)).map(held -> held.built);

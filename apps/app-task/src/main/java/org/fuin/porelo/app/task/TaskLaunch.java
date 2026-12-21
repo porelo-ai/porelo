@@ -2523,6 +2523,8 @@ public final class TaskLaunch {
                         this::refusedUnreadHost,
                         this::heldStart,
                         this::readProject,
+                        this::refusedWithoutHost,
+                        this::refusedWithoutProcesses,
                         this::makeCheckout,
                         this::readPullRequest,
                         this::settleRepository,
@@ -3355,6 +3357,58 @@ public final class TaskLaunch {
      */
     private java.util.Optional<StartResult> refusedByMachine(final LaunchReporter reporter) {
         return ended(machineCheck().run(new Requested(request), reporter.notices()));
+    }
+
+    /**
+     * Refuses a start that needs its gate on a runtime without a host of its own here, before its
+     * checkout, its repository or anything of it is made: where a task reaches its gate is asked of
+     * the runtime's host, and a gate whose address is guessed does not reach the task. Whether the
+     * start needs its gate is the request's alone, so a dry run is not refused.
+     */
+    private java.util.Optional<StartResult> refusedWithoutHost(final LaunchReporter reporter) {
+        final boolean gated = !request.noGate() && !request.reads() && !request.dryRun();
+        if (!gated || context.host().isPresent()) {
+            return CARRY_ON;
+        }
+        return java.util.Optional.of(
+                reporter.refuse(
+                        StartRefusal.MACHINE_UNSUPPORTED,
+                        true,
+                        org.fuin.porelo.app.base.RuntimeRole.HOST.refusal("a task with its gate")));
+    }
+
+    /**
+     * Refuses a start on a runtime that tells no process of its tasks, before its checkout, its
+     * repository or anything of it is made: every start verifies the egress rules loaded in its
+     * task's network namespace, and its relays and its clearance watcher enter that namespace too,
+     * all through the task's process. A dry run enters nothing, so it is not refused.
+     */
+    private java.util.Optional<StartResult> refusedWithoutProcesses(final LaunchReporter reporter) {
+        return startWithoutProcesses(context, request.dryRun()).map(StartResult.class::cast);
+    }
+
+    /**
+     * The refusal of a start on a runtime that tells no process of its tasks, the same at the
+     * command line, over the daemon and in the launch: asked before an organization's project is
+     * taken, a host key probed or a credential checked, since a start that enters nothing of its
+     * task cannot be made here. A dry run enters nothing, so it is not refused.
+     *
+     * @param context The machine.
+     * @param dryRun Whether the start only previews.
+     * @return The refusal, or empty where the start goes on.
+     */
+    public static java.util.Optional<StartResult.Refused> startWithoutProcesses(
+            final PoreloContext context, final boolean dryRun) {
+        if (dryRun || context.processes().isPresent()) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(
+                new StartResult.Refused(
+                        StartRefusal.MACHINE_UNSUPPORTED,
+                        java.util.List.of(
+                                org.fuin.porelo.app.base.RuntimeRole.PROCESSES.refusal(
+                                        "a task's start")),
+                        true));
     }
 
     private MachineCheck machineCheck() {
@@ -4269,6 +4323,11 @@ public final class TaskLaunch {
                                             final org.fuin.porelo.agent.api.InstalledAgent agent,
                                             final Project project,
                                             final NoticeWriter notices) {
+                                        if (context.images().isEmpty()) {
+                                            // No image is built over this runtime, so nothing is
+                                            // staged for one.
+                                            return java.util.List.of();
+                                        }
                                         return AgentStaging.stage(
                                                 agent,
                                                 project,

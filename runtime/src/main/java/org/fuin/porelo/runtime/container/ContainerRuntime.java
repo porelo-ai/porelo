@@ -43,11 +43,13 @@ public interface ContainerRuntime {
     TaskSessions sessions();
 
     /**
-     * Returns the role that builds, loads, lists and removes task images.
+     * Returns the role that builds, loads, lists and removes task images, where this runtime has
+     * it. Which image a task was made from is told by {@link TaskContainers#imageOf}, which every
+     * runtime has.
      *
-     * @return The images.
+     * @return The images, or empty when this runtime builds and holds no images of its own.
      */
-    TaskImages images();
+    java.util.Optional<TaskImages> images();
 
     /**
      * Returns what the runtime is and what it gives.
@@ -57,18 +59,21 @@ public interface ContainerRuntime {
     RuntimeFacts facts();
 
     /**
-     * Returns the role that tells a task's processes, as the host sees them.
+     * Returns the role that tells a task's processes, as the host sees them, where this runtime's
+     * tasks run as processes of this machine.
      *
-     * @return The processes.
+     * @return The processes, or empty when no process of this runtime's tasks is one of this
+     *     machine's.
      */
-    TaskProcesses processes();
+    java.util.Optional<TaskProcesses> processes();
 
     /**
-     * Returns what the runtime needs of this machine and tells about it.
+     * Returns what the runtime needs of this machine and tells about it, where it runs on this
+     * machine.
      *
-     * @return The host.
+     * @return The host, or empty when this runtime has no host of its own here.
      */
-    RuntimeHost host();
+    java.util.Optional<RuntimeHost> host();
 
     /**
      * Returns the role that shows from inside a task that its network block holds.

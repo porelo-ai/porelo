@@ -8,7 +8,11 @@ import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.runtime.ImageLayers;
 import org.fuin.porelo.runtime.ImageSettings;
 
-/** A task's images: built, loaded, asked about and removed, within their limits and factors. */
+/**
+ * A task's images: built, loaded, asked about and removed, within their limits and factors. A
+ * runtime may lack the role; which image a container was made from is told by {@link
+ * TaskContainers#imageOf}.
+ */
 public interface TaskImages {
 
     /**
@@ -64,14 +68,6 @@ public interface TaskImages {
      * @return Its id, or empty.
      */
     Optional<String> id(String image);
-
-    /**
-     * Returns the image a container runs, by name and id.
-     *
-     * @param container Container name.
-     * @return The name and the id, or empty.
-     */
-    Optional<String[]> of(String container);
 
     /**
      * Returns when an image was built.

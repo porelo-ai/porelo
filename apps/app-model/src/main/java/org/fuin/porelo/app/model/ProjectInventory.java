@@ -49,7 +49,7 @@ public final class ProjectInventory {
             Supplier<List<TaskInventory.Task>> tasks,
             Supplier<List<String>> writtenNames,
             Function<String, @Nullable Path> projectFile,
-            Supplier<Set<String>> images,
+            Supplier<Optional<Set<String>>> images,
             Function<String, Optional<String>> recipe,
             Supplier<LimitFactors> limits,
             BiFunction<String, @Nullable String, Path> mirror,
@@ -87,8 +87,8 @@ public final class ProjectInventory {
                     () -> new TaskInventory(TaskInventory.Parts.of(context)).tasks(),
                     () -> ProjectSource.writtenNames(source.paths().get()),
                     name -> ProjectSource.resolve(source, name).file(),
-                    () -> context.images().list(),
-                    image -> context.images().recipe(image),
+                    () -> context.images().map(images -> images.list()),
+                    image -> context.images().flatMap(images -> images.recipe(image)),
                     context::limits,
                     (project, repository) -> GateSupport.mirror(paths.get(), project, repository),
                     OrganizationProjects.HOST_FILES,
@@ -168,8 +168,10 @@ public final class ProjectInventory {
         final Map<String, Map<String, int[]>> perRepository = rows.perRepository();
 
         // Asked once for every project rather than once per project: 'podman image exists' is a
-        // subprocess, and this list is re-read after every task start and every approval.
-        final java.util.Set<String> images = parts.images().get();
+        // subprocess, and this list is re-read after every task start and every approval. A
+        // runtime without images of its own leaves them out: no project counts as built, and
+        // whether its image is ready is unknown rather than absent.
+        final Optional<Set<String>> images = parts.images().get();
         // Read, never measured: measuring reaches the network, and this list is re-read after every
         // task start and every approval. What is read here was measured on a timer and carries the
         // moment it was taken.
@@ -181,7 +183,9 @@ public final class ProjectInventory {
                 .map(row -> untaken.contains(row.name()) ? row.asCarried() : row)
                 .map(
                         summary -> {
-                            final boolean built = images.contains("porelo/" + summary.name());
+                            final boolean built =
+                                    images.map(held -> held.contains("porelo/" + summary.name()))
+                                            .orElse(false);
                             final OrganizationProjects.HostRead read =
                                     hosted.computeIfAbsent(summary.name(), organization::readHost);
                             final OrganizationProjects.Placed host = read.placed();
@@ -199,13 +203,16 @@ public final class ProjectInventory {
                             return summary.classed(classOf(summary.file()))
                                     .prepared(
                                             built,
-                                            readiness(
-                                                    parts,
-                                                    summary.name(),
-                                                    summary.file() == null
-                                                            ? null
-                                                            : java.nio.file.Path.of(summary.file()),
-                                                    built))
+                                            images.isEmpty()
+                                                    ? Readiness.UNKNOWN
+                                                    : readiness(
+                                                            parts,
+                                                            summary.name(),
+                                                            summary.file() == null
+                                                                    ? null
+                                                                    : java.nio.file.Path.of(
+                                                                            summary.file()),
+                                                            built))
                                     .behind(upstream.get(summary.name()))
                                     .fileError(file.error())
                                     .repositories(

@@ -637,6 +637,10 @@ public final class AgentLogin {
             final boolean force,
             final PrintWriter out) {
 
+        final String lacking = lackingRole();
+        if (lacking != null) {
+            return failed(Outcome.FAILED, lacking);
+        }
         try (Agents agents = parts.agents().get()) {
 
             final java.util.Optional<Signing> found =
@@ -714,6 +718,10 @@ public final class AgentLogin {
             final boolean remote,
             final java.util.function.Consumer<String> started,
             final PrintWriter out) {
+        final String lacking = lackingRole();
+        if (lacking != null) {
+            return failed(Outcome.FAILED, lacking);
+        }
         try (Agents agents = parts.agents().get()) {
             final java.util.Optional<Signing> found = agents.find(agentName);
             if (found.isEmpty()) {
@@ -745,6 +753,33 @@ public final class AgentLogin {
         } catch (RuntimeException ex) {
             return failed(Outcome.FAILED, String.valueOf(ex.getMessage()));
         }
+    }
+
+    /** Says which role of this sign-in's runtime a login lacks, as {@link #lackingRole} does. */
+    private @Nullable String lackingRole() {
+        final org.fuin.porelo.runtime.container.ContainerRuntime runtime = parts.runtime().get();
+        return lackingRole(runtime.images(), runtime.host());
+    }
+
+    /**
+     * Says which role of the container runtime a login needs and this machine's runtime lacks:
+     * asked first, before a lock, a sweep or the vault, since a login builds its image and runs its
+     * container on this machine's terminal.
+     *
+     * @param images The runtime's images, where it has them.
+     * @param host The runtime's host, where it has one.
+     * @return The refusal, naming the role, or {@code null} when the runtime has both.
+     */
+    public static @Nullable String lackingRole(
+            final java.util.Optional<org.fuin.porelo.runtime.container.TaskImages> images,
+            final java.util.Optional<org.fuin.porelo.runtime.container.RuntimeHost> host) {
+        if (images.isEmpty()) {
+            return org.fuin.porelo.app.base.RuntimeRole.IMAGES.refusal("a login");
+        }
+        if (host.isEmpty()) {
+            return org.fuin.porelo.app.base.RuntimeRole.HOST.refusal("a login");
+        }
+        return null;
     }
 
     /**
@@ -1013,14 +1048,17 @@ public final class AgentLogin {
      * Returns whether {@code porelo vault login} can sign this agent in from here: it declares a
      * login, and that login is not a redirect to this machine asked for over SSH.
      *
-     * <p>For every place that names the login as the way out: one it would refuse is no way out.
+     * <p>For every place that names the login as the way out: one it would refuse is no way out,
+     * and a login over a container runtime without its image or host role is refused.
      *
      * @param context The machine.
      * @param definition The agent.
      * @return {@code true} when the login can run here.
      */
     public static boolean signsInHere(PoreloContext context, AgentDefinition definition) {
-        return definition.loginArguments() != null && !loopbackOverSsh(context, definition);
+        return definition.loginArguments() != null
+                && !loopbackOverSsh(context, definition)
+                && lackingRole(context.images(), context.host()) == null;
     }
 
     /**

@@ -308,6 +308,32 @@ class AgentRequestsPinTest {
     }
 
     @Test
+    void aSignInStartOverARuntimeWithoutTheRolesIsRefusedByNameAndStartsNone() throws Exception {
+        context =
+                context.withRuntimes(
+                        settings -> new org.fuin.porelo.runtime.recording.BareRuntime());
+        final SignIns machine = new SignIns();
+        serving(
+                machine,
+                client -> {
+                    final VarlinkException ex =
+                            refused(client, "AgentSignInStart", Map.of("agent", "given"));
+
+                    assertThat(ex.getErrorName())
+                            .isEqualTo(PoreloDaemon.INTERFACE + ".SignInRefused");
+                    assertThat(ex.getParameters())
+                            .containsEntry("agent", "given")
+                            .containsEntry("reason", "FAILED")
+                            .containsEntry(
+                                    "detail",
+                                    "a login needs the container runtime's image role, which this"
+                                            + " machine's runtime does not have: it builds and"
+                                            + " holds no images of its own");
+                    assertThat(machine.started).as("nothing started").isEmpty();
+                });
+    }
+
+    @Test
     void aSignInStartWithoutForceAndRemoteStartsWithNeither() throws Exception {
         final SignIns machine = new SignIns();
         serving(

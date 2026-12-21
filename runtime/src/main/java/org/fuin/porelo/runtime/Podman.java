@@ -196,13 +196,13 @@ public class Podman
     }
 
     /**
-     * Returns a task's images, built from this runtime's settings.
+     * Returns a task's images, built from this runtime's settings: podman builds and holds them.
      *
      * @return The images.
      */
     @Override
-    public org.fuin.porelo.runtime.container.TaskImages images() {
-        return new PodmanImages(settings);
+    public Optional<org.fuin.porelo.runtime.container.TaskImages> images() {
+        return Optional.of(new PodmanImages(settings));
     }
 
     /**
@@ -218,47 +218,48 @@ public class Podman
     /**
      * Returns a task's processes as this runtime tells them.
      *
-     * @return The processes.
+     * @return The processes: podman's tasks run on this machine.
      */
     @Override
-    public org.fuin.porelo.runtime.container.TaskProcesses processes() {
-        return this;
+    public Optional<org.fuin.porelo.runtime.container.TaskProcesses> processes() {
+        return Optional.of(this);
     }
 
     /**
-     * Returns what this runtime needs of this machine and tells about it.
+     * Returns what this runtime needs of this machine and tells about it: podman runs here.
      *
      * @return The host.
      */
     @Override
-    public org.fuin.porelo.runtime.container.RuntimeHost host() {
+    public Optional<org.fuin.porelo.runtime.container.RuntimeHost> host() {
         final Podman podman = this;
-        return new org.fuin.porelo.runtime.container.RuntimeHost() {
-            @Override
-            public void startNamespace() {
-                podman.startNamespace();
-            }
+        return Optional.of(
+                new org.fuin.porelo.runtime.container.RuntimeHost() {
+                    @Override
+                    public void startNamespace() {
+                        podman.startNamespace();
+                    }
 
-            @Override
-            public Optional<StalePause> stalePause() {
-                return podman.stalePause();
-            }
+                    @Override
+                    public Optional<StalePause> stalePause() {
+                        return podman.stalePause();
+                    }
 
-            @Override
-            public Optional<String> hostAddress(final String image) {
-                return podman.hostAddressFromContainer(image);
-            }
+                    @Override
+                    public Optional<String> hostAddress(final String image) {
+                        return podman.hostAddressFromContainer(image);
+                    }
 
-            @Override
-            public Optional<String> rootlessNetwork() {
-                return podman.rootlessNetworkCmd();
-            }
+                    @Override
+                    public Optional<String> rootlessNetwork() {
+                        return podman.rootlessNetworkCmd();
+                    }
 
-            @Override
-            public List<String> commandLine(final List<String> arguments) {
-                return podman.arguments(arguments);
-            }
-        };
+                    @Override
+                    public List<String> commandLine(final List<String> arguments) {
+                        return podman.arguments(arguments);
+                    }
+                });
     }
 
     /**

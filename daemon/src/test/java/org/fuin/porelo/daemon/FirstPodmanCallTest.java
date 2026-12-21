@@ -34,4 +34,24 @@ class FirstPodmanCallTest {
         assertThat(runner.lines()).containsExactly("podman ps --quiet");
         assertThat(said.toString(StandardCharsets.UTF_8)).contains("Failed to connect to bus");
     }
+
+    @Test
+    void aRuntimeWithoutAHostStartsNoScopeAndSaysSo(@TempDir final Path dir) {
+        final FakeCommandRunner runner = new FakeCommandRunner();
+        final ByteArrayOutputStream said = new ByteArrayOutputStream();
+
+        PoreloDaemon.firstPodmanCall(
+                new PoreloContext(
+                                runner,
+                                new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
+                                arguments -> 0,
+                                name -> null)
+                        .withRuntimes(
+                                settings -> new org.fuin.porelo.runtime.recording.BareRuntime()),
+                new PrintStream(said, true, StandardCharsets.UTF_8));
+
+        assertThat(runner.lines()).as("nothing ran").isEmpty();
+        assertThat(said.toString(StandardCharsets.UTF_8))
+                .isEqualTo(PoreloDaemon.NO_NAMESPACE + System.lineSeparator());
+    }
 }

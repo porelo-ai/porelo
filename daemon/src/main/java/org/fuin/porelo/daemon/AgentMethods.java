@@ -217,6 +217,16 @@ final class AgentMethods {
             throws java.io.IOException {
 
         final String agent = request.agent();
+        // Asked before the sign-in starts anything: its login builds an image and its window
+        // attaches through the runtime's host.
+        final java.util.Optional<org.fuin.porelo.runtime.container.RuntimeHost> host =
+                context.host();
+        final String lacking =
+                org.fuin.porelo.app.vault.AgentLogin.lackingRole(context.images(), host);
+        if (lacking != null) {
+            throw signInRefused(
+                    agent, org.fuin.porelo.app.vault.AgentLogin.Outcome.FAILED, lacking);
+        }
         try {
             final org.fuin.porelo.app.vault.AgentSignInRuns.Started started =
                     signIns.start(agent, request.forced(), request.fromElsewhere());
@@ -229,7 +239,7 @@ final class AgentMethods {
                             "attach",
                             started.container().isEmpty()
                                     ? List.of()
-                                    : context.host()
+                                    : host.orElseThrow()
                                             .commandLine(
                                                     // A closed terminal ends the
                                                     // watching, not the sign-in.
@@ -238,16 +248,18 @@ final class AgentMethods {
                                                             "--sig-proxy=false",
                                                             started.container()))));
         } catch (org.fuin.porelo.app.vault.AgentSignInRuns.Refused ex) {
-            throw new org.fuin.porelo.wire.varlink.VarlinkException(
-                    INTERFACE + ".SignInRefused",
-                    Map.of(
-                            "agent",
-                            agent,
-                            "reason",
-                            ex.outcome().name(),
-                            "detail",
-                            String.valueOf(ex.getMessage())));
+            throw signInRefused(agent, ex.outcome(), String.valueOf(ex.getMessage()));
         }
+    }
+
+    /** The error a refused sign-in answers with, naming its outcome and why. */
+    private static org.fuin.porelo.wire.varlink.VarlinkException signInRefused(
+            final String agent,
+            final org.fuin.porelo.app.vault.AgentLogin.Outcome outcome,
+            final String detail) {
+        return new org.fuin.porelo.wire.varlink.VarlinkException(
+                INTERFACE + ".SignInRefused",
+                Map.of("agent", agent, "reason", outcome.name(), "detail", detail));
     }
 
     /** Answers {@code Ecosystems}. */

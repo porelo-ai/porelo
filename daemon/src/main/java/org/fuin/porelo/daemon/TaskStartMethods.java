@@ -179,6 +179,17 @@ final class TaskStartMethods {
                             "this machine reports no project at " + given));
             return;
         }
+        if (context.images().isEmpty()) {
+            // Asked before the project is taken: an organization's is cloned or fetched and
+            // recorded there, for an image this runtime could never build.
+            replies.last(
+                    prepareRefused(
+                            org.fuin.porelo.app.task.Preparation.Outcome.FAILED,
+                            rebuild,
+                            org.fuin.porelo.app.base.RuntimeRole.IMAGES.refusal(
+                                    "building a project's image")));
+            return;
+        }
         // As a start does: read anew, and nothing built on what the last start placed.
         final Path file;
         try {

@@ -172,8 +172,22 @@ final class NetworkBlockProof {
         final Optional<String> host;
         try {
             runtime = context.runtime();
-            image = newest(runtime);
-            host = image.isEmpty() ? Optional.empty() : runtime.host().hostAddress(image.get());
+            final Optional<org.fuin.porelo.runtime.container.TaskImages> images = runtime.images();
+            final Optional<org.fuin.porelo.runtime.container.RuntimeHost> hosted = runtime.host();
+            if (images.isEmpty() || hosted.isEmpty()) {
+                // Left out and said: without the role there is no image to make a throwaway task
+                // of, or no address it reaches this host at.
+                return Probe.unknown(
+                        NAME,
+                        "left out: this machine's container runtime has no "
+                                + (images.isEmpty()
+                                        ? hosted.isEmpty() ? "image and host roles" : "image role"
+                                        : "host role")
+                                + ", so no throwaway task could be made to probe",
+                        "nothing to do on this machine; a task's own start shows its block holds");
+            }
+            image = newest(images.get());
+            host = image.isEmpty() ? Optional.empty() : hosted.get().hostAddress(image.get());
         } catch (RuntimeException ex) {
             return Probe.unknown(
                     NAME,
@@ -275,17 +289,18 @@ final class NetworkBlockProof {
      * The task image built last: one built by this release carries every tool the probe runs, where
      * an older one may not.
      */
-    private static Optional<String> newest(final ContainerRuntime runtime) {
-        return runtime.images().list().stream()
+    private static Optional<String> newest(
+            final org.fuin.porelo.runtime.container.TaskImages images) {
+        return images.list().stream()
                 .max(
-                        Comparator.comparing((String image) -> builtAt(runtime, image))
+                        Comparator.comparing((String image) -> builtAt(images, image))
                                 .thenComparing(Comparator.reverseOrder()));
     }
 
-    private static java.time.Instant builtAt(final ContainerRuntime runtime, final String image) {
+    private static java.time.Instant builtAt(
+            final org.fuin.porelo.runtime.container.TaskImages images, final String image) {
         try {
-            return runtime.images()
-                    .built(image)
+            return images.built(image)
                     .map(when -> java.time.OffsetDateTime.parse(when).toInstant())
                     .orElse(java.time.Instant.MIN);
         } catch (java.time.format.DateTimeParseException ex) {

@@ -312,23 +312,36 @@ public class TaskRunner {
         final Path context = paths.tasks().buildContext(project.imageKey());
         final String image;
         progress.imageStarted();
-        try {
-            image =
-                    FileLocks.holding(
-                            context.resolveSibling(context.getFileName() + ".build.lock"),
-                            () ->
-                                    podman.images()
-                                            .build(
-                                                    project,
-                                                    context,
-                                                    layers,
-                                                    org.fuin.porelo.runtime.container.Rebuild
-                                                            .CACHED,
-                                                    out::println));
-        } catch (final java.io.IOException ex) {
-            throw new java.io.UncheckedIOException(ex);
+        final java.util.Optional<org.fuin.porelo.runtime.container.TaskImages> images =
+                podman.images();
+        if (images.isPresent()) {
+            try {
+                image =
+                        FileLocks.holding(
+                                context.resolveSibling(context.getFileName() + ".build.lock"),
+                                () ->
+                                        images.get()
+                                                .build(
+                                                        project,
+                                                        context,
+                                                        layers,
+                                                        org.fuin.porelo.runtime.container.Rebuild
+                                                                .CACHED,
+                                                        out::println));
+            } catch (final java.io.IOException ex) {
+                throw new java.io.UncheckedIOException(ex);
+            }
+            out.println("image     " + image);
+        } else {
+            // Not refused, or no task could ever start over such a runtime: it starts the image
+            // the project names, as it is.
+            image = project.imageName();
+            out.println(
+                    "image     "
+                            + image
+                            + ", as it is: this machine's container runtime builds no images, so"
+                            + " none was built");
         }
-        out.println("image     " + image);
         progress.imageDone();
         progress.containerStarted();
 

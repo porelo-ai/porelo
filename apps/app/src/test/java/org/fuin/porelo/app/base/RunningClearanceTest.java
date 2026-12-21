@@ -539,6 +539,80 @@ class RunningClearanceTest {
     }
 
     @Test
+    void aRuntimeWithoutTheProcessRoleRefusesAWatcherBeforeAnythingChanges(@TempDir Path dir)
+            throws Exception {
+        final Path state = task(dir, "allow");
+        final org.fuin.porelo.runtime.recording.LackingRuntime lacking =
+                org.fuin.porelo.runtime.recording.LackingRuntime.withoutProcesses();
+        final PoreloContext context = context(dir).withRuntimes(settings -> lacking);
+        recorded(context, state);
+        final List<String> before = records(context, state);
+        final int ran = runner.invocations().size();
+        final Process watcher = new ProcessBuilder("sleep", "120").start();
+        try {
+            HelperPid.record(state.resolve("watcher.pid"), watcher.toHandle());
+
+            final RunningClearance.Result result = set(context, "deny");
+
+            assertThat(result.outcome()).isEqualTo(RunningClearance.Outcome.FAILED);
+            assertThat(result.detail())
+                    .isEqualTo(
+                            "a clearance watcher needs the container runtime's process role,"
+                                    + " which this machine's runtime does not have: its tasks do"
+                                    + " not run as processes of this machine");
+            assertThat(records(context, state))
+                    .as("profile, helpers and event log as they were")
+                    .isEqualTo(before);
+            assertThat(watcher.isAlive()).as("the watcher was not stopped").isTrue();
+            assertThat(state.resolve("watcher.pid")).as("its record is kept").exists();
+            assertThat(runner.invocations().subList(ran, runner.invocations().size()))
+                    .as("nothing signalled or run")
+                    .isEmpty();
+            assertThat(lacking.state().asked).as("nothing asked of the runtime").isEmpty();
+            assertThat(state.resolve("clearance.lock")).as("no lock taken").doesNotExist();
+            assertThat(state.resolveSibling(CONTAINER + ".resume.lock"))
+                    .as("no resume lock taken")
+                    .doesNotExist();
+        } finally {
+            watcher.destroyForcibly().waitFor();
+        }
+    }
+
+    @Test
+    void aRuntimeWithoutTheProcessRoleStillTurnsAWatcherOff(@TempDir Path dir) throws Exception {
+        // Harm: turning a watcher off enters nothing of the task, yet a runtime without the
+        // process role would keep it running in the mode somebody turned off.
+        final Path state = task(dir, "prompt");
+        final org.fuin.porelo.runtime.recording.LackingRuntime lacking =
+                org.fuin.porelo.runtime.recording.LackingRuntime.withoutProcesses();
+        final PoreloContext context = context(dir).withRuntimes(settings -> lacking);
+        final Process watcher = new ProcessBuilder("sleep", "120").start();
+        try {
+            HelperPid.record(state.resolve("watcher.pid"), watcher.toHandle());
+            new TaskHelpers(
+                            List.of(
+                                    new TaskHelpers.Helper(
+                                            "watcher",
+                                            List.of("porelo", "shield", "watch"),
+                                            Map.of(),
+                                            TaskHelpers.AFTER)))
+                    .writeTo(state);
+
+            final RunningClearance.Result result = set(context, "off");
+
+            assertThat(result.outcome())
+                    .as(result.detail())
+                    .isEqualTo(RunningClearance.Outcome.CHANGED);
+            assertThat(TaskProfile.readFrom(state).clearance()).isEqualTo("off");
+            assertThat(TaskHelpers.readFrom(state).helpers()).as("not brought back").isEmpty();
+            assertThat(watcher.isAlive()).as("the watcher was stopped").isFalse();
+            assertThat(state.resolve("watcher.pid")).doesNotExist();
+        } finally {
+            watcher.destroyForcibly().waitFor();
+        }
+    }
+
+    @Test
     void aModeNobodyKnowsIsRefusedAndNamesTheOnesThatExist(@TempDir Path dir) throws Exception {
 
         task(dir, "prompt");

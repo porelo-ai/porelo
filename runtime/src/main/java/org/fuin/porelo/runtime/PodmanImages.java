@@ -369,34 +369,6 @@ final class PodmanImages implements TaskImages {
     }
 
     /**
-     * Returns the image a container was created from, as name and id.
-     *
-     * <p>Both are needed to tell an operator that a task is running something older than the
-     * project's current image: the name is what was asked for, and the id is what it actually
-     * resolved to when the container was made.
-     *
-     * @param container Container name or id.
-     * @return {@code name} and {@code id}, or empty if the container is unknown.
-     */
-    @Override
-    public Optional<String[]> of(final String container) {
-        final CommandResult result =
-                settings.runner()
-                        .run(
-                                settings.podman(
-                                        "container",
-                                        "inspect",
-                                        "--format",
-                                        "{{.ImageName}}\t{{.Image}}",
-                                        settings.target(container)));
-        if (!result.successful()) {
-            return Optional.empty();
-        }
-        final String[] parts = result.trimmedOutput().split("\t", 2);
-        return parts.length == 2 && !parts[0].isBlank() ? Optional.of(parts) : Optional.empty();
-    }
-
-    /**
      * Returns when an image was built.
      *
      * @param image Image name, tag or id.

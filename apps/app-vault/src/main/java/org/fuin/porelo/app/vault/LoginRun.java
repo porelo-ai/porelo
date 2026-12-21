@@ -110,6 +110,19 @@ final class LoginRun {
             @Nullable Detached detached,
             PrintWriter out) {
 
+        // Asked at the login's entry already, and again here before anything is built or made: the
+        // login builds its image and runs its container on this machine's terminal. Asked of the
+        // machine's runtime, so the sign-in's own is still acquired only once its image is built.
+        final java.util.Optional<org.fuin.porelo.runtime.container.TaskImages> held =
+                context.images();
+        final java.util.Optional<org.fuin.porelo.runtime.container.RuntimeHost> hosted =
+                context.host();
+        final String lacking = AgentLogin.lackingRole(held, hosted);
+        if (lacking != null) {
+            return failed(Outcome.FAILED, lacking);
+        }
+        final org.fuin.porelo.runtime.container.TaskImages images = held.orElseThrow();
+        final org.fuin.porelo.runtime.container.RuntimeHost host = hosted.orElseThrow();
         final Project project = loginProject();
 
         org.fuin.porelo.runtime.ImageLayers layers = org.fuin.porelo.runtime.ImageLayers.none();
@@ -120,12 +133,12 @@ final class LoginRun {
         layers = layers.and(own.asRoot(), own.asAgent());
 
         try {
-            if (!context.images().has(project.baseImage())) {
+            if (!images.has(project.baseImage())) {
                 out.println("loading   " + project.baseImage());
                 out.flush();
             }
             // The build below runs on the terminal without a limit, so what it needs is here first.
-            context.images().load(project, layers);
+            images.load(project, layers);
         } catch (final RuntimeException ex) {
             return failed(Outcome.FAILED, String.valueOf(ex.getMessage()));
         }
@@ -138,8 +151,7 @@ final class LoginRun {
             // it over at the end. A build says a great deal while it works and none of it reached
             // anybody: one line, then silence long enough to look like a hang.
             final int built =
-                    context.images()
-                            .building(
+                    images.building(
                                     project,
                                     context.paths().tasks().buildContext("porelo-login"),
                                     layers,
@@ -181,7 +193,8 @@ final class LoginRun {
                                     detached,
                                     out,
                                     image,
-                                    copies));
+                                    copies,
+                                    host));
         } catch (java.io.IOException ex) {
             return failed(Outcome.FAILED, String.valueOf(ex.getMessage()));
         } finally {
@@ -205,7 +218,8 @@ final class LoginRun {
             final @Nullable Detached detached,
             final PrintWriter out,
             final String image,
-            final Path copies) {
+            final Path copies,
+            final org.fuin.porelo.runtime.container.RuntimeHost host) {
         final org.fuin.porelo.runtime.container.ContainerRuntime podman = parts.runtime().get();
         final LoginStore store = new LoginStore(context, parts);
         final String container = org.fuin.porelo.runtime.ContainerName.login();
@@ -292,9 +306,9 @@ final class LoginRun {
             final int ran;
             boolean abandoned = false;
             if (detached == null) {
-                ran = context.exec().applyAsInt(podman.host().commandLine(arguments));
+                ran = context.exec().applyAsInt(host.commandLine(arguments));
             } else {
-                final int up = context.exec().applyAsInt(podman.host().commandLine(arguments));
+                final int up = context.exec().applyAsInt(host.commandLine(arguments));
                 if (up != 0) {
                     return failed(
                             Outcome.FAILED,
@@ -303,7 +317,7 @@ final class LoginRun {
                 // Named once it runs, so a second start is given a container it can attach to.
                 Files.writeString(named, container);
                 detached.started().accept(container);
-                abandoned = !waited(context, podman, container, detached.limit());
+                abandoned = !waited(context, podman, host, container, detached.limit());
                 ran = 0;
             }
             // A login still running when 'podman run' returned was left with the detach key. Seen

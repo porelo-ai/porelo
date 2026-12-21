@@ -594,6 +594,43 @@ class StartRunPinTest {
     }
 
     @Test
+    void aStartOverARuntimeWithoutTheImageRoleStagesNoneOfItsAgentsTrees(@TempDir Path dir)
+            throws Exception {
+        final org.fuin.porelo.runtime.recording.LackingRuntime bare =
+                org.fuin.porelo.runtime.recording.LackingRuntime.withoutImages();
+        final PoreloContext context = context(dir).withRuntimes(settings -> bare);
+        installStub(context);
+        final Path definition = context.paths().xdg().data().resolve("adapters/stub.yaml");
+        Files.writeString(
+                definition,
+                Files.readString(definition)
+                        + "install:\n  packaged:\n    - {source: tree, target: /opt/stub}\n");
+        final Path tree =
+                Files.createDirectories(context.paths().xdg().data().resolve("adapters/stub/tree"));
+        Files.writeString(tree.resolve("shipped"), "echo marker\n");
+
+        launcher(
+                        context,
+                        request(projectFile(dir, MINIMAL))
+                                .agentName(FixtureAgent.name())
+                                .noGate(true)
+                                .build())
+                .launch(
+                        new PrintedNotices(new PrintWriter(out, true), new PrintWriter(err, true)),
+                        running -> 0);
+
+        assertThat(out.toString())
+                .as("its layers were settled: %s", err)
+                .contains("agent     stub");
+        assertThat(out.toString()).as("nothing staged").doesNotContain("packaged");
+        try (var files = Files.walk(dir)) {
+            assertThat(files.filter(file -> file.getFileName().toString().equals("shipped")))
+                    .as("the agent's tree is not copied for an image never built")
+                    .containsExactly(tree.resolve("shipped"));
+        }
+    }
+
+    @Test
     void aRunWithoutAnAgent(@TempDir Path dir) throws Exception {
         final PoreloContext context = context(dir);
 

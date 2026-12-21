@@ -73,6 +73,26 @@ class PruneTest {
                         });
     }
 
+    @Test
+    void aRuntimeWithoutImagesLeavesThemOutAndSaysSoAndStillTakesTheBuildContexts()
+            throws Exception {
+        final org.fuin.porelo.runtime.recording.BareRuntime bare =
+                new org.fuin.porelo.runtime.recording.BareRuntime();
+        final PoreloContext context = context().withRuntimes(settings -> bare);
+        final Path build = context.paths().tasks().buildContext("gone");
+        Files.createDirectories(build);
+
+        final Prune.Result result = new Prune(context).run(true, false);
+
+        assertThat(result.unchecked()).contains(Prune.NO_IMAGES);
+        assertThat(result.removes())
+                .as("its build context is this machine's file, no image")
+                .extracting(Prune.Item::kind, Prune.Item::name)
+                .contains(org.assertj.core.groups.Tuple.tuple("BUILD", build.toString()));
+        assertThat(result.removes()).extracting(Prune.Item::kind).doesNotContain("IMAGE");
+        assertThat(build).doesNotExist();
+    }
+
     @TempDir Path dir;
 
     private final FakeCommandRunner runner = new FakeCommandRunner();

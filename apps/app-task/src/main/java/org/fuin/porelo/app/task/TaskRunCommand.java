@@ -1692,6 +1692,17 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             // An option parse: --right and its kind, read from the arguments before the start.
             return refused(err, StartRefusal.WRONG_USE, ex.getMessage());
         }
+        // Before a question and before a project is taken, which clones, fetches and records an
+        // organization's: a start that cannot enter its task is refused as the launch refuses it.
+        final java.util.Optional<StartResult.Refused> noProcesses =
+                TaskLaunch.startWithoutProcesses(context, dryRun);
+        if (noProcesses.isPresent()) {
+            return refused(
+                    err,
+                    noProcesses.orElseThrow().reason(),
+                    noProcesses.orElseThrow().detail().getFirst(),
+                    true);
+        }
 
         final Path projectFile;
         try {

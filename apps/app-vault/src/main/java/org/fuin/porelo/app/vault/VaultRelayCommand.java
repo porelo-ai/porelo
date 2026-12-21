@@ -27,6 +27,10 @@ import picocli.CommandLine.Spec;
         description = "Forwards a port or a socket in a task to the broker socket.")
 public class VaultRelayCommand implements Callable<Integer>, PoreloFactory.ContextAware {
 
+    /** Why no socket is bound in a task over a runtime that tells no process of its tasks. */
+    private static final String NO_PROCESSES =
+            org.fuin.porelo.app.base.RuntimeRole.PROCESSES.refusal("a socket bound in a task");
+
     private PoreloContext context = PoreloContext.UNSET;
 
     @Override
@@ -104,6 +108,13 @@ public class VaultRelayCommand implements Callable<Integer>, PoreloFactory.Conte
             spec.commandLine().getErr().flush();
             return 64;
         }
+        if (bindIn != null && context.processes().isEmpty()) {
+            // Before anything is bound or recorded: the task's root is reached through its
+            // process, which such a runtime never tells.
+            spec.commandLine().getErr().println("porelo: " + NO_PROCESSES);
+            spec.commandLine().getErr().flush();
+            return 69;
+        }
         // Held to the task's profile where the task is: the relay connects on an agent's behalf.
         final org.fuin.porelo.wire.AppArmorProfile apparmor =
                 org.fuin.porelo.wire.AppArmorProfile.real();
@@ -148,7 +159,8 @@ public class VaultRelayCommand implements Callable<Integer>, PoreloFactory.Conte
             throws java.io.IOException {
         final Path root =
                 org.fuin.porelo.shield.TaskEntry.given(
-                                context.processes(),
+                                context.processes()
+                                        .orElseThrow(() -> new java.io.IOException(NO_PROCESSES)),
                                 pid,
                                 java.util.Objects.requireNonNull(
                                         pidStarted, "--bind-in requires --pid-started"))

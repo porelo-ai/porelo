@@ -59,6 +59,17 @@ class RecordingContainersTest extends TaskContainersContract {
     }
 
     @Override
+    protected TaskContainers givenMadeFrom(
+            final String container, final String image, final String imageId) {
+        final RecordingRuntime runtime = new RecordingRuntime();
+        final RecordingRuntime.Task task = new RecordingRuntime.Task(container, "c-" + container);
+        task.image = image;
+        task.imageId = imageId;
+        runtime.state().tasks.put(container, task);
+        return runtime.containers();
+    }
+
+    @Override
     protected TaskContainers givenRuntimeUnreachable(final Row row, final String problem) {
         final RecordingRuntime runtime = new RecordingRuntime();
         runtime.state().tasks.put(row.name(), new RecordingRuntime.Task(row.name(), row.id()));

@@ -75,6 +75,46 @@ class MachineReadinessTest {
     }
 
     @Test
+    void aRuntimeWithoutAHostLeavesTheNetworkAndTheStaleProcessOutAndSaysSo() {
+        final org.fuin.porelo.runtime.recording.BareRuntime bare =
+                new org.fuin.porelo.runtime.recording.BareRuntime();
+        final var context =
+                new PoreloContext(
+                                command -> new CommandResult(command, 0, "", ""),
+                                new PoreloPaths(
+                                        org.fuin.porelo.core.config.XdgPaths.of(name -> null, dir),
+                                        dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(settings -> bare);
+
+        final List<Probe> probes = new MachineReadiness(context).probes();
+
+        assertThat(probes)
+                .filteredOn(probe -> "rootless network".equals(probe.name()))
+                .singleElement()
+                .satisfies(
+                        probe -> {
+                            assertThat(probe.state())
+                                    .as("not asked, so not known")
+                                    .isEqualTo(Probe.State.UNKNOWN);
+                            assertThat(probe.detail())
+                                    .isEqualTo("left out: " + MachineReadiness.NO_HOST);
+                        });
+        assertThat(probes)
+                .filteredOn(probe -> "podman".equals(probe.name()))
+                .singleElement()
+                .satisfies(
+                        probe ->
+                                assertThat(probe.detail())
+                                        .as("the version is the runtime's own fact")
+                                        .isEqualTo(
+                                                bare.state().version
+                                                        + "; whether a process it needs is gone"
+                                                        + " was left out: "
+                                                        + MachineReadiness.NO_HOST));
+    }
+
+    @Test
     void pastaWithTheOptionSaysItKnowsTheOption() {
         final Probe probe =
                 pasta("Usage: pasta [OPTION]... [COMMAND] [ARG]...\n  --map-host-loopback ADDR\n");

@@ -39,7 +39,7 @@ class TaskEntryTest {
     }
 
     private TaskEntry current() {
-        return TaskEntry.current(runtime.containers(), runtime.processes(), CONTAINER)
+        return TaskEntry.current(runtime.containers(), runtime.processes().orElseThrow(), CONTAINER)
                 .orElseThrow();
     }
 
@@ -70,7 +70,7 @@ class TaskEntryTest {
         assertThat(earlier.inNetwork(List.of("true"))).isEmpty();
         assertThat(earlier.root()).isEmpty();
         assertThat(
-                        TaskEntry.of(runtime.containers(), runtime.processes(), mark)
+                        TaskEntry.of(runtime.containers(), runtime.processes().orElseThrow(), mark)
                                 .orElseThrow()
                                 .enter(entered::add))
                 .as("the earlier mark, read again")
@@ -96,7 +96,7 @@ class TaskEntryTest {
         final TaskEntry given =
                 TaskEntry.given(
                         runtime.containers(),
-                        runtime.processes(),
+                        runtime.processes().orElseThrow(),
                         CONTAINER,
                         4711,
                         FIRST.toString());
@@ -114,7 +114,7 @@ class TaskEntryTest {
         final TaskEntry given =
                 TaskEntry.given(
                         runtime.containers(),
-                        runtime.processes(),
+                        runtime.processes().orElseThrow(),
                         CONTAINER,
                         4711,
                         FIRST.toString());

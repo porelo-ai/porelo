@@ -81,6 +81,51 @@ class ShieldDnsCommandTest {
         assertThat(config).as("its temporary configuration is removed").doesNotExist();
     }
 
+    @Test
+    void aRuntimeWithoutTheProcessRoleRefusesTheResolverBeforeItsConfigurationIsWritten() {
+        final org.fuin.porelo.runtime.recording.LackingRuntime runtime =
+                org.fuin.porelo.runtime.recording.LackingRuntime.withoutProcesses();
+        final ShieldDnsCommand command = new ShieldDnsCommand();
+        command.setContext(
+                new PoreloContext(
+                                new FakeCommandRunner(),
+                                new PoreloPaths(
+                                        XdgPaths.of(TaskProcessFixture.inside(dir)::apply, dir),
+                                        dir.resolve("bin")),
+                                args -> 0)
+                        .withRuntimes(settings -> runtime));
+        final List<Long> entered = new ArrayList<>();
+        command.resolver =
+                (pid, config) -> {
+                    entered.add(pid);
+                    return List.of("true");
+                };
+        final StringWriter out = new StringWriter();
+        final StringWriter err = new StringWriter();
+
+        final int code =
+                new CommandLine(command)
+                        .setOut(new PrintWriter(out, true))
+                        .setErr(new PrintWriter(err, true))
+                        .execute(
+                                "--project",
+                                "default",
+                                "--pid",
+                                "42",
+                                "--pid-started",
+                                Instant.EPOCH.plusNanos(123456789).toString());
+
+        assertThat(code).as("refused: %s", err).isEqualTo(69);
+        assertThat(err.toString())
+                .isEqualTo(
+                        "porelo: a resolver in a task needs the container runtime's process role,"
+                                + " which this machine's runtime does not have: its tasks do not"
+                                + " run as processes of this machine\n");
+        assertThat(out.toString()).as("no configuration written").isEmpty();
+        assertThat(entered).as("nothing entered").isEmpty();
+        assertThat(runtime.state().asked).as("nothing asked of the runtime").isEmpty();
+    }
+
     private ShieldDnsCommand resolver(final boolean holding, final List<Long> entered) {
         final TaskPid process = new TaskPid(42, Instant.EPOCH.plusNanos(123456789));
         final TaskProcessFixture processes = new TaskProcessFixture(process, () -> holding);

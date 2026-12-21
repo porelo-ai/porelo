@@ -294,8 +294,8 @@ public final class RecordingRuntime implements ContainerRuntime {
     }
 
     @Override
-    public TaskImages images() {
-        return new RecordingImages(state);
+    public Optional<TaskImages> images() {
+        return Optional.of(new RecordingImages(state));
     }
 
     @Override
@@ -304,13 +304,13 @@ public final class RecordingRuntime implements ContainerRuntime {
     }
 
     @Override
-    public TaskProcesses processes() {
-        return new RecordingProcesses(state);
+    public Optional<TaskProcesses> processes() {
+        return Optional.of(new RecordingProcesses(state));
     }
 
     @Override
-    public RuntimeHost host() {
-        return new RecordingHost(state);
+    public Optional<RuntimeHost> host() {
+        return Optional.of(new RecordingHost(state));
     }
 
     @Override

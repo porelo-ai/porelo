@@ -103,7 +103,7 @@ class ShieldWatchEndsWithItsContainerTest {
     private static java.util.function.BooleanSupplier gone(final TaskPid process) {
         return ShieldWatchCommand.ended(
                 TaskEntry.given(
-                        new Podman(new FakeCommandRunner()).processes(),
+                        new Podman(new FakeCommandRunner()).processes().orElseThrow(),
                         process.pid(),
                         process.format()));
     }
@@ -168,6 +168,10 @@ class ShieldWatchEndsWithItsContainerTest {
     /** The run a watcher reads from its options, as its starter wrote them for the first run. */
     private static TaskEntry watcherOf(final RecordingRuntime runtime) {
         return TaskEntry.given(
-                runtime.containers(), runtime.processes(), CONTAINER, 4242, "2026-01-01T00:00:00Z");
+                runtime.containers(),
+                runtime.processes().orElseThrow(),
+                CONTAINER,
+                4242,
+                "2026-01-01T00:00:00Z");
     }
 }

@@ -152,6 +152,37 @@ class NftEgressEnforcementTest {
     }
 
     @Test
+    void aRuntimeWithoutTheProcessRoleIsAnEnforcementFailureNotAMissingBlock() {
+        // "No block" for a task that runs, but whose process the runtime tells nobody, would let a
+        // withdrawal take a name out of the records while its firewall still lets the task reach
+        // it.
+        final org.fuin.porelo.runtime.recording.LackingRuntime lacking =
+                org.fuin.porelo.runtime.recording.LackingRuntime.withoutProcesses();
+        final RecordingRuntime.Task task = new RecordingRuntime.Task(CONTAINER, "c0ffee");
+        task.running = true;
+        task.pid = 4711;
+        lacking.state().tasks.put(CONTAINER, task);
+        final org.fuin.porelo.runtime.container.RunMark run =
+                lacking.containers().markOf(CONTAINER).orElseThrow();
+        lacking.state().asked.clear();
+        final NftEgressEnforcement over =
+                new NftEgressEnforcement(
+                        runner, () -> lacking, states::resolve, name -> Path.of("/usr/sbin", name));
+
+        assertThatThrownBy(() -> over.enforced(CONTAINER))
+                .isInstanceOf(EnforcementException.class)
+                .hasMessage(
+                        "the block of porelo-uc-shell cannot be changed: this machine's container"
+                                + " runtime has no process role, so no task's network can be"
+                                + " entered");
+        assertThatThrownBy(() -> over.enforced(CONTAINER, run))
+                .isInstanceOf(EnforcementException.class)
+                .hasMessageContaining("no process role");
+        assertThat(lacking.state().asked).as("nothing asked of the runtime").isEmpty();
+        assertThat(runner.invocations()).as("nothing reached the firewall").isEmpty();
+    }
+
+    @Test
     void anAllowIsTheSameCommandLineAsBeforeTheInterface() {
         handle().allow(Destination.host("1.1.1.1"));
 

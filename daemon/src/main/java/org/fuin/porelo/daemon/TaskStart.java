@@ -155,6 +155,14 @@ final class TaskStart {
         if (refusedAsWrongUse()) {
             return;
         }
+        // Before an organization's project is taken, a host key probed or the vault asked: a
+        // start that cannot enter its task is refused as the launch refuses it.
+        final java.util.Optional<StartResult.Refused> noProcesses =
+                TaskLaunch.startWithoutProcesses(context, on(request.dryRun()));
+        if (noProcesses.isPresent()) {
+            nothingMade(noProcesses.orElseThrow(), noProcesses.orElseThrow().exitCode());
+            return;
+        }
         // Every start of an organization's project reads it anew, before anything else asks for
         // its file.
         final org.fuin.porelo.app.task.TaskStarting starting =

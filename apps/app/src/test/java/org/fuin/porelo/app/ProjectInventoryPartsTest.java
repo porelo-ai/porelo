@@ -86,7 +86,7 @@ class ProjectInventoryPartsTest {
                                                         .build()),
                                 () -> List.of("demo"),
                                 name -> "demo".equals(name) ? file : null,
-                                () -> Set.of("porelo/demo"),
+                                () -> Optional.of(Set.of("porelo/demo")),
                                 image -> {
                                     assertThat(image).isEqualTo("porelo/demo");
                                     recipes.incrementAndGet();
@@ -179,7 +179,7 @@ class ProjectInventoryPartsTest {
                         List::of,
                         List::of,
                         name -> null,
-                        Set::of,
+                        () -> Optional.of(Set.of()),
                         image -> Optional.empty(),
                         () -> LimitFactors.DEFAULT,
                         (project, repository) -> dir.resolve("mirrors").resolve(project + ".git"),

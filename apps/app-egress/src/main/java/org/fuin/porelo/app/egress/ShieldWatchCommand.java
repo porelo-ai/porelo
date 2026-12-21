@@ -55,6 +55,10 @@ import picocli.CommandLine.Spec;
         description = "Prompts for each blocked connection and allows the ones you approve.")
 public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.ContextAware {
 
+    /** Why no watcher runs over a runtime that tells no process of its tasks. */
+    private static final String NO_PROCESSES =
+            org.fuin.porelo.app.base.RuntimeRole.PROCESSES.refusal("a clearance watcher");
+
     /** The machine, whose event log each decision goes to. */
     private PoreloContext context = PoreloContext.UNSET;
 
@@ -368,6 +372,13 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
 
+        // Before any socket or pid file is made: a watcher enters the task's network namespace,
+        // which a runtime that tells no process of its tasks never gives.
+        if (context.processes().isEmpty()) {
+            err.println("porelo: " + NO_PROCESSES);
+            err.flush();
+            return 69;
+        }
         // Before any socket or pid file is made: a value that is no instant is a usage error.
         try {
             process();
@@ -893,13 +904,19 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
         org.fuin.porelo.shield.TaskEntry found = given;
         if (found == null) {
             final String task = container;
+            final org.fuin.porelo.runtime.container.TaskProcesses processes =
+                    context.processes()
+                            .orElseThrow(
+                                    () ->
+                                            new org.fuin.porelo.shield.EnforcementException(
+                                                    NO_PROCESSES));
             found =
                     task == null
                             ? org.fuin.porelo.shield.TaskEntry.given(
-                                    context.processes(), containerPid, pidStarted)
+                                    processes, containerPid, pidStarted)
                             : org.fuin.porelo.shield.TaskEntry.given(
                                     context.containers(),
-                                    context.processes(),
+                                    processes,
                                     task,
                                     containerPid,
                                     pidStarted);

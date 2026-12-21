@@ -34,6 +34,12 @@ import org.fuin.porelo.wire.adapter.AdapterDirectory;
 /** Reads the machine's task prerequisites without constructing a command. */
 public final class MachineReadiness {
     private static final String PRIVATE_FILES = "private files";
+
+    /** What doctor says it left out on a runtime without a host of its own here. */
+    static final String NO_HOST =
+            "this machine's container runtime has no host role, so it was not asked about this"
+                    + " machine";
+
     private final PoreloContext context;
 
     /** Uses the machine to probe. */
@@ -709,7 +715,18 @@ public final class MachineReadiness {
      */
     private Probe rootlessNetwork() {
         final String name = "rootless network";
-        final java.util.Optional<String> backend = context.host().rootlessNetwork();
+        final java.util.Optional<org.fuin.porelo.runtime.container.RuntimeHost> host =
+                context.host();
+        if (host.isEmpty()) {
+            // Not asked and not guessed: such a runtime connects no task on this machine, and a
+            // task that needs its gate is refused for the role. Unknown, not ok: nothing was seen.
+            return Probe.unknown(
+                    name,
+                    "left out: " + NO_HOST,
+                    "nothing to do on this machine; a task that needs its gate is refused for the"
+                            + " missing host role");
+        }
+        final java.util.Optional<String> backend = host.get().rootlessNetwork();
         if (backend.isEmpty()) {
             return Probe.unknown(
                     name,
@@ -1028,19 +1045,29 @@ public final class MachineReadiness {
      */
     private Probe podmanVersion() {
         final String name = "podman";
+        final java.util.Optional<org.fuin.porelo.runtime.container.RuntimeHost> host =
+                context.host();
         final java.util.Optional<org.fuin.porelo.runtime.StalePause> stale =
-                context.host().stalePause();
+                host.flatMap(org.fuin.porelo.runtime.container.RuntimeHost::stalePause);
         if (stale.isPresent()) {
             return Probe.missing(name, stale.get().problem(), stale.get().action());
         }
         final java.util.Optional<String> tooOld = context.facts().unsupported();
+        // The version is the runtime's own fact; only whether a process it needs on this machine
+        // is gone is the host's, and is left out without it.
         return tooOld.isPresent()
                 ? Probe.missing(
                         name,
                         tooOld.get(),
                         "run 'podman version' as this user and fix what it reports; Porelo needs"
                                 + " podman 5 or newer")
-                : Probe.ok(name, context.facts().version());
+                : Probe.ok(
+                        name,
+                        context.facts().version()
+                                + (host.isEmpty()
+                                        ? "; whether a process it needs is gone was left out: "
+                                                + NO_HOST
+                                        : ""));
     }
 
     /**

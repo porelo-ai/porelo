@@ -17,6 +17,7 @@ import org.fuin.porelo.runtime.container.ProbeResult;
 import org.fuin.porelo.runtime.container.RunAnswer;
 import org.fuin.porelo.runtime.container.RunMark;
 import org.fuin.porelo.runtime.container.TaskNetwork;
+import org.fuin.porelo.runtime.container.TaskProcesses;
 import org.fuin.porelo.wire.ReaderEvents;
 import org.fuin.porelo.wire.SystemProgram;
 
@@ -117,6 +118,7 @@ public final class NftEgressEnforcement implements EgressEnforcement {
     public Optional<Enforced> enforced(final String container) {
         // One runtime answers for the handle from here on, however the supplier builds it.
         final ContainerRuntime asked = runtime.get();
+        final TaskProcesses processes = processesOf(asked, container);
         final Optional<String> id;
         final Optional<TaskEntry> entry;
         try {
@@ -125,7 +127,7 @@ public final class NftEgressEnforcement implements EgressEnforcement {
             entry =
                     id.isEmpty()
                             ? Optional.empty()
-                            : TaskEntry.current(asked.containers(), asked.processes(), id.get());
+                            : TaskEntry.current(asked.containers(), processes, id.get());
         } catch (final org.fuin.porelo.runtime.RuntimeUnreachable ex) {
             // No "no block" for a task that may still run: a withdrawal would take a name out of
             // the records while the firewall still lets the task reach it.
@@ -150,7 +152,7 @@ public final class NftEgressEnforcement implements EgressEnforcement {
     public Optional<Enforced> enforced(final String container, final RunMark run) {
         final ContainerRuntime asked = runtime.get();
         final TaskEntry entry =
-                TaskEntry.of(asked.containers(), asked.processes(), run)
+                TaskEntry.of(asked.containers(), processesOf(asked, container), run)
                         .orElseThrow(
                                 () ->
                                         new EnforcementException(
@@ -168,6 +170,22 @@ public final class NftEgressEnforcement implements EgressEnforcement {
                                     + " still goes on could not be asked of the runtime, so its"
                                     + " block cannot be changed");
         };
+    }
+
+    /**
+     * Returns the runtime's processes, through which a task's network is entered, or refuses the
+     * change before anything is asked or run where the runtime tells none.
+     */
+    private static TaskProcesses processesOf(final ContainerRuntime asked, final String container) {
+        return asked.processes()
+                .orElseThrow(
+                        () ->
+                                new EnforcementException(
+                                        "the block of "
+                                                + container
+                                                + " cannot be changed: this machine's container"
+                                                + " runtime has no process role, so no task's"
+                                                + " network can be entered"));
     }
 
     @Override

@@ -55,7 +55,7 @@ class ShieldWatchEnforcementTest {
     /** The run the watcher follows, as its options name it. */
     private org.fuin.porelo.shield.TaskEntry run() {
         return org.fuin.porelo.shield.TaskEntry.of(
-                        runtime.containers(), runtime.processes(), followed)
+                        runtime.containers(), runtime.processes().orElseThrow(), followed)
                 .orElseThrow();
     }
 

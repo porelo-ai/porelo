@@ -182,6 +182,20 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
         if (stop) {
             return stop(state, out);
         }
+        final org.fuin.porelo.runtime.container.TaskProcesses processes =
+                context.processes().orElse(null);
+        if (processes == null) {
+            // Before its lock, its records or its socket are touched: the task's half of a forward
+            // listens in its network namespace, which such a runtime never gives.
+            err.println(
+                    "porelo: no forward of port "
+                            + port
+                            + " was opened, since "
+                            + org.fuin.porelo.app.base.RuntimeRole.PROCESSES.refusal(
+                                    "a forward into a task"));
+            err.flush();
+            return 69;
+        }
         final Path socket = state.resolve("port-" + port).resolve("relay.sock");
         final int length =
                 socket.toAbsolutePath()
@@ -219,7 +233,7 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
             if (!locked(lock)) {
                 return alreadyForwarded(state, err);
             }
-            return held(state, socket, out, err);
+            return held(state, socket, processes, out, err);
         } catch (IOException ex) {
             err.println(
                     "porelo: could not take the lock "
@@ -276,7 +290,11 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
      * @return Exit code.
      */
     private int held(
-            final Path state, final Path socket, final PrintWriter out, final PrintWriter err) {
+            final Path state,
+            final Path socket,
+            final org.fuin.porelo.runtime.container.TaskProcesses processes,
+            final PrintWriter out,
+            final PrintWriter err) {
         if (HelperPid.verified(hostRecord(state, port)).isPresent()) {
             return alreadyForwarded(state, err);
         }
@@ -324,7 +342,7 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
             // A task Porelo holds no container id for has no run.
             process =
                     org.fuin.porelo.shield.TaskEntry.current(
-                            context.containers(), context.processes(), container);
+                            context.containers(), processes, container);
         } catch (org.fuin.porelo.runtime.RuntimeUnreachable ex) {
             // Not "not running": the container may well run, and nothing about it is known.
             err.println(
