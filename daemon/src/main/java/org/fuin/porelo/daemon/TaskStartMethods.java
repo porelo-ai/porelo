@@ -119,13 +119,17 @@ final class TaskStartMethods {
      * same objects a launch uses, so this and an actual start cannot come to different conclusions.
      *
      * @param context The machine.
+     * @param inputs Refuses an input of a function the daemon does not offer.
      * @param call The call.
      * @return The answer.
      * @throws IOException When a record cannot be read.
      */
-    static CanStartAnswer canStart(final PoreloContext context, final Call<CanStartRequest> call)
+    static CanStartAnswer canStart(
+            final PoreloContext context, final StartInputs inputs, final Call<CanStartRequest> call)
             throws IOException {
+        // The names sent first: judging reads the whole request, which a malformed value refuses.
         StartAsks.refuseGone(call.sent());
+        inputs.judge(call.request());
         final CanStartRequest request = call.request();
         try {
             return canStart(context, request, StartAsks.of(request));
@@ -223,11 +227,6 @@ final class TaskStartMethods {
                 .build();
     }
 
-    /** Who calls: the account the daemon runs as, which is the only one its socket lets in. */
-    static String account() {
-        return System.getProperty("user.name", "");
-    }
-
     /**
      * What the admission of a task's start settled beside its request, bound around the start; not
      * bound for a start nobody admitted, which is told nothing.
@@ -239,16 +238,20 @@ final class TaskStartMethods {
      * the contract's {@code NoAgent}, naming the task, wherever in the start it is refused.
      *
      * @param starting Answers a start.
+     * @param inputs Refuses an input of a function the daemon does not offer.
      * @param call The call.
      * @param answers Where the answers go.
      * @throws IOException If an answer cannot be sent.
      */
     static void start(
             final Starting starting,
+            final StartInputs inputs,
             final Call<StartRequest> call,
             final Answers<? super StartAnswer> answers)
             throws IOException {
+        // The names sent first: judging reads the whole request, which a malformed value refuses.
         StartAsks.refuseGone(call.sent());
+        inputs.judge(call.request());
         try {
             starting.answer(call.request(), TOLD.orElse(StartTold.NOTHING), answers, call.caller());
         } catch (final org.fuin.porelo.app.model.NoAgent refused) {

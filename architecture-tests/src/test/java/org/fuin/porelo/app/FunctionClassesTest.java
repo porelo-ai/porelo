@@ -26,23 +26,23 @@ import org.junit.jupiter.api.Test;
  * one's function, and {@code McpTaskSockets} to the task socket's own; {@code TaskMethods}, which
  * registers the classes of the task functions, and {@code TypedMethods}, which every class
  * registers through, serve none. A use is a dependency of a mapped class, its nested classes
- * included, on another mapped class of another function. A constant the compiler copies into its
- * user is no dependency in byte code, and is not seen.
+ * included, on another mapped class of another function. A class that answers the core's calls as
+ * {@code TaskListings}, as the daemon hands one to it, counts as the core's, wherever it is
+ * written. A constant the compiler copies into its user is no dependency in byte code, and is not
+ * seen.
  *
- * <p>Only the classes named {@code *Methods} and {@code McpTaskSockets} are checked: any other
+ * <p>Only the mapped classes and those that implement {@code TaskListings} are checked: any other
  * class of the package, such as {@code TaskStart} or {@code RestartPasses}, is held to no function,
  * and a use of one, or a use made through one, is not seen.
  *
- * <p>The uses that are left are uses of the task core's classes, frozen as pairs of the calling and
- * the called class: a pair found and not listed fails, and so does a listed pair no longer found;
- * the list's size is pinned to its bound, so each pair taken off it lowers the bound and the list
- * only shrinks.
+ * <p>The frozen list of uses, pairs of the calling and the called class, is empty and pinned to
+ * that size: every use found fails.
  */
 class FunctionClassesTest {
 
     private static final String DAEMON = "org.fuin.porelo.daemon";
 
-    /** The function of the task core, whose classes alone others may still use. */
+    /** The function of the task core. */
     private static final String CORE = DaemonFunctions.CORE;
 
     /** Each method class of the daemon by its simple name, with the function it serves. */
@@ -51,15 +51,17 @@ class FunctionClassesTest {
     /** The classes named like method classes that serve no function. */
     private static final Set<String> SERVING_NONE = Set.of("TaskMethods");
 
-    /** The size of the frozen list, lowered with each pair taken off it. */
-    private static final int FROZEN_BOUND = 2;
+    /** What the core's calls that other areas answer are answered through. */
+    private static final String LISTINGS = DAEMON + ".TaskListings";
 
-    /** The uses of the core's classes that another function's class makes today: they only go. */
-    private static final Set<String> FROZEN =
-            Set.of("TaskFilesMethods -> TaskLogMethods", "TaskFilesMethods -> TaskStartMethods");
+    /** The size of the frozen list. */
+    private static final int FROZEN_BOUND = 0;
+
+    /** The uses between two functions that are let be: none. */
+    private static final Set<String> FROZEN = Set.of();
 
     @Test
-    void noMethodClassUsesOneOfAnotherFunctionButTheFrozenUsesOfTheCore() {
+    void noMethodClassUsesOneOfAnotherFunction() {
         assertThat(
                         FrozenList.differences(
                                 uses(daemon(), FUNCTIONS),
@@ -71,13 +73,8 @@ class FunctionClassesTest {
     }
 
     @Test
-    void theFrozenListNamesOnlyUsesOfTheCoreAndOnlyShrinks() {
-        assertThat(FROZEN).as("the frozen list's size").hasSize(FROZEN_BOUND);
-        for (final String use : FROZEN) {
-            final String[] pair = use.split(" -> ");
-            assertThat(FUNCTIONS.get(pair[1])).as("the class %s uses", pair[0]).isEqualTo(CORE);
-            assertThat(FUNCTIONS.get(pair[0])).as("the class that uses it").isNotEqualTo(CORE);
-        }
+    void theFrozenListStaysEmpty() {
+        assertThat(FROZEN).as("the frozen list").hasSize(FROZEN_BOUND);
     }
 
     @Test
@@ -96,6 +93,20 @@ class FunctionClassesTest {
         assertThat(named)
                 .as("the daemon's method classes, each mapped to its function or to none")
                 .isEqualTo(mapped);
+    }
+
+    @Test
+    void theClassTheDaemonHandsTheCoreForItsListingsCountsAsTheCores() {
+        final Set<String> answering = new TreeSet<>();
+        for (final JavaClass type : daemon()) {
+            if (!type.isInterface() && CORE.equals(function(type, Map.of()))) {
+                answering.add(outer(type));
+            }
+        }
+
+        assertThat(answering)
+                .as("the classes that hold an answer to the core's listings")
+                .containsExactly("PoreloDaemon");
     }
 
     @Test
@@ -131,7 +142,7 @@ class FunctionClassesTest {
         final Set<String> found = new TreeSet<>();
         for (final JavaClass type : classes) {
             final String caller = outer(type);
-            final String own = functions.get(caller);
+            final String own = function(type, functions);
             if (own == null) {
                 continue;
             }
@@ -148,6 +159,11 @@ class FunctionClassesTest {
             }
         }
         return found;
+    }
+
+    /** The function a class serves, the core's for one that answers its listings; null for none. */
+    private static String function(final JavaClass type, final Map<String, String> functions) {
+        return type.isAssignableTo(LISTINGS) ? CORE : functions.get(outer(type));
     }
 
     /** The simple name of a class's outermost class, so a nested class counts as its own. */

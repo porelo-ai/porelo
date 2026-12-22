@@ -271,12 +271,62 @@ public final class PoreloDaemon {
             ReadingSweep sweep,
             @Nullable ReviewParts reviews,
             org.fuin.porelo.app.agents.@Nullable KnownAgents known) {
+        return serving(
+                supplied,
+                socket,
+                peers,
+                caller,
+                suppliedSignIns,
+                sweep,
+                reviews,
+                known,
+                OfferedFunctions.ALL);
+    }
+
+    /**
+     * Serves the methods of the functions given, as {@link #serving(PoreloContext, Path,
+     * PeerReader, org.fuin.porelo.contracts.http.Caller.Owner,
+     * org.fuin.porelo.app.vault.AgentSignInRuns, ReadingSweep, ReviewParts,
+     * org.fuin.porelo.app.agents.KnownAgents)} serves those of every one.
+     *
+     * @param supplied Where podman and the paths come from.
+     * @param socket Where to bind.
+     * @param peers The kernel peer check.
+     * @param caller The owner, read once at the daemon's start, or {@code null} for the socket
+     *     directory's owner.
+     * @param suppliedSignIns The sign-in registry, or {@code null} for the context's own.
+     * @param sweep What releases the kept readings once their keep time has passed.
+     * @param reviews The review's parts, or {@code null} for a set of this server's own.
+     * @param known The agents the server knows between its calls, or {@code null} for its own,
+     *     which its first call fills.
+     * @param functions The functions the daemon offers.
+     * @return The server, not yet running.
+     */
+    static DaemonSocket serving(
+            PoreloContext supplied,
+            Path socket,
+            PeerReader peers,
+            org.fuin.porelo.contracts.http.Caller.@Nullable Owner caller,
+            org.fuin.porelo.app.vault.@Nullable AgentSignInRuns suppliedSignIns,
+            ReadingSweep sweep,
+            @Nullable ReviewParts reviews,
+            org.fuin.porelo.app.agents.@Nullable KnownAgents known,
+            OfferedFunctions functions) {
         // A server that cannot be made, its socket taken or a method that fails to register,
         // leaves no sweep on the shared timer for the life of the process; an Error neither.
         boolean served = false;
         try {
             final DaemonSocket server =
-                    made(supplied, socket, peers, caller, suppliedSignIns, sweep, reviews, known);
+                    made(
+                            supplied,
+                            socket,
+                            peers,
+                            caller,
+                            suppliedSignIns,
+                            sweep,
+                            reviews,
+                            known,
+                            functions);
             served = true;
             return server;
         } finally {
@@ -294,7 +344,8 @@ public final class PoreloDaemon {
             org.fuin.porelo.app.vault.@Nullable AgentSignInRuns suppliedSignIns,
             ReadingSweep sweep,
             @Nullable ReviewParts reviews,
-            org.fuin.porelo.app.agents.@Nullable KnownAgents known) {
+            org.fuin.porelo.app.agents.@Nullable KnownAgents known,
+            OfferedFunctions functions) {
         final PoreloContext context =
                 supplied.hostVault() instanceof org.fuin.porelo.app.base.HostVaultOwner
                         ? supplied
@@ -308,7 +359,8 @@ public final class PoreloDaemon {
                 context.paths().xdg().runtime().resolve("birth-probe"));
         final org.fuin.porelo.contracts.http.Caller.Owner person =
                 caller != null ? caller : ownerOf(socket);
-        final DaemonContracts contracts = new DaemonContracts(DaemonContracts.Rules.NONE);
+        final DaemonContracts contracts =
+                new DaemonContracts(DaemonContracts.Rules.NONE, functions);
         // One for the daemon's life: what it derives about waiting for a person is read at a pace
         // that is cheap only when the same instance is asked again.
         final TaskInventory inventory = TaskInventory.deriving(context);
@@ -363,7 +415,8 @@ public final class PoreloDaemon {
      * task's own, as {@link McpTaskSockets} says. Every method is registered in the form that is
      * handed its caller, the one the server established for each call.
      *
-     * @param contracts Where each area adds its contract.
+     * @param contracts Where each area adds its contract; it takes those of the functions the
+     *     daemon offers and leaves out every other one.
      * @param context The machine.
      * @param inventory The one task inventory.
      * @param control The one task control.
@@ -434,12 +487,12 @@ public final class PoreloDaemon {
                     @Override
                     public ProjectsAnswer projects(final Call<ProjectsRequest> call)
                             throws java.io.IOException {
-                        return ProjectMethods.projects(context);
+                        return ProjectRows.projects(context);
                     }
 
                     @Override
                     public AgentsAnswer agents(final Call<AgentsRequest> call) {
-                        return AgentMethods.agents(known);
+                        return AgentRows.agents(known);
                     }
                 });
         ProjectMethods.add(contracts, context, inventory, sweep);

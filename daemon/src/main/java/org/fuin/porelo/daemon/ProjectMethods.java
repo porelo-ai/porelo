@@ -31,14 +31,11 @@ import org.fuin.porelo.app.model.ImageChoice;
 import org.fuin.porelo.app.model.LeftDeployKeys;
 import org.fuin.porelo.app.model.ModelChoice;
 import org.fuin.porelo.app.model.OrganizationProjects;
-import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectSource;
-import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.RepositoryOwnSettings;
 import org.fuin.porelo.app.model.SubtreeSources;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.WorkOrigin;
-import org.fuin.porelo.app.organization.ProjectHosts;
 import org.fuin.porelo.app.project.BackupDeleting;
 import org.fuin.porelo.app.project.Clearing;
 import org.fuin.porelo.app.project.DefaultAddition;
@@ -56,7 +53,6 @@ import org.fuin.porelo.contracts.daemon.common.Failed;
 import org.fuin.porelo.contracts.daemon.common.MachineDeployKey;
 import org.fuin.porelo.contracts.daemon.common.NoSuchProject;
 import org.fuin.porelo.contracts.daemon.common.NotAllowed;
-import org.fuin.porelo.contracts.daemon.common.Project;
 import org.fuin.porelo.contracts.daemon.common.ProjectRequired;
 import org.fuin.porelo.contracts.daemon.projects.AddToDefaultAnswer;
 import org.fuin.porelo.contracts.daemon.projects.AddToDefaultRequest;
@@ -141,7 +137,6 @@ import org.fuin.porelo.contracts.daemon.projects.TrustHostKeyAnswer;
 import org.fuin.porelo.contracts.daemon.projects.TrustHostKeyRequest;
 import org.fuin.porelo.contracts.daemon.projects.WatchProjectsAnswer;
 import org.fuin.porelo.contracts.daemon.projects.WatchProjectsRequest;
-import org.fuin.porelo.contracts.daemon.taskcontrol.ProjectsAnswer;
 import org.fuin.porelo.contracts.http.Allowed;
 import org.fuin.porelo.contracts.http.Answers;
 import org.fuin.porelo.contracts.http.Call;
@@ -244,39 +239,6 @@ final class ProjectMethods implements ProjectsServer {
     }
 
     /**
-     * Answers the call {@code Projects} of the TaskControl contract.
-     *
-     * @param context The machine.
-     * @return Every project's row.
-     */
-    static ProjectsAnswer projects(final PoreloContext context) {
-        return new ProjectsAnswer(rows(context));
-    }
-
-    /** Every project's row, the placements read once for them all. */
-    private static List<Project> rows(final PoreloContext context) {
-        final ProjectHosts hosts = ProjectHosts.read(context);
-        return new ProjectInventory(ProjectInventory.Parts.of(context))
-                .projects().stream().map(summary -> row(context, summary, hosts)).toList();
-    }
-
-    /**
-     * Returns a project's row. Its file's path is the one thing a client cannot work out: over a
-     * forwarded socket there is no filesystem on this side to look in.
-     *
-     * @param context The machine.
-     * @param summary The project.
-     * @param hosts Which host carries which project.
-     * @return The row; the host is left out where this machine cannot say, never "" for unknown.
-     */
-    static Project row(
-            final PoreloContext context, final ProjectSummary summary, final ProjectHosts hosts) {
-        return Project.read(summary.asMap(context.projectReader())).orThrow().toBuilder()
-                .host(hosts.of(summary.name()))
-                .build();
-    }
-
-    /**
      * Returns the file of the project a call names.
      *
      * @param name The name; "" names none.
@@ -304,12 +266,12 @@ final class ProjectMethods implements ProjectsServer {
         if (!answers.streaming()) {
             // Same shape as Watch: asked once it answers once, so one call serves a client that
             // streams and one that cannot.
-            answers.last(new WatchProjectsAnswer(rows(context)));
+            answers.last(new WatchProjectsAnswer(ProjectRows.rows(context)));
             return;
         }
         WatchProjectsAnswer previous = null;
         while (answers.open()) {
-            final WatchProjectsAnswer projects = new WatchProjectsAnswer(rows(context));
+            final WatchProjectsAnswer projects = new WatchProjectsAnswer(ProjectRows.rows(context));
             // The whole answer, unlike Watch, which has to strip an age first. Nothing here is
             // derived from a clock: the counts are counts, and 'behindMeasured' moves only when
             // the timer that measures it runs - which is a change worth pushing, because the age

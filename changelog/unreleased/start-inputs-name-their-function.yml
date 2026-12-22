@@ -1,0 +1,2 @@
+title: "Each input of the daemon's `Start` and `CanStart` that belongs to a function other than `TaskControl` names it in the contract as `x-porelo-function`; a daemon that does not name that function in `Describe` refuses the input as `InvalidParameter` with its name before anything is read or made, unless it is left out, `null` or `false`, and one without `Gate` refuses a start without `noGate` in the same way unless it is `readOnly` or `allRepositories`"
+type: added

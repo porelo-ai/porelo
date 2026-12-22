@@ -1,7 +1,7 @@
 package org.fuin.porelo.daemon;
 
-import static org.fuin.porelo.daemon.TaskLogMethods.runningTask;
-import static org.fuin.porelo.daemon.TaskStartMethods.account;
+import static org.fuin.porelo.daemon.CallingAccount.account;
+import static org.fuin.porelo.daemon.RunningTasks.runningTask;
 
 import java.io.IOException;
 import java.util.Base64;

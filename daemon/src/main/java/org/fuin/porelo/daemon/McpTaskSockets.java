@@ -127,6 +127,9 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
 
     private final EndpointPolicy policy;
 
+    /** The functions the daemon offers, on each task's socket as on the person's. */
+    private final OfferedFunctions functions;
+
     /**
      * Constructor.
      *
@@ -172,6 +175,25 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             org.fuin.porelo.app.vault.AgentSignInRuns signIns,
             ReviewParts reviews,
             EndpointPolicy policy) {
+        this(context, signIns, reviews, policy, OfferedFunctions.ALL);
+    }
+
+    /**
+     * Constructor over what a file lets a socket carry and the functions the daemon offers.
+     *
+     * @param context The machine.
+     * @param signIns The daemon's one sign-in registry.
+     * @param reviews The daemon's one set of the review's parts.
+     * @param policy What a project's file lets a task's socket carry.
+     * @param functions The functions the daemon offers.
+     */
+    McpTaskSockets(
+            PoreloContext context,
+            org.fuin.porelo.app.vault.AgentSignInRuns signIns,
+            ReviewParts reviews,
+            EndpointPolicy policy,
+            OfferedFunctions functions) {
+        this.functions = functions;
         this.policy = policy;
         this.reviews = reviews;
         this.signIns = signIns;
@@ -182,7 +204,11 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         final GatePlaceRule place = new GatePlaceRule(context);
         this.own =
                 Map.of(
-                        "Start", new ChildStartRule(context, new ChildStartAdmission(records)),
+                        "Start",
+                                new ChildStartRule(
+                                        context,
+                                        new ChildStartAdmission(records),
+                                        new StartInputs(StartInputs.Parts.of(functions))),
                         "Pending", place::pending,
                         "Review", place::review,
                         "ReviewPage", place::reviewPage);
@@ -538,7 +564,8 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                                     McpTaskSockets.this::offers,
                                     rules,
                                     own,
-                                    cuts));
+                                    cuts),
+                            functions);
             PoreloDaemon.register(
                     contracts, context, inventory, control, signIns, sweep, reviews, null);
             this.server =

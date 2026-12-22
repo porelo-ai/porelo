@@ -30,15 +30,23 @@ final class ChildStartRule implements TaskGuard.Rule {
     /** Decides each start over the tasks' sockets and holds the starts running now. */
     private final ChildStartAdmission admission;
 
+    /** Refuses an input of a function the daemon does not offer. */
+    private final StartInputs inputs;
+
     /**
      * Constructor.
      *
      * @param context The machine.
      * @param admission The one admission of every task's socket.
+     * @param inputs Refuses an input of a function the daemon does not offer.
      */
-    ChildStartRule(final PoreloContext context, final ChildStartAdmission admission) {
+    ChildStartRule(
+            final PoreloContext context,
+            final ChildStartAdmission admission,
+            final StartInputs inputs) {
         this.context = context;
         this.admission = admission;
+        this.inputs = inputs;
     }
 
     @Override
@@ -57,6 +65,8 @@ final class ChildStartRule implements TaskGuard.Rule {
             throw TaskRefusals.of(screened.refusal());
         }
         final Call<StartRequest> start = call.as(StartRequest.class);
+        // Before the admission, which reads records, names the task and reserves its place.
+        inputs.judge(start.request());
         final ChildStartAdmission.Admitted admitted =
                 switch (admission.admit(task, sent, start.request(), endpoint, launch(task))) {
                     case ChildStartAdmission.Refused refused ->

@@ -1992,6 +1992,79 @@ class McpTaskSocketsTest {
                 .isEqualTo(Map.of("exitCode", 0L));
     }
 
+    @Test
+    void aStartRefusedForAFunctionNotOfferedReservesNoPlace() throws Exception {
+        // Harm: a refused start that keeps its place, so the task can start no other one.
+        context(HEAD + SECTION);
+        starts =
+                new TaskStarts(
+                        sockets.context(),
+                        new StartInputs(
+                                new StartInputs.Parts(
+                                        StartInputsTest.without("Projects"),
+                                        new StartInputs.Marks(
+                                                Map.of("projectServices", "Projects"), Map.of()))));
+        startsOf = sockets;
+        final SeenStart never = new SeenStart();
+        final Map<String, Object> asked = named("first", start("alpha", null, 30));
+        asked.put("projectServices", true);
+
+        final Object refused = attempt(asked, never).get(30, TimeUnit.SECONDS);
+
+        assertThat(refused)
+                .isInstanceOfSatisfying(
+                        org.fuin.porelo.contracts.http.InvalidParameter.class,
+                        ex -> assertThat(ex.parameter()).isEqualTo("projectServices"));
+        assertThat(never.seen).as("no start was run").isNull();
+        // An agent the file does not allow is the admission's to refuse, which was not asked.
+        final Map<String, Object> notAllowed = named("other", start("gamma", null, 30));
+        notAllowed.put("projectServices", true);
+        assertThat(attempt(notAllowed, never).get(30, TimeUnit.SECONDS))
+                .isInstanceOf(org.fuin.porelo.contracts.http.InvalidParameter.class);
+        final HeldStart next = new HeldStart();
+        next.letGo();
+        assertThat(
+                        attempt(named("second", start("alpha", null, 30)), next)
+                                .get(30, TimeUnit.SECONDS))
+                .as("the one place is free")
+                .isEqualTo(Map.of("exitCode", 0L));
+    }
+
+    @Test
+    void aFunctionTheDaemonDoesNotOfferIsNotFoundOnATasksSocketEvenWhereItsFileNamesIt()
+            throws IOException {
+        final PoreloContext context = context(HEAD + SECTION);
+        final String events = "[\"ProjectFileSchema\", \"Start\", \"Events\"]";
+        rewrite(HEAD + SECTION.replace("[\"ProjectFileSchema\", \"Start\", \"Stop\"]", events));
+        sockets =
+                new McpTaskSockets(
+                        context,
+                        org.fuin.porelo.app.vault.AgentSignInRuns.of(context),
+                        ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns()),
+                        McpTaskSockets.EndpointPolicy.FILE,
+                        new OfferedFunctions(Set.of("Projects")));
+
+        final Path socket = sockets.open(LEAD, "uc").orElseThrow();
+
+        assertThat(call(socket, "ProjectFileSchema", Map.of())).containsKey("sections");
+        refused(
+                socket,
+                "Events",
+                Map.of(),
+                "MethodNotFound",
+                Map.of("method", DaemonClient.path("Events")));
+        assertThat(offered(socket)).contains("ProjectFileSchema").doesNotContain("Events");
+        // The task may not say that it has no gate, so none starts another here. The admission
+        // would refuse this agent, which the file does not allow: it was not asked.
+        refused(
+                socket,
+                "Start",
+                start("gamma", null, 30),
+                "InvalidParameter",
+                Map.of("parameter", "noGate"));
+        assertNothingStarted();
+    }
+
     /** Keeps what the start handed on to the daemon's own Start. */
     private static final class SeenStart implements TaskStarts.Started {
         private volatile org.fuin.porelo.app.task.StartTold told =

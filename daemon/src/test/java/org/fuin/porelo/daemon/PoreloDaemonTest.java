@@ -4689,7 +4689,7 @@ class PoreloDaemonTest {
         // stated reason, which is worth knowing before designing a screen for a third state. It
         // refused the one this test first asserted.
         final Map<String, Object> row =
-                AgentMethods.artifact(
+                AgentRows.artifact(
                                 new org.fuin.porelo.agent.api.InstallArtifact(
                                         "https://example.test/tool",
                                         "a".repeat(64),
@@ -4714,7 +4714,7 @@ class PoreloDaemonTest {
         // A client deciding whether an agent's binary is root's reads this row: a root artifact
         // that answered as the agent's would read as the defect it was declared to avoid.
         final Map<String, Object> root =
-                AgentMethods.artifact(
+                AgentRows.artifact(
                                 new org.fuin.porelo.agent.api.InstallArtifact(
                                         "https://example.test/tool.tar.gz",
                                         "a".repeat(64),
@@ -4726,7 +4726,7 @@ class PoreloDaemonTest {
                                         org.fuin.porelo.agent.api.InstallArtifact.Owner.ROOT))
                         .toDocument();
         final Map<String, Object> agents =
-                AgentMethods.artifact(
+                AgentRows.artifact(
                                 new org.fuin.porelo.agent.api.InstallArtifact(
                                         "https://example.test/tool",
                                         "a".repeat(64),
@@ -4747,7 +4747,7 @@ class PoreloDaemonTest {
         // unverifiable for a stated reason. The last is a decision somebody made, not a fault, and
         // it reads as a fault without the reason beside it.
         final Map<String, Object> row =
-                AgentMethods.artifact(
+                AgentRows.artifact(
                                 new org.fuin.porelo.agent.api.InstallArtifact(
                                         "https://example.test/tool",
                                         null,

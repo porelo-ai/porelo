@@ -36,9 +36,14 @@ final class TaskStarts {
 
     /** One for the test's life: it holds the places of the starts running now. */
     TaskStarts(final PoreloContext context) {
+        this(context, new StartInputs(StartInputs.Parts.of(OfferedFunctions.ALL)));
+    }
+
+    /** As a daemon that refuses these inputs holds it. */
+    TaskStarts(final PoreloContext context, final StartInputs inputs) {
         final ChildStartRecords records =
                 new ChildStartRecords(context, TaskInventory.deriving(context));
-        this.rule = new ChildStartRule(context, new ChildStartAdmission(records));
+        this.rule = new ChildStartRule(context, new ChildStartAdmission(records), inputs);
         this.rules = new TaskCallRules(records);
     }
 

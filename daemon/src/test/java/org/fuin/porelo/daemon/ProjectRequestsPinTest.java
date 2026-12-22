@@ -1056,7 +1056,7 @@ class ProjectRequestsPinTest {
     // Harm: a project of no host is shown as one whose host is unknown, or the reverse.
     @Test
     void projectsAnswersEveryRowWithItsHostWhereItIsKnown() {
-        final List<Project> rows = ProjectMethods.projects(context).projects();
+        final List<Project> rows = ProjectRows.projects(context).projects();
 
         assertThat(rows).as("the rows").extracting(Project::name).contains("acme", "default");
         assertThat(rows)

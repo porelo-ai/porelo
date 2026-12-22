@@ -49,7 +49,7 @@ class AgentEntryTest {
     void answersTheFlowItsDefinitionNames(String flow) {
         final Map<String, Object> entry =
                 said(
-                        AgentMethods.entry(
+                        AgentRows.entry(
                                 "example",
                                 read(MINIMAL + "login:\n  flow: " + flow + "\n"),
                                 Path.of("/usr/libexec/porelo/agents/example")));
@@ -64,7 +64,7 @@ class AgentEntryTest {
     void leavesTheFlowOutWhenTheDefinitionNamesNone() {
         final Map<String, Object> entry =
                 said(
-                        AgentMethods.entry(
+                        AgentRows.entry(
                                 "example",
                                 read(MINIMAL),
                                 Path.of("/usr/libexec/porelo/agents/example")));
@@ -77,8 +77,8 @@ class AgentEntryTest {
     }
 
     private static Map<String, Object> foundEntry(final boolean throughVault) {
-        return AgentMethods.found(
-                        AgentMethods.entry(
+        return AgentRows.found(
+                        AgentRows.entry(
                                         "example",
                                         read(MINIMAL),
                                         Path.of("/usr/libexec/porelo/agents/example"))
@@ -128,7 +128,7 @@ class AgentEntryTest {
 
         assertThat(
                         said(
-                                AgentMethods.entry(
+                                AgentRows.entry(
                                         "example",
                                         read(declared),
                                         Path.of("/usr/libexec/porelo/agents/example"))))
@@ -136,7 +136,7 @@ class AgentEntryTest {
                 .containsEntry("efforts", List.of("low", "medium", "high"));
         assertThat(
                         said(
-                                AgentMethods.entry(
+                                AgentRows.entry(
                                         "example",
                                         read(MINIMAL),
                                         Path.of("/usr/libexec/porelo/agents/example"))))
@@ -150,7 +150,7 @@ class AgentEntryTest {
 
         assertThat(
                         said(
-                                AgentMethods.entry(
+                                AgentRows.entry(
                                         "example",
                                         read(declared),
                                         Path.of("/usr/libexec/porelo/agents/example"))))
@@ -158,7 +158,7 @@ class AgentEntryTest {
                 .containsEntry("modelFlag", "--model");
         assertThat(
                         said(
-                                AgentMethods.entry(
+                                AgentRows.entry(
                                         "example",
                                         read(MINIMAL),
                                         Path.of("/usr/libexec/porelo/agents/example"))))

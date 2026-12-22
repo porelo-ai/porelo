@@ -69,6 +69,9 @@ final class TaskControlMethods implements TaskControlServer {
 
     private final TaskStartMethods.Starting starting;
 
+    /** Refuses an input of a function the daemon does not offer. */
+    private final StartInputs inputs;
+
     /**
      * Constructor.
      *
@@ -78,6 +81,7 @@ final class TaskControlMethods implements TaskControlServer {
     TaskControlMethods(final Parts parts, final TaskStartMethods.Starting starting) {
         this.parts = parts;
         this.starting = starting;
+        this.inputs = new StartInputs(StartInputs.Parts.of(parts.contracts().functions()));
     }
 
     /**
@@ -167,12 +171,12 @@ final class TaskControlMethods implements TaskControlServer {
 
     @Override
     public CanStartAnswer canStart(final Call<CanStartRequest> call) throws IOException {
-        return TaskStartMethods.canStart(parts.context(), call);
+        return TaskStartMethods.canStart(parts.context(), inputs, call);
     }
 
     @Override
     public void start(final Call<StartRequest> call, final Answers<? super StartAnswer> answers)
             throws IOException {
-        TaskStartMethods.start(starting, call, answers);
+        TaskStartMethods.start(starting, inputs, call, answers);
     }
 }

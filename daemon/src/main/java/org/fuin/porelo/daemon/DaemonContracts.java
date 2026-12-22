@@ -57,32 +57,64 @@ final class DaemonContracts {
 
     private final Rules rules;
 
+    private final OfferedFunctions functions;
+
     private final List<ContractRoutes> routes = new ArrayList<>();
 
     /** The names of the calls added: a project's file and the rules name a call by it alone. */
     private final Set<String> calls = new HashSet<>();
 
     /**
-     * Constructor.
+     * Constructor for a daemon that offers every function.
      *
      * @param rules What the socket holds its callers to.
      */
     DaemonContracts(final Rules rules) {
+        this(rules, OfferedFunctions.ALL);
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param rules What the socket holds its callers to.
+     * @param functions The functions the daemon offers.
+     */
+    DaemonContracts(final Rules rules, final OfferedFunctions functions) {
         this.rules = rules;
+        this.functions = functions;
+    }
+
+    /**
+     * Returns the functions the daemon offers.
+     *
+     * @return They.
+     */
+    OfferedFunctions functions() {
+        return functions;
     }
 
     /**
      * Adds a contract, as {@code contracts.<Operation>add(guard -> EventsRoutes.of(server, allowed,
-     * guard))}: the operations are named, since they are not inferred through the lambda.
+     * guard))}: the operations are named, since they are not inferred through the lambda. A
+     * contract whose function the daemon does not offer is left out.
      *
      * @param <O> The contract's operations.
      * @param contract Makes its routes with the guard given, which it hands to the generated {@code
      *     Routes.of}.
      * @throws IllegalStateException When a call has the name of one added before.
+     * @throws IllegalArgumentException When its function is none {@link OfferedFunctions} knows.
      */
     <O extends Enum<O> & ContractOperation> void add(
             final Function<Guard<O>, OperationRoutes<O>> contract) {
         final OperationRoutes<O> made = contract.apply(readable(rules.<O>guard()));
+        final List<String> names =
+                made.contract().functions().stream()
+                        .map(org.fuin.porelo.contracts.base.Function::name)
+                        .toList();
+        OfferedFunctions.requireKnown(names);
+        if (!functions.offered().containsAll(names)) {
+            return;
+        }
         for (final ContractRoutes.Route route : made.routes()) {
             if (!calls.add(route.operation().call())) {
                 throw new IllegalStateException(

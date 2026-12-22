@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -32,6 +33,9 @@ final class DaemonDocument {
     /** What a call's marker begins with when none is; its reason follows. */
     private static final String WITHHELD = "false ";
 
+    /** Names the function an input of a start belongs to. */
+    private static final String FUNCTION = "x-porelo-function";
+
     private static final String SCHEMAS = "#/components/schemas/";
 
     /** The person's document, with every call of every contract. */
@@ -42,7 +46,54 @@ final class DaemonDocument {
 
     private static final Map<String, Optional<String>> MARKERS = markers(PERSON);
 
+    private static final StartInputs.Marks START_MARKS = startMarks(PERSON);
+
     private DaemonDocument() {}
+
+    /**
+     * Returns the function each input of a start belongs to, as a document marks them.
+     *
+     * @param document The document.
+     * @return The marked inputs of {@code Start} and of {@code CanStart}, in the document's order.
+     * @throws IllegalStateException When it describes no such request, or a mark is no name.
+     */
+    static StartInputs.Marks startMarks(final Map<String, @Nullable Object> document) {
+        final Map<String, @Nullable Object> schemas =
+                members(members(document.get("components")).get("schemas"));
+        return new StartInputs.Marks(
+                functions(schemas, "StartRequest"), functions(schemas, "CanStartRequest"));
+    }
+
+    /**
+     * Returns the function each input of a start belongs to in this daemon's contract.
+     *
+     * @return The marked inputs of {@code Start} and of {@code CanStart}, in the contract's order.
+     */
+    static StartInputs.Marks startMarks() {
+        return START_MARKS;
+    }
+
+    /** Each mark stands at the member itself, beside a reference to a type too. */
+    private static Map<String, String> functions(
+            final Map<String, @Nullable Object> schemas, final String request) {
+        final Map<String, @Nullable Object> inputs =
+                members(members(schemas.get(request)).get("properties"));
+        if (inputs.isEmpty()) {
+            throw new IllegalStateException("The document describes no input of " + request);
+        }
+        final Map<String, String> functions = new LinkedHashMap<>();
+        inputs.forEach(
+                (input, described) -> {
+                    final Object mark = members(described).get(FUNCTION);
+                    if (mark instanceof String function) {
+                        functions.put(input, function);
+                    } else if (mark != null) {
+                        throw new IllegalStateException(
+                                request + "." + input + ": " + FUNCTION + " is no name");
+                    }
+                });
+        return Collections.unmodifiableMap(functions);
+    }
 
     /**
      * Returns the markers of a document's calls.
