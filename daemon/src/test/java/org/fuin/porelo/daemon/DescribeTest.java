@@ -194,7 +194,8 @@ class DescribeTest {
                             if (footing == Footing.PODMAN) {
                                 read[0]++;
                             }
-                            return read[0] > 1 && footing == Footing.GIT
+                            // By the clock: the footings are read side by side, in no order.
+                            return now[0] > 0 && footing == Footing.GIT
                                     ? List.of(Probe.missing("git", "gone", "install git"))
                                     : ok(footing);
                         });
