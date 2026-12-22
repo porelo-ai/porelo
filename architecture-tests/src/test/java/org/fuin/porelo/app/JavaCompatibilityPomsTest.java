@@ -116,6 +116,7 @@ class JavaCompatibilityPomsTest {
     @Test
     void theBuildKeepsTheReports() throws Exception {
         assertThat(Files.readString(RepositoryFiles.root().resolve(".github/workflows/build.yml")))
+                .doesNotContain("japicmp.skip")
                 .contains("name: java-compatibility\n                  path: '**/target/japicmp/'");
     }
 

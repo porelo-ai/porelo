@@ -585,8 +585,8 @@
 
             <plugins>
 
-                <!-- Activated by the adapter-facing contract modules alone. Package is the last
-                     phase the build legs run, and its default jar binding runs before this goal. -->
+                <!-- Activated by the adapter-facing contract modules alone. In package the
+                     default jar binding, which makes the jar this goal reads, runs before it. -->
                 <plugin>
                     <groupId>com.github.siom79.japicmp</groupId>
                     <artifactId>japicmp-maven-plugin</artifactId>

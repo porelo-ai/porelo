@@ -50,6 +50,20 @@ class LegBuildScriptTest {
                                 + "<skip>\\$\\{porelo.shared.skip\\}</skip>");
     }
 
+    // Harm: a rate limit at Maven Central for a release only a report compares with ends a leg.
+    @Test
+    void theScriptLeavesTheComparisonWithTheLastReleaseToTheBuildJob() throws IOException {
+        assertThat(Files.readString(ROOT.resolve(Leg.BUILD_SCRIPT)))
+                .contains("-Djapicmp.skip=true");
+        final List<String> poms = new ArrayList<>(reactor(ROOT, ""));
+        poms.add("");
+        for (final String module : poms) {
+            assertThat(Files.readString(ROOT.resolve(module).resolve("pom.xml")))
+                    .as("a value in a pom would win over the switch: '%s'", module)
+                    .doesNotContain("<skipExec>");
+        }
+    }
+
     private static List<String> modules() throws IOException {
         final Matcher list =
                 Pattern.compile("(?m)^MODULES=(\\S+)$")

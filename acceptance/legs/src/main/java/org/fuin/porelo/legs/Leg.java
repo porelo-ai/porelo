@@ -539,6 +539,8 @@ public final class Leg {
                                 "verify",
                                 "-s",
                                 "settings.xml",
+                                // The Build job compares the contracts with their last release.
+                                "-Djapicmp.skip=true",
                                 "-Dporelo.acceptance.host=" + address,
                                 "-Dporelo.acceptance.user=" + USER,
                                 // The suite would otherwise look for a key file that CI

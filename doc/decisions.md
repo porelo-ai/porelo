@@ -2137,7 +2137,8 @@ The package build of `porelo-wire`, `porelo-wire-adapter`, `porelo-agent-api`,
 because it owns the describe's checks and the serving and calling every adapter compiles against.
 Public and protected Java API changes, including removed methods and changed signatures, appear with their source and
 binary compatibility in each module's `target/japicmp` reports, which the Build keeps as its `java-compatibility`
-artifact.
+artifact. The acceptance legs leave the comparison out, since the Build's own job makes it and a leg would only ask
+Maven Central for the same releases again.
 
 The baseline is `0.5.0`. A missing release jar fails the build of `porelo-wire`, `porelo-agent-api` and
 `porelo-build-api`, which Maven Central holds at `0.5.0`. `porelo-wire-adapter` and `porelo-ecosystem-api`

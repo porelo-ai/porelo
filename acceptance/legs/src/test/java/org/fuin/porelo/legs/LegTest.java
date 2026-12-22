@@ -156,6 +156,13 @@ class LegTest {
                 .endsWith("visudo -c -f " + Leg.RESTART_GRANT);
     }
 
+    // Harm: a rate limit at Maven Central for a release only a report compares with ends a leg.
+    @Test
+    void theSuitesMavenAsksForNoReleaseToCompareWith() {
+        assertThat(Leg.suiteCommand("192.0.2.7", HostKey.any("a test"), List.of()))
+                .contains("-Djapicmp.skip=true");
+    }
+
     @Test
     void theSuiteIsToldTheHostKeyTheMachineWasMadeWith() {
         final String line =
