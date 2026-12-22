@@ -554,7 +554,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                 context.limits());
                 // Closed by a signal too, not only on return: the proxy's close removes its
                 // socket, and a socket left behind reads as a live broker.
-                Teardown closing = Teardown.arm(proxy::close)) {
+                Teardown closing = Teardown.arm(ending(proxy::close, adapter))) {
 
             if (!recordedThenPublished(
                     pidFile,
@@ -589,6 +589,24 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
             }
         }
         return 0;
+    }
+
+    /**
+     * Returns what ends the serving: the proxy first, since its last answers are still read by the
+     * adapter.
+     *
+     * @param proxy Closes the proxy.
+     * @param adapter The adapter that reads the answers' usage.
+     * @return What to run when this process ends, by a signal too.
+     */
+    static Runnable ending(Runnable proxy, UsageAdapter adapter) {
+        return () -> {
+            try {
+                proxy.run();
+            } finally {
+                adapter.close();
+            }
+        };
     }
 
     /**

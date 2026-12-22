@@ -130,4 +130,37 @@ class UsageAdapterTest {
         assertThat(said.toString()).isEmpty();
         assertThat(fake.closed).isTrue();
     }
+
+    @Test
+    void aHelperEndedByASignalClosesItsAdapterOnceTheProxyIsClosed() {
+
+        // A signal runs the teardown alone, never the try's own closing: an adapter it leaves open
+        // leaves its socket behind, one per task.
+        final Fake fake = new Fake(true);
+        final List<String> proxy = new java.util.ArrayList<>();
+        final UsageAdapter adapter = UsageAdapter.open(name -> fake, "some-agent", err);
+
+        VaultServeCommand.ending(() -> proxy.add(fake.closed ? "late" : "first"), adapter).run();
+
+        assertThat(proxy).as("the last answers are still read").containsExactly("first");
+        assertThat(fake.closed).isTrue();
+    }
+
+    @Test
+    void anAdapterIsClosedEvenWhenTheProxyFailsToClose() {
+        final Fake fake = new Fake(true);
+        final UsageAdapter adapter = UsageAdapter.open(name -> fake, "some-agent", err);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                VaultServeCommand.ending(
+                                                () -> {
+                                                    throw new IllegalStateException("proxy");
+                                                },
+                                                adapter)
+                                        .run())
+                .hasMessage("proxy");
+
+        assertThat(fake.closed).isTrue();
+    }
 }

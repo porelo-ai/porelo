@@ -1,0 +1,2 @@
+title: A stopped task leaves no socket of its agent's adapter in the runtime folder
+type: fixed
