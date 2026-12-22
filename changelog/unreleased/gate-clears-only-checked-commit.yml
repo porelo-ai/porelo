@@ -1,0 +1,2 @@
+title: The gate's landed check and its forgetting of an online task's ref delete the ref only while it still holds the commit they checked, and forgetting drops what was sent for the task and its host-push lease only as they stood when that commit was read, so a push or rescue that arrives meanwhile stays waiting with its own, landed answers that nothing was cleared, and a start of the name is refused naming the newer push.
+type: fixed

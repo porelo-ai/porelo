@@ -112,6 +112,30 @@ public class GateException extends RuntimeException {
     }
 
     /**
+     * A newer push arrived under a task's name while the gate forgot the task's ref, so the ref was
+     * not deleted: the newer push stays at the gate, and nothing else of the task was forgotten.
+     */
+    public static final class NewerPush extends GateException {
+
+        private static final long serialVersionUID = 1L;
+
+        /**
+         * Constructor.
+         *
+         * @param name The task's name.
+         * @param commit The commit the newer push holds.
+         */
+        public NewerPush(final String name, final String commit) {
+            super(
+                    "a newer push arrived under '"
+                            + name
+                            + "' while the gate forgot it: "
+                            + commit
+                            + " stays at the gate, and nothing of the task was forgotten");
+        }
+    }
+
+    /**
      * A push moved after a person reviewed it, so nothing was forwarded: what goes is what was
      * read.
      */

@@ -185,13 +185,9 @@ final class HostPush {
             // wait for the other is part of this push's limit, not before it.
             final Optional<Optional<String>> done =
                     FileLocks.holdingWithin(
-                            // One lock a branch, whichever task's name pushes there.
-                            record.resolveSibling(
-                                    "."
-                                            + branchName()
-                                                    .replaceFirst("^porelo/", "")
-                                                    .replace('/', ':')
-                                            + ".lock"),
+                            // One lock a branch, whichever task's name pushes there; the gate's
+                            // forget takes it too. Nothing else is locked while it is held.
+                            GitGate.hostPushLock(mirror, branchName()),
                             limit,
                             context.limits(),
                             () ->

@@ -25,16 +25,20 @@ final class LandedRefs {
 
     private final PendingReviewReader reader;
 
+    private final Supplier<GitGate.@Nullable HostPushLock> hostPushLock;
+
     LandedRefs(
             MirrorAccess access,
             @Nullable String upstreamUrl,
             Supplier<GitCredentials> lending,
-            PendingReviewReader reader) {
+            PendingReviewReader reader,
+            Supplier<GitGate.@Nullable HostPushLock> hostPushLock) {
         this.access = access;
         this.mirror = access.mirror();
         this.upstreamUrl = upstreamUrl;
         this.lending = lending;
         this.reader = reader;
+        this.hostPushLock = hostPushLock;
     }
 
     /**
@@ -604,31 +608,135 @@ final class LandedRefs {
      * its plain push was refused with git's "fetch first", and an agent that followed the hint
      * pulled a removed task's work into its own. Where its work landed stays too, for a task that
      * starts on it later, until a new task takes the name ({@link #forgetLanded}).
+     *
+     * <p>Only the commit read here is deleted: a push that arrives under the name meanwhile stays
+     * at the gate, and what was sent for the task and the host's record of its last pass-on go only
+     * as they stood when that commit was read, so a newer push passed on meanwhile keeps both. A
+     * push that arrived before the delete is refused, and nothing else of the task is forgotten.
+     *
+     * @throws GateException.NewerPush If a newer push arrived under the name before the delete.
      */
     void forget(String name) {
-        if (reader.resolves(GitGate.INCOMING + name)) {
-            access.gitIn("update-ref", "-d", GitGate.INCOMING + name);
+        final String ref = GitGate.INCOMING + name;
+        final String commit = reader.commitAt(ref);
+        // What was sent for the task and its lease as they stood with the commit read: a newer
+        // push passed on after this writes its own, which is not this task's to forget.
+        final Map<String, String> sent = forwardedOf(name);
+        final Path pushed = mirror.resolve(GitGate.HOST_PUSHED);
+        final Path record = pushed.resolve(name).normalize();
+        final boolean recordable = pushed.normalize().equals(record.getParent());
+        final Path unsettled = pushed.resolve("." + name + GitGate.HOST_PUSH_UNSETTLED);
+        final @Nullable String leased = recordable ? content(record, name) : null;
+        final @Nullable String stalled = recordable ? content(unsettled, name) : null;
+        if (commit != null) {
+            try {
+                // git compares and deletes under the ref's lock: only the commit read goes.
+                access.gitIn("update-ref", "-d", ref, commit);
+            } catch (GateException ex) {
+                final String now = readAgain(ref, ex);
+                if (now != null && now.equals(commit)) {
+                    throw ex;
+                }
+                if (now != null) {
+                    throw new GateException.NewerPush(name, now);
+                }
+                // Gone meanwhile: what was checked is forgotten all the same.
+            }
         }
         if (reader.resolves(GitGate.RESCUES + name) && goingOn(name) != null) {
             // An approval of the waiting work leases on what this gate sent to that branch.
             return;
         }
-        forgetForwarded(name);
-        final Path pushed = mirror.resolve(GitGate.HOST_PUSHED);
-        final Path record = pushed.resolve(name).normalize();
-        if (!pushed.normalize().equals(record.getParent())) {
+        for (final Map.Entry<String, String> each : sent.entrySet()) {
+            try {
+                access.gitIn("update-ref", "-d", each.getKey(), each.getValue());
+            } catch (GateException ex) {
+                if (each.getValue().equals(readAgain(each.getKey(), ex))) {
+                    throw ex;
+                }
+                // Moved meanwhile: it is a newer push's now.
+            }
+        }
+        if (!recordable) {
             // A name that is not one path segment names no record of a task.
             return;
         }
+        if (leased == null && stalled == null) {
+            // Nothing of the task was recorded: one recorded since is a newer pass-on's.
+            return;
+        }
+        final GitGate.HostPushLock lock = hostPushLock.get();
+        if (lock == null) {
+            throw new GateException(
+                    "this gate holds no lock for what the host last pushed for "
+                            + name
+                            + ", so it was not forgotten");
+        }
+        final GitGate.GoingOn onto = goingOn(name);
         try {
-            Files.deleteIfExists(record);
-            // Else a new task of the name asks the forge first and leases on the removed task's
-            // branch, which it then replaces.
-            Files.deleteIfExists(pushed.resolve("." + name + GitGate.HOST_PUSH_UNSETTLED));
+            // Checked and deleted under the lock the host's pass-on holds while it reads, pushes
+            // and records the branch, so none records a newer one in between. Lock order: the
+            // pass-on takes no lock after this one, so a caller of forget may hold any lock.
+            lock.holding(
+                    GitGate.hostPushLock(mirror, onto != null ? onto.branch() : "porelo/" + name),
+                    () -> {
+                        // Else a new task of the name asks the forge first and leases on the
+                        // removed task's branch, which it then replaces. One a newer pass-on
+                        // wrote stays with it.
+                        if (java.util.Objects.equals(leased, content(record, name))
+                                && java.util.Objects.equals(stalled, content(unsettled, name))) {
+                            Files.deleteIfExists(record);
+                            Files.deleteIfExists(unsettled);
+                        }
+                    });
         } catch (IOException ex) {
             throw new GateException(
                     "Could not forget what was last pushed for " + name + ": " + ex.getMessage(),
                     ex);
+        }
+    }
+
+    /**
+     * Reads a ref again after a compare-delete of it failed, keeping that failure beside one of the
+     * read.
+     */
+    private @Nullable String readAgain(final String ref, final GateException failed) {
+        try {
+            return reader.commitAt(ref);
+        } catch (RuntimeException ex) {
+            ex.addSuppressed(failed);
+            throw ex;
+        }
+    }
+
+    /** What this gate sent for a task, by ref, as it stands now. */
+    private Map<String, String> forwardedOf(final String name) {
+        final Map<String, String> sent = new TreeMap<>();
+        for (final String line :
+                access.gitIn(
+                                "for-each-ref",
+                                "--format=%(refname) %(objectname)",
+                                GitGate.FORWARDED + name + "/")
+                        .standardOutput()
+                        .lines()
+                        .toList()) {
+            final int space = line.lastIndexOf(' ');
+            if (space > 0) {
+                sent.put(line.substring(0, space), line.substring(space + 1));
+            }
+        }
+        return sent;
+    }
+
+    /** A host-push file's content, or {@code null} when there is none. */
+    private static @Nullable String content(final Path file, final String name) {
+        try {
+            return Files.isRegularFile(file)
+                    ? Files.readString(file, StandardCharsets.UTF_8)
+                    : null;
+        } catch (IOException ex) {
+            throw new GateException(
+                    "Could not read what was last pushed for " + name + ": " + ex.getMessage(), ex);
         }
     }
 }

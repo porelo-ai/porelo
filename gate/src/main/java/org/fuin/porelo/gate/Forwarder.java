@@ -724,8 +724,10 @@ final class Forwarder {
      */
     Landing landed(String name, String branch) {
         reader.requirePending(name);
+        final String ref = GitGate.refOf(name);
+        // In full, so the delete below can compare against it.
         final String commit =
-                access.gitIn("rev-parse", GitGate.refOf(name)).standardOutput().strip();
+                access.gitIn("rev-parse", "--verify", ref + "^{commit}").standardOutput().strip();
         if (upstreamUrl == null) {
             return new Landing(
                     false,
@@ -765,7 +767,33 @@ final class Forwarder {
                             + " yet: push the merge first,"
                             + " or it went to another branch");
         }
-        access.gitIn("update-ref", "-d", GitGate.refOf(name));
+        try {
+            // git compares and deletes under the ref's lock: only the commit that was checked goes.
+            access.gitIn("update-ref", "-d", ref, commit);
+        } catch (GateException ex) {
+            final String now;
+            try {
+                now = reader.commitAt(ref);
+            } catch (RuntimeException read) {
+                read.addSuppressed(ex);
+                throw read;
+            }
+            if (now == null) {
+                // Gone meanwhile: what was checked is on the branch and waits no more.
+                return new Landing(true, commit, "");
+            }
+            if (now.equals(commit)) {
+                // Nothing newer waits under the name: the delete itself failed.
+                throw ex;
+            }
+            return new Landing(
+                    false,
+                    commit,
+                    "a newer push or rescue arrived under '"
+                            + name
+                            + "' while it was checked, so nothing was cleared: the newer work"
+                            + " waits for its own review");
+        }
         return new Landing(true, commit, "");
     }
 

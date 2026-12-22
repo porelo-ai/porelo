@@ -128,6 +128,57 @@ public class GitGate {
      */
     public static final String HOST_PUSH_UNSETTLED = ".unsettled";
 
+    /**
+     * Returns the lock a host's pass-on holds while it reads, pushes and records a branch, beside
+     * the records in {@link #HOST_PUSHED}: one a branch, whichever task's name pushes there.
+     *
+     * @param mirror The mirror.
+     * @param branch The forge branch, {@code porelo/<task>} or a pull request's.
+     * @return The lock file.
+     */
+    public static Path hostPushLock(final Path mirror, final String branch) {
+        return mirror.resolve(HOST_PUSHED)
+                .resolve("." + branch.replaceFirst("^porelo/", "").replace('/', ':') + ".lock");
+    }
+
+    /** Holds a lock file while something runs, as the host's pass-on holds it. */
+    @FunctionalInterface
+    public interface HostPushLock {
+
+        /** What runs while the lock is held. */
+        @FunctionalInterface
+        interface Locked {
+
+            /**
+             * Runs.
+             *
+             * @throws java.io.IOException Reading or writing failed.
+             */
+            void run() throws java.io.IOException;
+        }
+
+        /**
+         * Runs something while holding the lock.
+         *
+         * @param lock The lock file, made if it is not there.
+         * @param locked What runs.
+         * @throws java.io.IOException Locking, reading or writing failed.
+         */
+        void holding(Path lock, Locked locked) throws java.io.IOException;
+    }
+
+    /**
+     * Returns this gate holding the given lock while it forgets a host's record of a task's last
+     * pass-on, so that no pass-on records a newer one between its check and its delete.
+     *
+     * @param lock How the lock a host's pass-on takes is held.
+     * @return This gate.
+     */
+    public GitGate lockingHostPushes(final HostPushLock lock) {
+        this.hostPushLock = lock;
+        return this;
+    }
+
     private final MirrorAccess access;
 
     private final GitRefusals refusals;
@@ -154,6 +205,8 @@ public class GitGate {
 
     /** Where a credential for a remote comes from. Nothing, until a caller that has one says so. */
     private GitCredentials lending = GitCredentials.NONE;
+
+    private @Nullable HostPushLock hostPushLock;
 
     private @Nullable PullRequests pullRequests;
 
@@ -251,7 +304,7 @@ public class GitGate {
         backup = new MirrorBackup(access, repository);
         reader = new PendingReviewReader(access, mode, () -> readBound);
         readings = new PendingReadings(access, repository, reader);
-        landedRefs = new LandedRefs(access, upstreamUrl, () -> lending, reader);
+        landedRefs = new LandedRefs(access, upstreamUrl, () -> lending, reader, () -> hostPushLock);
         forwarder =
                 new Forwarder(
                         access,
@@ -1194,7 +1247,14 @@ public class GitGate {
      * the forge's branch was deleted. Where it landed stays until a new task takes the name ({@link
      * #forgetLanded}).
      *
+     * <p>Only the commit read at the start is deleted: a push that arrives under the name meanwhile
+     * stays at the gate, and what was sent for the task and the host's record of its last pass-on
+     * go only as they stood when that commit was read, so a newer push passed on meanwhile keeps
+     * both. A push that arrived before the delete is refused, and nothing else of the task is
+     * forgotten.
+     *
      * @param name The task's name, without the namespace prefix.
+     * @throws GateException.NewerPush If a newer push arrived under the name before the delete.
      */
     public void forget(String name) {
         landedRefs.forget(name);
@@ -1400,10 +1460,14 @@ public class GitGate {
      * <p>Never recorded as rejected, which is what {@link #reject} says: the work went, just not
      * through here.
      *
+     * <p>Only the commit that was checked is cleared: a push or rescue that arrives under the name
+     * while it is checked stays waiting for its own review, and the answer says it did not land.
+     *
      * @param name Incoming ref name, without the namespace prefix.
      * @param branch The upstream branch it was merged onto.
      * @return Whether it landed, and why not when it did not.
-     * @throws GateException If nothing is pending under that name.
+     * @throws GateException If nothing is pending under that name, or the checked commit could not
+     *     be cleared.
      */
     public Landing landed(String name, String branch) {
         return forwarder.landed(name, branch);

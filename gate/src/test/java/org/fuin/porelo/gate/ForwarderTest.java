@@ -589,6 +589,176 @@ class ForwarderTest extends GitGateFixture {
     }
 
     @Test
+    void aPushDuringALandedChecksFetchStaysWaitingAndNothingIsCleared() throws IOException {
+
+        // Deleted with no expected value, the newer push was gone before anybody saw it.
+        landedRaceKeepsTheNewerWork("enroll-second", GitGate.INCOMING + "enroll-second");
+    }
+
+    @Test
+    void aRescueThatGrewDuringALandedChecksFetchStaysWaitingAndNothingIsCleared()
+            throws IOException {
+
+        landedRaceKeepsTheNewerWork(
+                "enroll-second" + GitGate.RESCUED, GitGate.RESCUES + "enroll-second");
+    }
+
+    @Test
+    void aPushClearedElsewhereDuringALandedChecksFetchAnswersThatItLanded() throws IOException {
+
+        // What was checked is gone, and nothing newer waits: there is nothing left to clear.
+        final Path upstream = landedUpstream();
+        final String checked =
+                gate(GateMode.GATEKEEPING, upstream.toString())
+                        .pendingWork("enroll-second")
+                        .commit();
+        final boolean[] gone = {false};
+        final CommandRunner racing =
+                command -> {
+                    if (!gone[0]
+                            && command.arguments().contains("fetch")
+                            && command.arguments().contains(upstream.toString())) {
+                        git(
+                                root,
+                                "--git-dir",
+                                mirror.toString(),
+                                "update-ref",
+                                "-d",
+                                GitGate.INCOMING + "enroll-second");
+                        gone[0] = true;
+                    }
+                    return runner.run(command);
+                };
+        final GitGate gate = new GitGate(racing, mirror, GateMode.GATEKEEPING, upstream.toString());
+
+        final GitGate.Landing landing = gate.landed("enroll-second", "main");
+
+        assertThat(gone[0]).as("the ref really went during the check").isTrue();
+        assertThat(landing.landed()).isTrue();
+        assertThat(landing.commit()).isEqualTo(checked);
+        assertThat(landing.detail()).isEmpty();
+        assertThat(gate.pending()).isEmpty();
+    }
+
+    @Test
+    void aLandedDeleteThatFailsWhileTheRefStaysAtTheCheckedCommitFailsLoud() throws IOException {
+
+        // Not a move: the delete itself failed, and saying "not landed" would hide it.
+        final Path upstream = landedUpstream();
+        final CommandRunner failing =
+                command ->
+                        command.arguments().contains("update-ref")
+                                        && command.arguments().contains("-d")
+                                ? new org.fuin.porelo.core.process.CommandResult(
+                                        command, 128, "", "fatal: the disk said no")
+                                : runner.run(command);
+        final GitGate gate =
+                new GitGate(failing, mirror, GateMode.GATEKEEPING, upstream.toString());
+        final String checked = gate.pendingWork("enroll-second").commit();
+
+        assertThatThrownBy(() -> gate.landed("enroll-second", "main"))
+                .isInstanceOf(GateException.class)
+                .hasMessageContaining("the disk said no");
+        assertThat(gate.pendingWork("enroll-second").commit()).isEqualTo(checked);
+    }
+
+    @Test
+    void aLandedReadAgainThatFailsKeepsTheFailedDeleteBesideIt() throws IOException {
+
+        final Path upstream = landedUpstream();
+        final boolean[] deleteFailed = {false};
+        final CommandRunner failing =
+                command -> {
+                    if (command.arguments().contains("update-ref")
+                            && command.arguments().contains("-d")) {
+                        deleteFailed[0] = true;
+                        return new org.fuin.porelo.core.process.CommandResult(
+                                command, 128, "", "fatal: the disk said no");
+                    }
+                    if (deleteFailed[0] && command.arguments().contains("rev-parse")) {
+                        return new org.fuin.porelo.core.process.CommandResult(
+                                command, 128, "", "fatal: nor could it be read");
+                    }
+                    return runner.run(command);
+                };
+        final GitGate gate =
+                new GitGate(failing, mirror, GateMode.GATEKEEPING, upstream.toString());
+
+        assertThatThrownBy(() -> gate.landed("enroll-second", "main"))
+                .isInstanceOf(GateException.class)
+                .hasMessageContaining("nor could it be read")
+                .satisfies(
+                        thrown ->
+                                assertThat(thrown.getSuppressed())
+                                        .singleElement()
+                                        .isInstanceOf(GateException.class)
+                                        .extracting(Throwable::getMessage)
+                                        .asString()
+                                        .contains("the disk said no"));
+    }
+
+    /** The waiting enrolment, already on the upstream's main as a person pushed it. */
+    private Path landedUpstream() throws IOException {
+        final Path upstream = upstreamWithMain();
+        pendingEnrolment(gate(GateMode.GATEKEEPING, upstream.toString()));
+        git(work, "push", "--quiet", upstream.toString(), "HEAD:refs/heads/main");
+        return upstream;
+    }
+
+    /**
+     * Lands the waiting work under a name upstream, then checks it with a gate whose upstream fetch
+     * meets newer work written to the same ref.
+     */
+    private void landedRaceKeepsTheNewerWork(final String name, final String ref)
+            throws IOException {
+        final Path upstream = upstreamWithMain();
+        final GitGate plain = gate(GateMode.GATEKEEPING, upstream.toString());
+        pendingEnrolment(plain);
+        if (!ref.equals(GitGate.INCOMING + "enroll-second")) {
+            git(work, "push", "--quiet", mirror.toString(), "HEAD:" + ref);
+            git(
+                    root,
+                    "--git-dir",
+                    mirror.toString(),
+                    "update-ref",
+                    "-d",
+                    GitGate.INCOMING + "enroll-second");
+        }
+        final String checked = plain.pendingWork(name).commit();
+        git(work, "push", "--quiet", upstream.toString(), "HEAD:refs/heads/main");
+        final String[] newer = {null};
+        final CommandRunner racing =
+                command -> {
+                    if (newer[0] == null
+                            && command.arguments().contains("fetch")
+                            && command.arguments().contains(upstream.toString())) {
+                        try {
+                            makeCommit("newer.txt", "pushed while the landing was checked");
+                        } catch (IOException ex) {
+                            throw new java.io.UncheckedIOException(ex);
+                        }
+                        git(work, "push", "--quiet", mirror.toString(), "HEAD:" + ref);
+                        newer[0] = git(work, "rev-parse", "HEAD").standardOutput().strip();
+                    }
+                    return runner.run(command);
+                };
+        final GitGate gate = new GitGate(racing, mirror, GateMode.GATEKEEPING, upstream.toString());
+
+        final GitGate.Landing landing = gate.landed(name, "main");
+
+        assertThat(newer[0]).as("the newer work really arrived during the check").isNotNull();
+        assertThat(landing.landed()).as("nothing was cleared").isFalse();
+        assertThat(landing.commit()).isEqualTo(checked);
+        assertThat(landing.detail())
+                .contains("newer push or rescue arrived")
+                .contains("nothing was cleared");
+        assertThat(plain.pending()).containsExactly(name);
+        assertThat(plain.pendingWork(name).commit())
+                .as("the newer work waits for its own review")
+                .isEqualTo(newer[0]);
+    }
+
+    @Test
     void anOfflineProjectCannotForwardAtAll() throws IOException {
 
         final Path upstream = root.resolve("upstream.git");

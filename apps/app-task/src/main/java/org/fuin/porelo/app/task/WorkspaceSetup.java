@@ -314,7 +314,13 @@ final class WorkspaceSetup {
                 // What an earlier task of this name left went on to the upstream long ago; here it
                 // would only make the new task's plain push "fetch first", and an agent that
                 // followed git's hint pull it into its own.
-                gate.forget(task);
+                try {
+                    gate.forget(task);
+                } catch (final org.fuin.porelo.gate.GateException.NewerPush ex) {
+                    // A start never goes on without its workspace, nor over a push nobody saw.
+                    refusal = "'" + task + "' cannot start: " + ex.getMessage();
+                    return null;
+                }
             }
             // A new task of an earlier one's name has landed nothing, in every class: its row and
             // a reader naming it would take that work for its own. Only where it landed: in a

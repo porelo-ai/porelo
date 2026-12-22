@@ -253,7 +253,17 @@ public final class GateSupport {
                         // An approval's forward waits for the forge as long as a push an online
                         // task passes on does.
                         .passingOnWithin(project.limits().passOn())
-                        .limitedBy(context.limits());
+                        .limitedBy(context.limits())
+                        // The lock the host's pass-on holds, the same way, so one process waits
+                        // for the other and this one's threads for each other.
+                        .lockingHostPushes(
+                                (lock, locked) ->
+                                        org.fuin.porelo.app.base.FileLocks.holding(
+                                                lock,
+                                                () -> {
+                                                    locked.run();
+                                                    return Boolean.TRUE;
+                                                }));
         if (offHost != null) {
             // A task started before the host stopped carrying it can still be looked at, rejected
             // and removed; only its forwarding is refused.

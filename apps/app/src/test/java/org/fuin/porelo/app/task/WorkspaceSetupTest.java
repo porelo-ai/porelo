@@ -32,6 +32,13 @@ class WorkspaceSetupTest {
 
     private final ProcessCommandRunner runner = new ProcessCommandRunner();
 
+    /** Takes every command of the context that is not git, tar or sh: podman among them. */
+    private final org.fuin.porelo.testing.FakeCommandRunner other =
+            new org.fuin.porelo.testing.FakeCommandRunner();
+
+    /** Runs before each git command of the context, as another writer would meanwhile. */
+    private java.util.function.Consumer<Command> beforeGit = command -> {};
+
     /** A host ssh refuses, as one this machine never met. */
     private static final String UNMET = "unmet.example.org";
 
@@ -51,7 +58,6 @@ class WorkspaceSetupTest {
                                     default -> null;
                                 },
                         dir);
-        final var other = new org.fuin.porelo.testing.FakeCommandRunner();
         return new PoreloContext(
                         command ->
                                 command.arguments().stream().anyMatch(each -> each.contains(UNMET))
@@ -62,11 +68,16 @@ class WorkspaceSetupTest {
                                                 "Host key verification failed.\nfatal: Could not read"
                                                         + " from remote repository.")
                                         : List.of("git", "tar", "sh").contains(command.program())
-                                                ? runner.run(command.withEnvironment(GIT))
+                                                ? gitRun(command)
                                                 : other.run(command),
                         new PoreloPaths(xdg, dir.resolve("bin")),
                         args -> 0)
                 .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+    }
+
+    private org.fuin.porelo.core.process.CommandResult gitRun(final Command command) {
+        beforeGit.accept(command);
+        return runner.run(command.withEnvironment(GIT));
     }
 
     private String git(Path in, String... args) {
@@ -640,6 +651,57 @@ class WorkspaceSetupTest {
 
         assertThat(online.gate().resolves("refs/porelo/incoming/b")).as("its last push").isTrue();
         assertThat(online.gate().landed("b")).as("where it landed").hasSize(1);
+    }
+
+    @Test
+    void anOnlineStartIsRefusedNamingAPushThatArrivedWhileTheEarlierTaskWasForgotten()
+            throws Exception {
+        // Harm: the push was deleted unseen, or the start went on without its workspace.
+        final Rescued online = onlineWithAnEarlierTask();
+        final Path work = dir.resolve("agent-work");
+        final String[] newer = {null};
+        beforeGit =
+                command -> {
+                    if (newer[0] == null
+                            && command.arguments().contains("update-ref")
+                            && command.arguments().contains("-d")
+                            && command.arguments().contains("refs/porelo/incoming/b")) {
+                        git(work, "commit", "--allow-empty", "-q", "-m", "pushed meanwhile");
+                        git(
+                                work,
+                                "push",
+                                "-q",
+                                online.gate().mirror().toString(),
+                                "HEAD:refs/porelo/incoming/b");
+                        newer[0] = git(work, "rev-parse", "HEAD");
+                    }
+                };
+        final WorkspaceSetup setup = new WorkspaceSetup(online.context(), "b", null, "front");
+        final int before = other.invocations().size();
+
+        assertThat(opened(setup, online)).as("no workspace").isNull();
+
+        assertThat(newer[0]).as("the newer push really arrived").isNotNull();
+        assertThat(setup.refusal())
+                .as("refused, naming the push that waits")
+                .contains("'b' cannot start")
+                .contains(newer[0]);
+        assertThat(git(online.gate().mirror(), "rev-parse", "refs/porelo/incoming/b"))
+                .as("the newer push waits")
+                .isEqualTo(newer[0]);
+        assertThat(online.gate().landed("b")).as("nothing of the task was forgotten").hasSize(1);
+        assertThat(
+                        online.context()
+                                .paths()
+                                .tasks()
+                                .identity(
+                                        org.fuin.porelo.runtime.ContainerName.of(
+                                                online.project(), "b")))
+                .as("no claim")
+                .doesNotExist();
+        assertThat(other.invocations().subList(before, other.invocations().size()))
+                .as("no container, nor any command but git")
+                .isEmpty();
     }
 
     @Test

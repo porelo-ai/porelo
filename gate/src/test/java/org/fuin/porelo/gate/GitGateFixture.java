@@ -74,10 +74,18 @@ abstract class GitGateFixture {
     }
 
     GitGate gate(GateMode mode, String upstream) {
-        final GitGate gate = new GitGate(runner, mirror, mode, upstream);
+        final GitGate gate = new GitGate(runner, mirror, mode, upstream).lockingHostPushes(LOCK);
         gate.initialize();
         return gate;
     }
+
+    /** Stands in for the host's pass-on lock: one holder at a time in this process. */
+    static final GitGate.HostPushLock LOCK =
+            (lock, locked) -> {
+                synchronized (GitGateFixture.class) {
+                    locked.run();
+                }
+            };
 
     GitHttpServer serve(TaskToken token) {
         final GitHttpServer server =
