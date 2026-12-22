@@ -371,18 +371,310 @@ class GatePushTest {
     }
 
     @Test
-    void aGateThatNeitherJudgesNorPassesOnReadsNoRefAndTellsTheListener() throws Exception {
+    void aGateThatNeitherJudgesNorPassesOnTakesACommitAndTellsTheListener() throws Exception {
+        git.receives.put(REF, NEW);
+
         final GatePush.Answer answer =
                 push(null, null)
                         .push(receivePack(), body(command(REF)), commands(command(REF)), ok(REF));
 
         assertThat(answer).isInstanceOf(GatePush.Landed.class);
-        assertThat(git.calls).as("receive-pack alone ran").containsExactly(receivePack());
+        assertThat(git.refs).containsEntry(REF, NEW);
         assertThat(heard).containsExactly("taken " + NEW);
     }
 
     @Test
+    void anythingButACommitIsRefusedAndTheTasksRefStandsAsBeforeWhereNothingJudges()
+            throws Exception {
+        // Harm: a tag under the task's ref is never cleared, so its work can neither land nor go.
+        for (final String type : List.of("tag", "tree", "blob")) {
+            git.refs.put(REF, OLD);
+            git.receives.put(REF, NEW);
+            git.types.put(NEW, type);
+
+            final GatePush.Answer answer =
+                    push(null, null)
+                            .push(
+                                    receivePack(),
+                                    body(command(REF)),
+                                    commands(command(REF)),
+                                    ok(REF));
+
+            assertThat(answer)
+                    .isEqualTo(
+                            new GatePush.Refused("the push brings a " + type + ", not a commit"));
+            assertThat(git.refs).as("after a %s", type).containsExactly(Map.entry(REF, OLD));
+        }
+        assertThat(heard).as("told of nothing").isEmpty();
+    }
+
+    @Test
+    void anythingButACommitIsRefusedBeforeAJudgeThatWouldAcceptItOrAnUpstreamIsAsked()
+            throws Exception {
+        git.refs.put(REF, OLD);
+        git.receives.put(STAGE, NEW);
+        git.types.put(NEW, "tag");
+
+        final GatePush.Answer answer =
+                push(
+                                (old, commit) -> {
+                                    heard.add("judged");
+                                    return null;
+                                },
+                                upstream(null))
+                        .push(receivePack(), body(command(REF)), commands(command(REF)), ok(REF));
+
+        assertThat(answer).isEqualTo(new GatePush.Refused("the push brings a tag, not a commit"));
+        assertThat(heard).as("judged, passed on and told of nothing").isEmpty();
+        assertThat(git.refs).containsExactly(Map.entry(REF, OLD));
+    }
+
+    @Test
+    void anythingButACommitIsRefusedOnTheRescueWhichStandsAsBefore() throws Exception {
+        for (final String type : List.of("tag", "tree", "blob")) {
+            for (final String before : List.of(ZERO, OLD)) {
+                git.refs.clear();
+                if (!ZERO.equals(before)) {
+                    git.refs.put(RESCUE, before);
+                }
+                final Map<String, String> held = Map.copyOf(git.refs);
+                git.receives.put(RESCUE, NEW);
+                git.types.put(NEW, type);
+                final String[] rescue = {before, NEW, RESCUE};
+
+                final GatePush.Answer answer =
+                        push((old, commit) -> null, null)
+                                .push(receivePack(), body(rescue), commands(rescue), ok(RESCUE));
+
+                assertThat(answer)
+                        .isEqualTo(
+                                new GatePush.Refused(
+                                        "the push brings a " + type + ", not a commit"));
+                assertThat(git.refs).as("a %s over %s", type, before).isEqualTo(held);
+            }
+        }
+    }
+
+    @Test
+    void aPushThatBringsACommitBesideATagLeavesNeither() throws Exception {
+        // Harm: the ref that was not put back held a second tag, or work said to be refused.
+        final String tag = "3".repeat(40);
+        final String[] rescue = {ZERO, tag, RESCUE};
+        git.types.put(tag, "tag");
+        for (final String own : List.of("commit", "tag")) {
+            git.refs.clear();
+            git.refs.put(REF, OLD);
+            git.receives.put(REF, NEW);
+            git.receives.put(RESCUE, tag);
+            git.types.put(NEW, own);
+
+            final GatePush.Answer answer =
+                    push(null, null)
+                            .push(
+                                    receivePack(),
+                                    body(command(REF), rescue),
+                                    commands(command(REF), rescue),
+                                    ok(REF, RESCUE));
+
+            assertThat(answer)
+                    .isEqualTo(new GatePush.Refused("the push brings a tag, not a commit"));
+            assertThat(git.refs)
+                    .as("a %s beside the tag", own)
+                    .containsExactly(Map.entry(REF, OLD));
+        }
+        assertThat(heard).as("told of nothing").isEmpty();
+    }
+
+    @Test
+    void aDeletionOfARefThatWasNotThereNeverPutsATagThere() throws Exception {
+        // Harm: the refusal itself wrote the tag, from the old id only the client named.
+        git.types.put(NEW, "tag");
+        for (final List<String> refs : List.of(List.of(REF, RESCUE), List.of(RESCUE, REF))) {
+            git.receives.put(refs.getFirst(), NEW);
+            final String[] create = {ZERO, NEW, refs.getFirst()};
+            final String[] delete = {NEW, ZERO, refs.getLast()};
+
+            final GatePush.Answer answer =
+                    push(null, null)
+                            .push(
+                                    receivePack(),
+                                    body(create, delete),
+                                    commands(create, delete),
+                                    ok(REF, RESCUE));
+
+            assertThat(answer)
+                    .isEqualTo(new GatePush.Refused("the push brings a tag, not a commit"));
+            assertThat(git.refs).as("a tag pushed to %s", refs.getFirst()).isEmpty();
+        }
+    }
+
+    @Test
+    void aRefusalLeavesRescuedWorkThePushNamedButNeverWrote() throws Exception {
+        // Harm: receive-pack refused the stale command, and the put-back deleted the rescue.
+        final String rescued = "3".repeat(40);
+        final String[] stale = {ZERO, rescued, RESCUE};
+        git.refs.put(REF, OLD);
+        git.refs.put(RESCUE, rescued);
+        git.receives.put(REF, NEW);
+        git.types.put(NEW, "tag");
+
+        final GatePush.Answer answer =
+                push(null, null)
+                        .push(
+                                receivePack(),
+                                body(command(REF), stale),
+                                commands(command(REF), stale),
+                                ok(REF));
+
+        assertThat(answer).isInstanceOf(GatePush.Refused.class);
+        assertThat(git.refs).containsExactlyInAnyOrderEntriesOf(Map.of(REF, OLD, RESCUE, rescued));
+    }
+
+    @Test
+    void aRefNamedTwiceGoesBackToWhatItHeldBeforeThePush() throws Exception {
+        // receive-pack may carry out both, one after the other.
+        final String tag = "3".repeat(40);
+        final String[] create = {ZERO, NEW, RESCUE};
+        final String[] move = {NEW, tag, RESCUE};
+        git.receives.put(RESCUE, tag);
+        git.types.put(tag, "tag");
+
+        final GatePush.Answer answer =
+                push(null, null)
+                        .push(
+                                receivePack(),
+                                body(create, move),
+                                commands(create, move),
+                                ok(RESCUE));
+
+        assertThat(answer).isEqualTo(new GatePush.Refused("the push brings a tag, not a commit"));
+        assertThat(git.refs).isEmpty();
+    }
+
+    @Test
+    void aJudgedRefusalPutsBackTheRescueOfTheSamePush() throws Exception {
+        // The client is told that both were refused.
+        git.refs.put(REF, OLD);
+        git.refs.put(RESCUE, OLD);
+        git.receives.put(STAGE, NEW);
+        git.receives.put(RESCUE, NEW);
+
+        final GatePush.Answer answer =
+                push((old, commit) -> "unsigned", null)
+                        .push(
+                                receivePack(),
+                                body(command(REF), command(RESCUE)),
+                                commands(command(REF), command(RESCUE)),
+                                ok(REF, RESCUE));
+
+        assertThat(answer).isEqualTo(new GatePush.Refused("unsigned"));
+        assertThat(git.refs).containsExactlyInAnyOrderEntriesOf(Map.of(REF, OLD, RESCUE, OLD));
+    }
+
+    @Test
+    void everyRefGoesBackWhenTheReadAfterReceivePackFails() throws Exception {
+        // Harm: a tag nobody looked at stayed, since the read that would have found it failed.
+        git.refs.put(REF, OLD);
+        git.receives.put(REF, NEW);
+        git.receives.put(RESCUE, NEW);
+        final String[] rescue = {ZERO, NEW, RESCUE};
+        git.broken =
+                arguments ->
+                        !git.received.isEmpty()
+                                && (arguments.contains("show-ref")
+                                        || arguments.contains("for-each-ref"));
+
+        assertThatThrownBy(
+                        () ->
+                                push(null, null)
+                                        .push(
+                                                receivePack(),
+                                                body(command(REF), rescue),
+                                                commands(command(REF), rescue),
+                                                ok(REF, RESCUE)))
+                .isInstanceOf(IOException.class)
+                .hasMessage("git broke");
+
+        assertThat(git.refs).containsExactly(Map.entry(REF, OLD));
+        assertThat(heard).as("told of nothing").isEmpty();
+    }
+
+    @Test
+    void aPutBackThatFailsKeepsNoOtherRefFromGoingBackAndIsPassedOn() throws Exception {
+        git.refs.put(REF, OLD);
+        git.receives.put(REF, NEW);
+        git.receives.put(RESCUE, NEW);
+        git.types.put(NEW, "tag");
+        final String[] rescue = {ZERO, NEW, RESCUE};
+        git.broken = arguments -> arguments.contains("update-ref") && arguments.contains(REF);
+
+        assertThatThrownBy(
+                        () ->
+                                push(null, null)
+                                        .push(
+                                                receivePack(),
+                                                body(command(REF), rescue),
+                                                commands(command(REF), rescue),
+                                                ok(REF, RESCUE)))
+                .isInstanceOf(IOException.class)
+                .hasMessage("git broke");
+
+        assertThat(git.refs).as("the rescue went back").doesNotContainKey(RESCUE);
+    }
+
+    @Test
+    void aTypeThatCannotBeReadRefusesAndPutsTheRefBack() throws Exception {
+        git.typesUnreadable = true;
+        git.refs.put(RESCUE, OLD);
+        git.receives.put(RESCUE, NEW);
+
+        final GatePush.Answer answer =
+                push(null, null)
+                        .push(
+                                receivePack(),
+                                body(command(RESCUE)),
+                                commands(command(RESCUE)),
+                                ok(RESCUE));
+
+        assertThat(answer)
+                .isEqualTo(
+                        new GatePush.Refused("commit " + NEW + " could not be judged; push again"));
+        assertThat(git.refs).containsExactly(Map.entry(RESCUE, OLD));
+    }
+
+    @Test
+    void anObjectGitDoesNotNameATypeOfIsRefused() throws Exception {
+        git.receives.put(REF, NEW);
+        git.types.put(NEW, "");
+        final String[] create = {ZERO, NEW, REF};
+
+        final GatePush.Answer answer =
+                push(null, null).push(receivePack(), body(create), commands(create), ok(REF));
+
+        assertThat(answer)
+                .isEqualTo(new GatePush.Refused("the push brings a missing object, not a commit"));
+        assertThat(git.refs).isEmpty();
+    }
+
+    @Test
+    void aDeletionIsTakenWhereNothingJudgesAndBringsNoObjectToRead() throws Exception {
+        git.refs.put(REF, OLD);
+        git.receives.put(REF, ZERO);
+        git.typesUnreadable = true;
+        final String[] delete = {OLD, ZERO, REF};
+
+        final GatePush.Answer answer =
+                push(null, null).push(receivePack(), body(delete), commands(delete), ok(REF));
+
+        assertThat(answer).isInstanceOf(GatePush.Landed.class);
+        assertThat(git.refs).isEmpty();
+        assertThat(heard).isEmpty();
+    }
+
+    @Test
     void aListenerThatThrowsNeverRefusesThePush() throws Exception {
+        git.receives.put(REF, NEW);
+
         final GatePush.Answer answer =
                 new GatePush(
                                 mirror,
@@ -522,29 +814,67 @@ class GatePushTest {
 
     /**
      * Keeps refs as git does: show-ref and for-each-ref read them, update-ref sets and deletes them
-     * under its compare, and receive-pack writes what a test said it would.
+     * under its compare, receive-pack writes what a test said it would, and every object is a
+     * commit unless a test says otherwise.
      */
     private static final class FakeGit implements GitHttpServer.GitProcess {
 
         private final Map<String, String> refs = new HashMap<>();
         private final Map<String, String> receives = new HashMap<>();
         private final Map<String, String> appearing = new HashMap<>();
+        private final Map<String, String> types = new HashMap<>();
         private final List<List<String>> calls = new ArrayList<>();
         private List<String> received = List.of();
         private @Nullable String stagedAtReceive;
         private String answer = "report";
         private boolean failing;
+        private boolean typesUnreadable;
+        private java.util.function.Predicate<List<String>> broken = arguments -> false;
 
         @Override
         public byte[] run(final List<String> arguments, final byte[] input) throws IOException {
+            return run(arguments, false);
+        }
+
+        @Override
+        public byte[] runOrFail(final List<String> arguments, final byte[] input)
+                throws IOException {
+            return run(arguments, true);
+        }
+
+        private byte[] run(final List<String> arguments, final boolean mustSucceed)
+                throws IOException {
             calls.add(arguments);
+            if (broken.test(arguments)) {
+                throw new IOException("git broke");
+            }
             if (arguments.contains("show-ref") || arguments.contains("for-each-ref")) {
-                return refs.getOrDefault(arguments.getLast(), "")
+                final String ref = arguments.getLast();
+                final String held = refs.get(ref);
+                return (held == null
+                                ? ""
+                                : arguments.contains("--format=%(objectname) %(refname)")
+                                        ? held + " " + ref + "\n"
+                                        : held + "\n")
+                        .getBytes(StandardCharsets.US_ASCII);
+            }
+            if (arguments.contains("cat-file")) {
+                if (typesUnreadable) {
+                    throw new IOException("git cat-file timed out");
+                }
+                return types.getOrDefault(arguments.getLast(), "commit")
                         .getBytes(StandardCharsets.US_ASCII);
             }
             final int at = arguments.indexOf("update-ref");
             if (at >= 0) {
-                update(arguments.subList(at + 1, arguments.size()));
+                try {
+                    update(arguments.subList(at + 1, arguments.size()));
+                } catch (IOException ex) {
+                    // As with git: its exit is seen only by who asks for it.
+                    if (mustSucceed) {
+                        throw ex;
+                    }
+                }
             }
             return new byte[0];
         }

@@ -161,6 +161,10 @@ That branch is settled at the start: a
 start whose branch the upstream holds already, or whose project's pattern matches the upstream's default branch, is
 refused before anything is made, so no task builds on a branch that is not its own.
 
+In every mode, a gate takes only commits: a push of an annotated tag, a tree or a blob to the task's own ref or its
+rescue is refused, and every ref the push wrote goes back to what it held before. The objects it brought stay in the
+mirror, under no ref.
+
 A task that [goes on in a pull request](how-it-works-details.md#going-on-in-a-pull-request) pushes to that pull
 request's branch instead. There the gate replaces only the head the task started from and what it put there itself; any
 other push is refused and its work waits for you.

@@ -119,7 +119,8 @@ class GateLimitsTest {
                 new GitHttpServer.GitProcess() {
                     @Override
                     public byte[] run(final List<String> arguments, final byte[] input) {
-                        throw new AssertionError("a request handed to git as bytes: " + arguments);
+                        assertThat(input).as("handed to git as bytes: %s", arguments).isEmpty();
+                        return new byte[0];
                     }
 
                     @Override

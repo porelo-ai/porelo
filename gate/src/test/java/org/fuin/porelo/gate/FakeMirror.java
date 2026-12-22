@@ -71,19 +71,16 @@ final class FakeMirror implements GitHttpServer.GitProcess {
             }
         } else if (arguments.contains("cat-file")) {
             final String commit = arguments.getLast();
-            if (arguments.contains("-t")) text = parents.containsKey(commit) ? "commit\n" : "";
-            else {
-                read.add(commit);
-                text =
-                        "tree "
-                                + "c".repeat(40)
-                                + "\n"
-                                + (unsigned.contains(commit)
-                                        ? ""
-                                        : "gpgsig -----BEGIN SSH SIGNATURE-----\n AAAA\n"
-                                                + " -----END SSH SIGNATURE-----\n")
-                                + "\nwork\n";
-            }
+            read.add(commit);
+            text =
+                    "tree "
+                            + "c".repeat(40)
+                            + "\n"
+                            + (unsigned.contains(commit)
+                                    ? ""
+                                    : "gpgsig -----BEGIN SSH SIGNATURE-----\n AAAA\n"
+                                            + " -----END SSH SIGNATURE-----\n")
+                            + "\nwork\n";
         } else if (arguments.contains("rev-list") || arguments.contains("log")) {
             final boolean log = arguments.contains("log");
             final List<String> walked =

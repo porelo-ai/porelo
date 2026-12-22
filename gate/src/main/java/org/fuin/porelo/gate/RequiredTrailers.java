@@ -127,28 +127,11 @@ public final class RequiredTrailers {
      *
      * @param old What the ref pointed at before, or git's zero name; not used, since every commit
      *     of the task's own is judged again.
-     * @param commit What it points at now.
+     * @param commit The commit it points at now; {@link GatePush} lets nothing else through.
      * @return {@code null} when every commit carries the line, else why not, for the agent.
      * @throws IOException If it cannot be judged.
      */
     public @Nullable String judge(String old, String commit) throws IOException {
-        final String type =
-                new String(
-                                git.run(
-                                        List.of(
-                                                "--git-dir",
-                                                mirror.toString(),
-                                                "cat-file",
-                                                "-t",
-                                                commit),
-                                        new byte[0]),
-                                StandardCharsets.US_ASCII)
-                        .strip();
-        if (!"commit".equals(type)) {
-            return "the push brings a "
-                    + (type.isEmpty() ? "missing object" : type)
-                    + ", not a commit";
-        }
         final ArrivalWalk walk =
                 ArrivalWalk.excluding(
                         git,

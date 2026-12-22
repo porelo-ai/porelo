@@ -1,0 +1,2 @@
+title: "A task's gate refuses a push of an annotated tag, a tree or a blob to the task's ref or its rescue, with or without required trailers, and a refused or failed push puts each ref it wrote back to what the mirror held before, never to what the client named."
+type: fixed

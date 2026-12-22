@@ -111,31 +111,6 @@ class RequiredTrailersGitTest {
     }
 
     @Test
-    void anythingButACommitIsRefused() throws Exception {
-        final String own = commit("own\n\n" + LINE + "\n");
-        run(
-                work,
-                "git",
-                "-c",
-                "user.name=Task",
-                "-c",
-                "user.email=task@example.org",
-                "tag",
-                "-a",
-                "-m",
-                "a tag",
-                "t1",
-                own);
-        run(work, "git", "push", "-q", mirror.toString(), "refs/tags/t1:refs/porelo/incoming/fix");
-        final String tag = output(work, "git", "rev-parse", "t1");
-        final String tree = output(work, "git", "rev-parse", own + "^{tree}");
-
-        assertThat(judge(base, tag)).as("an annotated tag").contains("not a commit");
-        assertThat(judge(base, tree)).as("a tree").contains("not a commit");
-        assertThat(judge(base, "1".repeat(40))).as("a missing object").contains("not a commit");
-    }
-
-    @Test
     void aWalkThatYieldsNothingForACommitNoRefHoldsIsRefused() throws Exception {
         final String own = commit("own\n\n" + LINE + "\n");
         run(work, "git", "push", "-q", "-f", mirror.toString(), "HEAD:refs/porelo/incoming/fix");
