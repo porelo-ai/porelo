@@ -29,6 +29,18 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 class ScannerImportRunTest {
+    private static java.nio.channels.FileChannel alone;
+
+    @org.junit.jupiter.api.BeforeAll
+    static void waitForTheOtherClass() throws Exception {
+        alone = oneClassAtATime();
+    }
+
+    @org.junit.jupiter.api.AfterAll
+    static void letTheOtherClassGoOn() throws Exception {
+        alone.close();
+    }
+
     private static final String RUN =
             "{\"invocations\":[{\"executionSuccessful\":true}],\"results\":[]}";
     private static final String PASS = "{\"kind\":\"pass\",\"suppressions\":[{}]}";
@@ -422,6 +434,24 @@ class ScannerImportRunTest {
     @org.junit.jupiter.api.AfterEach
     void noWorkersScopeOutlivesItsImport() throws Exception {
         noScopeLeft();
+    }
+
+    /**
+     * Waits until no other test class of this checkout that looks for scopes runs, in whichever of
+     * its JVMs: {@link #noScopeLeft} sees every scope of the account, so one class would take the
+     * other's running import for one left behind. A run of another checkout is not waited for.
+     *
+     * @return What holds the turn until it is closed.
+     */
+    static java.nio.channels.FileChannel oneClassAtATime() throws IOException {
+        Files.createDirectories(Path.of("target"));
+        final java.nio.channels.FileChannel turn =
+                java.nio.channels.FileChannel.open(
+                        Path.of("target", "scanner-scopes.lock"),
+                        java.nio.file.StandardOpenOption.CREATE,
+                        java.nio.file.StandardOpenOption.WRITE);
+        turn.lock();
+        return turn;
     }
 
     static void noScopeLeft() throws Exception {

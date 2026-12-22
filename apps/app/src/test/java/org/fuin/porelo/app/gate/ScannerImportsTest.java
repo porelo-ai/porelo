@@ -22,6 +22,18 @@ import org.junit.jupiter.api.Test;
 
 class ScannerImportsTest {
 
+    private static java.nio.channels.FileChannel alone;
+
+    @org.junit.jupiter.api.BeforeAll
+    static void waitForTheOtherClass() throws Exception {
+        alone = ScannerImportRunTest.oneClassAtATime();
+    }
+
+    @org.junit.jupiter.api.AfterAll
+    static void letTheOtherClassGoOn() throws Exception {
+        alone.close();
+    }
+
     @org.junit.jupiter.api.AfterEach
     void noWorkersScopeOutlivesItsImport() throws Exception {
         ScannerImportRunTest.noScopeLeft();
