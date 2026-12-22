@@ -34,7 +34,14 @@ import org.junit.jupiter.params.provider.CsvSource;
 /** Remote statuses authorize creation or reset only when both the JSON and status agree. */
 class HostUnlockReplyTest {
     @ParameterizedTest
-    @CsvSource({"0,garbage", "1,valid", "0,refused", "0,not-removed"})
+    @CsvSource({
+        "0,garbage",
+        "1,valid",
+        "0,refused",
+        "0,not-removed",
+        "0,no-rooms",
+        "0,rooms-not-a-list"
+    })
     void anUnverifiedClearNeverReceivesTheShareAgain(int code, String reply, @TempDir Path dir)
             throws Exception {
         final var scenario = new Scenario(dir);
@@ -49,10 +56,15 @@ class HostUnlockReplyTest {
                                 switch (reply) {
                                     case "garbage" -> "unexpected output\n";
                                     case "refused" ->
-                                            "{\"items\":[],\"refused\":true,\"kept\":\"locked\"}\n";
+                                            "{\"items\":[],\"refused\":true,\"kept\":\"locked\",\"rooms\":[]}\n";
                                     case "not-removed" ->
-                                            "{\"items\":[{\"status\":\"NOT_REMOVED\"}],\"refused\":false,\"kept\":\"\"}\n";
-                                    default -> "{\"items\":[],\"refused\":false,\"kept\":\"\"}\n";
+                                            "{\"items\":[{\"status\":\"NOT_REMOVED\"}],\"refused\":false,\"kept\":\"\",\"rooms\":[]}\n";
+                                    case "no-rooms" ->
+                                            "{\"items\":[],\"refused\":false,\"kept\":\"\"}\n";
+                                    case "rooms-not-a-list" ->
+                                            "{\"items\":[],\"refused\":false,\"kept\":\"\",\"rooms\":\"#r:x\"}\n";
+                                    default ->
+                                            "{\"items\":[],\"refused\":false,\"kept\":\"\",\"rooms\":[]}\n";
                                 },
                                 "clear\u001b[31m failed\u0007\r\n");
                     return new CommandResult(command, 0, "{\"vault\":\"open\"}\n", "");

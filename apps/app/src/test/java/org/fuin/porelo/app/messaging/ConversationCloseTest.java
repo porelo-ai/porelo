@@ -530,6 +530,119 @@ class ConversationCloseTest {
                 .contains("still to be closed are not known", file.toString());
     }
 
+    /** A context whose conversation {@link #PLAN} was closed at its last task's removal. */
+    private PoreloContext closedPlan() throws Exception {
+        final PoreloContext context = context(true);
+        enroll(new TaskConversations(context), "porelo-uc-a");
+        new TaskConversations(context)
+                .retire(project(), "porelo-uc-a", new PrintWriter(new StringWriter()), true);
+        assertThat(retired(context)).as("closed").containsExactly("plan-1");
+        return context;
+    }
+
+    /** Runs a command as {@code porelo} does, and answers what it printed. */
+    private static String porelo(final PoreloContext context, final String... arguments) {
+        final StringWriter out = new StringWriter();
+        final picocli.CommandLine command = org.fuin.porelo.app.PoreloCli.commandLine(context);
+        command.setOut(new PrintWriter(out, true));
+        command.setErr(new PrintWriter(new StringWriter(), true));
+        command.execute(arguments);
+        return out.toString();
+    }
+
+    /** Answers what a start into {@link #PLAN} says, with an open vault again. */
+    private String startInto(final PoreloContext context) throws Exception {
+        if (!context.vault().exists()) {
+            Files.copy(sealedVault, context.vault().path());
+            assertThat(context.openerAsking(false, new PrintWriter(java.io.Writer.nullWriter())))
+                    .as("a new vault opens")
+                    .isPresent();
+        }
+        return new TaskConversations(context)
+                .enroll(project(), "porelo-uc-b", PLAN, null, new StartSteps(step -> {}), false);
+    }
+
+    private static final String KEPT_ROOM =
+            "stays       room  #plan-1:chat.example on the room transport - closed;"
+                    + " it stays readable on the homeserver";
+
+    @Test
+    void clearingTheAccountKeepsAClosedNameRefusedAndNamesItsRoom() throws Exception {
+        // Harm: once the account is cleared, a start takes a closed conversation's name again.
+        final PoreloContext context = closedPlan();
+
+        final String said = porelo(context, "clear", "--yes");
+
+        assertThat(said).as("the room is named: %s", said).contains(KEPT_ROOM);
+        assertThat(retired(context)).as("the closed name stays").containsExactly("plan-1");
+        assertThat(startInto(context)).as("still refused").contains("plan-1", "has ended");
+    }
+
+    @Test
+    void clearingTheVaultKeepsAClosedNameRefusedAndNamesItsRoom() throws Exception {
+        // Harm: once the vault is cleared, a start takes a closed conversation's name again.
+        final PoreloContext context = closedPlan();
+
+        final String said = porelo(context, "vault", "clear", "--yes");
+
+        assertThat(said).as("the room is named: %s", said).contains(KEPT_ROOM);
+        assertThat(context.vault().path()).as("the vault went").doesNotExist();
+        assertThat(retired(context)).as("the closed name stays").containsExactly("plan-1");
+        assertThat(startInto(context)).as("still refused").contains("plan-1", "has ended");
+    }
+
+    @Test
+    void aSecondVaultClearStillNamesTheKeptRoom() throws Exception {
+        // Harm: a person who clears again is told nothing stays, though the room does.
+        final PoreloContext context = closedPlan();
+        porelo(context, "vault", "clear", "--yes");
+
+        final String again = porelo(context, "vault", "clear", "--yes");
+
+        assertThat(again)
+                .as("named by its conversation, its address gone with the first: %s", again)
+                .contains(
+                        "stays       room  of conversation plan-1 on the room transport - closed;"
+                                + " it stays readable on the homeserver");
+    }
+
+    @Test
+    void aProjectClearTheTransportRefusesStillNamesTheKeptRoom() throws Exception {
+        // Harm: the clear failed, and the person takes the closed room for gone with it.
+        final PoreloContext context = closedPlan();
+        Files.createDirectories(dir.resolve("data/porelo/projects"));
+        Files.writeString(dir.resolve("data/porelo/projects/uc"), dir.resolve("uc.yml") + "\n");
+        runner.failing(" clear ", 69, "the homeserver is down");
+
+        final String said = porelo(context, "project", "clear", "uc", "--yes");
+
+        assertThat(said)
+                .as("the failure is said, and the room named: %s", said)
+                .contains("not removed ", "the homeserver is down", KEPT_ROOM);
+    }
+
+    @Test
+    void clearingTheVaultForAProgramListsTheKeptRoomsUnderOneKey() throws Exception {
+        // Harm: a program reading the answer never learns that a room stays.
+        final PoreloContext context = closedPlan();
+
+        final Object answer =
+                org.fuin.porelo.wire.Json.parse(
+                        porelo(context, "vault", "clear", "--yes", "--json"));
+
+        assertThat(answer).isInstanceOf(Map.class);
+        assertThat(((Map<?, ?>) answer).get("rooms"))
+                .as("one entry for the closed room: %s", answer)
+                .isEqualTo(
+                        List.of(
+                                Map.of(
+                                        "transport", "room",
+                                        "project", "uc",
+                                        "conversation", "plan-1",
+                                        "room", "#plan-1:chat.example",
+                                        "why", "")));
+    }
+
     @Test
     void clearingTheProjectTakesItsPendingClosesAndKeepsItsClosedNames() throws Exception {
         // Harm: a cleared project's next conversation of the name is closed by a stale record.
@@ -664,7 +777,8 @@ class ConversationCloseTest {
         runner.answering(
                 " setup ",
                 "{\"account\":{\"ADMIN\":\"a-1\"},\"secrets\":{\"POLLER\":\"p-1\"},"
-                        + "\"conversation\":\"!room-uc\",\"reaches\":[\"127.0.0.1\"]}");
+                        + "\"conversation\":\"!room-uc\",\"reaches\":[\"127.0.0.1\"],"
+                        + "\"room\":\"#plan-1:chat.example\"}");
         runner.answering(" enroll ", "{\"secrets\":{\"TASK\":\"t-1\"}}");
         runner.answering(" retire ", "{}");
         runner.answering(" close ", "{\"closed\":\"#plan-1\"}");

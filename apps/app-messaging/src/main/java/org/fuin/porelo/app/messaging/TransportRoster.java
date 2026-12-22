@@ -681,20 +681,72 @@ final class TransportRoster {
      *
      * @param scheme The transport.
      * @param project The project.
-     * @return Each closed conversation's name, with its room, or "" where no record names one.
+     * @return Each closed conversation, with its room or "" where no record names one; and one that
+     *     says why for the names that are no conversation's, which name no file to read.
      * @throws IOException If the record of closed names cannot be read.
      */
-    Map<String, String> closedRooms(String scheme, String project) throws IOException {
-        final Map<String, String> rooms = new java.util.TreeMap<>();
+    List<TransportLifecycle.Closed> closedRooms(String scheme, String project) throws IOException {
+        final List<TransportLifecycle.Closed> rooms = new ArrayList<>();
+        int unnamed = 0;
         for (final String name : retired(scheme, project)) {
-            // A name Porelo did not write names no conversation, and no file of one.
             if (!org.fuin.porelo.app.kernel.ConversationName.PATTERN.matcher(name).matches()) {
+                unnamed++;
                 continue;
             }
-            rooms.put(name, room(state(scheme, new Chat(project, name))));
+            rooms.add(
+                    new TransportLifecycle.Closed(
+                            project, name, room(state(scheme, new Chat(project, name))), ""));
+        }
+        if (unnamed > 0) {
+            // Said, never shown: the name is no conversation's, and whoever wrote it chose it.
+            rooms.add(
+                    new TransportLifecycle.Closed(
+                            project,
+                            "",
+                            "",
+                            "its record of closed conversations holds "
+                                    + unnamed
+                                    + (unnamed == 1 ? " name that is" : " names that are")
+                                    + " no conversation's name"));
         }
         return rooms;
     }
+
+    /**
+     * Returns the projects that have a closed conversation on a transport, those whose record is
+     * still to be finished included.
+     *
+     * @param scheme The transport.
+     * @return Them, by name; empty when none has.
+     * @throws IOException If the folder of either record cannot be listed.
+     */
+    List<String> closedProjects(String scheme) throws IOException {
+        final java.util.Set<String> projects = new java.util.TreeSet<>();
+        for (final String kind : CLOSED) {
+            final Path kept = directory(scheme).resolve(kind);
+            if (!Files.isDirectory(kept, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                continue;
+            }
+            try (var files = Files.list(kept)) {
+                files.map(path -> path.getFileName().toString())
+                        .filter(name -> name.endsWith(".json"))
+                        .map(name -> name.substring(0, name.length() - 5))
+                        // A file Porelo did not write names no project.
+                        .filter(
+                                name ->
+                                        name.matches(
+                                                org.fuin.porelo.core.project.Project.NAME_PATTERN))
+                        .forEach(projects::add);
+            }
+        }
+        return List.copyOf(projects);
+    }
+
+    /**
+     * The folders under a transport's records that keep the names of closed conversations, which no
+     * clear takes: a closed name is never free again.
+     */
+    static final List<String> CLOSED = List.of("retired", "closed");
 
     /** The room a conversation's record names, or "" when it names none or cannot be read. */
     private static String room(final Path file) {
@@ -810,13 +862,18 @@ final class TransportRoster {
         if (!Files.exists(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             return java.util.Set.of();
         }
+        // A link is not followed: what it leads to is no record Porelo wrote.
+        if (!Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException(file + " is not a list of names");
+        }
         final Object read;
         try {
             read = Json.parse(Files.readString(file, StandardCharsets.UTF_8));
         } catch (IOException ex) {
             throw new IOException(file + " cannot be read: " + ex.getMessage(), ex);
         } catch (RuntimeException ex) {
-            throw new IOException(file + " is not a list of names: " + ex.getMessage(), ex);
+            // Its parser's words are not passed on: they quote what the file holds.
+            throw new IOException(file + " is not a list of names", ex);
         }
         if (!(read instanceof List<?> names)) {
             throw new IOException(file + " is not a list of names");

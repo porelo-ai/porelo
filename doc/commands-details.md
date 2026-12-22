@@ -1368,6 +1368,11 @@ A transport's account goes with it: once the vault is gone, the transport's acco
 a transport that runs a server of the account's own, that removes the server whole: its unit,
 its database, its port and its registration token, so a later start sets up a new one.
 
+What this machine kept of each transport's conversations goes with it, but the names of the closed ones: a closed
+conversation's name stays refused, and each room such a clear leaves on its transport is named in a `stays` line, as
+[`project clear`](#clearing-a-project) names it, also where the removal failed and on every later clear, which then
+names the room by its conversation's name.
+
 A vault that
 `PORELO_VAULT` names leaves the account-wide part alone, since that belongs to the account's own vault.
 It refuses,
@@ -1380,8 +1385,10 @@ removing nothing of the vault:
 
 `--json` answers one object for a program that decides on `--force`: `items`, each with `kind`, `what`,
 `status`, `why`, `transport` and `project` (the last two set on a transport's account of a project),
-`refused`, and `kept`, why the vault was kept - `tasks` or `locked`, `""` when it was
-not. It exits 1 when anything was not removed, as without it.
+`refused`, `kept`, why the vault was kept - `tasks` or `locked`, `""` when it was
+not - and `rooms`, one for each `stays` line, with `transport`, `project`, `room` (`""` where no record names its
+address), `conversation` and `why` (`""` unless the closed conversations could not be read). It exits 1 when
+anything was not removed, as without it.
 
 Afterward `porelo vault init` starts as on a new machine.
 
@@ -2282,12 +2289,15 @@ would go. Each earlier key is still forgotten here and named for you to remove a
 alongside this machine's line in a `machine-signers` an earlier version had the project list, which
 nothing reads any more. See [clear](#clear).
 
-A clear is never refused for a closed conversation. Once it has cleared the conversation, it names each room the
-project's conversations closed when their last task was removed, one line each:
+A clear is never refused for a closed conversation. After the conversation's clear, whether it went through or was
+not removed, it names each room the project's conversations closed when their last task was removed, one line each:
 `stays       room  <room> on the <transport> transport - closed; it stays readable on the homeserver`.
 The room is named by its address where the conversation's setup recorded one, else as `of conversation <name>`; what
-the records say is printed with its control and format characters escaped. A project with no closed conversation gets
-no such line.
+the records say is printed with its control and format characters escaped. A record of closed names that cannot be
+read, is a link or holds a name that is no conversation's gets one line of its own instead,
+`stays       room  the closed ones of <project> on the <transport> transport, which could not be read: <why> - each stays readable on the homeserver`,
+without what the record holds; every other project's rooms are named as usual. A project with no closed conversation
+gets no such line.
 
 Both take a container of the project's label that no task record verifies, which the task list does not
 show: without `--force` they name it and remove nothing, and with `--force` they remove it with its
@@ -2820,8 +2830,11 @@ and the installed packages stay: clearing is not uninstalling. `porelo vault cle
 Each line says `removed`, `would go`, `not removed` with why, or `for you`: a deploy key made by an
 earlier version to remove at its forge, or this machine's line to take out of a project's
 `machine-signers`, a file an earlier version had a project list and nothing reads any more. Each
-earlier key is still forgotten here and named once. A `stays` line names a closed room a project's clear left on its
-transport, as [`project clear`](#clearing-a-project) names it.
+earlier key is still forgotten here and named once. What this machine kept of each transport's conversations goes,
+but the names of the closed ones, which stay refused; a `stays` line names each closed room the clear left on its
+transport, as [`project clear`](#clearing-a-project) names it, also where the removal failed. A later clear names the
+rooms again, by their conversation's name: with nothing else left it says `nothing to clear` and then the `stays`
+lines.
 
 Removing it at the forge
 needs the forge's administration right, which your token for git does not need; changing

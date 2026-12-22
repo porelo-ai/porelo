@@ -1078,6 +1078,63 @@ class ClearingTest {
                 .doesNotContain("\u001b", "\u202e");
     }
 
+    /** What a person reads of a clear of the account. */
+    private static String clearedAll(final PoreloContext context) {
+        final java.io.StringWriter out = new java.io.StringWriter();
+        ClearCommand.render(
+                new Clearing(context).account(false, false),
+                false,
+                false,
+                new java.io.PrintWriter(out));
+        return out.toString();
+    }
+
+    @Test
+    void aSecondClearOfTheAccountStillNamesTheKeptRoom(@TempDir final Path dir) throws IOException {
+        // Harm: a person who clears again is told nothing stays, though the room does.
+        final PoreloContext context = conversing(dir, "#plan-1:chat.example", "plan-1");
+        clearedAll(context);
+
+        final String again = clearedAll(context);
+
+        assertThat(again)
+                .as("nothing else is cleared, and the room is still named")
+                .isEqualTo(
+                        "nothing to clear\n"
+                                + "stays       room  of conversation plan-1 on the room transport"
+                                + " - closed; it stays readable on the homeserver\n");
+    }
+
+    @Test
+    void anUnreadableRecordOfOneProjectsClosedNamesIsSaidAndAnothersRoomIsStillNamed(
+            @TempDir final Path dir) throws IOException {
+        // Harm: one bad record hides every other project's kept room, or a link leads the read
+        // out of the records to a file nobody vouched for.
+        final PoreloContext context = conversing(dir, "#plan-1:chat.example", "plan-1");
+        final Path retired = context.paths().xdg().state().resolve("transport/room/retired");
+        final Path elsewhere = dir.resolve("elsewhere.json");
+        Files.writeString(elsewhere, "[\"plan-9\"]");
+        Files.createSymbolicLink(retired.resolve("vx.json"), elsewhere);
+        Files.writeString(retired.resolve("wx.json"), "[\"Not A Name\"]");
+
+        final String said = clearedAll(context);
+
+        assertThat(said)
+                .as("the readable project's room: %s", said)
+                .contains("stays       room  #plan-1:chat.example on the room transport");
+        assertThat(said)
+                .as("the linked record, refused unread")
+                .contains("stays       room  the closed ones of vx on the room transport")
+                .contains("is not a list of names")
+                .doesNotContain("plan-9");
+        assertThat(said)
+                .as("the name that is no conversation's")
+                .contains(
+                        "stays       room  the closed ones of wx on the room transport, which"
+                                + " could not be read: ")
+                .doesNotContain("Not A Name");
+    }
+
     @Test
     void theAccountIsEveryProjectOnIt(@TempDir final Path dir) throws IOException {
         final PoreloContext context = context(dir);

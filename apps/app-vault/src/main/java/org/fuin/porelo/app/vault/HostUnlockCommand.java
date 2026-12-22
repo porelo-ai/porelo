@@ -332,8 +332,10 @@ public class HostUnlockCommand implements Callable<Integer>, PoreloFactory.Conte
                 return false;
             }
             return parsed instanceof java.util.Map<?, ?> answer
-                    && answer.keySet().equals(java.util.Set.of("items", "refused", "kept"))
+                    && answer.keySet().equals(java.util.Set.of("items", "refused", "kept", "rooms"))
                     && Boolean.FALSE.equals(answer.get("refused"))
+                    // A closed room stays on its transport, cleared or not: no reason to refuse.
+                    && answer.get("rooms") instanceof List<?>
                     && "".equals(answer.get("kept"))
                     && answer.get("items") instanceof List<?> items
                     && items.stream()

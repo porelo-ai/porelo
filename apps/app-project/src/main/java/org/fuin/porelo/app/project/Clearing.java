@@ -203,12 +203,35 @@ public final class Clearing {
      * and readable there for whoever was in it.
      *
      * @param transport The transport it is on.
+     * @param project The project whose conversation it was; "" where the closed conversations could
+     *     not be read.
      * @param room Its address, as the conversation's setup named it; "" where no record names one.
      * @param conversation The conversation's name, which names it where no address is recorded; ""
      *     where its record could not be read at all.
      * @param why Why the closed conversations could not be read; "" when they were.
      */
-    public record ClosedRoom(String transport, String room, String conversation, String why) {}
+    public record ClosedRoom(
+            String transport, String project, String room, String conversation, String why) {
+
+        /**
+         * Returns it as plain values, for a program.
+         *
+         * @return The room.
+         */
+        public Map<String, Object> asMap() {
+            return Map.of(
+                    "transport",
+                    transport,
+                    "project",
+                    project,
+                    "room",
+                    room,
+                    "conversation",
+                    conversation,
+                    "why",
+                    why);
+        }
+    }
 
     /** Ends the reason of each refusal that force clears past. */
     static final String FORCE_CLEARS =
@@ -449,7 +472,7 @@ public final class Clearing {
                             Status.NOT_REMOVED,
                             "a project or task removal failed; kept so surviving tasks can be found and talk"));
         } else {
-            transports(dryRun, items, transports);
+            transports(dryRun, items, transports, rooms);
         }
         return new Result(
                 List.copyOf(items),
@@ -514,13 +537,16 @@ public final class Clearing {
         transports(
                 dryRun,
                 items,
-                new TransportLifecycle(
-                        context, TransportDirectory.of(context.paths().messaging())));
+                new TransportLifecycle(context, TransportDirectory.of(context.paths().messaging())),
+                new ArrayList<>());
     }
 
     /** Uses endpoints captured before project cleanup removes their saved conversations. */
     void transports(
-            final boolean dryRun, final List<Item> items, final TransportLifecycle lifecycle) {
+            final boolean dryRun,
+            final List<Item> items,
+            final TransportLifecycle lifecycle,
+            final List<ClosedRoom> rooms) {
         final java.nio.file.Path kept = context.paths().xdg().state().resolve("transport");
         final java.util.Set<String> schemes =
                 new java.util.TreeSet<>(
@@ -538,7 +564,16 @@ public final class Clearing {
             final java.nio.file.Path files = kept.resolve(scheme);
             final boolean installed =
                     TransportDirectory.of(context.paths().messaging()).find(scheme) != null;
+            final boolean other = holdsMore(files);
+            final boolean names = holdsClosed(files);
+            if (!installed && !other && !names) {
+                continue;
+            }
             if (dryRun) {
+                if (!installed && !other) {
+                    // Only the names of closed conversations are left, which no clear takes.
+                    continue;
+                }
                 items.add(
                         new Item(
                                 "transport",
@@ -550,6 +585,8 @@ public final class Clearing {
                                 ""));
                 continue;
             }
+            // Read before the clear, which forgets the records that name each room's address.
+            final List<ClosedRoom> closed = names ? closedRooms(lifecycle, scheme) : List.of();
             if (installed) {
                 try {
                     lifecycle
@@ -572,16 +609,17 @@ public final class Clearing {
                                     reason(ex)));
                 }
             }
-            if (Files.isDirectory(files)) {
+            if (other) {
                 try {
-                    AgentStaging.deleteTree(files);
+                    forgetAllButClosed(files);
                     items.add(
                             new Item(
                                     "transport",
                                     "what this machine kept of its "
                                             + scheme
                                             + " conversations, "
-                                            + files,
+                                            + files
+                                            + ", but the names of the closed ones",
                                     Status.REMOVED,
                                     ""));
                 } catch (final IOException ex) {
@@ -591,7 +629,71 @@ public final class Clearing {
                                     "transport", files.toString(), Status.NOT_REMOVED, reason(ex)));
                 }
             }
+            // Named whether the removal went through or not, and when nothing else was left: the
+            // rooms stay either way.
+            for (final ClosedRoom room : closed) {
+                // A project's clear of this run named it already.
+                if (rooms.stream().noneMatch(named -> same(named, room))) {
+                    rooms.add(room);
+                }
+            }
         }
+    }
+
+    /** Whether a transport's folder keeps the names of closed conversations. */
+    private static boolean holdsClosed(final java.nio.file.Path files) {
+        return TransportLifecycle.closedRecords().stream()
+                .anyMatch(
+                        kind ->
+                                Files.exists(
+                                        files.resolve(kind),
+                                        java.nio.file.LinkOption.NOFOLLOW_LINKS));
+    }
+
+    /** Whether a transport's folder holds more than the names of its closed conversations. */
+    private static boolean holdsMore(final java.nio.file.Path files) {
+        if (!Files.isDirectory(files)) {
+            return false;
+        }
+        try (java.util.stream.Stream<java.nio.file.Path> found = Files.list(files)) {
+            return found.anyMatch(
+                    each ->
+                            !TransportLifecycle.closedRecords()
+                                    .contains(each.getFileName().toString()));
+        } catch (final IOException ex) {
+            // Unlisted: the removal says why.
+            return true;
+        }
+    }
+
+    /**
+     * Removes what a transport's folder holds but the names of its closed conversations, which no
+     * clear takes since a closed name is never free again; the folder goes once it is empty.
+     */
+    private static void forgetAllButClosed(final java.nio.file.Path files) throws IOException {
+        final List<java.nio.file.Path> each;
+        try (java.util.stream.Stream<java.nio.file.Path> found = Files.list(files)) {
+            each = found.toList();
+        }
+        for (final java.nio.file.Path path : each) {
+            if (!TransportLifecycle.closedRecords().contains(path.getFileName().toString())) {
+                AgentStaging.deleteTree(path);
+                Files.deleteIfExists(path);
+            }
+        }
+        try (java.util.stream.Stream<java.nio.file.Path> left = Files.list(files)) {
+            if (left.findAny().isEmpty()) {
+                Files.delete(files);
+            }
+        }
+    }
+
+    /** Whether two closed rooms are the same conversation's. */
+    private static boolean same(final ClosedRoom one, final ClosedRoom other) {
+        return one.transport().equals(other.transport())
+                && one.project().equals(other.project())
+                && one.conversation().equals(other.conversation())
+                && one.why().equals(other.why());
     }
 
     private record ConversationSettings(String scheme, Map<String, Object> settings, String why) {}
@@ -688,7 +790,6 @@ public final class Clearing {
                                                         project.name())));
                 items.add(
                         new Item("conversation", what, Status.REMOVED, "", scheme, project.name()));
-                rooms.addAll(closed);
             } catch (final TransportLifecycle.Refused ex) {
                 failures.accept(what, ex);
                 items.add(
@@ -700,6 +801,8 @@ public final class Clearing {
                                 scheme,
                                 project.name()));
             }
+            // Named whether the clear went through or not: the rooms stay either way.
+            rooms.addAll(closed);
         }
     }
 
@@ -711,12 +814,38 @@ public final class Clearing {
     private List<ClosedRoom> closedRooms(
             final TransportLifecycle lifecycle, final String scheme, final Project project) {
         try {
-            return lifecycle.closedRooms(scheme, project.name()).entrySet().stream()
-                    .map(room -> new ClosedRoom(scheme, room.getValue(), room.getKey(), ""))
-                    .toList();
+            return rooms(scheme, lifecycle.closedRooms(scheme, project.name()));
         } catch (final TransportLifecycle.Refused ex) {
             failures.accept("the closed conversations of " + project.name(), ex);
-            return List.of(new ClosedRoom(scheme, "", "", reason(ex)));
+            return List.of(new ClosedRoom(scheme, "", "", "", reason(ex)));
+        }
+    }
+
+    /** One room for each closed conversation on a transport, as its records name it. */
+    private static List<ClosedRoom> rooms(
+            final String scheme, final List<TransportLifecycle.Closed> closed) {
+        return closed.stream()
+                .map(
+                        room ->
+                                new ClosedRoom(
+                                        scheme,
+                                        room.project(),
+                                        room.room(),
+                                        room.conversation(),
+                                        room.why()))
+                .toList();
+    }
+
+    /**
+     * The rooms of every closed conversation on a transport, as {@link #closedRooms(
+     * TransportLifecycle, String, Project)} reads a project's.
+     */
+    private List<ClosedRoom> closedRooms(final TransportLifecycle lifecycle, final String scheme) {
+        try {
+            return rooms(scheme, lifecycle.closedRooms(scheme));
+        } catch (final TransportLifecycle.Refused ex) {
+            failures.accept("the closed conversations of the " + scheme + " transport", ex);
+            return List.of(new ClosedRoom(scheme, "", "", "", reason(ex)));
         }
     }
 

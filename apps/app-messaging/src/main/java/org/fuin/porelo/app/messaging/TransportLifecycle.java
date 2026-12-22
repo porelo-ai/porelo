@@ -1463,16 +1463,26 @@ public final class TransportLifecycle {
     }
 
     /**
-     * Returns the room of each of a project's closed conversations, which a clear of the project
-     * leaves on the transport: read before {@link #clear} forgets the record that names it.
+     * A closed conversation, which a clear leaves on its transport.
+     *
+     * @param project Its project.
+     * @param conversation Its name; "" for an entry that says why its project's could not be read.
+     * @param room The room its setup named; "" where no record names one.
+     * @param why Why its project's closed conversations could not be read; "" when they were.
+     */
+    public record Closed(String project, String conversation, String room, String why) {}
+
+    /**
+     * Returns each of a project's closed conversations, with the room its setup named, which a
+     * clear of the project leaves on the transport: read before {@link #clear} forgets the record
+     * that names it.
      *
      * @param scheme The transport.
      * @param project The project.
-     * @return Each closed conversation's name, with the room its setup named, or "" where none is
-     *     recorded; empty when none was closed.
+     * @return Them; empty when none was closed.
      * @throws Refused If the record of closed names cannot be read.
      */
-    public Map<String, String> closedRooms(String scheme, String project) throws Refused {
+    public List<Closed> closedRooms(String scheme, String project) throws Refused {
         try {
             return roster.closedRooms(scheme, project);
         } catch (IOException ex) {
@@ -1483,6 +1493,49 @@ public final class TransportLifecycle {
                             + ex.getMessage(),
                     0);
         }
+    }
+
+    /**
+     * Returns every closed conversation on a transport, as {@link #closedRooms(String, String)}
+     * does for one project: read before an account's clear takes the records that name them. A
+     * project whose record cannot be read gives one entry that says why, and the others are read
+     * all the same.
+     *
+     * @param scheme The transport.
+     * @return Them, by project.
+     * @throws Refused If the projects that have one cannot be listed.
+     */
+    public List<Closed> closedRooms(String scheme) throws Refused {
+        final List<String> projects;
+        try {
+            projects = roster.closedProjects(scheme);
+        } catch (IOException ex) {
+            throw new Refused(
+                    "the closed conversations of the "
+                            + scheme
+                            + " transport cannot be read: "
+                            + ex.getMessage(),
+                    0);
+        }
+        final List<Closed> rooms = new java.util.ArrayList<>();
+        for (final String project : projects) {
+            try {
+                rooms.addAll(closedRooms(scheme, project));
+            } catch (Refused ex) {
+                rooms.add(new Closed(project, "", "", String.valueOf(ex.getMessage())));
+            }
+        }
+        return rooms;
+    }
+
+    /**
+     * The folders under a transport's records that keep the names of its closed conversations,
+     * which a clear leaves, since a closed name is never free again.
+     *
+     * @return Their names.
+     */
+    public static List<String> closedRecords() {
+        return TransportRoster.CLOSED;
     }
 
     /**

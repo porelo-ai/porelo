@@ -195,7 +195,11 @@ public class ClearCommand implements Callable<Integer>, PoreloFactory.ContextAwa
             final boolean askYes,
             final PrintWriter out) {
         if (result.items().isEmpty()) {
+            // Nothing was removed; a closed room is still named, since it stays all the same.
             out.println("nothing to clear");
+            for (final Clearing.ClosedRoom room : result.rooms()) {
+                out.println(kept(room));
+            }
             out.flush();
             return 0;
         }
@@ -239,6 +243,7 @@ public class ClearCommand implements Callable<Integer>, PoreloFactory.ContextAwa
         final String transport = " on the " + TerminalText.line(room.transport()) + " transport";
         if (!room.why().isEmpty()) {
             return "stays       room  the closed ones"
+                    + (room.project().isEmpty() ? "" : " of " + TerminalText.line(room.project()))
                     + transport
                     + ", which could not be read: "
                     + TerminalText.line(room.why())

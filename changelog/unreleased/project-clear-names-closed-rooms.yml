@@ -1,2 +1,2 @@
-title: "`porelo project clear` names each closed room of the project it leaves on the transport, by its address or its conversation's name, and says it stays readable on the homeserver; the clear is never refused for one"
+title: "`porelo project clear`, `porelo clear` and `porelo vault clear` name each closed room they leave on the transport, by its address or its conversation's name, and say it stays readable on the homeserver, with `rooms` in `vault clear --json`; none is refused for one, and `clear` and `vault clear` keep the names of closed conversations, so a start into one stays refused, and a record of them that is a link is refused unread"
 type: changed

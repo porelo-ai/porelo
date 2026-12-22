@@ -173,8 +173,9 @@ public final class VaultClearing {
         // What the transports keep for the account, and its own server, belong to the account's
         // own vault: a vault named by PORELO_VAULT clearing them left that one with accounts on a
         // server that was gone. Nothing is listed for them, so the clear still succeeds.
+        final List<Clearing.ClosedRoom> rooms = new ArrayList<>();
         if ((gone || dryRun) && ownVault(vault)) {
-            new Clearing(context).transports(dryRun, items, lifecycle);
+            new Clearing(context).transports(dryRun, items, lifecycle, rooms);
         }
         // Only a dry run reaches here refused: it lists on, and still says what would keep the
         // vault.
@@ -185,7 +186,8 @@ public final class VaultClearing {
                 refused,
                 !refused
                         ? Clearing.Kept.NONE
-                        : taskHolds ? Clearing.Kept.TASKS : Clearing.Kept.LOCKED);
+                        : taskHolds ? Clearing.Kept.TASKS : Clearing.Kept.LOCKED,
+                List.copyOf(rooms));
     }
 
     /** Whether the vault cleared is the account's own, not one {@code PORELO_VAULT} names. */

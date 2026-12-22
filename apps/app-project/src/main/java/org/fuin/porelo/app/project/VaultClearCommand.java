@@ -45,8 +45,9 @@ public class VaultClearCommand implements Callable<Integer>, PoreloFactory.Conte
             description =
                     "Answers one object on standard output: 'items' (each with kind, what, status, why,"
                             + " transport and project), 'refused', and 'kept' - why the vault was kept:"
-                            + " tasks, locked or transports, \"\" when it was not. The exit is 1 when anything"
-                            + " was not removed, as without it.")
+                            + " tasks, locked or transports, \"\" when it was not; and 'rooms', each closed"
+                            + " conversation's room the clear left on its transport (transport, project, room,"
+                            + " conversation, why). The exit is 1 when anything was not removed, as without it.")
     private boolean json;
 
     @Spec private CommandSpec spec;
@@ -99,7 +100,7 @@ public class VaultClearCommand implements Callable<Integer>, PoreloFactory.Conte
      * Returns what a clearing did as the object {@code --json} prints.
      *
      * @param result What it did.
-     * @return Its items, whether it refused, and why the vault was kept.
+     * @return Its items, whether it refused, why the vault was kept, and the closed rooms it left.
      */
     public static java.util.Map<String, Object> asJson(final Clearing.Result result) {
         return java.util.Map.of(
@@ -108,6 +109,8 @@ public class VaultClearCommand implements Callable<Integer>, PoreloFactory.Conte
                 "refused",
                 result.refused(),
                 "kept",
-                result.kept().wire());
+                result.kept().wire(),
+                "rooms",
+                result.rooms().stream().map(Clearing.ClosedRoom::asMap).toList());
     }
 }
