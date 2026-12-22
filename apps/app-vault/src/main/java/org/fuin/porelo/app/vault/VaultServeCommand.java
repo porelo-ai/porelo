@@ -174,6 +174,11 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
             description = "Stop after this long. Zero means run until killed.")
     private int seconds;
 
+    /** Said without the address, since standard error is the task's {@code vault.log}. */
+    private static final String HOLDS_USER_INFORMATION =
+            ": the address holds a user name or password, so nothing is served to it; correct the"
+                    + " file that declares it and start a new task";
+
     private PoreloContext context = PoreloContext.UNSET;
 
     java.util.function.Supplier<java.net.http.HttpClient> tokenHttp =
@@ -241,8 +246,16 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
         final java.util.Optional<ProviderViews.Lent> lent =
                 record == null ? java.util.Optional.empty() : credentials.lend(record);
         if (record != null) {
+            final org.fuin.porelo.agent.api.ProviderDirectory.Found declared =
+                    context.declaredProviders();
+            final String refusal = declared.refusal(record.instance().adapter());
+            if (refusal != null) {
+                err.println("porelo: credential '" + name + "' is not lent: " + refusal);
+                err.flush();
+                return null;
+            }
             final org.fuin.porelo.agent.api.ProviderDefinition provider =
-                    context.providers().get(record.instance().adapter());
+                    declared.providers().get(record.instance().adapter());
             if (provider != null && !ProviderViews.of(provider, record)) {
                 err.println(
                         "porelo: credential '"
@@ -293,6 +306,9 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
         final Map<String, String> headers = new java.util.LinkedHashMap<>();
         final Path runtime = context.paths().xdg().runtime();
         try {
+            if (org.fuin.porelo.agent.api.UserInformation.in(upstream)) {
+                throw new IllegalArgumentException("--upstream" + HOLDS_USER_INFORMATION);
+            }
             // The agent's own destination may be an endpoint on this host too, when a task holds
             // no agent credential: held to the same directory as a route.
             if (org.fuin.porelo.supervisor.UnixUpstream.is(upstream)) {
@@ -342,7 +358,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
             entries.forEach((key, entry) -> credentials.put(key, entry.value()));
             // A provider's credential is named by its record: its secret is read only as bound to
             // the record's present fields, and is served under the record's name.
-            if (context.providers().containsKey(credential)) {
+            if (context.declaredProviders().isProvider(credential)) {
                 err.println(
                         "porelo: '"
                                 + credential
@@ -778,24 +794,24 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
      *     place a {@code unix:} destination may be.
      * @return The route.
      * @throws IllegalArgumentException If it is not four fields with an https destination, or a
-     *     {@code unix:} one in the runtime directory, and a header.
+     *     {@code unix:} one in the runtime directory, and a header, or the destination holds user
+     *     information. No part of what was given is repeated.
      */
     static VaultProxy.Route route(String name, String spec, Path runtime) {
         final String[] fields = spec.split("\\|", -1);
         if (fields.length != 4 || fields[0].isBlank() || fields[1].isBlank()) {
             throw new IllegalArgumentException(
-                    "--route "
-                            + name
-                            + " takes <upstream>|<header>|<prefix>|<query>, not '"
-                            + spec
-                            + "'");
+                    "--route " + name + " takes four fields: <upstream>|<header>|<prefix>|<query>");
+        }
+        if (org.fuin.porelo.agent.api.UserInformation.in(fields[0])) {
+            throw new IllegalArgumentException("--route " + name + HOLDS_USER_INFORMATION);
         }
         if (org.fuin.porelo.supervisor.UnixUpstream.is(fields[0])) {
             // An endpoint on this host: only a socket in the person's own runtime directory.
             org.fuin.porelo.supervisor.UnixUpstream.checked(fields[0], runtime);
         } else if (!fields[0].startsWith("https://")) {
             throw new IllegalArgumentException(
-                    "--route " + name + ": the destination must be https, not '" + fields[0] + "'");
+                    "--route " + name + ": the destination must be https");
         }
         return new VaultProxy.Route(
                 fields[0], fields[1], fields[2], fields[3].isEmpty() ? null : fields[3]);

@@ -344,6 +344,11 @@ public class VaultPutCommand implements Callable<Integer>, PoreloFactory.Context
             }
             // Also checked in the service; here it refuses before any input is read.
             VaultPutting.requireName(name);
+            final String refusal = context.declaredProviders().refusal(name);
+            if (refusal != null) {
+                throw new VaultPutting.Invalid(
+                        VaultPutting.Problem.NAME, refusal + "; nothing was stored");
+            }
         } catch (VaultPutting.Invalid ex) {
             err.println("porelo: " + ex.getMessage());
             err.flush();

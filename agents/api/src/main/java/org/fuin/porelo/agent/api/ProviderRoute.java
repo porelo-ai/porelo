@@ -270,10 +270,11 @@ public record ProviderRoute(
                 // Plain HTTP upstream would send the real credential in the clear, and a URI
                 // without a host cannot produce the deny rule that stops the agent going direct.
                 throw new AgentException(
-                        "Upstream '" + upstream + "' must be an https URL naming a host");
+                        "A provider route's upstream must be an https URL naming a host");
             }
         } catch (IllegalArgumentException ex) {
-            throw new AgentException("Upstream '" + upstream + "' is not a URL");
+            // Neither the address nor the parser's words, which repeat it: it may hold a password.
+            throw new AgentException("A provider route's upstream is not a URL");
         }
         authHeader = Map.copyOf(authHeader);
         authPrefix = Map.copyOf(authPrefix);

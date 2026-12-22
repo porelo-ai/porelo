@@ -73,4 +73,36 @@ class VaultServeRouteNameTest {
                     .isEmpty();
         }
     }
+
+    /** Harm prevented: a task resumed from an earlier record writes the password into its log. */
+    @Test
+    void anUpstreamThatHoldsAPasswordIsRefusedWithoutRepeatingIt(@TempDir Path dir) {
+        final CommandLine cmd = PoreloCli.commandLine(context(dir));
+        cmd.setOut(new PrintWriter(out));
+        cmd.setErr(new PrintWriter(err));
+
+        final int code =
+                cmd.execute(
+                        "vault",
+                        "serve",
+                        "--socket",
+                        dir.resolve("s").toString(),
+                        "--credential",
+                        "c",
+                        "--upstream",
+                        "https://walnut:plumtree@example.test",
+                        "--token-file",
+                        dir.resolve("t").toString(),
+                        "--pid-file",
+                        dir.resolve("p").toString(),
+                        "--seconds",
+                        "1");
+
+        assertThat(out.toString() + err)
+                .as("what the task's log would hold")
+                .doesNotContain("walnut", "plumtree")
+                .contains("--upstream: the address holds a user name or password");
+        assertThat(code).isEqualTo(2);
+        assertThat(dir.resolve("t")).as("no token is published").doesNotExist();
+    }
 }

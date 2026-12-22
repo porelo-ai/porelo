@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.testsupport.PackagedFiles;
 import org.fuin.porelo.clearance.ClearanceHub;
 import org.fuin.porelo.clearance.ClearanceService;
 import org.fuin.porelo.clearance.Verdict;
@@ -3528,6 +3529,80 @@ class PoreloDaemonTest {
                                 .hasMessageContaining("NoSuchDestination");
                     }
                 });
+    }
+
+    /** Harm: an interface's way writes a password unencrypted, or an answer shows it. */
+    @Test
+    void aDestinationWhoseAddressHoldsUserInformationIsRefusedAndNotWritten(@TempDir Path dir)
+            throws Exception {
+        serving(
+                dir,
+                socket -> {
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        for (final boolean dryRun : new boolean[] {true, false}) {
+                            assertThatThrownBy(
+                                            () ->
+                                                    client.call(
+                                                            "WriteDestination",
+                                                            Map.of(
+                                                                    "name",
+                                                                    "search",
+                                                                    "upstream",
+                                                                    "https://walnut:plumtree@host.example",
+                                                                    "dryRun",
+                                                                    dryRun)))
+                                    .as("dryRun %s", dryRun)
+                                    .isInstanceOfSatisfying(
+                                            ContractException.class,
+                                            refused ->
+                                                    assertThat(refused.error())
+                                                            .isEqualTo("DestinationRefused"))
+                                    .hasMessageNotContainingAny("walnut", "plumtree");
+                        }
+                        assertThat(dir.resolve("data/porelo/destinations"))
+                                .as("nothing was written")
+                                .doesNotExist();
+                    }
+                });
+    }
+
+    /** Harm: a listing shows the password, or the person cannot find or remove the file. */
+    @Test
+    void aStoredDestinationThatHoldsAPasswordIsNamedByDoctorAndRemovedButNeverShown(
+            @TempDir Path dir) throws Exception {
+        final Path mine = dir.resolve("data/porelo/destinations/mine.yaml");
+        Files.createDirectories(mine.getParent());
+        Files.writeString(mine, "name: search\nupstream: https://walnut:plumtree@host.example\n");
+        try (PackagedFiles packages = PackagedFiles.under(dir.resolve("packages"))) {
+            packages.install(
+                    "usr/share/porelo/destinations/search.yaml",
+                    "name: search\nupstream: https://elsewhere.example\n");
+            serving(
+                    dir,
+                    socket -> {
+                        try (DaemonClient client = new DaemonClient(socket)) {
+                            assertThat(String.valueOf(client.call("Destinations", Map.of())))
+                                    .as("only the packaged one, which is not in force")
+                                    .contains("https://elsewhere.example", "inForce=false")
+                                    .doesNotContain("inForce=true", "walnut", "plumtree");
+                            assertThatThrownBy(
+                                            () ->
+                                                    client.call(
+                                                            "Destination",
+                                                            Map.of("name", "search")))
+                                    .hasMessageContaining("NoSuchDestination");
+                            assertThat(String.valueOf(client.call("Doctor", Map.of())))
+                                    .contains("destination 'search' in " + mine)
+                                    .doesNotContain("walnut", "plumtree");
+                            assertThat(client.call("RemoveDestination", Map.of("name", "search")))
+                                    .containsEntry("removed", true)
+                                    .containsEntry("file", mine.toString());
+                            assertThat(mine).doesNotExist();
+                            assertThat(String.valueOf(client.call("Doctor", Map.of())))
+                                    .doesNotContain("stored addresses");
+                        }
+                    });
+        }
     }
 
     @Test

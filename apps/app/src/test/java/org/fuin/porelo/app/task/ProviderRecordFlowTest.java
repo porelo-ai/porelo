@@ -128,6 +128,27 @@ class ProviderRecordFlowTest {
         assertThat(context.vault().read(PASSPHRASE)).as("and no secret they bound").isEmpty();
     }
 
+    /** Harm: the person believes a key is gone while its record and secret stay. */
+    @Test
+    void aRemovalIsRefusedWhileTheProvidersFileIsRefusedAndNothingIsRemoved() throws IOException {
+        run("key-marker\n", "vault", "put", "example", "--type", "api-key");
+        Files.writeString(
+                context.paths().xdg().data().resolve("providers/example.yaml"),
+                "name: example\nupstream: https://walnut:plumtree@provider.example.org\n");
+        final var before = context.vault().read(PASSPHRASE);
+        assertThat(before).as("the key's secret is stored").isNotEmpty();
+
+        final int exit = run("", "vault", "remove", "example");
+
+        assertThat(exit).as("said: %s%s", out, err).isEqualTo(64);
+        assertThat(err.toString())
+                .contains("'example' is refused", "porelo doctor", "nothing was removed");
+        assertThat(out.toString()).doesNotContain("nothing named");
+        assertThat(kinds()).as("the record is still there").containsExactly("api-key");
+        assertThat(context.vault().read(PASSPHRASE)).as("and its secret").isEqualTo(before);
+        assertThat(out.toString() + err).doesNotContain("walnut", "plumtree", "key-marker");
+    }
+
     private void plainEntryNamedAfterTheProvider() {
         context.vault()
                 .update(
@@ -205,5 +226,49 @@ class ProviderRecordFlowTest {
         assertThat(reason)
                 .contains("'a-api-key'", "'a-oauth'")
                 .doesNotContain("holds no credential");
+    }
+
+    /** Harm: a key is lent or stored under a refused provider's name and goes elsewhere. */
+    @Test
+    void nothingIsLentOrStoredUnderTheNameOfAProviderWhoseFileIsRefused() throws IOException {
+        run("key-marker\n", "vault", "put", "example", "--type", "api-key");
+        final org.fuin.porelo.core.credential.Credential record =
+                CredentialRegistry.read(context.paths().vault().credentialRegistry()).all().get(0);
+        plainEntryNamedAfterTheProvider();
+        Files.writeString(
+                context.paths().xdg().data().resolve("providers/example.yaml"),
+                "name: example\nupstream: https://walnut:plumtree@provider.example.org\n");
+        final var before = context.vault().read(PASSPHRASE);
+
+        assertThat(ProviderViews.readable(context).orElseThrow())
+                .as("the plain entry is not taken for the provider's credential")
+                .doesNotContainKey("example");
+        assertThat(CredentialWiring.credentialUnavailable(context, "example"))
+                .as("nor found at a restart")
+                .isEqualTo(StartCredentials.State.MISSING);
+        assertThat(ProviderCredentials.isModel(context, record))
+                .as("its record is still a provider's")
+                .isTrue();
+        assertThat(serve("example")).as("the broker: %s", err).isEqualTo(2);
+        assertThat(serve("credential/" + record.id())).as("its record: %s", err).isEqualTo(2);
+        assertThat(err.toString()).contains("is not lent: ", "porelo doctor");
+        assertThat(run("other-marker\n", "vault", "put", "example")).as("a put").isEqualTo(64);
+        assertThat(run("", "vault", "authorize", "example")).as("a grant").isEqualTo(2);
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                org.fuin.porelo.app.model.LoginCredentials.keep(
+                                        context,
+                                        org.fuin.porelo.vault.VaultFile.Opener.passphrase(
+                                                PASSPHRASE),
+                                        "example",
+                                        new org.fuin.porelo.agent.api.Credential(
+                                                "api-key", "sign-in-marker", Map.of()),
+                                        true,
+                                        java.util.Set.of()))
+                .as("a sign-in")
+                .isInstanceOf(org.fuin.porelo.vault.VaultException.class)
+                .hasMessageContaining("porelo doctor");
+        assertThat(context.vault().read(PASSPHRASE)).as("the vault is as it was").isEqualTo(before);
+        assertThat(out.toString() + err).doesNotContain("walnut", "plumtree");
     }
 }

@@ -169,7 +169,7 @@ public final class ProviderViews {
      * Reads the vault's plain entries with each provider's credential in place of what its name
      * held: the entry of the provider's first kind a record keeps, as a reader of entries by the
      * provider's name has always read it. An entry plainly named like a provider is not that
-     * provider's credential, and is left out.
+     * provider's credential, and is left out, also where the provider's file is refused.
      *
      * @param context The machine.
      * @return The entries, or empty when the vault is shut.
@@ -179,9 +179,11 @@ public final class ProviderViews {
         if (plain.isEmpty()) {
             return plain;
         }
-        final Map<String, ProviderDefinition> providers = context.providers();
+        final org.fuin.porelo.agent.api.ProviderDirectory.Found declared =
+                context.declaredProviders();
+        final Map<String, ProviderDefinition> providers = declared.providers();
         final Map<String, VaultEntry> merged = new LinkedHashMap<>(plain.get());
-        merged.keySet().removeAll(providers.keySet());
+        merged.keySet().removeIf(declared::isProvider);
         final List<Credential> records = context.credentialRegistry().all();
         final Optional<org.fuin.porelo.vault.VaultFile.Opener> opener = context.opener();
         if (opener.isEmpty() || records.isEmpty()) {

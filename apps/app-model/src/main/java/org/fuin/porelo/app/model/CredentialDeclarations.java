@@ -229,6 +229,10 @@ public final class CredentialDeclarations {
      * call, the provider's own file, which plays the adapter and takes its three kinds.
      */
     private void checkAdapter(Credential record) {
+        final String refusal = context.declaredProviders().refusal(record.instance().adapter());
+        if (refusal != null) {
+            throw new CredentialRefusal("ADAPTER_UNKNOWN", refusal);
+        }
         if (ProviderCredentials.isModel(context, record)) {
             ProviderCredentials.requireKind(record);
         } else {

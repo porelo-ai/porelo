@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.agent.api.ProviderDirectory;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.project.ModelDefault;
 import org.fuin.porelo.core.project.Project;
@@ -89,15 +90,21 @@ public final class ModelChoice {
 
     /**
      * Says which provider the project names a model for that this machine does not know: a typo
-     * would otherwise leave every task on the agent's own default without a word.
+     * would otherwise leave every task on the agent's own default without a word. One whose file is
+     * refused is said as that.
      *
      * @param project The project, with its repository's own settings added.
-     * @param known The providers this machine knows, by name.
+     * @param known The providers this machine knows.
      * @return Why it is refused, or {@code null} when every one is known.
      */
-    public static @Nullable String unknownProvider(final Project project, final Set<String> known) {
+    public static @Nullable String unknownProvider(
+            final Project project, final ProviderDirectory.Found known) {
         for (final String provider : project.providers().keySet()) {
-            if (!known.contains(provider)) {
+            final String refusal = known.refusal(provider);
+            if (refusal != null) {
+                return "'providers." + provider + "' cannot be used: " + refusal;
+            }
+            if (!known.providers().containsKey(provider)) {
                 return "'providers."
                         + provider
                         + "' names a provider this machine does not know; 'porelo providers'"
@@ -131,8 +138,9 @@ public final class ModelChoice {
                                 projectFile,
                                 read,
                                 GateSupport.repository(read, repository));
-        final Set<String> known = context.providers().keySet();
-        final String unknown = unknownProvider(project, known);
+        final ProviderDirectory.Found declared = context.declaredProviders();
+        final Set<String> known = declared.providers().keySet();
+        final String unknown = unknownProvider(project, declared);
         if (unknown != null) {
             throw new org.fuin.porelo.core.project.ProjectException(unknown);
         }

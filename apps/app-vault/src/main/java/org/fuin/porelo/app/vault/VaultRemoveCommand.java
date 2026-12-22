@@ -89,13 +89,24 @@ public class VaultRemoveCommand implements Callable<Integer>, PoreloFactory.Cont
             return 64;
         }
 
+        final org.fuin.porelo.agent.api.ProviderDirectory.Found providers =
+                context.declaredProviders();
+        final String refusal = providers.refusal(name);
+        if (refusal != null) {
+            // Its records are found, and a grant ended at its service, by the provider's file.
+            err.println("porelo: " + refusal + "; nothing was removed");
+            err.flush();
+            return 64;
+        }
+        // Read once: a file refused while the service is told must not leave the records behind.
+        final org.fuin.porelo.agent.api.ProviderDefinition declared =
+                providers.providers().get(name);
+
         final VaultEntry grant;
         final org.fuin.porelo.vault.VaultFile.Opener opener;
         final java.util.List<CredentialChange.Granted> granted;
         try {
             opener = context.requireOpener();
-            final org.fuin.porelo.agent.api.ProviderDefinition declared =
-                    context.providers().get(name);
             granted =
                     declared == null
                             ? java.util.List.of()
@@ -146,12 +157,10 @@ public class VaultRemoveCommand implements Callable<Integer>, PoreloFactory.Cont
 
         final boolean[] removed = {false};
         try {
-            final org.fuin.porelo.agent.api.ProviderDefinition provider =
-                    context.providers().get(name);
-            if (provider != null) {
+            if (declared != null) {
                 // A provider's credentials are its records, a key and a subscription side by side;
                 // naming the provider forgets them all, with the secrets they bind.
-                removed[0] = new ProviderCredentials(context).forget(provider, opener) > 0;
+                removed[0] = new ProviderCredentials(context).forget(declared, opener) > 0;
             }
         } catch (java.io.IOException | VaultException ex) {
             err.println("porelo: " + ex.getMessage());

@@ -609,7 +609,7 @@ public final class CredentialWiring {
      */
     static StartCredentials.State credentialUnavailable(PoreloContext context, String name) {
         if (!name.startsWith(VaultNames.CREDENTIAL_PREFIX)
-                && context.providers().containsKey(name)) {
+                && context.declaredProviders().isProvider(name)) {
             // A task started before a provider's credential was a record names the provider: an
             // entry under that name is never lent, so the task is started again.
             return context.readableCredentials().isEmpty()

@@ -68,6 +68,12 @@ public class VaultAuthorizeCommand implements Callable<Integer>, PoreloFactory.C
     public Integer call() {
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
+        final String refusal = context.declaredProviders().refusal(name);
+        if (refusal != null) {
+            err.println("porelo: " + refusal);
+            err.flush();
+            return 2;
+        }
         final int made = madeFromTheProvider(out, err);
         if (made != 0) {
             return made;

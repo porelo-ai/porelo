@@ -710,6 +710,14 @@ Each works like the agent's: the container gets a token worthless anywhere else.
    in a query string reaches the proxy's log**: a logged request keeps its path and the names of its parameters,
    never their values.
 
+   **The address holds no user name and no password.** The file is not encrypted, so an `upstream` with anything
+   before an `@` in front of the host, such as `https://user@host/`, is refused, in a destination's file and in a
+   [model provider's](#model-providers) alike, by words that do not repeat it. An `@` in a path or a query is fine. A
+   file that is refused for this is left out of every listing, and a task that names it does not start;
+   `porelo doctor` names it in its `stored addresses` line. Your own refused file keeps its name: no packaged file and
+   no provider of that name takes its place, and nothing is lent or stored under a refused provider's name. Remove the
+   user name and password from `upstream`, and change the password at the service, since it was kept unencrypted.
+
 2. **Store the key:** `porelo vault put search`. Configuration goes in settings, such as
    `--setting token_url=https://auth.example.com/token`. Settings are printed, so no secret belongs
    in one.

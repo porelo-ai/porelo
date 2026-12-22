@@ -598,4 +598,39 @@ class CredentialCarryingTest {
                 receiving.receive(
                         context, ContractCalls.read(ReceiveCredentialRequest::read, call)));
     }
+
+    /** Harm: a key is carried away or stored under the name of a provider whose file is refused. */
+    @Test
+    void anEntryNamedLikeAProviderWhoseFileIsRefusedIsNeitherSealedNorReceived() throws Exception {
+        here = unlocked("here", Map.of("provider-a", ENTRY));
+        host = unlocked("host", Map.of());
+        final CredentialCarrying.Receiving receiving = receiving();
+        final Object key = receiving.receiver(host).key();
+        final Map<String, Object> sealed = sealing(here, Map.of("key", key, "name", "provider-a"));
+        for (final PoreloContext each : new PoreloContext[] {here, host}) {
+            Files.writeString(
+                    Files.createDirectories(each.paths().xdg().data().resolve("providers"))
+                            .resolve("mine.yaml"),
+                    "name: provider-a\nupstream: https://walnut:plumtree@host.example\n");
+        }
+
+        assertThat(sealing(here, Map.of("key", key, "name", "provider-a")))
+                .containsEntry("outcome", "FAILED")
+                .containsEntry("sealed", "");
+        assertThat(
+                        received(
+                                receiving,
+                                host,
+                                Map.of(
+                                        "sealed",
+                                        sealed.get("sealed"),
+                                        "name",
+                                        "provider-a",
+                                        "kind",
+                                        "api-key",
+                                        "replace",
+                                        false)))
+                .containsEntry("outcome", "REFUSED");
+        assertThat(host.vault().read(PASSPHRASE)).isEmpty();
+    }
 }

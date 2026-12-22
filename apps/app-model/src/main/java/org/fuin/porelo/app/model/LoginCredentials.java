@@ -147,7 +147,8 @@ public final class LoginCredentials {
      * @param guard Asked inside the vault's update for a name that is no provider's, with its
      *     entries before the sign-in is put; returns whether to put it, or {@code null} for always.
      * @return The entry the sign-in is kept as, which holds its token.
-     * @throws org.fuin.porelo.vault.VaultException When the vault or the records cannot be written.
+     * @throws org.fuin.porelo.vault.VaultException When the vault or the records cannot be written,
+     *     or the name is a provider's whose file is refused.
      */
     public static VaultEntry keep(
             final PoreloContext context,
@@ -156,9 +157,15 @@ public final class LoginCredentials {
             final Credential value,
             final boolean own,
             final java.util.Set<String> kept) {
+        final org.fuin.porelo.agent.api.ProviderDirectory.Found declared =
+                context.declaredProviders();
+        final String refusal = declared.refusal(key);
+        if (refusal != null) {
+            throw new org.fuin.porelo.vault.VaultException("cannot keep the sign-in: " + refusal);
+        }
         final Map<String, VaultEntry> scratch = new LinkedHashMap<>();
         put(scratch, key, value, own, kept);
-        final org.fuin.porelo.agent.api.ProviderDefinition provider = context.providers().get(key);
+        final org.fuin.porelo.agent.api.ProviderDefinition provider = declared.providers().get(key);
         try {
             if (provider != null) {
                 new ProviderCredentials(context).keep(provider, scratch, key, way);

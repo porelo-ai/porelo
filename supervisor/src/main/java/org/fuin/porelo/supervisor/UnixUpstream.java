@@ -104,32 +104,27 @@ public final class UnixUpstream {
      */
     public static Path path(String upstream) {
         if (!is(upstream)) {
-            throw new IllegalArgumentException("'" + upstream + "' is not a unix: destination");
+            throw new IllegalArgumentException("the address is not a unix: destination");
         }
         final String text = upstream.substring(SCHEME.length());
         if (!text.startsWith("/")) {
-            throw new Refused(
-                    Refusal.RELATIVE, "the socket in '" + upstream + "' is not an absolute path");
+            // Never repeated until its form is known: what follows may be a password.
+            throw new Refused(Refusal.RELATIVE, "the socket is not an absolute path");
         }
         final String[] segments = text.substring(1).split("/", -1);
         for (final String segment : segments) {
             if (segment.equals("..")) {
-                throw new Refused(
-                        Refusal.PARENT, "the socket in '" + upstream + "' steps out with '..'");
+                throw new Refused(Refusal.PARENT, "the socket's path steps out with '..'");
             }
         }
         if (!PLAIN.matcher(text).matches()) {
             throw new Refused(
                     Refusal.CHARACTER,
-                    "the socket in '"
-                            + upstream
-                            + "' holds a character other than letters, digits and . _ - /");
+                    "the socket's path holds a character other than letters, digits and . _ - /");
         }
         for (final String segment : segments) {
             if (segment.isEmpty() || segment.equals(".")) {
-                throw new Refused(
-                        Refusal.NOT_NORMALIZED,
-                        "the socket in '" + upstream + "' is not a normalized path");
+                throw new Refused(Refusal.NOT_NORMALIZED, "the socket's path is not normalized");
             }
         }
         return Path.of(text);

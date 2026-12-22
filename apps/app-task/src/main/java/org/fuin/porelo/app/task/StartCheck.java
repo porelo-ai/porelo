@@ -1672,13 +1672,14 @@ public final class StartCheck {
                         + "'; a run adds credentials and cannot point one of the project's elsewhere";
             }
         }
-        final Map<String, Destination> destinations = Destination.all(context.paths().xdg().data());
-        final Map<String, org.fuin.porelo.agent.api.ProviderDefinition> providers =
-                context.providers();
+        final Destination.Found destinations = Destination.found(context.paths().xdg().data());
+        final org.fuin.porelo.agent.api.ProviderDirectory.Found providers =
+                context.declaredProviders();
         final java.util.Map<String, String> all = new java.util.LinkedHashMap<>(declared);
         run.forEach(all::putIfAbsent);
         for (final Map.Entry<String, String> named : all.entrySet()) {
-            if (Destination.resolve(named.getValue(), destinations, providers, null) == null) {
+            if (destinations.resolve(named.getValue(), providers, null) == null) {
+                final String refusal = destinations.refusal(named.getValue(), providers);
                 final String who =
                         declared.containsKey(named.getKey())
                                 ? "the project names"
@@ -1690,7 +1691,10 @@ public final class StartCheck {
                         + named.getKey()
                         + "' for '"
                         + named.getValue()
-                        + "', and no destination or provider of that name is declared here";
+                        + "', and "
+                        + (refusal != null
+                                ? refusal
+                                : "no destination or provider of that name is declared here");
             }
         }
         return null;
@@ -2320,7 +2324,7 @@ public final class StartCheck {
         } catch (RuntimeException ex) {
             return null;
         }
-        final String unknown = ModelChoice.unknownProvider(project, context.providers().keySet());
+        final String unknown = ModelChoice.unknownProvider(project, context.declaredProviders());
         if (unknown != null) {
             return new Result(Outcome.UNKNOWN_PROVIDER, agent.name(), provider, "", unknown);
         }
@@ -2372,8 +2376,14 @@ public final class StartCheck {
             return new Result(Outcome.EFFORT_REFUSED, agent.name(), "", "", effortRefused);
         }
 
+        final org.fuin.porelo.agent.api.ProviderDirectory.Found declaredProviders =
+                context.declaredProviders();
         final SelectedProvider.Choice serving =
-                SelectedProvider.consider(context.providers(), agent.definition(), providerName);
+                SelectedProvider.consider(
+                        declaredProviders.providers(),
+                        declaredProviders::refusal,
+                        agent.definition(),
+                        providerName);
         if (serving.refusal() != null) {
             return new Result(
                     switch (serving.refusal()) {

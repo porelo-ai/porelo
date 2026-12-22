@@ -84,10 +84,10 @@ public final class ProjectFileCheck {
                 refusedHere.add("an egress set this machine does not have: " + ex.getMessage());
             }
         }
-        final Map<String, Destination> destinations = Destination.all(context.paths().xdg().data());
-        final var providers = context.providers();
+        final Destination.Found destinations = Destination.found(context.paths().xdg().data());
+        final var providers = context.declaredProviders();
         // A provider this machine does not know: a start here refuses it, so no task falls back.
-        final String unknownProvider = ModelChoice.unknownProvider(project, providers.keySet());
+        final String unknownProvider = ModelChoice.unknownProvider(project, providers);
         if (unknownProvider != null) {
             refusedHere.add(unknownProvider);
         }
@@ -96,15 +96,18 @@ public final class ProjectFileCheck {
         project.credentials()
                 .forEach(
                         (entry, destination) -> {
-                            if (Destination.resolve(destination, destinations, providers, null)
-                                    == null) {
+                            if (destinations.resolve(destination, providers, null) == null) {
+                                final String refusal = destinations.refusal(destination, providers);
                                 warnings.add(
                                         "credential '"
                                                 + entry
                                                 + "' is for '"
                                                 + destination
-                                                + "', and no destination or provider"
-                                                + " of that name is declared on this machine");
+                                                + "', and "
+                                                + (refusal != null
+                                                        ? refusal
+                                                        : "no destination or provider of that name"
+                                                                + " is declared on this machine"));
                             }
                             if (stored != null && !stored.containsKey(entry)) {
                                 warnings.add(

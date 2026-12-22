@@ -319,4 +319,101 @@ class ProviderDefinitionReaderTest {
                     .hasMessageContaining("models.path");
         }
     }
+
+    private static final String WITH_PASSWORD =
+            OPENROUTER.replace("https://openrouter.ai", "https://walnut:plumtree@openrouter.ai");
+
+    /** Harm: a password stored unencrypted, and shown by the refusal itself. */
+    @Test
+    void refusesUserInformationInTheUpstreamWithoutRepeatingIt() {
+        for (final String upstream :
+                List.of(
+                        "https://walnut:plumtree@openrouter.ai",
+                        "http://walnut:plumtree@openrouter.ai",
+                        "https://walnut%3Aplumtree@openrouter.ai",
+                        "https://walnut@openrouter.ai",
+                        "https://walnut:plumtree@under_score",
+                        "https://walnut:plum^tree@openrouter.ai")) {
+            assertThatThrownBy(() -> read(OPENROUTER.replace("https://openrouter.ai", upstream)))
+                    .as(upstream)
+                    .isInstanceOfSatisfying(
+                            AddressRefused.class,
+                            refused -> assertThat(refused.name()).isEqualTo("openrouter"))
+                    .hasMessageContaining("'openrouter'")
+                    .hasMessageNotContainingAny("walnut", "plum", "tree")
+                    .hasNoCause();
+        }
+    }
+
+    /** Harm: an address that is refused for another reason still carries what stands in it. */
+    @Test
+    void refusesAnUnusableUpstreamWithoutRepeatingIt() {
+        for (final String upstream : List.of("http://plumtree.example", "https://plum^tree")) {
+            assertThatThrownBy(() -> read(OPENROUTER.replace("https://openrouter.ai", upstream)))
+                    .as(upstream)
+                    .isInstanceOf(AgentException.class)
+                    .hasMessageNotContainingAny("plum", "tree")
+                    .hasNoCause();
+        }
+    }
+
+    /** Harm: a second fault in the file hides that a password lies in it. */
+    @Test
+    void aFileWithASecondFaultIsRefusedForItsUserInformation() {
+        assertThatThrownBy(
+                        () ->
+                                read(
+                                        "name: second\nupstream:"
+                                                + " https://walnut:plumtree@host.example\n"))
+                .as("it declares no dialects either")
+                .isInstanceOfSatisfying(
+                        AddressRefused.class,
+                        refused -> assertThat(refused.name()).isEqualTo("second"));
+    }
+
+    /** Harm: the stored key goes to another address because the person's own file is refused. */
+    @Test
+    void aRefusedFileOfThePersonsOwnKeepsItsNameFromThePackagedOne(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        final java.nio.file.Path own = java.nio.file.Files.createDirectories(dir.resolve("own"));
+        final java.nio.file.Path packaged =
+                java.nio.file.Files.createDirectories(dir.resolve("packaged"));
+        final java.nio.file.Path mine = own.resolve("mine.yaml");
+        java.nio.file.Files.writeString(mine, WITH_PASSWORD);
+        java.nio.file.Files.writeString(packaged.resolve("openrouter.yaml"), OPENROUTER);
+        final ProviderDirectory directory = new ProviderDirectory(List.of(own, packaged));
+
+        final ProviderDirectory.Found found = directory.found();
+
+        assertThat(directory.all()).as("the packaged one does not take its place").isEmpty();
+        assertThat(found.refused())
+                .as("reported by name and file")
+                .containsExactly(new RefusedDeclaration("openrouter", mine, false));
+        assertThat(found.isProvider("openrouter")).as("still a provider's name").isTrue();
+        assertThat(found.refusal("openrouter")).contains("'openrouter'", "porelo doctor");
+        assertThat(found.isProvider("nobody")).isFalse();
+        assertThat(found.refusal("nobody")).isNull();
+
+        java.nio.file.Files.writeString(own.resolve("valid.yaml"), OPENROUTER);
+
+        assertThat(directory.all()).as("a valid file of their own is in force").hasSize(1);
+        assertThat(directory.found().refusal("openrouter")).isNull();
+    }
+
+    /** Harm: what doctor says to do about a packaged file would not help. */
+    @Test
+    void aPersonsOwnFileTakesThePlaceOfARefusedPackagedOne(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        final java.nio.file.Path own = java.nio.file.Files.createDirectories(dir.resolve("own"));
+        final java.nio.file.Path packaged =
+                java.nio.file.Files.createDirectories(dir.resolve("packaged"));
+        final java.nio.file.Path installed = packaged.resolve("openrouter.yaml");
+        java.nio.file.Files.writeString(installed, WITH_PASSWORD);
+        java.nio.file.Files.writeString(own.resolve("openrouter.yaml"), OPENROUTER);
+        final ProviderDirectory directory = new ProviderDirectory(List.of(own, packaged));
+
+        assertThat(directory.all()).containsOnlyKeys("openrouter");
+        assertThat(directory.found().refused())
+                .containsExactly(new RefusedDeclaration("openrouter", installed, true));
+    }
 }

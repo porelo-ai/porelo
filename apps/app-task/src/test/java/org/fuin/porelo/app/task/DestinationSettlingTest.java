@@ -36,6 +36,8 @@ class DestinationSettlingTest {
 
     private boolean reviewer;
 
+    private @Nullable String refusal;
+
     private StepOutcome<DestinationsSettled> run(
             final InstalledAgents installed, final Map<String, String> declaredOrAdded) {
         final LaunchRequest request = AgentSideFixture.request(TaskMode.AGENT, Map.of(), false);
@@ -75,6 +77,11 @@ class DestinationSettlingTest {
                                     final String name, final @Nullable String kind) {
                                 seen.add("resolve " + name + " " + kind);
                                 return declared.get(name);
+                            }
+
+                            @Override
+                            public @Nullable String refusal(final String name) {
+                                return refusal;
                             }
 
                             @Override
@@ -166,5 +173,20 @@ class DestinationSettlingTest {
                     .isSameAs(credential);
         }
         assertThat(seen).noneMatch(line -> line.startsWith("resolve"));
+    }
+
+    /** Harm: the person declares a second file while the refused one keeps the password. */
+    @Test
+    void aDestinationWhoseFileIsRefusedIsSaidAsThatAndPointsToDoctor() {
+        refusal = "its file is refused";
+        try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {
+            final StartResult.Refused refused =
+                    AgentSideFixture.refusal(run(installed, Map.of("forge", "forge-a")));
+
+            assertThat(refused.reason()).isEqualTo(StartRefusal.CREDENTIAL_REFUSED);
+            assertThat(String.join("\n", refused.detail()))
+                    .contains("'forge-a', and its file is refused", "porelo doctor")
+                    .doesNotContain("is declared here", "declare it in");
+        }
     }
 }

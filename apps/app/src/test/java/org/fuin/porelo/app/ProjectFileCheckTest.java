@@ -210,4 +210,26 @@ class ProjectFileCheckTest {
                 .as("once it is declared, nothing here refuses the file")
                 .isEmpty();
     }
+
+    /** Harm: the draft reads as usable while a task's key would go to another address. */
+    @Test
+    void aCredentialForARefusedDestinationWarnsThoughAProviderHasItsName()
+            throws java.io.IOException {
+        final PoreloContext context = context();
+        final Path data = context.paths().xdg().data();
+        java.nio.file.Files.writeString(
+                java.nio.file.Files.createDirectories(data.resolve("destinations"))
+                        .resolve("search.yaml"),
+                "name: search\nupstream: https://walnut:plumtree@host.example\n");
+        java.nio.file.Files.writeString(
+                java.nio.file.Files.createDirectories(data.resolve("providers"))
+                        .resolve("search.yaml"),
+                "name: search\nupstream: https://provider.example\ndialects: {dialect-a: \"\"}\n");
+
+        assertThat(
+                        ProjectFileCheck.check(context, HEAD + "credentials:\n  key: search\n")
+                                .warnings())
+                .anyMatch(each -> each.contains("'search' is refused"))
+                .noneMatch(each -> each.contains("plumtree"));
+    }
 }

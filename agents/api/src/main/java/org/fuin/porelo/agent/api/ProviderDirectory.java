@@ -4,10 +4,13 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Where provider declarations are found.
@@ -59,25 +62,88 @@ public class ProviderDirectory {
     }
 
     /**
+     * What one reading of the directories found.
+     *
+     * @param providers Providers in force, by name.
+     * @param refused The declarations refused because their address holds user information.
+     */
+    public record Found(
+            Map<String, ProviderDefinition> providers, List<RefusedDeclaration> refused) {
+
+        /**
+         * Tells whether a name is a provider's: one in force, or one whose declaration is refused,
+         * which keeps its name so that nothing else is lent or stored under it.
+         *
+         * @param name The name.
+         * @return Whether it is.
+         */
+        public boolean isProvider(String name) {
+            return providers.containsKey(name) || refusal(name) != null;
+        }
+
+        /**
+         * Says why a provider's name cannot be used although it is declared.
+         *
+         * @param name The name.
+         * @return That its file is refused and what to run, or {@code null} when the provider is in
+         *     force or no refused declaration names it.
+         */
+        public @Nullable String refusal(String name) {
+            if (providers.containsKey(name)
+                    || refused.stream().noneMatch(each -> each.name().equals(name))) {
+                return null;
+            }
+            return "the file that declares the provider '"
+                    + name
+                    + "' is refused, since its address holds a user name or password; 'porelo"
+                    + " doctor' names it";
+        }
+    }
+
+    /**
+     * Reads every declaration once.
+     *
+     * <p>A declaration refused for the user information in its address keeps its name from every
+     * later directory: a stored key is never sent to another address because the operator's own
+     * file is refused. A valid declaration in the same directory is in force.
+     *
+     * @return The providers in force and the refused declarations.
+     */
+    public Found found() {
+        final Map<String, ProviderDefinition> providers = new LinkedHashMap<>();
+        final List<RefusedDeclaration> refused = new ArrayList<>();
+        final Set<String> held = new HashSet<>();
+        for (int at = 0; at < locations.size(); at++) {
+            final int before = refused.size();
+            for (final Path file : files(locations.get(at))) {
+                try {
+                    final ProviderDefinition provider = ProviderDefinitionReader.fromFile(file);
+                    if (!held.contains(provider.name())) {
+                        providers.putIfAbsent(provider.name(), provider);
+                    }
+                } catch (AddressRefused ex) {
+                    refused.add(new RefusedDeclaration(ex.name(), file, at > 0));
+                } catch (AgentException ex) {
+                    // Reported by unreadable().
+                }
+            }
+            refused.subList(before, refused.size()).forEach(each -> held.add(each.name()));
+        }
+        return new Found(providers, List.copyOf(refused));
+    }
+
+    /**
      * Finds every declared provider.
      *
      * <p>A declaration that cannot be read is skipped rather than fatal: one broken file an
      * operator dropped in must not stop every other provider from working. It is not silent either
      * - {@link #unreadable()} is what reports it.
      *
-     * @return Providers by name, the operator's own winning over a packaged one.
+     * @return Providers by name, the operator's own winning over a packaged one, as {@link
+     *     #found()} finds them.
      */
     public Map<String, ProviderDefinition> all() {
-        final Map<String, ProviderDefinition> found = new LinkedHashMap<>();
-        for (final Path file : declarations()) {
-            try {
-                final ProviderDefinition provider = ProviderDefinitionReader.fromFile(file);
-                found.putIfAbsent(provider.name(), provider);
-            } catch (AgentException ex) {
-                continue;
-            }
-        }
-        return found;
+        return found().providers();
     }
 
     /**

@@ -98,8 +98,14 @@ final class CredentialCarrying {
         }
         final VaultEntry entry;
         try {
+            final org.fuin.porelo.agent.api.ProviderDirectory.Found declared =
+                    context.declaredProviders();
+            final String refusal = declared.refusal(name);
+            if (refusal != null) {
+                return sealed("FAILED", "", name, "", refusal);
+            }
             final org.fuin.porelo.agent.api.ProviderDefinition provider =
-                    context.providers().get(name);
+                    declared.providers().get(name);
             entry =
                     provider == null
                             ? context.vault().read(opener.get()).get(name)
@@ -280,6 +286,14 @@ final class CredentialCarrying {
             if (opener.isEmpty() || !context.vault().exists()) {
                 return received("VAULT_LOCKED", "the vault is not unlocked here");
             }
+            // Before the receiving key is spent, so the copy can be repeated once the file is
+            // corrected.
+            final org.fuin.porelo.agent.api.ProviderDirectory.Found declared =
+                    context.declaredProviders();
+            final String refusal = declared.refusal(name);
+            if (refusal != null) {
+                return received("REFUSED", refusal);
+            }
             final VaultEntry entry;
             synchronized (this) {
                 prune(clock.get().instant());
@@ -307,7 +321,7 @@ final class CredentialCarrying {
             }
             final boolean[] existed = {false};
             final org.fuin.porelo.agent.api.ProviderDefinition provider =
-                    context.providers().get(name);
+                    declared.providers().get(name);
             if (provider != null) {
                 return receivedRecord(context, provider, name, entry, replace, opener.get());
             }

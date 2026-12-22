@@ -60,7 +60,7 @@ public final class ForgeInstances {
                     forges,
                     forges.needs(registry),
                     () -> context.readableCredentials().isEmpty(),
-                    name -> context.providers().containsKey(name));
+                    name -> context.declaredProviders().isProvider(name));
         }
     }
 

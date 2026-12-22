@@ -191,4 +191,67 @@ class MachineReadinessTest {
         assertThat(leftovers.state()).isEqualTo(Probe.State.OK);
         assertThat(leftovers.detail()).doesNotContain("handmade", "left over");
     }
+
+    /** Harm: the password stays unencrypted on disk, or reaches a terminal through the report. */
+    @Test
+    void storedAddressesThatHoldUserInformationAreNamedByNameAndFileAlone()
+            throws java.io.IOException {
+        final var context =
+                new PoreloContext(
+                                command -> new CommandResult(command, 0, "", ""),
+                                new PoreloPaths(
+                                        org.fuin.porelo.core.config.XdgPaths.of(name -> null, dir),
+                                        dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+        final var data = context.paths().xdg().data();
+        try (var packages =
+                org.fuin.porelo.app.testsupport.PackagedFiles.under(dir.resolve("packages"))) {
+            assertThat(new MachineReadiness(context).probes())
+                    .as("shown only when there is one")
+                    .noneMatch(probe -> "stored addresses".equals(probe.name()));
+
+            final var search = data.resolve("destinations/mine.yaml");
+            final var models = data.resolve("providers/models.yaml");
+            java.nio.file.Files.createDirectories(search.getParent());
+            java.nio.file.Files.createDirectories(models.getParent());
+            java.nio.file.Files.writeString(
+                    search, "name: search\nupstream: https://walnut:plumtree@host.example\n");
+            java.nio.file.Files.writeString(
+                    models, "name: models\nupstream: https://walnut@host.example\n");
+            final var maps =
+                    packages.install(
+                            "usr/share/porelo/destinations/maps.yaml",
+                            "name: maps\nupstream: https://walnut:plumtree@maps.example\n");
+
+            final var probes = new MachineReadiness(context).probes();
+
+            assertThat(probes)
+                    .filteredOn(probe -> "stored addresses".equals(probe.name()))
+                    .singleElement()
+                    .satisfies(
+                            probe -> {
+                                assertThat(probe.state()).isEqualTo(Probe.State.DEGRADED);
+                                assertThat(probe.detail())
+                                        .contains("destination 'search' in " + search)
+                                        .contains("provider 'models' in " + models)
+                                        .contains("destination 'maps' in " + maps);
+                                assertThat(probe.action())
+                                        .contains("remove the user name and password")
+                                        .contains("change the password at the service")
+                                        .contains("declare one of the same name");
+                                assertThat(probe.detail() + probe.action())
+                                        .doesNotContain("walnut", "plumtree");
+                            });
+
+            java.nio.file.Files.delete(models);
+            java.nio.file.Files.delete(search);
+            java.nio.file.Files.writeString(
+                    data.resolve("destinations/maps.yaml"),
+                    "name: maps\nupstream: https://maps.example\n");
+            assertThat(MachineReadiness.refusedAddresses(context))
+                    .as("the person's own file is what was asked for")
+                    .isNull();
+        }
+    }
 }

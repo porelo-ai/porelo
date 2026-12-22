@@ -61,6 +61,14 @@ final class DestinationSettling implements LaunchStep<DestinationsAsked, Destina
         @Nullable Destination resolve(String name, @Nullable String kind);
 
         /**
+         * Says why a name resolves to nothing although a file declares it.
+         *
+         * @param name What the credential is for.
+         * @return That the file is refused, or {@code null} when nothing declares the name.
+         */
+        @Nullable String refusal(String name);
+
+        /**
          * Returns the file in which a destination is declared.
          *
          * @return The file.
@@ -115,6 +123,7 @@ final class DestinationSettling implements LaunchStep<DestinationsAsked, Destina
             final Destination destination =
                     ports.resolve(named.getValue(), ports.kindOf(named.getKey()));
             if (destination == null) {
+                final String refusal = ports.refusal(named.getValue());
                 return new StepOutcome.Refused<>(
                         new StartResult.Refused(
                                 StartRefusal.CREDENTIAL_REFUSED,
@@ -123,10 +132,16 @@ final class DestinationSettling implements LaunchStep<DestinationsAsked, Destina
                                                 + named.getKey()
                                                 + "' for '"
                                                 + named.getValue()
-                                                + "', and no destination or provider of that name is declared here",
-                                        "nothing was created; declare it in "
-                                                + ports.destinationsFile()
-                                                + ", or correct the project file"),
+                                                + "', and "
+                                                + (refusal != null
+                                                        ? refusal
+                                                        : "no destination or provider of that name is declared here"),
+                                        refusal != null
+                                                ? "nothing was created; run 'porelo doctor' and"
+                                                        + " do what it says about that file"
+                                                : "nothing was created; declare it in "
+                                                        + ports.destinationsFile()
+                                                        + ", or correct the project file"),
                                 false));
             }
             extras.put(named.getKey(), destination);

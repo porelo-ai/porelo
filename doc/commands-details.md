@@ -2731,7 +2731,11 @@ The `messages waiting` line appears only while the vault is locked and a message
 message not yet sent, or a signed one that arrived for a task and is not yet delivered. It says how many, as
 `DEGRADED` with `porelo vault unlock`, which sends them; when the mailboxes cannot be counted it says `UNKNOWN` and why.
 
-It never changes the exit code. A message a transport holds for the account's login, not yet fetched while the vault is
+The `stored addresses` line appears only while the file of a destination or a model provider is refused because its
+address holds a user name or password. It names each one and its file, never the address, as `DEGRADED` with
+[what to do about it](credentials-details.md#more-than-one-credential-in-a-task), and leaves the exit code as it is.
+
+The `messages waiting` line never changes the exit code. A message a transport holds for the account's login, not yet fetched while the vault is
 locked, lies on the other side and is not counted.
 
 It runs external programs, so it takes a moment and is not something to poll.

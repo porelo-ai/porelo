@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.kernel;
 
 import java.util.Map;
+import java.util.function.Function;
 import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.AgentException;
 import org.fuin.porelo.agent.api.ProviderDefinition;
@@ -196,6 +197,31 @@ public record SelectedProvider(ProviderDefinition definition, ProviderRoute rout
                 null,
                 wanted,
                 wanted);
+    }
+
+    /**
+     * Works out which provider an agent would use as {@link #consider(Map, AgentDefinition,
+     * String)} does, and says of one whose file is refused that it is, not that none is declared.
+     *
+     * @param providers Who the machine knows about.
+     * @param refused Says of a name why its file is refused, or {@code null} when none is.
+     * @param agent The agent's own definition.
+     * @param requested Provider the operator asked for, or {@code null} for the agent's default.
+     * @return The choice, refused or not.
+     */
+    public static Choice consider(
+            final Map<String, ProviderDefinition> providers,
+            final Function<String, @Nullable String> refused,
+            final AgentDefinition agent,
+            final @Nullable String requested) {
+        final Choice choice = consider(providers, agent, requested);
+        final String refusal =
+                choice.refusal() == Refusal.UNKNOWN_PROVIDER && choice.wanted() != null
+                        ? refused.apply(choice.wanted())
+                        : null;
+        return refusal == null
+                ? choice
+                : new Choice(null, Refusal.UNKNOWN_PROVIDER, choice.wanted(), refusal);
     }
 
     /**

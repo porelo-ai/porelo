@@ -8,12 +8,18 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.ProviderDefinition;
+import org.fuin.porelo.agent.api.ProviderDirectory;
+import org.fuin.porelo.agent.api.RefusedDeclaration;
+import org.fuin.porelo.agent.api.UserInformation;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.supervisor.UnixUpstream;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
@@ -62,6 +68,7 @@ public record Destination(
      * @param authHeader The header the key goes in.
      * @param authPrefix Text before the key.
      * @param authQuery The URL parameter instead, or {@code null}.
+     * @throws AddressRefused If the upstream holds user information.
      */
     public Destination {
         if (!name.matches("[a-z0-9][a-z0-9-]{0,30}")) {
@@ -71,6 +78,9 @@ public record Destination(
                             + name
                             + "', expected lower-case letters, digits and hyphens");
         }
+        if (UserInformation.in(upstream)) {
+            throw new AddressRefused(name, holdsUserInformation(name));
+        }
         if (UnixUpstream.is(upstream)) {
             // Its form wherever it is read; where it is, against the person's runtime directory,
             // in reachableUnder, since a declaration is read without one.
@@ -78,16 +88,53 @@ public record Destination(
         } else if (!isHttps(parsed(name, upstream))) {
             // A key sent in the clear is a key given away, whatever the broker does before it.
             throw new IllegalArgumentException(
-                    "Destination '"
-                            + name
-                            + "' must be reached over https, not '"
-                            + upstream
-                            + "'");
+                    "Destination '" + name + "' must be reached over https");
         }
         if (authHeader.isBlank()) {
             throw new IllegalArgumentException(
                     "Destination '" + name + "' names no header for its key");
         }
+    }
+
+    /**
+     * A destination is refused because its address holds user information.
+     *
+     * <p>Its message never repeats the address. It carries the name, so that a refused file can be
+     * named and keeps its name.
+     */
+    public static final class AddressRefused extends IllegalArgumentException {
+
+        private static final long serialVersionUID = 1L;
+
+        /** The destination's name as declared. */
+        private final String name;
+
+        /**
+         * Constructor.
+         *
+         * @param name The destination's name as declared, {@code ""} when it declares none.
+         * @param message What is wrong and what to do, without the address.
+         */
+        AddressRefused(String name, String message) {
+            super(message);
+            this.name = name;
+        }
+
+        /**
+         * Returns the destination's name.
+         *
+         * @return The name as declared, {@code ""} when it declares none.
+         */
+        public String name() {
+            return name;
+        }
+    }
+
+    private static String holdsUserInformation(String name) {
+        return "Destination '"
+                + name
+                + "': its upstream holds a user name or password, which is kept unencrypted; leave"
+                + " it out and store the credential in the vault";
     }
 
     /**
@@ -133,8 +180,9 @@ public record Destination(
         try {
             return URI.create(upstream);
         } catch (IllegalArgumentException ex) {
+            // Neither the address nor the parser's words, which repeat it: it may hold a password.
             throw new IllegalArgumentException(
-                    "Destination '" + name + "': '" + upstream + "' is not a URL", ex);
+                    "Destination '" + name + "': its upstream is not a URL");
         }
     }
 
@@ -174,6 +222,8 @@ public record Destination(
      * @param reader The YAML.
      * @param origin Where it came from, for messages.
      * @return The destination.
+     * @throws AddressRefused If its upstream holds user information, whatever else is wrong with
+     *     it.
      * @throws IllegalArgumentException If it declares no valid destination.
      */
     public static Destination read(Reader reader, String origin) {
@@ -191,6 +241,11 @@ public record Destination(
         }
         final String name = text(root, "name");
         final String upstream = text(root, "upstream");
+        if (upstream != null && UserInformation.in(upstream)) {
+            // Before anything else, so a file with a second fault is reported and keeps its name.
+            final String declared = name == null ? "" : name;
+            throw new AddressRefused(declared, origin + ": " + holdsUserInformation(declared));
+        }
         if (name == null || upstream == null) {
             throw new IllegalArgumentException(origin + ": 'name' and 'upstream' are required");
         }
@@ -218,56 +273,6 @@ public record Destination(
         return value == null || String.valueOf(value).isBlank() ? null : String.valueOf(value);
     }
 
-    /**
-     * Finds every destination declared for one user, their own before the packaged ones.
-     *
-     * @param dataHome The user's data directory, {@code $XDG_DATA_HOME/porelo}.
-     * @return By name; a name declared twice keeps its first.
-     */
-    public static Map<String, Destination> all(Path dataHome) {
-        final Map<String, Destination> found = new LinkedHashMap<>();
-        for (final Path location : List.of(dataHome.resolve("destinations"), PACKAGED)) {
-            for (final Path file : files(location)) {
-                try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-                    final Destination destination = read(reader, file.toString());
-                    found.putIfAbsent(destination.name(), destination);
-                } catch (IOException | IllegalArgumentException ex) {
-                    // One unreadable declaration hides itself, never the others.
-                }
-            }
-        }
-        return found;
-    }
-
-    /**
-     * Resolves what a credential names: a declared destination, or a provider as the destination it
-     * is.
-     *
-     * @param name What the credential names.
-     * @param destinations The declared destinations.
-     * @param providers The declared providers.
-     * @param credentialType The credential's kind, for a provider's header.
-     * @return The destination, or {@code null} when nothing by that name is declared.
-     */
-    public static @Nullable Destination resolve(
-            String name,
-            Map<String, Destination> destinations,
-            Map<String, ProviderDefinition> providers,
-            @Nullable String credentialType) {
-        final Destination declared = destinations.get(name);
-        if (declared != null) {
-            return declared;
-        }
-        final ProviderDefinition provider = providers.get(name);
-        return provider == null
-                ? null
-                : of(
-                        provider,
-                        credentialType == null
-                                ? AgentDefinition.DEFAULT_TOKEN_KEY
-                                : credentialType);
-    }
-
     private static List<Path> files(Path location) {
         if (!Files.isDirectory(location)) {
             return List.of();
@@ -290,32 +295,121 @@ public record Destination(
      * @param file The file that declares it.
      * @param packaged Whether a package installed it, which a person cannot edit or remove here - a
      *     file of their own under the same name takes its place instead.
+     * @param inForce Whether it is the one its name stands for, not one another file shadows.
      */
-    public record Declared(Destination destination, Path file, boolean packaged) {}
+    public record Declared(Destination destination, Path file, boolean packaged, boolean inForce) {}
 
     /**
-     * Lists every declaration for one user, the one in force for each name first and any it shadows
-     * after.
+     * What one reading of a user's and the packaged destinations found.
      *
-     * @param dataHome The user's data directory.
-     * @return The declarations; unreadable files are left out.
+     * @param declared Every valid declaration, the user's own first.
+     * @param refused The declarations refused because their address holds user information.
      */
-    public static List<Declared> declared(Path dataHome) {
-        final List<Declared> found = new ArrayList<>();
-        for (final Path location : List.of(dataHome.resolve("destinations"), PACKAGED)) {
-            for (final Path file : files(location)) {
-                try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-                    found.add(
-                            new Declared(
-                                    read(reader, file.toString()),
-                                    file,
-                                    location.equals(PACKAGED)));
-                } catch (IOException | IllegalArgumentException ex) {
-                    // One unreadable declaration hides itself, never the others.
+    public record Found(List<Declared> declared, List<RefusedDeclaration> refused) {
+
+        /**
+         * Returns the destination each name stands for.
+         *
+         * @return By name.
+         */
+        public Map<String, Destination> inForce() {
+            final Map<String, Destination> named = new LinkedHashMap<>();
+            for (final Declared each : declared) {
+                if (each.inForce()) {
+                    named.put(each.destination().name(), each.destination());
                 }
             }
+            return named;
         }
-        return found;
+
+        /**
+         * Resolves what a credential names: a declared destination, or a provider as the
+         * destination it is. A name whose destination file is refused resolves to nothing, never to
+         * a provider of that name.
+         *
+         * @param name What the credential names.
+         * @param providers The declared providers.
+         * @param credentialType The credential's kind, for a provider's header.
+         * @return The destination, or {@code null} when nothing usable by that name is declared.
+         */
+        public @Nullable Destination resolve(
+                String name, ProviderDirectory.Found providers, @Nullable String credentialType) {
+            final Destination named = inForce().get(name);
+            if (named != null || isRefused(name)) {
+                return named;
+            }
+            final ProviderDefinition provider = providers.providers().get(name);
+            return provider == null
+                    ? null
+                    : of(
+                            provider,
+                            credentialType == null
+                                    ? AgentDefinition.DEFAULT_TOKEN_KEY
+                                    : credentialType);
+        }
+
+        /**
+         * Says why a name resolves to nothing although a file declares it.
+         *
+         * @param name What the credential names.
+         * @param providers The declared providers.
+         * @return That the file is refused and what to run, or {@code null} when the name resolves
+         *     or nothing declares it.
+         */
+        public @Nullable String refusal(String name, ProviderDirectory.Found providers) {
+            if (inForce().containsKey(name)) {
+                return null;
+            }
+            return isRefused(name)
+                    ? "the file that declares the destination '"
+                            + name
+                            + "' is refused, since its address holds a user name or password;"
+                            + " 'porelo doctor' names it"
+                    : providers.refusal(name);
+        }
+
+        private boolean isRefused(String name) {
+            return refused.stream().anyMatch(each -> each.name().equals(name));
+        }
+    }
+
+    /**
+     * Reads every declaration for one user once, their own before the packaged ones.
+     *
+     * <p>A file refused for the user information in its address keeps its name from the packaged
+     * ones: a stored key is never sent to another address because the person's own file is refused.
+     * A valid file of their own is in force.
+     *
+     * @param dataHome The user's data directory, {@code $XDG_DATA_HOME/porelo}.
+     * @return The valid declarations and the refused ones; other unreadable files are left out.
+     */
+    public static Found found(Path dataHome) {
+        final List<Declared> declared = new ArrayList<>();
+        final List<RefusedDeclaration> refused = new ArrayList<>();
+        final Set<String> taken = new HashSet<>();
+        read(dataHome.resolve("destinations"), false, taken, declared, refused);
+        refused.forEach(each -> taken.add(each.name()));
+        read(PoreloPaths.packaged(PACKAGED), true, taken, declared, refused);
+        return new Found(List.copyOf(declared), List.copyOf(refused));
+    }
+
+    private static void read(
+            Path location,
+            boolean packaged,
+            Set<String> taken,
+            List<Declared> declared,
+            List<RefusedDeclaration> refused) {
+        for (final Path file : files(location)) {
+            try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+                final Destination destination = read(reader, file.toString());
+                declared.add(
+                        new Declared(destination, file, packaged, taken.add(destination.name())));
+            } catch (AddressRefused ex) {
+                refused.add(new RefusedDeclaration(ex.name(), file, packaged));
+            } catch (IOException | IllegalArgumentException ex) {
+                // One unreadable declaration hides itself, never the others.
+            }
+        }
     }
 
     /**
@@ -363,21 +457,32 @@ public record Destination(
     }
 
     /**
-     * Removes the user's own declaration of a destination.
+     * Removes the user's own declaration of a destination: the valid one, or else one refused for
+     * the user information in its address.
      *
      * @param dataHome The user's data directory.
-     * @param name The destination.
+     * @param name The destination, as the file declares it.
      * @return The file removed, or {@code null} when the user declares none by that name.
      * @throws IOException If it cannot be removed.
      */
     public static @Nullable Path remove(Path dataHome, String name) throws IOException {
-        for (final Declared declared : declared(dataHome)) {
-            if (!declared.packaged() && declared.destination().name().equals(name)) {
-                Files.delete(declared.file());
-                return declared.file();
-            }
+        final Found found = found(dataHome);
+        final Path file =
+                Stream.concat(
+                                found.declared().stream()
+                                        .filter(each -> !each.packaged())
+                                        .filter(each -> each.destination().name().equals(name))
+                                        .map(Declared::file),
+                                found.refused().stream()
+                                        .filter(each -> !each.packaged())
+                                        .filter(each -> each.name().equals(name))
+                                        .map(RefusedDeclaration::file))
+                        .findFirst()
+                        .orElse(null);
+        if (file != null) {
+            Files.delete(file);
         }
-        return null;
+        return file;
     }
 
     /**

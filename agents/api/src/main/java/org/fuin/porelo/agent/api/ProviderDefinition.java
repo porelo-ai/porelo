@@ -218,6 +218,8 @@ public record ProviderDefinition(
      * @param authQuery URL parameter by credential type.
      * @param grant What a person grants once, as everyone does.
      * @param credentialHeaders Header to the setting its value is taken from.
+     * @throws AddressRefused If the upstream holds user information.
+     * @throws AgentException If anything else of it is unusable.
      */
     public ProviderDefinition {
         if (!name.matches("[a-z0-9][a-z0-9-]{0,30}")) {
@@ -230,21 +232,20 @@ public record ProviderDefinition(
         if (upstream == null || upstream.isBlank()) {
             throw new AgentException("Provider '" + name + "' needs an upstream");
         }
+        if (UserInformation.in(upstream)) {
+            throw new AddressRefused(name, holdsUserInformation(name));
+        }
         try {
             final URI uri = URI.create(upstream);
             if (uri.getHost() == null || !"https".equals(uri.getScheme())) {
                 // Plain HTTP would send the real credential in the clear, and a URI without a host
                 // cannot produce the deny rule that stops an agent going direct.
                 throw new AgentException(
-                        "Provider '"
-                                + name
-                                + "' upstream '"
-                                + upstream
-                                + "' must be an https URL naming a host");
+                        "Provider '" + name + "': its upstream must be an https URL naming a host");
             }
         } catch (IllegalArgumentException ex) {
-            throw new AgentException(
-                    "Provider '" + name + "' upstream '" + upstream + "' is not a URL");
+            // Neither the address nor the parser's words, which repeat it: it may hold a password.
+            throw new AgentException("Provider '" + name + "': its upstream is not a URL");
         }
         if (dialects.isEmpty()) {
             // Without one there is nothing for an agent to match against, so the provider could
@@ -315,6 +316,14 @@ public record ProviderDefinition(
         credentialHeaders =
                 java.util.Collections.unmodifiableMap(
                         new java.util.LinkedHashMap<>(credentialHeaders));
+    }
+
+    /** Says that a provider's address holds user information, without the address. */
+    static String holdsUserInformation(String name) {
+        return "Provider '"
+                + name
+                + "': its upstream holds a user name or password, which is kept unencrypted; leave"
+                + " it out and store the credential in the vault";
     }
 
     /**

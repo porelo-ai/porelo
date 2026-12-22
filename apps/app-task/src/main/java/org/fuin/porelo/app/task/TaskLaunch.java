@@ -516,7 +516,7 @@ public final class TaskLaunch {
             final StartNotices notices) {
         String refused = ModelChoice.refusal(request.model(), "the model asked for");
         if (refused == null) {
-            refused = ModelChoice.unknownProvider(project, context.providers().keySet());
+            refused = ModelChoice.unknownProvider(project, context.declaredProviders());
         }
         if (refused == null && agent == null && request.model() != null) {
             // Recorded on a task no agent runs in, it would be shown as a model nothing uses.
@@ -3402,8 +3402,13 @@ public final class TaskLaunch {
                                     public SelectedProvider.Choice provider(
                                             final InstalledAgent agent,
                                             final @Nullable String name) {
+                                        final org.fuin.porelo.agent.api.ProviderDirectory.Found
+                                                declared = context.declaredProviders();
                                         return SelectedProvider.consider(
-                                                context.providers(), agent.definition(), name);
+                                                declared.providers(),
+                                                declared::refusal,
+                                                agent.definition(),
+                                                name);
                                     }
 
                                     /** {@inheritDoc} */
@@ -4044,11 +4049,15 @@ public final class TaskLaunch {
                                     @Override
                                     public @Nullable Destination resolve(
                                             final String name, final @Nullable String kind) {
-                                        return Destination.resolve(
-                                                name,
-                                                Destination.all(context.paths().xdg().data()),
-                                                context.providers(),
-                                                kind);
+                                        return Destination.found(context.paths().xdg().data())
+                                                .resolve(name, context.declaredProviders(), kind);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public @Nullable String refusal(final String name) {
+                                        return Destination.found(context.paths().xdg().data())
+                                                .refusal(name, context.declaredProviders());
                                     }
 
                                     /** {@inheritDoc} */

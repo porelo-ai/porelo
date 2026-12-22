@@ -162,10 +162,14 @@ public final class VaultAuthorizing {
      * @param name The entry.
      * @return The flow.
      * @throws IllegalArgumentException If the entry is not of a kind a person grants, or lacks a
-     *     setting.
+     *     setting, or its name is a provider's whose file is refused.
      * @throws TokenPurchase.Refused If an entry naming only its service cannot be completed.
      */
     public static Flow flowFor(PoreloContext context, String name) throws TokenPurchase.Refused {
+        final String refusal = context.declaredProviders().refusal(name);
+        if (refusal != null) {
+            throw new IllegalArgumentException(refusal);
+        }
         final java.net.http.HttpClient http = http(context);
         ServiceRegistration.complete(context, name, http);
         final VaultEntry entry = context.credentials().get(name);
@@ -299,8 +303,14 @@ public final class VaultAuthorizing {
      * @return Whether it was kept and what to tell the person.
      */
     public Kept keepGranted(final String name, final DeviceGrant.Outcome outcome) {
+        final org.fuin.porelo.agent.api.ProviderDirectory.Found declared =
+                context == null ? null : context.declaredProviders();
+        final String refusal = declared == null ? null : declared.refusal(name);
+        if (refusal != null) {
+            return new Kept(false, refusal + "; the grant was not kept");
+        }
         final org.fuin.porelo.agent.api.ProviderDefinition provider =
-                context == null ? null : context.providers().get(name);
+                declared == null ? null : declared.providers().get(name);
         if (provider != null) {
             return keepForProvider(provider, name, outcome);
         }

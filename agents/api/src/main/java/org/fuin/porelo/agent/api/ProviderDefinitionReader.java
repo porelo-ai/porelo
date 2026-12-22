@@ -68,6 +68,8 @@ public final class ProviderDefinitionReader {
      * @param reader Source of the YAML.
      * @param origin Name used in error messages.
      * @return The definition.
+     * @throws AddressRefused If its upstream holds user information, whatever else is wrong with
+     *     it.
      * @throws AgentException If the content does not describe a usable provider.
      */
     public static ProviderDefinition read(Reader reader, String origin) {
@@ -85,6 +87,13 @@ public final class ProviderDefinitionReader {
             throw new AgentException(origin + " is empty or is not a YAML mapping");
         }
 
+        if (UserInformation.in(String.valueOf(root.get("upstream")))) {
+            // Before anything else, so a file with a second fault is reported and keeps its name.
+            final String declared =
+                    root.get("name") == null ? "" : String.valueOf(root.get("name"));
+            throw new AddressRefused(
+                    declared, origin + ": " + ProviderDefinition.holdsUserInformation(declared));
+        }
         final String name = required(root, "name", origin);
         return new ProviderDefinition(
                 name,

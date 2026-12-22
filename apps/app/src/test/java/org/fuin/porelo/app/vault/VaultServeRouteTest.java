@@ -52,4 +52,22 @@ class VaultServeRouteTest {
                                         "search", "http://api.example.com|X-Key||", dir))
                 .hasMessageContaining("must be https");
     }
+
+    /** Harm: the password is written into the task's {@code vault.log}. */
+    @Test
+    void refusesAnAddressWithoutRepeatingAnyPartOfTheRoute(@TempDir Path dir) {
+        for (final String route :
+                java.util.List.of(
+                        "https://walnut:plumtree@api.example.com|X-Key||",
+                        "https://walnut@api.example.com|X-Key||",
+                        "https://walnut:plum|tree@api.example.com|X-Key||",
+                        "http://plumtree.example.com|X-Key||",
+                        "unix:walnut:plumtree@host|X-Key||")) {
+            assertThatThrownBy(() -> VaultServeCommand.route("search", route, dir))
+                    .as(route)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageNotContainingAny("walnut", "plum", "tree")
+                    .hasNoCause();
+        }
+    }
 }

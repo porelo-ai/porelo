@@ -2,10 +2,8 @@ package org.fuin.porelo.daemon;
 
 import java.nio.file.Path;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.TreeMap;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.VaultShare;
@@ -69,15 +67,16 @@ final class VaultRows {
 
     /** Every destination declared on this machine, the one in force of each name marked. */
     static List<Destination> destinations(final PoreloContext context) {
-        final Set<String> seen = new HashSet<>();
-        return org.fuin.porelo.app.base.Destination.declared(context.paths().xdg().data()).stream()
+        return org.fuin.porelo.app.base.Destination.found(context.paths().xdg().data())
+                .declared()
+                .stream()
                 .map(
                         declared ->
                                 destination(
                                         declared.destination(),
                                         declared.file(),
                                         declared.packaged(),
-                                        seen.add(declared.destination().name())))
+                                        declared.inForce()))
                 .toList();
     }
 

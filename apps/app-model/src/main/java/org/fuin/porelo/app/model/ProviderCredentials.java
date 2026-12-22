@@ -93,14 +93,15 @@ public final class ProviderCredentials {
     }
 
     /**
-     * Says whether a record is a model credential: its instance is a provider this machine knows.
+     * Says whether a record is a model credential: its instance is a provider this machine knows,
+     * also one whose file is refused.
      *
      * @param context The machine.
      * @param record The record.
-     * @return Whether the provider's file serves it.
+     * @return Whether it is.
      */
     public static boolean isModel(final PoreloContext context, final Credential record) {
-        return context.providers().containsKey(record.instance().adapter());
+        return context.declaredProviders().isProvider(record.instance().adapter());
     }
 
     /**

@@ -48,4 +48,23 @@ class ProviderRouteTest {
                                 .unbrokerable())
                 .isEmpty();
     }
+
+    /** Harm: a password in an address reaches a terminal or a log through the refusal. */
+    @Test
+    void refusesAnAddressWithoutRepeatingIt() {
+        for (final String upstream :
+                java.util.List.of(
+                        "http://walnut:plumtree@host.example", "https://walnut:plum tree@host")) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> new ProviderRoute(upstream, "SOCK", Map.of(), Map.of()))
+                    .isInstanceOf(AgentException.class)
+                    .satisfies(
+                            refused ->
+                                    assertThat(refused.toString())
+                                            .as("the refusal of an unusable address")
+                                            .contains("upstream")
+                                            .doesNotContain("walnut", "plum", "tree"))
+                    .hasNoCause();
+        }
+    }
 }

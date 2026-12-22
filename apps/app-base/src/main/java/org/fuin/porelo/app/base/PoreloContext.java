@@ -1139,7 +1139,17 @@ public record PoreloContext(
      * @return Providers by name.
      */
     public java.util.Map<String, org.fuin.porelo.agent.api.ProviderDefinition> providers() {
-        return paths().agents().providerDirectory().all();
+        return declaredProviders().providers();
+    }
+
+    /**
+     * Returns the providers declared on this machine and the declarations refused for the user
+     * information in their address: what answers whether a name is a provider's.
+     *
+     * @return What one reading found.
+     */
+    public org.fuin.porelo.agent.api.ProviderDirectory.Found declaredProviders() {
+        return paths().agents().providerDirectory().found();
     }
 
     /**

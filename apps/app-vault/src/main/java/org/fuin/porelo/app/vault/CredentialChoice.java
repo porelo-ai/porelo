@@ -194,13 +194,22 @@ public final class CredentialChoice {
                                     || agent.definition().provider().defaultProvider() != null
                             ? null
                             : SelectedProvider.pick(context.providers(), agent.definition(), offer);
-            provider =
-                    agent == null
-                            ? null
-                            : SelectedProvider.choose(
-                                    context.providers(),
-                                    agent.definition(),
-                                    asked != null ? asked : providerName);
+            if (agent == null) {
+                provider = null;
+            } else {
+                final org.fuin.porelo.agent.api.ProviderDirectory.Found declared =
+                        context.declaredProviders();
+                final SelectedProvider.Choice choice =
+                        SelectedProvider.consider(
+                                declared.providers(),
+                                declared::refusal,
+                                agent.definition(),
+                                asked != null ? asked : providerName);
+                if (choice.refusal() != null) {
+                    throw new org.fuin.porelo.agent.api.AgentException(choice.detail());
+                }
+                provider = choice.selection();
+            }
         }
         return provider;
     }

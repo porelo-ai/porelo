@@ -1549,6 +1549,65 @@ public final class MachineReadiness {
     }
 
     /**
+     * Names each stored destination and provider that is refused because its address holds user
+     * information: the name, the file and what to do, never the address.
+     *
+     * <p>A packaged one whose name another file is in force for is left out: declaring one's own is
+     * what to do about it.
+     *
+     * @param context The machine.
+     * @return The probe, or {@code null} when there is none.
+     */
+    static @org.jspecify.annotations.Nullable Probe refusedAddresses(final PoreloContext context) {
+        final var destinations =
+                org.fuin.porelo.app.base.Destination.found(context.paths().xdg().data());
+        final var providers = context.declaredProviders();
+        final List<String> found = new java.util.ArrayList<>();
+        final List<String> actions = new java.util.ArrayList<>();
+        refusedAddresses(
+                "destination",
+                destinations.refused(),
+                destinations.inForce().keySet(),
+                found,
+                actions);
+        refusedAddresses(
+                "provider", providers.refused(), providers.providers().keySet(), found, actions);
+        return found.isEmpty()
+                ? null
+                : Probe.degraded(
+                        "stored addresses",
+                        "refused, since the address holds a user name or password: "
+                                + String.join("; ", found),
+                        actions.stream().distinct().collect(Collectors.joining("; ")));
+    }
+
+    private static void refusedAddresses(
+            final String kind,
+            final List<org.fuin.porelo.agent.api.RefusedDeclaration> refused,
+            final java.util.Set<String> inForce,
+            final List<String> found,
+            final List<String> actions) {
+        for (final var each : refused) {
+            if (each.packaged() && inForce.contains(each.name())) {
+                continue;
+            }
+            found.add(
+                    kind
+                            + " '"
+                            + TerminalText.line(each.name())
+                            + "' in "
+                            + TerminalText.line(each.file().toString()));
+            actions.add(
+                    each.packaged()
+                            ? "for a file a package installed, declare one of the same name in your"
+                                    + " own directory, or remove the package"
+                            : "remove the user name and password from 'upstream' in that file, and"
+                                    + " change the password at the service, since it was kept"
+                                    + " unencrypted");
+        }
+    }
+
+    /**
      * Says that finished messages wait in the mailboxes for the Vault-Passphrase.
      *
      * <p>Only while the vault is shut and a message waits; nothing is opened or asked.
@@ -1660,6 +1719,10 @@ public final class MachineReadiness {
         final Probe waiting = messagesWaiting(context);
         if (waiting != null) {
             finished.accept(waiting);
+        }
+        final Probe refused = refusedAddresses(context);
+        if (refused != null) {
+            finished.accept(refused);
         }
         finished.accept(socketPolicy());
         finished.accept(appArmorProfile());

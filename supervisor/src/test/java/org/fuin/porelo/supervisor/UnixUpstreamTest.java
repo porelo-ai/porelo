@@ -118,4 +118,21 @@ class UnixUpstreamTest {
                         UnixUpstream.Refused.class,
                         refused -> assertThat(refused.reason()).isEqualTo(reason));
     }
+
+    /** Harm: a password written after {@code unix:} is repeated by the refusal. */
+    @Test
+    void refusesAMalformedAddressWithoutRepeatingIt() {
+        for (final String upstream :
+                java.util.List.of(
+                        "unix:walnut:plumtree@host",
+                        "unix:/walnut:plumtree@host",
+                        "unix:/../walnut:plumtree@host",
+                        "https://walnut:plumtree@host")) {
+            assertThatThrownBy(() -> UnixUpstream.path(upstream))
+                    .as(upstream)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageNotContainingAny("walnut", "plumtree")
+                    .hasNoCause();
+        }
+    }
 }

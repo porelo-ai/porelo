@@ -13,9 +13,11 @@ import java.nio.file.Path;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.model.ProviderCredentials;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.credential.CredentialRegistry;
 import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
@@ -195,6 +197,44 @@ class VaultEntryMethodsTest {
         assertThat(context.vault().read(PASSPHRASE))
                 .as("the vault is as it was")
                 .containsOnlyKeys("keep");
+    }
+
+    /** Harm: the window says there is no such key while its record and secret stay. */
+    @Test
+    void aKeyOfAProviderWhoseFileIsRefusedStaysAndTheAnswerSaysWhy() throws Exception {
+        openVault(Map.of());
+        final Path file =
+                Files.createDirectories(context.paths().xdg().data().resolve("providers"))
+                        .resolve("example.yaml");
+        Files.writeString(
+                file,
+                """
+                name: example
+                upstream: https://provider.example.org
+                dialects: {dialect-a: ""}
+                token_env: {_default: EXAMPLE_API_KEY}
+                """);
+        new ProviderCredentials(context)
+                .store(
+                        java.util.Objects.requireNonNull(context.providers().get("example")),
+                        ProviderCredentials.Signed.of(
+                                ProviderCredentials.API_KEY, OLD_VALUE, null, null, Map.of(), null),
+                        context.opener().orElseThrow());
+        Files.writeString(
+                file, "name: example\nupstream: https://walnut:plumtree@provider.example.org\n");
+        final Map<String, VaultEntry> before = context.vault().read(PASSPHRASE);
+        assertThat(before).as("the key's secret is stored").isNotEmpty();
+
+        final ContractException removing = refusal("CredentialRemove", Map.of("name", "example"));
+
+        assertThat(removing.error()).as("%s", removing.parameters()).isEqualTo("Failed");
+        assertThat(Json.write(removing.parameters()))
+                .contains("'example' is refused", "porelo doctor", "nothing was removed")
+                .doesNotContain("walnut", "plumtree", OLD_VALUE);
+        assertThat(CredentialRegistry.read(context.paths().vault().credentialRegistry()).all())
+                .as("the record is still there")
+                .hasSize(1);
+        assertThat(context.vault().read(PASSPHRASE)).as("and its secret").isEqualTo(before);
     }
 
     @Test

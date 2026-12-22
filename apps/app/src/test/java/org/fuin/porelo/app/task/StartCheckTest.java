@@ -15,6 +15,7 @@ import org.fuin.porelo.app.model.GoesOnIn;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.app.taskstate.TaskGiven;
+import org.fuin.porelo.app.testsupport.PackagedFiles;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -1485,5 +1486,53 @@ class StartCheckTest {
                         });
         assertThat(refused.outcome()).isEqualTo(StartCheck.Outcome.PULL_REQUEST_REFUSED);
         assertThat(refused.detail()).isEqualTo(LaunchRequest.goesOnInBeside("--branch"));
+    }
+
+    /**
+     * Harm: the task starts and its key goes to the packaged destination's or provider's address.
+     */
+    @Test
+    void aCredentialForARefusedDestinationIsRefusedThoughAPackagedOneAndAProviderHaveItsName(
+            @TempDir Path dir) throws java.io.IOException {
+        final PoreloContext context = context(dir);
+        final Path data = context.paths().xdg().data();
+        Files.writeString(
+                Files.createDirectories(data.resolve("destinations")).resolve("mine.yaml"),
+                "name: search\nupstream: https://walnut:plumtree@host.example\n");
+        Files.writeString(
+                Files.createDirectories(data.resolve("providers")).resolve("search.yaml"),
+                "name: search\nupstream: https://provider.example\ndialects: {dialect-a: \"\"}\n");
+        try (PackagedFiles packages = PackagedFiles.under(dir.resolve("packages"))) {
+            packages.install(
+                    "usr/share/porelo/destinations/search.yaml",
+                    "name: search\nupstream: https://elsewhere.example\n");
+
+            assertThat(StartCheck.undeclared(context, null, Map.of("key", "search")))
+                    .as("told that the file is refused, and where it is named")
+                    .isNotNull()
+                    .contains("'search' is refused", "porelo doctor")
+                    .doesNotContain("is declared here", "plumtree");
+        }
+    }
+
+    /** Harm: the task starts and its key goes to the packaged provider's address. */
+    @Test
+    void aCredentialForARefusedProviderIsRefusedThoughAPackagedOneHasItsName(@TempDir Path dir)
+            throws java.io.IOException {
+        final PoreloContext context = context(dir);
+        Files.writeString(
+                Files.createDirectories(context.paths().xdg().data().resolve("providers"))
+                        .resolve("mine.yaml"),
+                "name: search\nupstream: https://walnut:plumtree@host.example\n");
+        try (PackagedFiles packages = PackagedFiles.under(dir.resolve("packages"))) {
+            packages.install(
+                    "usr/share/porelo/providers/search.yaml",
+                    "name: search\nupstream: https://provider.example\ndialects: {dialect-a: \"\"}\n");
+
+            assertThat(StartCheck.undeclared(context, null, Map.of("key", "search")))
+                    .isNotNull()
+                    .contains("'search' is refused", "porelo doctor")
+                    .doesNotContain("is declared here", "plumtree");
+        }
     }
 }

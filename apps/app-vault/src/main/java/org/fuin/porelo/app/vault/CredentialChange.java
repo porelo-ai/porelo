@@ -120,16 +120,25 @@ public final class CredentialChange {
      *
      * @param name The entry, as the vault's listing names it.
      * @throws Refused If it cannot be removed here; nothing was changed.
-     * @throws VaultException If the vault cannot be read or written.
+     * @throws VaultException If the vault cannot be read or written, or the file that declares the
+     *     provider of that name is refused; then nothing was changed.
      */
     public void remove(final String name) {
         if (name.startsWith(VaultNames.CREDENTIAL_PREFIX)) {
             removeSecret(name);
             return;
         }
+        final org.fuin.porelo.agent.api.ProviderDirectory.Found providers =
+                context.declaredProviders();
+        final String refusal = providers.refusal(name);
+        if (refusal != null) {
+            // Its records are found, and a grant recognized, by the provider's file.
+            throw new VaultException(refusal + "; nothing was removed");
+        }
         final VaultFile.Opener opener = opener(name);
         final Map<String, VaultEntry> held = context.vault().read(opener);
-        final org.fuin.porelo.agent.api.ProviderDefinition provider = context.providers().get(name);
+        final org.fuin.porelo.agent.api.ProviderDefinition provider =
+                providers.providers().get(name);
         if (provider != null) {
             removeProvider(name, provider, opener, held);
             return;

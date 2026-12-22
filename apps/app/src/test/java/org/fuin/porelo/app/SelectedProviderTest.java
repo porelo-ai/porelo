@@ -630,4 +630,32 @@ class SelectedProviderTest {
             }
         }
     }
+
+    /** Harm: the person looks for a missing file while the refused one keeps the password. */
+    @Test
+    void aProviderWhoseFileIsRefusedIsSaidAsThatAndNotAsUndeclared(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path own) throws java.io.IOException {
+        java.nio.file.Files.writeString(
+                own.resolve("mine.yaml"),
+                "name: provider-a\nupstream: https://walnut:plumtree@host.example\n");
+        final var found = new ProviderDirectory(java.util.List.of(own, FIXTURES)).found();
+
+        final SelectedProvider.Choice choice =
+                SelectedProvider.consider(
+                        found.providers(),
+                        found::refusal,
+                        agent(
+                                """
+                provider:
+                  default: provider-f
+                  dialect: native
+                  endpoint: url
+                """),
+                        "provider-a");
+
+        assertThat(choice.refusal()).isEqualTo(SelectedProvider.Refusal.UNKNOWN_PROVIDER);
+        assertThat(choice.detail())
+                .contains("'provider-a' is refused", "porelo doctor")
+                .doesNotContain("is declared", "plumtree");
+    }
 }
