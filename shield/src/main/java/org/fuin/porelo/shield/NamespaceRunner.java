@@ -15,8 +15,13 @@ import org.fuin.porelo.wire.SystemProgram;
  * operator's user namespace and {@code nsenter} cannot join them from outside it. {@code setns} is
  * per-thread and the JVM gives no control over which thread runs what, so a child process is the
  * only reliable way in either case.
+ *
+ * <p>Used by {@link TaskEntry} alone, which asks whether the run goes on before it hands the
+ * process id here. {@code nsenter} resolves {@code --target} when it starts; where util-linux opens
+ * it through a pidfd, that closes no window before {@code nsenter} starts, which is why what
+ * entered is confirmed again after the entry.
  */
-public final class NamespaceRunner {
+final class NamespaceRunner {
 
     private NamespaceRunner() {
         throw new UnsupportedOperationException("Utility class");
@@ -29,7 +34,7 @@ public final class NamespaceRunner {
      * @param command Program and arguments to run inside the namespace.
      * @return Full argument list.
      */
-    public static List<String> inNamespace(final long containerPid, final List<String> command) {
+    static List<String> inNamespace(final long containerPid, final List<String> command) {
         return inNamespace(containerPid, command, SystemProgram::find);
     }
 

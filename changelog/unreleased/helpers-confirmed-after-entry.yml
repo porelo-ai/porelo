@@ -1,0 +1,2 @@
+title: A relay, port relay or firewall reader that entered a task's network waits until its starter confirmed the task's run after the entry, and a resolver or a socket bound in the task is checked again once started or bound, so a reused process id never hands a credential to another task
+type: security

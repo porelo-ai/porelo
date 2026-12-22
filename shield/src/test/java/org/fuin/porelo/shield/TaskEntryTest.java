@@ -180,4 +180,19 @@ class TaskEntryTest {
         assertThatThrownBy(() -> current().rewrite(List.of("watch", "--pid", "11")))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void aCommandEntersTheNetworkOnlyThroughTheEntrysPrefix() {
+        final List<String> entered =
+                current()
+                        .inNetwork(
+                                List.of("/usr/bin/porelo", "read"),
+                                name -> Path.of("/usr/bin", name))
+                        .orElseThrow();
+
+        assertThat(TaskEntry.entersNetwork(entered)).isTrue();
+        assertThat(TaskEntry.entersNetwork(List.of("/usr/bin/porelo", "watch", "--pid", "4711")))
+                .as("a helper on the host, told the process")
+                .isFalse();
+    }
 }

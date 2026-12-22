@@ -15,9 +15,10 @@ import picocli.CommandLine.Spec;
 /**
  * Reads dropped packets from an NFLOG group and prints them as line JSON.
  *
- * <p>Started by the reader hook, which enters the container's network namespace first. It is not a
- * command an operator would normally type, but it is genuinely useful when diagnosing a container
- * that cannot reach something, so it is not hidden.
+ * <p>Started by the reader hook, which enters the container's network namespace first. Started by a
+ * watcher with {@code --pid}, it says it joined and waits on its standard input until the watcher
+ * confirmed the run it entered. It is not a command an operator would normally type, but it is
+ * genuinely useful when diagnosing a container that cannot reach something, so it is not hidden.
  *
  * <p>This is also where the netlink downcalls are exercised in the shipped binary, which is how the
  * hand-written FFM registrations in {@code porelo-shield} get verified rather than assumed.
@@ -53,13 +54,58 @@ public class ShieldReadCommand implements Callable<Integer> {
             description = "Sends each event to a clearance service over varlink instead of stdout.")
     private java.nio.file.@Nullable Path reportTo;
 
+    @Option(
+            names = org.fuin.porelo.shield.TaskEntry.PID,
+            paramLabel = "<pid>",
+            hidden = true,
+            description =
+                    "Container process whose network it was started in: it waits until its starter"
+                            + " confirmed that process's run.")
+    private @Nullable Long pid;
+
+    @Option(
+            names = org.fuin.porelo.shield.TaskEntry.PID_STARTED,
+            paramLabel = "<instant>",
+            hidden = true,
+            description = "Start instant of that process, required with --pid.")
+    private @Nullable String pidStarted;
+
     @Spec private CommandSpec spec;
+
+    /** Where its starter releases it, once it confirmed the run this reader entered. */
+    private final java.io.InputStream starter;
+
+    /** Constructor for the command line: released on standard input. */
+    public ShieldReadCommand() {
+        this(System.in);
+    }
+
+    /**
+     * Constructor with where the starter releases it.
+     *
+     * @param starter What the starter writes the release on.
+     */
+    ShieldReadCommand(final java.io.InputStream starter) {
+        this.starter = starter;
+    }
 
     @Override
     public Integer call() throws java.io.IOException {
 
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
+
+        if (pid != null && pidStarted == null) {
+            err.println("porelo: --pid requires --pid-started; give the process's start");
+            err.flush();
+            return 64;
+        }
+        if (pid != null && !org.fuin.porelo.shield.JoinGate.held(starter, out)) {
+            // Joined, holding nothing: no NFLOG group bound, nothing reported.
+            err.println("porelo: " + org.fuin.porelo.shield.JoinGate.NOT_RELEASED);
+            err.flush();
+            return org.fuin.porelo.shield.JoinGate.REFUSED;
+        }
 
         try (NflogReader reader = new NflogReader(group);
                 org.fuin.porelo.wire.varlink.VarlinkClient client = connect()) {

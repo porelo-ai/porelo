@@ -19,8 +19,13 @@ import org.jspecify.annotations.Nullable;
  * of the run's init process, and the helper options that carry that process to a helper.
  *
  * <p>Every way in asks right before whether the run still goes on, and gives nothing unless it
- * does: a run that ended, and one the runtime could not answer for, are never entered. A task
- * stopped and started again under the same name is another run, so an entry of the earlier one
+ * does: a run that ended, and one the runtime could not answer for, are never entered. A check
+ * before proves nothing about the process id {@code nsenter} or {@code /proc/<pid>/root} resolves
+ * later, so whatever uses the way in is confirmed again once it is fixed: a helper that entered the
+ * network waits at its {@link JoinGate} until its starter asked again, and a change through the
+ * network or a socket bound through the root is asked for once it is done. A process id is not
+ * reused while its process lives, so a run that still goes on after the entry is the one entered. A
+ * task stopped and started again under the same name is another run, so an entry of the earlier one
  * never reaches the later.
  *
  * <p>A helper is told the process by {@value #PID} or {@value #BIND_IN} with {@value #PID_STARTED},
@@ -149,6 +154,15 @@ public final class TaskEntry {
      * @return {@link RunAnswer#RUNS} only when the runtime confirms it now.
      */
     public RunAnswer ask() {
+        try {
+            return asked();
+        } catch (final RuntimeUnreachable ex) {
+            // Never read as an answer: a run nobody could confirm is not entered.
+            return RunAnswer.UNANSWERED;
+        }
+    }
+
+    private RunAnswer asked() {
         final RunMark known = mark;
         final TaskContainers asked = containers;
         if (known != null && asked != null) {
@@ -157,12 +171,7 @@ public final class TaskEntry {
         if (asked == null || container == null) {
             return processes.holds(process) ? RunAnswer.RUNS : RunAnswer.ENDED;
         }
-        final Optional<RunMark> now;
-        try {
-            now = asked.markOf(container);
-        } catch (final RuntimeUnreachable ex) {
-            return RunAnswer.UNANSWERED;
-        }
+        final Optional<RunMark> now = asked.markOf(container);
         if (now.isEmpty() || !processes.processOf(now.get()).equals(Optional.of(process))) {
             // No run, or another run than the one the starter named.
             return RunAnswer.ENDED;
@@ -212,6 +221,29 @@ public final class TaskEntry {
      */
     public Optional<List<String>> inNetwork(final List<String> command) {
         return enter(pid -> NamespaceRunner.inNamespace(pid, command));
+    }
+
+    /**
+     * As {@link #inNetwork(List)}, with {@code nsenter} found where a caller finds its programs.
+     *
+     * @param command Program and arguments.
+     * @param programs Finds {@code nsenter}.
+     * @return The full command, or empty when the run ended or the runtime could not answer.
+     */
+    Optional<List<String>> inNetwork(
+            final List<String> command, final java.util.function.Function<String, Path> programs) {
+        return enter(pid -> NamespaceRunner.inNamespace(pid, command, programs));
+    }
+
+    /**
+     * Tells whether a command enters a task's network, as {@link #inNetwork} builds it: such a
+     * helper is held at its {@link JoinGate} until its starter confirmed the run it entered.
+     *
+     * @param command A command, as started or saved.
+     * @return Whether it names the process whose network {@code nsenter} enters.
+     */
+    public static boolean entersNetwork(final List<String> command) {
+        return command.contains(TARGET);
     }
 
     /**

@@ -122,9 +122,13 @@ public final class CredentialWiring {
         }
     }
 
-    /** Wraps a command so it runs in the task's network namespace; a test's runs where it is. */
-    java.util.function.BiFunction<Long, java.util.List<String>, java.util.List<String>> namespace =
-            org.fuin.porelo.shield.NamespaceRunner::inNamespace;
+    /**
+     * Wraps a command so it runs in the run's network namespace, asked right before; a test's runs
+     * where it is.
+     */
+    java.util.function.BiFunction<
+                    TaskEntry, java.util.List<String>, java.util.Optional<java.util.List<String>>>
+            namespace = TaskEntry::inNetwork;
 
     private void record(
             String name,
@@ -400,6 +404,8 @@ public final class CredentialWiring {
         relay.addAll(process.get().option(TaskEntry.PID_STARTED));
         if (port > 0) {
             relay.addAll(java.util.List.of("--listen", String.valueOf(port)));
+            // It waits once it joined, until the run it entered is confirmed.
+            relay.addAll(process.get().option(TaskEntry.PID));
         }
         if (inTask != null) {
             // Through the container's root, so the socket lies in the task's own filesystem and
@@ -416,7 +422,7 @@ public final class CredentialWiring {
         try {
             // Entered only once the run is confirmed right before the start.
             final java.util.Optional<java.util.List<String>> entered =
-                    process.get().enter(pid -> namespace.apply(pid, relay));
+                    namespace.apply(process.get(), relay);
             if (entered.isEmpty()) {
                 err.println(
                         "porelo: the container's process is no longer the task's; no endpoint relay"
@@ -431,7 +437,29 @@ public final class CredentialWiring {
                                             "porelo " + container + " " + helper, command))
                             .redirectErrorStream(true)
                             .redirectOutput(RunLog.into(state.resolve(helper + ".log")));
+            final java.util.function.BooleanSupplier joined =
+                    org.fuin.porelo.shield.JoinGate.inLog(state.resolve(helper + ".log"));
             final Process started = starter.start(builder);
+            // Released only once the run it entered is confirmed, after it joined: one that is not
+            // was ended before it listened, and nothing names it for a resume.
+            final java.util.Optional<org.fuin.porelo.shield.JoinGate.Refused> refused =
+                    org.fuin.porelo.shield.JoinGate.release(
+                            process.get(),
+                            started,
+                            joined,
+                            context.limits().machines(GateWiring.HELPER_PATIENCE),
+                            context.limits());
+            if (refused.isPresent()) {
+                final String said =
+                        HelperStarts.forget(state.resolve(helper + ".pid"), refused.get());
+                err.println(
+                        "porelo: the endpoint relay was not released, since "
+                                + said
+                                + "; see "
+                                + state.resolve(helper + ".log"));
+                err.flush();
+                return false;
+            }
             record(helper, command, java.util.Map.of(), TaskHelpers.AFTER);
             // Without its pid nothing that cleans up finds it, and the task has no endpoint.
             if (org.fuin.porelo.wire.HelperPid.await(

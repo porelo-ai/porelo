@@ -51,10 +51,12 @@ class TaskPortCommandTest {
         command.setContext(fixed);
         final List<Long> entered = new java.util.ArrayList<>();
         command.namespace =
-                (pid, arguments) -> {
-                    entered.add(pid);
-                    return List.of("true");
-                };
+                (entry, arguments) ->
+                        entry.enter(
+                                pid -> {
+                                    entered.add(pid);
+                                    return held();
+                                });
 
         assertThatThrownBy(
                         () ->
@@ -78,10 +80,12 @@ class TaskPortCommandTest {
         command.setContext(fixed);
         final List<Long> entered = new java.util.ArrayList<>();
         command.namespace =
-                (pid, arguments) -> {
-                    entered.add(pid);
-                    return List.of("true");
-                };
+                (entry, arguments) ->
+                        entry.enter(
+                                pid -> {
+                                    entered.add(pid);
+                                    return held();
+                                });
 
         assertThat(
                         command.startRelay(
@@ -91,7 +95,47 @@ class TaskPortCommandTest {
                                 .waitFor())
                 .isZero();
         assertThat(entered).containsExactly(42L);
-        assertThat(processes.calls).containsExactly("ask");
+        assertThat(processes.calls)
+                .as("asked before and once it joined")
+                .containsExactly("ask", "ask");
+        assertThat(Files.readString(dir.resolve("port.log"))).contains("released");
+    }
+
+    @Test
+    void aPortRelayWhoseRunEndedOnceItJoinedIsEndedBeforeItBindsAnything() throws Exception {
+        final var process =
+                new org.fuin.porelo.runtime.container.TaskPid(42, java.time.Instant.EPOCH);
+        final java.util.concurrent.atomic.AtomicInteger asked =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final var processes = new TaskProcessFixture(process, () -> asked.getAndIncrement() == 0);
+        final var command = new TaskPortCommand();
+        final var fixed = processes.on(context);
+        command.setContext(fixed);
+        command.namespace = (entry, arguments) -> entry.enter(pid -> held());
+
+        assertThatThrownBy(
+                        () ->
+                                command.startRelay(
+                                        processes.entry(fixed),
+                                        List.of("relay"),
+                                        dir.resolve("port.log")))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("was not released")
+                .hasMessageContaining("ended or is another run");
+        assertThat(Files.readString(dir.resolve("port.log"))).doesNotContain("released");
+        assertThat(processes.calls).containsExactly("ask", "ask");
+    }
+
+    /** A task half that says it joined, and says it was released only when it is. */
+    private static List<String> held() {
+        return List.of(
+                "sh",
+                "-c",
+                "printf '%s\\n' \""
+                        + org.fuin.porelo.shield.JoinGate.JOINED
+                        + "\"; read -r go; [ \"$go\" = "
+                        + org.fuin.porelo.shield.JoinGate.RELEASE
+                        + " ] || exit 69; echo released");
     }
 
     private static final String CONTAINER = "porelo-default_birch";

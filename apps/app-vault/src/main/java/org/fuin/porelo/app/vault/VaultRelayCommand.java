@@ -33,6 +33,23 @@ public class VaultRelayCommand implements Callable<Integer>, PoreloFactory.Conte
 
     private PoreloContext context = PoreloContext.UNSET;
 
+    /** Where its starter releases it, once it confirmed the run this relay entered. */
+    private final java.io.InputStream starter;
+
+    /** Constructor for the command line: released on standard input. */
+    public VaultRelayCommand() {
+        this(System.in);
+    }
+
+    /**
+     * Constructor with where the starter releases it.
+     *
+     * @param starter What the starter writes the release on.
+     */
+    VaultRelayCommand(final java.io.InputStream starter) {
+        this.starter = starter;
+    }
+
     @Override
     public void setContext(final PoreloContext context) {
         this.context = context;
@@ -53,19 +70,30 @@ public class VaultRelayCommand implements Callable<Integer>, PoreloFactory.Conte
     private @Nullable Integer listen;
 
     @Option(
+            names = org.fuin.porelo.shield.TaskEntry.PID,
+            paramLabel = "<pid>",
+            hidden = true,
+            description =
+                    "Container process whose network the relay was started in: it waits until its"
+                            + " starter confirmed that process's run.")
+    private @Nullable Long pid;
+
+    @Option(
             names = org.fuin.porelo.shield.TaskEntry.BIND_IN,
             paramLabel = "<pid>",
+            hidden = true,
             description =
                     "Container process whose root the socket of --at is bound in, reached through"
                             + " /proc/<pid>/root.")
     private @Nullable Long bindIn;
 
-    // Read only with --bind-in. Without it nothing is entered here: the relay's network namespace
-    // is the nsenter prefix it was started in, whose process its starter checks right before.
+    // Required with --pid and --bind-in, and read with --bind-in: the relay's network namespace
+    // is the nsenter prefix it was started in, whose run its starter confirms once it joined.
     @Option(
             names = org.fuin.porelo.shield.TaskEntry.PID_STARTED,
             paramLabel = "<instant>",
-            description = "Start instant of --bind-in's process, required with --bind-in.")
+            hidden = true,
+            description = "Start instant of the task's process, required with --pid or --bind-in.")
     private @Nullable String pidStarted;
 
     @Option(
@@ -99,12 +127,12 @@ public class VaultRelayCommand implements Callable<Integer>, PoreloFactory.Conte
                     .println("porelo: give --listen, or --bind-in with --at, or both");
             return 64;
         }
-        if (bindIn != null && pidStarted == null) {
+        if ((bindIn != null || pid != null) && pidStarted == null) {
             spec.commandLine()
                     .getErr()
                     .println(
-                            "porelo: --bind-in requires --pid-started; give the task process's"
-                                    + " start instant");
+                            "porelo: --bind-in and --pid require --pid-started; give the task"
+                                    + " process's start instant");
             spec.commandLine().getErr().flush();
             return 64;
         }
@@ -114,6 +142,15 @@ public class VaultRelayCommand implements Callable<Integer>, PoreloFactory.Conte
             spec.commandLine().getErr().println("porelo: " + NO_PROCESSES);
             spec.commandLine().getErr().flush();
             return 69;
+        }
+        if ((bindIn != null || pid != null)
+                && !org.fuin.porelo.shield.JoinGate.held(starter, out)) {
+            // Joined, holding nothing: no port, no socket, no pid record.
+            spec.commandLine()
+                    .getErr()
+                    .println("porelo: " + org.fuin.porelo.shield.JoinGate.NOT_RELEASED);
+            spec.commandLine().getErr().flush();
+            return org.fuin.porelo.shield.JoinGate.REFUSED;
         }
         // Held to the task's profile where the task is: the relay connects on an agent's behalf.
         final org.fuin.porelo.wire.AppArmorProfile apparmor =
@@ -155,21 +192,79 @@ public class VaultRelayCommand implements Callable<Integer>, PoreloFactory.Conte
         return 0;
     }
 
-    java.nio.channels.ServerSocketChannel bindInTask(final long pid, final String at)
+    /** The file key of what lies at a path, its link never followed, or {@code null}. */
+    private static @Nullable Object keyOf(final Path path) {
+        try {
+            return java.nio.file.Files.readAttributes(
+                            path,
+                            java.nio.file.attribute.BasicFileAttributes.class,
+                            java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    .fileKey();
+        } catch (final java.io.IOException ex) {
+            return null;
+        }
+    }
+
+    /**
+     * Binds the socket in the task's root, asked whether the run goes on right before and again
+     * once it is bound: {@code /proc/<pid>/root} is resolved when the path is used, so only a run
+     * that still goes on after the bind is the one whose root it lies in.
+     *
+     * @param process The task's process, as --bind-in names it.
+     * @param at The socket's path inside the task.
+     * @return The bound socket.
+     * @throws java.io.IOException If the run ended or could not be confirmed before or after, or
+     *     the bind failed; a socket bound before a failed confirmation is closed and its path
+     *     unlinked, never bound again.
+     */
+    java.nio.channels.ServerSocketChannel bindInTask(final long process, final String at)
             throws java.io.IOException {
-        final Path root =
+        final org.fuin.porelo.shield.TaskEntry run =
                 org.fuin.porelo.shield.TaskEntry.given(
-                                context.processes()
-                                        .orElseThrow(() -> new java.io.IOException(NO_PROCESSES)),
-                                pid,
-                                java.util.Objects.requireNonNull(
-                                        pidStarted, "--bind-in requires --pid-started"))
-                        .root()
+                        context.processes()
+                                .orElseThrow(() -> new java.io.IOException(NO_PROCESSES)),
+                        process,
+                        java.util.Objects.requireNonNull(
+                                pidStarted, "--bind-in requires --pid-started"));
+        final Path root =
+                run.root()
                         .orElseThrow(
                                 () ->
                                         new java.io.IOException(
                                                 "the container's process is no longer the task's;"
                                                         + " its root was not opened"));
-        return bind.bind(root, at);
+        final java.nio.channels.ServerSocketChannel bound = bind.bind(root, at);
+        // The file it bound, by device and inode, read before the run is asked again.
+        final Path path =
+                bound.getLocalAddress() instanceof java.net.UnixDomainSocketAddress socketAt
+                        ? socketAt.getPath()
+                        : null;
+        final Object key = path == null ? null : keyOf(path);
+        if (run.ask() == org.fuin.porelo.runtime.container.RunAnswer.RUNS) {
+            return bound;
+        }
+        bound.close();
+        if (path == null || key == null || !key.equals(keyOf(path))) {
+            throw new java.io.IOException(
+                    "the container's process ended or could not be confirmed once the socket was"
+                            + " bound at "
+                            + at
+                            + "; the socket was closed, and the socket was left because the path"
+                            + " now names another file or could not be read; nothing is relayed");
+        }
+        String removed = "";
+        try {
+            java.nio.file.Files.deleteIfExists(path);
+        } catch (final java.io.IOException ex) {
+            removed = " (" + ex.getMessage() + ")";
+        }
+        throw new java.io.IOException(
+                "the container's process ended or could not be confirmed once the socket was"
+                        + " bound at "
+                        + at
+                        + "; the socket was closed and its path unlinked"
+                        + removed
+                        + ", which may have touched another task's filesystem, and nothing is"
+                        + " relayed");
     }
 }

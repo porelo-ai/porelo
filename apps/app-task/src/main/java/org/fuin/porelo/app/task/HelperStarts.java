@@ -73,6 +73,25 @@ final class HelperStarts implements AutoCloseable {
         return process;
     }
 
+    /**
+     * Clears the record of a helper that was not released, only once it ended: one that did not end
+     * keeps it, so whatever cleans up still finds it.
+     *
+     * @param record The helper's pid record.
+     * @param refused Why it was not released, and whether it ended.
+     * @return What is said about it.
+     * @throws IOException If an ended helper's record cannot be removed.
+     */
+    static String forget(
+            final java.nio.file.Path record, final org.fuin.porelo.shield.JoinGate.Refused refused)
+            throws IOException {
+        if (refused.ended()) {
+            java.nio.file.Files.deleteIfExists(record);
+            return refused.why();
+        }
+        return refused.why() + "; it did not end, so its record " + record + " is kept";
+    }
+
     /** Leaves the helpers to the task: from here they outlive this process, however it ends. */
     void handOn() {
         synchronized (this) {

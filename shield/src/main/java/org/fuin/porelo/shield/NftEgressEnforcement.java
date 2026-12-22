@@ -366,14 +366,9 @@ public final class NftEgressEnforcement implements EgressEnforcement {
         private List<String> compared(final List<String> expected) {
             final List<String> listing =
                     entered(
-                            pid ->
-                                    NamespaceRunner.inNamespace(
-                                            pid,
-                                            List.of(
-                                                    programs.apply("nft").toString(),
-                                                    "list",
-                                                    "ruleset"),
-                                            programs));
+                            entry.inNetwork(
+                                    List.of(programs.apply("nft").toString(), "list", "ruleset"),
+                                    programs));
             final List<String> loaded =
                     decided(runner.runOrFail(Command.of(listing)).standardOutput());
             // What was listed is that process's only while it still runs.
@@ -395,7 +390,8 @@ public final class NftEgressEnforcement implements EgressEnforcement {
         }
 
         private EgressPolicy policy() {
-            return entered(pid -> new EgressPolicy(runner, pid, programs));
+            return new EgressPolicy(
+                    runner, command -> entered(entry.inNetwork(command, programs)), programs);
         }
 
         /**
@@ -414,17 +410,16 @@ public final class NftEgressEnforcement implements EgressEnforcement {
             }
         }
 
-        /** Builds the way into the run, once the runtime confirmed it is still the handle's. */
-        private <T> T entered(final java.util.function.LongFunction<T> how) {
-            return entry.enter(how)
-                    .orElseThrow(
-                            () ->
-                                    new EnforcementException(
-                                            "the run of "
-                                                    + named
-                                                    + " this handle was made for has ended or"
-                                                    + " cannot be confirmed any more, so its block"
-                                                    + " is not changed"));
+        /** The way into the run, built once the runtime confirmed it is still the handle's. */
+        private List<String> entered(final Optional<List<String>> way) {
+            return way.orElseThrow(
+                    () ->
+                            new EnforcementException(
+                                    "the run of "
+                                            + named
+                                            + " this handle was made for has ended or"
+                                            + " cannot be confirmed any more, so its block"
+                                            + " is not changed"));
         }
     }
 }

@@ -19,8 +19,14 @@ class EgressPolicyTest {
 
     private final FakeCommandRunner runner = new FakeCommandRunner();
 
+    private static final java.util.function.Function<String, java.nio.file.Path> PROGRAMS =
+            name -> java.nio.file.Path.of("/usr/sbin", name);
+
     private final EgressPolicy policy =
-            new EgressPolicy(runner, 4711L, name -> java.nio.file.Path.of("/usr/sbin", name));
+            new EgressPolicy(
+                    runner,
+                    command -> NamespaceRunner.inNamespace(4711L, command, PROGRAMS),
+                    PROGRAMS);
 
     @Test
     void theFirewallCommandUsesCheckedAbsolutePrograms() {

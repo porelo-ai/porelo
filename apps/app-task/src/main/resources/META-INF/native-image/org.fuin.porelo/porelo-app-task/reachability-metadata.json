@@ -451,7 +451,13 @@
       "type": "org.fuin.porelo.app.task.TaskPortRelayCommand",
       "fields": [
         {
+          "name": "pid"
+        },
+        {
           "name": "pidFile"
+        },
+        {
+          "name": "pidStarted"
         },
         {
           "name": "port"

@@ -187,19 +187,17 @@ class DnsPolicyTest {
     }
 
     @Test
-    void runsInsideTheContainersNamespace() {
+    void runsAsACheckedProgramForTheTasksEntryToWrap() {
 
         assertThat(
                         String.join(
                                 " ",
-                                DnsPolicy.command(
-                                        4711L,
+                                DnsPolicy.resolver(
                                         "/tmp/dns.conf",
                                         name -> java.nio.file.Path.of("/usr/sbin", name))))
-                .as("the resolver must join the container namespace, and run, as checked programs")
-                .isEqualTo(
-                        "podman unshare /usr/sbin/nsenter --target 4711 --net"
-                                + " /usr/sbin/dnsmasq --keep-in-foreground --conf-file=/tmp/dns.conf");
+                .as(
+                        "the resolver runs as a checked program; the task's entry puts it in its network")
+                .isEqualTo("/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/tmp/dns.conf");
     }
 
     @Test

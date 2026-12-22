@@ -10,7 +10,8 @@ import org.fuin.porelo.wire.HelperPid;
 
 /**
  * A task's helper as a unit test starts it: it records itself in its {@code --pid-file} as a helper
- * does, and blocks until it is stopped.
+ * does, and blocks until it is stopped. A relay or reader told the task's process waits at its
+ * {@link org.fuin.porelo.shield.JoinGate} first, as the real one does.
  *
  * <p><strong>Not this build's helpers.</strong> A gate served by this build's {@code porelo} took
  * the project of that name the account itself has, and outlived the test; one that never recorded
@@ -43,10 +44,18 @@ public final class HelperStandIn {
     public static String lines(final Path registry, final boolean recordsItsPid) {
         return """
                pid_file=
+               entering=
+               told=
                while [ $# -gt 0 ]; do
                  [ "$1" = --pid-file ] && pid_file=$2
+                 case "$1" in relay|port-relay|read) entering=1 ;; --pid|--bind-in) told=1 ;; esac
                  shift
                done
+               if [ -n "$entering" ] && [ -n "$told" ]; then
+                 printf '%%s\n' "%4$s"
+                 read -r go
+                 [ "$go" = '%5$s' ] || exit %6$d
+               fi
                read -r stat < /proc/$$/stat
                set -- ${stat##*) }
                started=$(( $(sed -n 's/^btime //p' /proc/stat) * 1000 + ${20} * 1000 / $(getconf CLK_TCK) ))
@@ -62,7 +71,10 @@ public final class HelperStandIn {
                                         + " \"$pid_file\""
                                 // Nor goes when asked: the worst helper, which only a kill ends.
                                 : "trap '' TERM",
-                        BLOCKS_SECONDS);
+                        BLOCKS_SECONDS,
+                        org.fuin.porelo.shield.JoinGate.JOINED,
+                        org.fuin.porelo.shield.JoinGate.RELEASE,
+                        org.fuin.porelo.shield.JoinGate.REFUSED);
     }
 
     /**

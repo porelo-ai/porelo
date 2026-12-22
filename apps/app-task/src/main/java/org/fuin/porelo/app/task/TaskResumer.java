@@ -1025,6 +1025,18 @@ final class TaskResumer {
                     continue;
                 }
             }
+            if (TaskEntry.entersNetwork(command)
+                    && !command.contains(TaskEntry.PID)
+                    && !command.contains(TaskEntry.BIND_IN)) {
+                // Saved before a helper in the task's network was held at its gate: started, it
+                // would listen before its run was confirmed.
+                problems.add(
+                        "the "
+                                + helper.name()
+                                + " was not started: it enters the task's network but names no"
+                                + " process to wait for; start the task anew to record it again");
+                continue;
+            }
             if (TaskBuilds.HELPER.equals(helper.name())) {
                 // It follows a run, not a name: the earlier run's mark answers that it ended.
                 final java.util.Optional<org.fuin.porelo.runtime.container.RunMark> run =
@@ -1054,6 +1066,8 @@ final class TaskResumer {
                                         ProcessBuilder.Redirect.appendTo(
                                                 state.resolve(helper.name() + ".log").toFile()));
                 builder.environment().putAll(helper.environment());
+                // Asked before the start as a cheap refusal; a helper that enters the network is
+                // released below only once the run it joined is confirmed.
                 if (process != null && process.ask() != RunAnswer.RUNS) {
                     problems.add(
                             "the container's process is no longer the task's; the "
@@ -1061,7 +1075,31 @@ final class TaskResumer {
                                     + " was not started");
                     continue;
                 }
-                coming.add(java.util.Map.entry(helper.name(), starts.start(builder)));
+                final java.util.function.BooleanSupplier joined =
+                        org.fuin.porelo.shield.JoinGate.inLog(
+                                state.resolve(helper.name() + ".log"));
+                final Process begun = starts.start(builder);
+                if (process != null && TaskEntry.entersNetwork(command)) {
+                    final java.util.Optional<org.fuin.porelo.shield.JoinGate.Refused> refused =
+                            org.fuin.porelo.shield.JoinGate.release(
+                                    process,
+                                    begun,
+                                    joined,
+                                    context.limits().machines(GateWiring.HELPER_PATIENCE),
+                                    context.limits());
+                    if (refused.isPresent()) {
+                        // Its record goes only once it ended by its own handle.
+                        problems.add(
+                                "the "
+                                        + helper.name()
+                                        + " was not released, since "
+                                        + HelperStarts.forget(
+                                                state.resolve(helper.name() + ".pid"),
+                                                refused.get()));
+                        continue;
+                    }
+                }
+                coming.add(java.util.Map.entry(helper.name(), begun));
             } catch (IOException ex) {
                 problems.add("could not start the " + helper.name() + ": " + ex.getMessage());
             }

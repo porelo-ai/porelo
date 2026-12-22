@@ -7,7 +7,6 @@ import java.util.function.Function;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
-import org.fuin.porelo.wire.SystemProgram;
 
 /**
  * Changes a running container's egress policy without restarting it: the part of {@link
@@ -30,7 +29,7 @@ final class EgressPolicy {
 
     private final CommandRunner runner;
 
-    private final long containerPid;
+    private final Function<List<String>, List<String>> entering;
 
     private final Function<String, Path> programs;
 
@@ -38,16 +37,17 @@ final class EgressPolicy {
      * Constructor.
      *
      * @param runner Runs external programs.
-     * @param containerPid Host process id of the container's init process.
+     * @param entering Wraps a command so it runs in the run's network, asked right before; it
+     *     throws when the run ended or cannot be confirmed.
+     * @param programs Finds the programs by their fixed paths.
      */
-    EgressPolicy(CommandRunner runner, long containerPid) {
-        this(runner, containerPid, SystemProgram::find);
-    }
-
-    EgressPolicy(CommandRunner runner, long containerPid, Function<String, Path> programs) {
+    EgressPolicy(
+            CommandRunner runner,
+            Function<List<String>, List<String>> entering,
+            Function<String, Path> programs) {
         this.programs = programs;
         this.runner = runner;
-        this.containerPid = containerPid;
+        this.entering = entering;
     }
 
     /**
@@ -126,6 +126,6 @@ final class EgressPolicy {
     private List<String> nsenter(String... command) {
         final List<String> resolved = new ArrayList<>(List.of(command));
         resolved.set(0, programs.apply(command[0]).toString());
-        return NamespaceRunner.inNamespace(containerPid, resolved, programs);
+        return entering.apply(resolved);
     }
 }

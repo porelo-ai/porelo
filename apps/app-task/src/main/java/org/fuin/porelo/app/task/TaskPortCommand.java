@@ -430,7 +430,8 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
                 err.flush();
                 return 73;
             }
-            final List<String> relay =
+            final List<String> relay = new java.util.ArrayList<>();
+            relay.addAll(
                     List.of(
                             PoreloBinary.path(),
                             "task",
@@ -440,12 +441,15 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
                             "--port",
                             String.valueOf(port),
                             "--pid-file",
-                            taskRecord(state, port).toString());
+                            taskRecord(state, port).toString()));
+            // It waits once it joined, until the run it entered is confirmed.
+            relay.addAll(process.option(org.fuin.porelo.shield.TaskEntry.PID));
+            relay.addAll(process.option(org.fuin.porelo.shield.TaskEntry.PID_STARTED));
             final Path log = state.resolve("port-" + port + ".log");
             final Process started;
             try {
-                // Its standard input stays open and unused: when this process ends, however it
-                // ends, the half in the task reads its end and goes too.
+                // Its standard input carries its release, then stays open and unused: when this
+                // process ends, however it ends, the half in the task reads its end and goes too.
                 started = startRelay(process, relay, log);
                 held.inside = started;
             } catch (IOException ex) {
@@ -508,26 +512,54 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
         }
     }
 
-    /** Wraps the task half's command in its namespace; a test supplies the task half. */
-    java.util.function.BiFunction<Long, List<String>, List<String>> namespace =
-            org.fuin.porelo.shield.NamespaceRunner::inNamespace;
+    /**
+     * Wraps the task half's command in its run's network, asked right before; a test supplies the
+     * task half.
+     */
+    java.util.function.BiFunction<
+                    org.fuin.porelo.shield.TaskEntry,
+                    List<String>,
+                    java.util.Optional<List<String>>>
+            namespace = org.fuin.porelo.shield.TaskEntry::inNetwork;
 
+    /**
+     * Starts the half in the task and releases it once the run it entered is confirmed: one that is
+     * not released is ended before it binds anything.
+     */
     Process startRelay(
             final org.fuin.porelo.shield.TaskEntry process,
             final List<String> relay,
             final Path log)
             throws IOException {
         final List<String> command =
-                process.enter(pid -> namespace.apply(pid, relay))
+                namespace
+                        .apply(process, relay)
                         .orElseThrow(
                                 () ->
                                         new IOException(
                                                 "the container's process is no longer the task's;"
                                                         + " its port was not opened"));
-        return new ProcessBuilder(command)
-                .redirectErrorStream(true)
-                .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()))
-                .start();
+        final java.util.function.BooleanSupplier joined =
+                org.fuin.porelo.shield.JoinGate.inLog(log);
+        final Process started =
+                new ProcessBuilder(command)
+                        .redirectErrorStream(true)
+                        .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()))
+                        .start();
+        final java.util.Optional<org.fuin.porelo.shield.JoinGate.Refused> refused =
+                org.fuin.porelo.shield.JoinGate.release(
+                        process,
+                        started,
+                        joined,
+                        context.limits().machines(GateWiring.HELPER_PATIENCE),
+                        context.limits());
+        if (refused.isPresent()) {
+            throw new IOException(
+                    "the relay in the task was not released, since "
+                            + refused.get()
+                            + "; its port was not opened");
+        }
+        return started;
     }
 
     /** What one forward holds while it runs, for its close. */

@@ -328,26 +328,22 @@ public class DnsPolicy {
     }
 
     /**
-     * Returns the command that runs dnsmasq with this configuration inside a container's namespace.
+     * Returns the command that runs dnsmasq with this configuration, for a task's entry to wrap so
+     * it runs inside the task's network.
      *
-     * @param containerPid Host process id of the container's init process.
      * @param configFile Path of the rendered configuration.
-     * @return Full argument list.
+     * @return Program and arguments.
      */
-    public static List<String> command(long containerPid, String configFile) {
-        return command(containerPid, configFile, SystemProgram::find);
+    public static List<String> resolver(String configFile) {
+        return resolver(configFile, SystemProgram::find);
     }
 
-    static List<String> command(
-            long containerPid, String configFile, Function<String, Path> programs) {
-        return NamespaceRunner.inNamespace(
-                containerPid,
-                // By a fixed path, as nsenter: a dnsmasq first on PATH would decide what the task's
-                // names resolve to.
-                List.of(
-                        programs.apply("dnsmasq").toString(),
-                        "--keep-in-foreground",
-                        "--conf-file=" + configFile),
-                programs);
+    static List<String> resolver(String configFile, Function<String, Path> programs) {
+        // By a fixed path, as nsenter: a dnsmasq first on PATH would decide what the task's names
+        // resolve to.
+        return List.of(
+                programs.apply("dnsmasq").toString(),
+                "--keep-in-foreground",
+                "--conf-file=" + configFile);
     }
 }

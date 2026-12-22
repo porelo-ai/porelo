@@ -97,9 +97,15 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
     /** The run --pid and --pid-started name, read once, or as a test hands it. */
     private org.fuin.porelo.shield.@Nullable TaskEntry given;
 
-    /** Wraps the reader's command in the task's namespace; a test supplies its reader. */
-    java.util.function.BiFunction<Long, List<String>, List<String>> namespace =
-            org.fuin.porelo.shield.NamespaceRunner::inNamespace;
+    /**
+     * Wraps the reader's command in the run's network, asked right before; a test supplies its
+     * reader.
+     */
+    java.util.function.BiFunction<
+                    org.fuin.porelo.shield.TaskEntry,
+                    List<String>,
+                    java.util.Optional<List<String>>>
+            namespace = org.fuin.porelo.shield.TaskEntry::inNetwork;
 
     @Option(
             names = "--container",
@@ -935,26 +941,48 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
                         .orElseThrow(
                                 () -> new IOException("Cannot determine the path of this binary"));
         final org.fuin.porelo.shield.TaskEntry run = process();
+        final List<String> reading =
+                new java.util.ArrayList<>(
+                        List.of(
+                                self,
+                                "shield",
+                                "read",
+                                "--group",
+                                String.valueOf(group),
+                                "--report-to",
+                                clearanceSocket.toString()));
+        // It waits once it joined, until the run it entered is confirmed.
+        reading.addAll(run.option(org.fuin.porelo.shield.TaskEntry.PID));
+        reading.addAll(run.option(org.fuin.porelo.shield.TaskEntry.PID_STARTED));
         final List<String> command =
-                run.enter(
-                                pid ->
-                                        namespace.apply(
-                                                pid,
-                                                List.of(
-                                                        self,
-                                                        "shield",
-                                                        "read",
-                                                        "--group",
-                                                        String.valueOf(group),
-                                                        "--report-to",
-                                                        clearanceSocket.toString())))
+                namespace
+                        .apply(run, reading)
                         .orElseThrow(
                                 () ->
                                         new IOException(
                                                 "the task's run is no longer the one this watcher"
                                                         + " follows, or cannot be confirmed; the"
                                                         + " reader was not started"));
-        final Process reader = new ProcessBuilder(command).inheritIO().start();
+        final Process reader =
+                new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        // Its output passes on to this watcher's, its line that it joined told apart.
+        final java.util.concurrent.atomic.AtomicBoolean joined =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        Thread.ofPlatform()
+                .name("porelo-reader-output")
+                .daemon(true)
+                .start(() -> passOn(reader.getInputStream(), joined));
+        final java.util.Optional<org.fuin.porelo.shield.JoinGate.Refused> refused =
+                org.fuin.porelo.shield.JoinGate.release(
+                        run, reader, joined::get, READER_PATIENCE, context.limits());
+        if (refused.isPresent()) {
+            throw new IOException(
+                    "the task's run is no longer the one this watcher follows, or cannot be"
+                            + " confirmed; the reader was not released, since "
+                            + refused.get());
+        }
+        // Asked once more after the release, as before the gate: a run that ended meanwhile
+        // takes its reader with it.
         if (run.ask() != org.fuin.porelo.runtime.container.RunAnswer.RUNS) {
             if (!org.fuin.porelo.wire.HelperPid.end(
                     reader.toHandle(), Duration.ZERO, context.limits())) {
@@ -967,6 +995,31 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
                             + " confirmed; the reader was stopped");
         }
         return reader;
+    }
+
+    /** How long the reader has to join the task's network. */
+    private static final Duration READER_PATIENCE = Duration.ofSeconds(20);
+
+    /** Passes the reader's output on to this watcher's, and notes the line that it joined. */
+    private static void passOn(
+            final java.io.InputStream from,
+            final java.util.concurrent.atomic.AtomicBoolean joined) {
+        try (java.io.BufferedReader lines =
+                new java.io.BufferedReader(
+                        new java.io.InputStreamReader(
+                                from, java.nio.charset.StandardCharsets.UTF_8))) {
+            String line = lines.readLine();
+            while (line != null) {
+                if (!joined.get() && org.fuin.porelo.shield.JoinGate.JOINED.equals(line)) {
+                    joined.set(true);
+                } else {
+                    System.out.println(line);
+                }
+                line = lines.readLine();
+            }
+        } catch (final IOException ex) {
+            // The reader ended; its end is the watcher's to see.
+        }
     }
 
     private AutoCloseable prompt() {

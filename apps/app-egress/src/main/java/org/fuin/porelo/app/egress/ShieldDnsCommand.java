@@ -34,6 +34,9 @@ public class ShieldDnsCommand implements Callable<Integer>, PoreloFactory.Contex
     private static final String NO_PROCESSES =
             org.fuin.porelo.app.base.RuntimeRole.PROCESSES.refusal("a resolver in a task");
 
+    /** How long the resolver has to be started inside the task's network. */
+    private static final java.time.Duration RESOLVER_PATIENCE = java.time.Duration.ofSeconds(20);
+
     @Option(
             names = {"-p", "--project"},
             paramLabel = "<name>",
@@ -55,8 +58,13 @@ public class ShieldDnsCommand implements Callable<Integer>, PoreloFactory.Contex
             description = "Start instant of the container's process, in ISO-8601 form.")
     private String pidStarted;
 
-    /** Builds the resolver's namespace command; a test supplies its resolver. */
-    java.util.function.BiFunction<Long, String, List<String>> resolver = DnsPolicy::command;
+    /**
+     * Builds the resolver's command in the run's network, asked right before; a test supplies its
+     * resolver.
+     */
+    java.util.function.BiFunction<
+                    org.fuin.porelo.shield.TaskEntry, String, java.util.Optional<List<String>>>
+            resolver = (run, file) -> run.inNetwork(DnsPolicy.resolver(file));
 
     @Option(
             names = "--allow",
@@ -144,18 +152,55 @@ public class ShieldDnsCommand implements Callable<Integer>, PoreloFactory.Contex
     }
 
     Process startResolver(final Path config) throws IOException {
-        final List<String> command =
+        final org.fuin.porelo.shield.TaskEntry run =
                 org.fuin.porelo.shield.TaskEntry.given(
-                                context.processes()
-                                        .orElseThrow(() -> new IOException(NO_PROCESSES)),
-                                containerPid,
-                                pidStarted)
-                        .enter(pid -> resolver.apply(pid, config.toString()))
+                        context.processes().orElseThrow(() -> new IOException(NO_PROCESSES)),
+                        containerPid,
+                        pidStarted);
+        final List<String> command =
+                resolver.apply(run, config.toString())
                         .orElseThrow(
                                 () ->
                                         new IOException(
                                                 "the container's process is no longer the task's;"
                                                         + " the resolver was not started"));
-        return new ProcessBuilder(command).inheritIO().start();
+        final Process dnsmasq = new ProcessBuilder(command).inheritIO().start();
+        // dnsmasq cannot hold itself until it is confirmed: asked again once nsenter started it,
+        // the run that still goes on is the one whose process nsenter was given. One that ended
+        // already holds nothing, and its exit is said by the caller.
+        final boolean reached =
+                org.fuin.porelo.shield.JoinGate.reached(
+                        dnsmasq, command, RESOLVER_PATIENCE, context.limits());
+        if (!reached) {
+            // Ended at once, as when nsenter finds no dnsmasq, or something else runs: no
+            // resolver runs in the task's network, and what was started is not left behind.
+            final boolean ended =
+                    org.fuin.porelo.wire.HelperPid.end(
+                            dnsmasq.toHandle(),
+                            context.limits().machines(org.fuin.porelo.wire.HelperPid.GRACE),
+                            context.limits());
+            throw new IOException(
+                    "the resolver did not start in the task's network within "
+                            + RESOLVER_PATIENCE.toSeconds()
+                            + " s; "
+                            + (ended
+                                    ? "what was started was stopped"
+                                    : "what was started did not end"));
+        }
+        if (run.ask() != org.fuin.porelo.runtime.container.RunAnswer.RUNS) {
+            if (!org.fuin.porelo.wire.HelperPid.end(
+                    dnsmasq.toHandle(),
+                    context.limits().machines(org.fuin.porelo.wire.HelperPid.GRACE),
+                    context.limits())) {
+                throw new IOException(
+                        "the container's process is no longer the task's, or could not be"
+                                + " confirmed, once the resolver started, and the resolver could"
+                                + " not be stopped");
+            }
+            throw new IOException(
+                    "the container's process is no longer the task's, or could not be confirmed,"
+                            + " once the resolver started; the resolver was stopped");
+        }
+        return dnsmasq;
     }
 }

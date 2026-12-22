@@ -1098,6 +1098,8 @@ class TaskResumerTest {
                         before,
                         "--listen",
                         "8",
+                        "--pid",
+                        "11",
                         "--socket",
                         state.resolve("repository.sock").toString(),
                         "--pid-file",
@@ -1163,12 +1165,132 @@ class TaskResumerTest {
                             words ->
                                     assertThat(words)
                                             .containsSequence("--target", "4242")
-                                            .containsSequence("--listen", "8"))
+                                            .containsSequence("--listen", "8")
+                                            .containsSequence("--pid", "4242"))
                     .anySatisfy(
                             words ->
                                     assertThat(words)
                                             .containsSequence("--target", "4242")
                                             .containsSequence("--bind-in", "4242"));
+        } finally {
+            HelperStandIn.stop(helpers);
+        }
+    }
+
+    @Test
+    void aSavedRelayInTheNetworkThatNamesNoProcessIsNotStarted() throws Exception {
+        // Saved before relays were held at their gate: it would listen before any confirmation.
+        final PoreloContext base = task("Exited (0)");
+        final TaskPid now = new TaskPid(4242, java.time.Instant.parse("2026-02-02T00:00:00.123Z"));
+        final var processes = new TaskProcessFixture(now, () -> true);
+        final PoreloContext context = processes.on(base);
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        final Path helpers = dir.resolve("helpers");
+        final Path standIn = HelperStandIn.write(helpers, true);
+        final List<String> tcpRelay =
+                List.of(
+                        standIn.toString(),
+                        "unshare",
+                        "/usr/bin/nsenter",
+                        "--target",
+                        "11",
+                        "--net",
+                        "/usr/bin/porelo",
+                        "vault",
+                        "relay",
+                        "--pid-started",
+                        "2026-01-01T00:00:00Z",
+                        "--listen",
+                        "8",
+                        "--socket",
+                        state.resolve("repository.sock").toString(),
+                        "--pid-file",
+                        state.resolve("repository-relay.pid").toString());
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "repository-relay", tcpRelay, Map.of(), TaskHelpers.AFTER)))
+                .writeTo(state);
+        try {
+            final var resumed = new TaskResumer(context).resume(CONTAINER);
+
+            assertThat(resumed.outcome()).isNotEqualTo(TaskControl.Outcome.RESUMED);
+            assertThat(resumed.problems())
+                    .anySatisfy(
+                            problem ->
+                                    assertThat(problem)
+                                            .startsWith("the repository-relay was not started")
+                                            .contains("names no process"));
+            assertThat(HelperStandIn.started(helpers)).as("never started").isZero();
+            assertThat(state.resolve("repository-relay.log")).doesNotExist();
+        } finally {
+            HelperStandIn.stop(helpers);
+        }
+    }
+
+    @Test
+    void aRewrittenRelayIsReleasedOnlyWhenTheNewRunIsConfirmedAfterItJoined() throws Exception {
+        final PoreloContext base = task("Exited (0)");
+        final TaskPid now = new TaskPid(4242, java.time.Instant.parse("2026-02-02T00:00:00.123Z"));
+        final Path state = base.paths().tasks().containerState(CONTAINER);
+        final Path log = state.resolve("relay.log");
+        // The new run goes on until the relay joined it, and is over when it is asked again.
+        final var processes =
+                new TaskProcessFixture(
+                        now,
+                        () -> {
+                            try {
+                                return !Files.exists(log)
+                                        || !Files.readString(log)
+                                                .contains(org.fuin.porelo.shield.JoinGate.JOINED);
+                            } catch (final java.io.IOException ex) {
+                                throw new java.io.UncheckedIOException(ex);
+                            }
+                        });
+        final PoreloContext context = processes.on(base);
+        final Path helpers = dir.resolve("helpers");
+        final Path standIn = HelperStandIn.write(helpers, true);
+        final List<String> socketRelay =
+                List.of(
+                        standIn.toString(),
+                        "unshare",
+                        "/usr/bin/nsenter",
+                        "--target",
+                        "11",
+                        "--net",
+                        "/usr/bin/porelo",
+                        "vault",
+                        "relay",
+                        "--pid-started",
+                        "2026-01-01T00:00:00Z",
+                        "--bind-in",
+                        "11",
+                        "--at",
+                        "/run/porelo/vault.sock",
+                        "--socket",
+                        state.resolve("vault.sock").toString(),
+                        "--pid-file",
+                        state.resolve("relay.pid").toString());
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "relay", socketRelay, Map.of(), TaskHelpers.AFTER)))
+                .writeTo(state);
+        try {
+            final var resumed = new TaskResumer(context).resume(CONTAINER);
+
+            assertThat(resumed.outcome()).isNotEqualTo(TaskControl.Outcome.RESUMED);
+            assertThat(resumed.problems())
+                    .anySatisfy(
+                            problem ->
+                                    assertThat(problem)
+                                            .startsWith("the relay was not released")
+                                            .contains("ended or is another run"));
+            assertThat(Files.readString(log))
+                    .as("it joined the new run before it was asked about")
+                    .contains(org.fuin.porelo.shield.JoinGate.JOINED);
+            assertThat(HelperStandIn.started(helpers)).as("never past its gate").isZero();
+            assertThat(state.resolve("relay.pid")).as("no record of it").doesNotExist();
         } finally {
             HelperStandIn.stop(helpers);
         }
@@ -1305,23 +1427,22 @@ class TaskResumerTest {
         final Path standIn = HelperStandIn.write(helpers, true);
         final List<TaskHelpers.Helper> recorded = new java.util.ArrayList<>();
         for (final String name : List.of("watcher", "relay", "repository-relay")) {
-            recorded.add(
-                    new TaskHelpers.Helper(
-                            name,
-                            List.of(
-                                    standIn.toString(),
-                                    "--pid",
-                                    "11",
-                                    "--target",
-                                    "11",
-                                    "--bind-in",
-                                    "11",
-                                    "--pid-started",
-                                    "old",
-                                    "--pid-file",
-                                    state.resolve(name + ".pid").toString()),
-                            Map.of(),
-                            TaskHelpers.AFTER));
+            final List<String> command = new java.util.ArrayList<>(List.of(standIn.toString()));
+            if (!"watcher".equals(name)) {
+                // A relay enters the task's network, and waits there to be released.
+                command.addAll(List.of("--target", "11", "--net", "vault", "relay"));
+            }
+            command.addAll(
+                    List.of(
+                            "--pid",
+                            "11",
+                            "--bind-in",
+                            "11",
+                            "--pid-started",
+                            "old",
+                            "--pid-file",
+                            state.resolve(name + ".pid").toString()));
+            recorded.add(new TaskHelpers.Helper(name, command, Map.of(), TaskHelpers.AFTER));
         }
         new TaskHelpers(recorded).writeTo(state);
         try {
@@ -1334,7 +1455,14 @@ class TaskResumerTest {
                                     ? TaskControl.Outcome.RESUMED
                                     : TaskControl.Outcome.HELPERS_INCOMPLETE);
             assertThat(HelperStandIn.started(helpers)).isEqualTo(holding ? 3 : 0);
-            assertThat(processes.calls).containsExactly("markOf " + CONTAINER, "ask", "ask", "ask");
+            // Each asked before its start, and each relay again once it joined.
+            assertThat(processes.calls)
+                    .containsExactly(
+                            holding
+                                    ? new String[] {
+                                        "markOf " + CONTAINER, "ask", "ask", "ask", "ask", "ask"
+                                    }
+                                    : new String[] {"markOf " + CONTAINER, "ask", "ask", "ask"});
             if (!holding) {
                 assertThat(resumed.problems()).anyMatch(problem -> problem.contains("no longer"));
             }

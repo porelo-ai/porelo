@@ -81,6 +81,13 @@ class VaultSocketInTaskTest {
                                 .redirectErrorStream(true)
                                 .redirectOutput(dir.resolve("relay.log").toFile())
                                 .start();
+                // Started by this probe, not through nsenter: released at once, as its starter
+                // would once it confirmed the run.
+                relay.getOutputStream()
+                        .write(
+                                (org.fuin.porelo.shield.JoinGate.RELEASE + "\n")
+                                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                relay.getOutputStream().flush();
                 assertThat(
                                 org.fuin.porelo.wire.HelperPid.await(
                                         pidFile,

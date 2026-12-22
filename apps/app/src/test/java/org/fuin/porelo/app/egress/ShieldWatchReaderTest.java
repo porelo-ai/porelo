@@ -7,22 +7,17 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
-import org.fuin.porelo.app.HelperStandIn;
 import org.fuin.porelo.app.TaskProcessFixture;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.runtime.container.TaskPid;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.HelperPid;
-import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
@@ -60,10 +55,12 @@ class ShieldWatchReaderTest {
         final ShieldWatchCommand command = watcher(processes);
         final List<Long> entered = new ArrayList<>();
         command.namespace =
-                (pid, arguments) -> {
-                    entered.add(pid);
-                    return List.of("true");
-                };
+                (run, arguments) ->
+                        run.enter(
+                                pid -> {
+                                    entered.add(pid);
+                                    return held();
+                                });
 
         assertThatThrownBy(() -> command.startReader(dir.resolve("clearance.sock")))
                 .isInstanceOf(IOException.class)
@@ -73,76 +70,72 @@ class ShieldWatchReaderTest {
     }
 
     @Test
-    void eachReaderStartChecksTheIdentityBeforeAndAfterProcessStart() throws Exception {
+    void eachReaderIsReleasedOnlyOnceItsRunIsConfirmedAfterItJoined() throws Exception {
         final TaskProcessFixture processes = new TaskProcessFixture(PROCESS, () -> true);
         final ShieldWatchCommand command = watcher(processes);
         final List<Long> entered = new ArrayList<>();
+        final List<List<String>> told = new ArrayList<>();
         command.namespace =
-                (pid, arguments) -> {
-                    entered.add(pid);
-                    return List.of("true");
-                };
+                (run, arguments) ->
+                        run.enter(
+                                pid -> {
+                                    entered.add(pid);
+                                    told.add(arguments);
+                                    return held();
+                                });
 
         for (int attempt = 0; attempt < 2; attempt++) {
             final Process reader = command.startReader(dir.resolve("clearance.sock"));
             assertThat(reader.waitFor(5, TimeUnit.SECONDS)).isTrue();
-            assertThat(reader.exitValue()).isZero();
+            assertThat(reader.exitValue()).as("released").isZero();
         }
 
         assertThat(entered).containsExactly(42L, 42L);
-        assertThat(processes.calls).containsExactly("holds", "holds", "holds", "holds");
+        assertThat(told.getFirst())
+                .as("the reader is told the process it waits for")
+                .containsSequence("--pid", "42")
+                .containsSequence("--pid-started", PROCESS.format());
+        assertThat(processes.calls)
+                .as("before the start, once it joined, and after its release")
+                .containsExactly("holds", "holds", "holds", "holds", "holds", "holds");
     }
 
     @Test
-    void aReaderWhoseTaskChangedDuringProcessStartIsStoppedAndNeverRestartedUnchecked()
+    void aReaderWhoseRunEndedOnceItJoinedIsNeverReleasedNorStartedAgainUnchecked()
             throws Exception {
-        final Path helpers = dir.resolve("helpers");
-        final Path standIn = HelperStandIn.write(helpers, true);
-        final Path pidFile = dir.resolve("reader.pid");
         final AtomicInteger checks = new AtomicInteger();
-        final AtomicReference<ProcessHandle> started = new AtomicReference<>();
         final TaskProcessFixture processes =
-                new TaskProcessFixture(
-                        PROCESS,
-                        () -> {
-                            final int check = checks.getAndIncrement();
-                            if (check == 0) {
-                                return true;
-                            }
-                            if (check == 1) {
-                                started.set(
-                                        HelperPid.await(
-                                                        pidFile,
-                                                        HelperPid.deadline(Duration.ofSeconds(5)),
-                                                        LimitFactors.DEFAULT)
-                                                .orElseThrow(
-                                                        () ->
-                                                                new AssertionError(
-                                                                        "the reader did not record"
-                                                                                + " its pid")));
-                            }
-                            return false;
-                        });
+                new TaskProcessFixture(PROCESS, () -> checks.getAndIncrement() == 0);
         final ShieldWatchCommand command = watcher(processes);
         final List<Long> entered = new ArrayList<>();
         command.namespace =
-                (pid, arguments) -> {
-                    entered.add(pid);
-                    return List.of(standIn.toString(), "--pid-file", pidFile.toString());
-                };
+                (run, arguments) ->
+                        run.enter(
+                                pid -> {
+                                    entered.add(pid);
+                                    return held();
+                                });
 
-        try {
-            assertThatThrownBy(() -> command.startReader(dir.resolve("clearance.sock")))
-                    .isInstanceOf(IOException.class)
-                    .hasMessageContaining("no longer");
-            assertThat(java.util.Objects.requireNonNull(started.get()).isAlive()).isFalse();
-            assertThatThrownBy(() -> command.startReader(dir.resolve("clearance.sock")))
-                    .isInstanceOf(IOException.class);
-            assertThat(entered).containsExactly(42L);
-            assertThat(processes.calls).containsExactly("holds", "holds", "holds");
-        } finally {
-            HelperStandIn.stop(helpers);
-        }
+        assertThatThrownBy(() -> command.startReader(dir.resolve("clearance.sock")))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("was not released");
+        assertThatThrownBy(() -> command.startReader(dir.resolve("clearance.sock")))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("was not started");
+        assertThat(entered).containsExactly(42L);
+        assertThat(processes.calls).containsExactly("holds", "holds", "holds");
+    }
+
+    /** A reader that says it joined and ends cleanly only once it is released. */
+    private static List<String> held() {
+        return List.of(
+                "sh",
+                "-c",
+                "printf '%s\\n' \""
+                        + org.fuin.porelo.shield.JoinGate.JOINED
+                        + "\"; read -r go; [ \"$go\" = "
+                        + org.fuin.porelo.shield.JoinGate.RELEASE
+                        + " ] || exit 69");
     }
 
     @Test

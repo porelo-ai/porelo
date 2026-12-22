@@ -56,7 +56,8 @@ class CredentialWiringTest {
                         null);
         final var helpers = dir.resolve("helpers");
         final var standIn = HelperStandIn.write(helpers, true);
-        wiring.namespace = (pid, command) -> java.util.List.of(standIn.toString());
+        wiring.namespace =
+                (entry, command) -> entry.enter(pid -> java.util.List.of(standIn.toString()));
         final var err = new java.io.StringWriter();
         try {
             assertThat(
@@ -110,7 +111,8 @@ class CredentialWiringTest {
                         null);
         final var helpers = dir.resolve("helpers");
         final var standIn = HelperStandIn.write(helpers, true);
-        wiring.namespace = (pid, command) -> java.util.List.of(standIn.toString());
+        wiring.namespace =
+                (entry, command) -> entry.enter(pid -> java.util.List.of(standIn.toString()));
         final var err = new java.io.StringWriter();
         try {
             assertThat(
@@ -425,8 +427,29 @@ class CredentialWiringTest {
         relayStarts(dir.resolve("again"), true, true);
     }
 
+    @Test
+    void aRelayWhoseRunEndedOnceItJoinedIsNeverReleasedNorRecorded(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+
+        // Confirmed before the start, and the run ended while nsenter started: the relay joined
+        // whatever the process id named then, and must neither listen nor be named for a resume.
+        final java.util.concurrent.atomic.AtomicInteger asked =
+                new java.util.concurrent.atomic.AtomicInteger();
+        relayStarts(dir, true, false, () -> asked.getAndIncrement() == 0, false);
+    }
+
     private static void relayStarts(
             final java.nio.file.Path dir, final boolean recordsItsPid, final boolean up)
+            throws Exception {
+        relayStarts(dir, recordsItsPid, up, () -> true, true);
+    }
+
+    private static void relayStarts(
+            final java.nio.file.Path dir,
+            final boolean recordsItsPid,
+            final boolean up,
+            final java.util.function.BooleanSupplier holding,
+            final boolean released)
             throws Exception {
         final org.fuin.porelo.core.config.XdgPaths xdg =
                 org.fuin.porelo.core.config.XdgPaths.of(
@@ -447,7 +470,7 @@ class CredentialWiringTest {
                 new TaskProcessFixture(
                         new org.fuin.porelo.runtime.container.TaskPid(
                                 4242, java.time.Instant.EPOCH),
-                        () -> true);
+                        holding);
         final PoreloContext context =
                 processes.on(
                         new PoreloContext(runner, paths, arguments -> 0)
@@ -472,7 +495,7 @@ class CredentialWiringTest {
                         8,
                         null);
         // Where the task's namespace would be entered: here the relay runs where it is.
-        wiring.namespace = (pid, command) -> command;
+        wiring.namespace = (entry, command) -> entry.enter(pid -> command);
         final String before = System.getProperty(PoreloBinary.NAMED);
         System.setProperty(PoreloBinary.NAMED, standIn.toString());
         final java.io.StringWriter err = new java.io.StringWriter();
@@ -489,15 +512,31 @@ class CredentialWiringTest {
                             new java.io.PrintWriter(err, true));
 
             assertThat(started).as("whether it came up: %s", err).isEqualTo(up);
-            assertThat(HelperStandIn.started(helpers)).as("it was started").isEqualTo(1);
+            assertThat(HelperStandIn.started(helpers))
+                    .as("it was started, and past its gate only when released")
+                    .isEqualTo(released ? 1 : 0);
             assertThat(HelperStandIn.anyRunning(helpers))
                     .as("running only when it came up")
                     .isEqualTo(up);
-            assertThat(recorded).as("recorded for a resume either way").containsExactly("relay");
-            assertThat(commands.getFirst())
-                    .containsSequence("--pid-started", processes.process.format())
-                    .containsSequence("--bind-in", "4242", "--at", TaskWiring.VAULT_SOCKET);
-            assertThat(processes.calls).containsExactly("markOf " + container, "ask");
+            assertThat(state.resolve("relay.pid"))
+                    .as("no pid record left")
+                    .matches(file -> up == java.nio.file.Files.exists(file));
+            if (released) {
+                assertThat(recorded)
+                        .as("recorded for a resume once released")
+                        .containsExactly("relay");
+                assertThat(commands.getFirst())
+                        .containsSequence("--pid-started", processes.process.format())
+                        .containsSequence("--bind-in", "4242", "--at", TaskWiring.VAULT_SOCKET)
+                        .as("the port's relay is told the process too")
+                        .containsSequence("--pid", "4242");
+            } else {
+                assertThat(recorded).as("nothing named for a resume").isEmpty();
+                assertThat(err.toString()).contains("was not released");
+            }
+            assertThat(processes.calls)
+                    .as("asked before the start and once it joined")
+                    .containsExactly("markOf " + container, "ask", "ask");
         } finally {
             if (before == null) {
                 System.clearProperty(PoreloBinary.NAMED);

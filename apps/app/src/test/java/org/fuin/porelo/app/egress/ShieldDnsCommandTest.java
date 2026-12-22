@@ -39,8 +39,21 @@ class ShieldDnsCommandTest {
     void theHeldProcessIsEntered() throws Exception {
         final List<Long> entered = new ArrayList<>();
         final ShieldDnsCommand command = resolver(true, entered);
+        command.resolver =
+                (run, config) ->
+                        run.enter(
+                                pid -> {
+                                    entered.add(pid);
+                                    // A resolver that runs until it is stopped.
+                                    return List.of("sleep", "30");
+                                });
 
-        assertThat(command.startResolver(dir.resolve("dns.conf")).waitFor()).isZero();
+        final Process started = command.startResolver(dir.resolve("dns.conf"));
+        try {
+            assertThat(started.isAlive()).as("running, confirmed once it ran").isTrue();
+        } finally {
+            started.destroyForcibly().waitFor();
+        }
         assertThat(entered).containsExactly(42L);
     }
 
@@ -96,10 +109,12 @@ class ShieldDnsCommandTest {
                         .withRuntimes(settings -> runtime));
         final List<Long> entered = new ArrayList<>();
         command.resolver =
-                (pid, config) -> {
-                    entered.add(pid);
-                    return List.of("true");
-                };
+                (run, config) ->
+                        run.enter(
+                                pid -> {
+                                    entered.add(pid);
+                                    return List.of("true");
+                                });
         final StringWriter out = new StringWriter();
         final StringWriter err = new StringWriter();
 
@@ -126,9 +141,87 @@ class ShieldDnsCommandTest {
         assertThat(runtime.state().asked).as("nothing asked of the runtime").isEmpty();
     }
 
+    @Test
+    void aResolverWhoseRunEndedOnceItStartedIsStoppedAndFails() throws Exception {
+        final java.util.concurrent.atomic.AtomicInteger asked =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final List<Long> entered = new ArrayList<>();
+        final ShieldDnsCommand command = resolver(() -> asked.getAndIncrement() == 0, entered);
+        final List<Process> started = new ArrayList<>();
+        command.resolver =
+                (run, config) ->
+                        run.enter(
+                                pid -> {
+                                    entered.add(pid);
+                                    // A resolver that keeps running until it is stopped.
+                                    return List.of("sleep", "60");
+                                });
+
+        assertThatThrownBy(() -> started.add(command.startResolver(dir.resolve("dns.conf"))))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("once the resolver started; the resolver was stopped");
+        assertThat(entered).containsExactly(42L);
+        assertThat(started).isEmpty();
+        assertThat(asked.get()).as("asked before the start and once it ran").isEqualTo(2);
+        assertThat(
+                        ProcessHandle.current()
+                                .children()
+                                .filter(
+                                        child ->
+                                                child.info()
+                                                        .commandLine()
+                                                        .orElse("")
+                                                        .contains("sleep 60")))
+                .as("no resolver left running")
+                .isEmpty();
+    }
+
+    @Test
+    void aResolverThatEndsBeforeItRunsInTheNetworkIsARefusal() {
+        // nsenter found no dnsmasq: the start ends at once, and nothing ran in the task.
+        final ShieldDnsCommand command = resolver(true, new ArrayList<>());
+        command.resolver =
+                (run, config) ->
+                        run.enter(pid -> List.of("sh", "-c", "exit 3", "--net", "dnsmasq"));
+
+        assertThatThrownBy(() -> command.startResolver(dir.resolve("dns.conf")))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("did not start in the task's network");
+    }
+
+    @Test
+    void aResolverNotRunningInTheNetworkWithinItsPatienceIsStoppedAndARefusal() {
+        // Something runs, but not dnsmasq: it is not taken for the resolver, and it is stopped.
+        final ShieldDnsCommand command = resolver(true, new ArrayList<>());
+        command.resolver =
+                (run, config) ->
+                        run.enter(pid -> List.of("sh", "-c", "sleep 60", "--net", "dnsmasq"));
+
+        assertThatThrownBy(() -> command.startResolver(dir.resolve("dns.conf")))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("did not start in the task's network")
+                .hasMessageContaining("was stopped");
+        assertThat(
+                        ProcessHandle.current()
+                                .children()
+                                .filter(
+                                        child ->
+                                                child.info()
+                                                        .commandLine()
+                                                        .orElse("")
+                                                        .contains("sleep 60")))
+                .as("nothing left running")
+                .isEmpty();
+    }
+
     private ShieldDnsCommand resolver(final boolean holding, final List<Long> entered) {
+        return resolver(() -> holding, entered);
+    }
+
+    private ShieldDnsCommand resolver(
+            final java.util.function.BooleanSupplier holding, final List<Long> entered) {
         final TaskPid process = new TaskPid(42, Instant.EPOCH.plusNanos(123456789));
-        final TaskProcessFixture processes = new TaskProcessFixture(process, () -> holding);
+        final TaskProcessFixture processes = new TaskProcessFixture(process, holding);
         final ShieldDnsCommand command = new ShieldDnsCommand();
         command.setContext(
                 processes.on(
@@ -144,10 +237,12 @@ class ShieldDnsCommandTest {
                                         args -> 0)
                                 .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)));
         command.resolver =
-                (pid, config) -> {
-                    entered.add(pid);
-                    return List.of("true");
-                };
+                (run, config) ->
+                        run.enter(
+                                pid -> {
+                                    entered.add(pid);
+                                    return List.of("true");
+                                });
         new CommandLine(command)
                 .parseArgs(
                         "--project", "example", "--pid", "42", "--pid-started", process.format());

@@ -134,4 +134,45 @@ class TaskPortRelayCommandTest {
                 .contains("is not this user's alone");
         assertThat(socket).doesNotExist();
     }
+
+    @Test
+    void aHalfNotReleasedByItsStarterBindsAndRecordsNothing() throws Exception {
+        final Path directory =
+                Files.createDirectory(
+                        dir.resolve("closed"),
+                        PosixFilePermissions.asFileAttribute(
+                                PosixFilePermissions.fromString("rwx------")));
+        final Path socket = directory.resolve("relay.sock");
+        final Path record = dir.resolve("relay.pid");
+        final TaskPortRelayCommand command = new TaskPortRelayCommand();
+        // Its starter ended without confirming the run: the input ends at the gate.
+        command.until = new java.io.ByteArrayInputStream(new byte[0]);
+        final StringWriter out = new StringWriter();
+        final StringWriter err = new StringWriter();
+        final int code =
+                new CommandLine(command)
+                        .setOut(new PrintWriter(out, true))
+                        .setErr(new PrintWriter(err, true))
+                        .execute(
+                                "--socket",
+                                socket.toString(),
+                                "--port",
+                                "8080",
+                                "--pid-file",
+                                record.toString(),
+                                "--pid",
+                                "42",
+                                "--pid-started",
+                                java.time.Instant.EPOCH.toString());
+
+        assertThat(code).isEqualTo(org.fuin.porelo.shield.JoinGate.REFUSED);
+        assertThat(err.toString())
+                .isEqualTo(
+                        "porelo: "
+                                + org.fuin.porelo.shield.JoinGate.NOT_RELEASED
+                                + System.lineSeparator());
+        assertThat(out.toString().strip()).isEqualTo(org.fuin.porelo.shield.JoinGate.JOINED);
+        assertThat(socket).as("nothing bound").doesNotExist();
+        assertThat(record).as("nothing recorded").doesNotExist();
+    }
 }
