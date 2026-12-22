@@ -274,6 +274,39 @@ class StartRequestsPinTest {
                 });
     }
 
+    // Harm: a session asked for at once in a task with no attended agent, refused only once the
+    // task is made, or taken as started where none could be.
+    @Test
+    void aSessionAtOnceOutsideModeAgentIsWrongUseBeforeAnythingIsMade() throws Exception {
+        serving(
+                client -> {
+                    assertThat(answer(client, "Start", dryRun("openSession", "yes")))
+                            .isEqualTo(invalid("openSession"));
+                    for (final String mode : List.of("SHELL", "UNATTENDED", "")) {
+                        final Map<String, Object> start = dryRun("openSession", true);
+                        start.remove("dryRun");
+                        if (!mode.isEmpty()) {
+                            start.put("mode", mode);
+                        }
+                        wrongUse(
+                                answer(client, "Start", start),
+                                "openSession starts an attended agent's session, so it takes mode"
+                                        + " AGENT, not "
+                                        + (mode.isEmpty()
+                                                ? "the mode a start naming none gets"
+                                                : mode));
+                    }
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "Start",
+                                            dryRun("openSession", false, "mode", "SHELL")))
+                            .containsEntry("exitCode", 0L)
+                            .doesNotContainKey("reason");
+                });
+        assertThat(runner.lines()).as("no container made").noneMatch(l -> l.contains("create"));
+    }
+
     // Harm: a start that is refused only once its task, or its account at a transport, is made.
     @Test
     void aNameThatIsNoConversationsIsWrongUseBeforeAnythingIsMade() throws Exception {

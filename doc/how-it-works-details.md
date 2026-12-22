@@ -56,6 +56,13 @@ stopped and not touched.
 6. The agent works. By default you are in its session; `--attach shell` gives you a shell instead,
    and `-P "do this and that"` runs it **unattended**, with nobody watching.
 
+An interface that starts an attended task over Tasks1 `Start` (mode `AGENT`) can set `openSession`: the agent's
+session then starts at once in the task's own screen, with nobody attached, as a first `porelo task attach` would
+start it. The prompt is its first turn, no time limit applies, and the session stays up: a person attaches to it
+later, and `porelo talk tell` wakes it. `Start` answers once the session stands; a session that cannot be started
+ends the start with its reason, the task kept running and the prompt kept for the next attach. `openSession` with
+any other mode is refused as wrong use before anything is made.
+
 ### Retention and resumption
 
 **A task is kept until you remove it.** Leaving it does not end it, and `porelo task stop` keeps the

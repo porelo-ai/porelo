@@ -624,9 +624,25 @@ public class TaskRunCommandTest {
     private java.util.function.Consumer<org.fuin.porelo.core.process.Command> beforeEachCommand =
             command -> {};
 
+    /**
+     * What a session started with no terminal exits with, answered ahead of the runner, whose
+     * answer to the session's script would be its {@code has-session}'s; unset, the runner answers.
+     */
+    private @org.jspecify.annotations.Nullable Integer detachedStartExit;
+
+    /** Each session started with no terminal, as its arguments. */
+    private final List<List<String>> detachedStarts = new ArrayList<>();
+
     private org.fuin.porelo.core.process.CommandResult beforeEach(
             final org.fuin.porelo.core.process.Command command) {
         beforeEachCommand.accept(command);
+        if (command.describe().contains("new-session -d -A")) {
+            detachedStarts.add(command.arguments());
+            if (detachedStartExit != null) {
+                return new org.fuin.porelo.core.process.CommandResult(
+                        command, detachedStartExit, "", "");
+            }
+        }
         return runner.run(command);
     }
 
@@ -15189,6 +15205,300 @@ public class TaskRunCommandTest {
         assertThat(new TaskSession(context).attachedAgent(container, new PrintWriter(out)))
                 .as("has-session exit %d starts no agent", answer)
                 .isNull();
+    }
+
+    /** The opening an attended task asked for its session at once keeps. */
+    private static final String OPENING = "Let us discuss the idea.";
+
+    /** A new attended task of the preview agent, its opening kept, its session not yet there. */
+    private PoreloContext attendedTask(
+            final Path dir,
+            final String container,
+            final @org.jspecify.annotations.Nullable String effort)
+            throws IOException {
+        final PoreloContext context = previewContext(dir);
+        // Its session takes an opening text after a flag of its own.
+        previewAgent(context, "preview", "session:\n  opening_flag: \"--open\"\n");
+        LegacyTaskFixture.record(context, container, "uc", "0123456789abcdef");
+        final Path state =
+                Files.createDirectories(context.paths().tasks().containerState(container));
+        new org.fuin.porelo.wire.TaskProfile(
+                        org.fuin.porelo.wire.TaskProfile.VERSION,
+                        "preview",
+                        org.fuin.porelo.wire.TaskMode.AGENT,
+                        OPENING,
+                        null,
+                        "",
+                        "deny",
+                        null,
+                        null,
+                        null,
+                        null,
+                        0,
+                        null,
+                        org.fuin.porelo.wire.TaskProfile.FROM_AGENT,
+                        null,
+                        null,
+                        null,
+                        null,
+                        effort,
+                        false,
+                        false)
+                .writeTo(state);
+        new TaskSession(context).open(container, OPENING);
+        return context;
+    }
+
+    /** Keeps what a start says, and how it ended. */
+    private static final class Said implements StartNotices {
+        final List<String> lines = new ArrayList<>();
+
+        @Override
+        public void notice(final Notice notice) {
+            lines.add(notice.text());
+        }
+
+        @Override
+        public void ended(final StartResult result) {
+            lines.add(String.valueOf(result));
+        }
+    }
+
+    // Harm: a session asked for at once that waits for a person, runs its opening twice, or runs
+    // under a terminal that ends it when the start's call returns.
+    @Test
+    void aSessionAskedForAtOnceStartsDetachedOnItsOpeningOnceAndALaterAttachJoinsIt(
+            @TempDir Path dir) throws IOException {
+        final String container = "porelo-uc-shell";
+        final PoreloContext context = attendedTask(dir, container, null);
+        detachedStartExit = 0;
+
+        final StartResult.Failed refused =
+                AttendedSessionStart.start(context, container, "uc", OPENING, new Said());
+
+        assertThat(refused).as("the session stands").isNull();
+        assertThat(detachedStarts).as("one session started").hasSize(1);
+        final List<String> started = detachedStarts.getFirst();
+        assertThat(started)
+                .as("as the container's root, with no terminal")
+                .containsSubsequence("exec", "--user", "root")
+                .doesNotContain("--interactive", "--tty");
+        assertThat(String.join(" ", started))
+                .as("the agent on its opening, in the window an attach makes")
+                .contains("'/usr/local/bin/preview'", OPENING, "PORELO_PROMPT=");
+        assertThat(context.paths().tasks().containerState(container).resolve("opening"))
+                .as("taken by this session alone")
+                .doesNotExist();
+        runner.answering("has-session", "");
+        assertThat(new TaskSession(context).attachedAgent(container, new PrintWriter(out)))
+                .as("a later attach joins the session that stands, with no second first turn")
+                .isNull();
+    }
+
+    @Test
+    void aSessionAskedForAtOnceWhoseBinaryIsRefusedFailsNamingWhyAndKeepsTheOpening(
+            @TempDir Path dir) throws IOException {
+        final String container = "porelo-uc-shell";
+        final PoreloContext context = attendedTask(dir, container, null);
+        runner.failing(
+                org.fuin.porelo.runtime.PinnedBinary.CHECKED_BY + " preview",
+                3,
+                "changeable\t/usr/local/bin/preview",
+                "");
+        detachedStartExit = 0;
+
+        final StartResult.Failed refused =
+                AttendedSessionStart.start(context, container, "uc", OPENING, new Said());
+
+        assertThat(refused).isNotNull();
+        assertThat(refused.reason()).isEqualTo(StartRefusal.BINARY_REFUSED);
+        assertThat(String.join("\n", refused.detail())).contains("/usr/local/bin/preview");
+        assertThat(detachedStarts).as("no session started").isEmpty();
+        assertThat(context.paths().tasks().containerState(container).resolve("opening"))
+                .as("kept for the next attach")
+                .hasContent(OPENING);
+    }
+
+    @Test
+    void aSessionAskedForAtOnceWhoseEffortIsGoneFailsNamingWhyAndKeepsTheOpening(@TempDir Path dir)
+            throws IOException {
+        final String container = "porelo-uc-shell";
+        final PoreloContext context = attendedTask(dir, container, "high");
+        detachedStartExit = 0;
+
+        final StartResult.Failed refused =
+                AttendedSessionStart.start(context, container, "uc", OPENING, new Said());
+
+        assertThat(refused).isNotNull();
+        assertThat(refused.reason()).isEqualTo(StartRefusal.EFFORT_GONE);
+        assertThat(String.join("\n", refused.detail())).contains("effort 'high'");
+        assertThat(detachedStarts).as("no session started").isEmpty();
+        assertThat(context.paths().tasks().containerState(container).resolve("opening"))
+                .hasContent(OPENING);
+    }
+
+    @Test
+    void aSessionAskedForAtOnceThatTheScreenDoesNotStartFailsAndKeepsTheOpening(@TempDir Path dir)
+            throws IOException {
+        final String container = "porelo-uc-shell";
+        final PoreloContext context = attendedTask(dir, container, null);
+        detachedStartExit = 1;
+
+        final StartResult.Failed refused =
+                AttendedSessionStart.start(context, container, "uc", OPENING, new Said());
+
+        assertThat(refused).isNotNull();
+        assertThat(refused.reason()).isEqualTo(StartRefusal.START_FAILED);
+        assertThat(String.join("\n", refused.detail())).contains("exit 1");
+        assertThat(context.paths().tasks().containerState(container).resolve("opening"))
+                .as("kept for the next attach")
+                .hasContent(OPENING);
+    }
+
+    // Harm: a start that lost the race for the opening starts a second session without it, or
+    // answers a failure for a session that stands.
+    @Test
+    void aSessionAskedForAtOnceWhoseOpeningAnotherCallerTookStartsNoneAndAnswersStarted(
+            @TempDir Path dir) throws IOException {
+        final String container = "porelo-uc-shell";
+        final PoreloContext context = attendedTask(dir, container, null);
+        // Taken by an attach that came first: it runs the first turn.
+        Files.delete(context.paths().tasks().containerState(container).resolve("opening"));
+        detachedStartExit = 0;
+
+        final StartResult.Failed refused =
+                AttendedSessionStart.start(context, container, "uc", OPENING, new Said());
+
+        assertThat(refused).as("the session is the other caller's, and stands").isNull();
+        assertThat(detachedStarts).as("no session without the opening").isEmpty();
+    }
+
+    @Test
+    void aSessionAskedForAtOnceThatAlreadyStandsAnswersStarted(@TempDir Path dir)
+            throws IOException {
+        final String container = "porelo-uc-shell";
+        final PoreloContext context = attendedTask(dir, container, null);
+        runner.answering("has-session", "");
+        detachedStartExit = 0;
+
+        final StartResult.Failed refused =
+                AttendedSessionStart.start(context, container, "uc", OPENING, new Said());
+
+        assertThat(refused).as("it stands").isNull();
+        assertThat(detachedStarts).isEmpty();
+    }
+
+    // Harm: a start whose screen answered badly after its session began writes the opening back,
+    // and the next attach runs the first turn a second time.
+    @Test
+    void aDetachedStartThatFailsWhileItsSessionStandsKeepsNoOpeningAndAnswersStarted(
+            @TempDir Path dir) throws IOException {
+        final String container = "porelo-uc-shell";
+        final PoreloContext context = attendedTask(dir, container, null);
+        detachedStartExit = 1;
+        beforeEachCommand =
+                command -> {
+                    if (command.describe().contains("new-session -d -A")) {
+                        runner.answering("has-session", "");
+                    }
+                };
+
+        final StartResult.Failed refused =
+                AttendedSessionStart.start(context, container, "uc", OPENING, new Said());
+
+        assertThat(refused).as("the session stands, its first turn ran").isNull();
+        assertThat(context.paths().tasks().containerState(container).resolve("opening"))
+                .as("not written back")
+                .doesNotExist();
+    }
+
+    @Test
+    void anOpeningThatCannotBeWrittenBackAnswersFailedNamingIt(@TempDir Path dir)
+            throws IOException {
+        final String container = "porelo-uc-shell";
+        final PoreloContext context = attendedTask(dir, container, null);
+        final Path opening = context.paths().tasks().containerState(container).resolve("opening");
+        detachedStartExit = 1;
+        beforeEachCommand =
+                command -> {
+                    if (command.describe().contains("new-session -d -A")) {
+                        try {
+                            // Where the opening would go back, something it cannot replace.
+                            Files.createDirectories(opening.resolve("held"));
+                        } catch (IOException ex) {
+                            throw new java.io.UncheckedIOException(ex);
+                        }
+                    }
+                };
+
+        final StartResult.Failed refused =
+                AttendedSessionStart.start(context, container, "uc", OPENING, new Said());
+
+        assertThat(refused).isNotNull();
+        assertThat(refused.reason()).isEqualTo(StartRefusal.START_FAILED);
+        assertThat(String.join("\n", refused.detail()))
+                .contains("exit 1")
+                .contains("its prompt could not be kept");
+    }
+
+    // Harm: two callers that both find no session both take the opening, and run two first turns
+    // or fail on the second's read.
+    @Test
+    void anAttachWaitsWhileAnotherCallerDecidesAndStartsTheSession(@TempDir Path dir)
+            throws Exception {
+        final String container = "porelo-uc-shell";
+        final PoreloContext context = attendedTask(dir, container, null);
+        final java.util.concurrent.CountDownLatch asked =
+                new java.util.concurrent.CountDownLatch(1);
+        beforeEachCommand =
+                command -> {
+                    if (command.describe().contains("has-session")) {
+                        asked.countDown();
+                    }
+                };
+        final java.util.concurrent.atomic.AtomicReference<String> second =
+                new java.util.concurrent.atomic.AtomicReference<>("not asked");
+        final Thread[] other = new Thread[1];
+
+        final boolean askedWhileHeld =
+                new TaskSession(context)
+                        .holding(
+                                container,
+                                () -> {
+                                    other[0] =
+                                            Thread.ofPlatform()
+                                                    .start(
+                                                            () ->
+                                                                    second.set(
+                                                                            String.valueOf(
+                                                                                    new TaskSession(
+                                                                                                    context)
+                                                                                            .attachedAgent(
+                                                                                                    container,
+                                                                                                    new PrintWriter(
+                                                                                                            new StringWriter())))));
+                                    try {
+                                        return asked.await(
+                                                2, java.util.concurrent.TimeUnit.SECONDS);
+                                    } catch (InterruptedException ex) {
+                                        Thread.currentThread().interrupt();
+                                        return true;
+                                    } finally {
+                                        // As the session this caller starts under the lock does.
+                                        runner.answering("has-session", "");
+                                    }
+                                });
+        other[0].join(java.time.Duration.ofSeconds(60));
+
+        assertThat(askedWhileHeld)
+                .as("no second caller asks about the session while one decides and starts it")
+                .isFalse();
+        assertThat(second.get())
+                .as("it joins the session that then stands, starting none")
+                .isEqualTo("null");
+        assertThat(context.paths().tasks().containerState(container).resolve("opening"))
+                .as("so it took no opening")
+                .hasContent(OPENING);
     }
 
     @Test

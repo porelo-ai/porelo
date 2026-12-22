@@ -132,6 +132,57 @@ class PodmanSessionsTest extends TaskSessionsContract {
                         PodmanSessions.attachScript("/bin/bash", "an-agent", "p/t"));
     }
 
+    // Harm: a session started at once that waits on a terminal nobody holds, or whose window is not
+    // the one an attach makes.
+    @Test
+    void aSessionStartedWithNoTerminalRunsTheAttachWindowDetachedAndSaysItsExit() {
+        runner.failing("new-session -d -A", 7, "");
+
+        final int code =
+                runtime(name -> null).sessions().start(TASK, "/bin/bash", "an-agent", "p/t");
+
+        assertThat(code).as("the runtime's own exit").isEqualTo(7);
+        final List<String> start = runner.only("new-session -d -A").arguments();
+        assertThat(start)
+                .containsSubsequence("exec", "--user", "root")
+                .doesNotContain("--interactive", "--tty")
+                .containsSubsequence(
+                        ID,
+                        "sh",
+                        "-c",
+                        PodmanSessions.SESSION_START.replace("new-session -A", "new-session -d -A"),
+                        "porelo-session",
+                        PodmanSessions.attachScript("/bin/bash", "an-agent", "p/t"));
+    }
+
+    // Harm: a prompt that a quote, a command substitution or a line break takes apart in the
+    // detached start, so the window runs something else than an attach's would.
+    @Test
+    void aSessionStartedWithNoTerminalRunsWhatAnAttachRunsWhateverItsPromptHolds() {
+        final String prompt = "it's \"quoted\", $(echo marker)\nand a second line";
+        final String command = ShellWords.quote(List.of("an-agent", prompt));
+        final PodmanSessions sessions = (PodmanSessions) runtime(name -> null).sessions();
+
+        sessions.start(TASK, "/bin/bash", command, "p/t");
+        final List<String> started = runner.only("new-session -d -A").arguments();
+        final List<String> attached =
+                new ArrayList<>(
+                        arguments(sessions.attach(TASK, "/bin/bash", command, "p/t", List.of())));
+        attached.removeAll(List.of("--interactive", "--tty"));
+        attached.replaceAll(
+                argument ->
+                        argument.equals(PodmanSessions.SESSION_START)
+                                ? PodmanSessions.SESSION_START.replace(
+                                        "new-session -A", "new-session -d -A")
+                                : argument);
+
+        assertThat(started).as("as an attach, but detached").isEqualTo(attached);
+        assertThat(started.getLast())
+                .as("the prompt whole, in the window's script")
+                .isEqualTo(PodmanSessions.attachScript("/bin/bash", command, "p/t"))
+                .contains("'" + prompt.replace("'", "'\\''") + "'");
+    }
+
     @Test
     void theDrawnWindowIsReadAsRootWithoutItsHistory() {
         runner.answering("capture-pane", "drawn\n");

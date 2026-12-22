@@ -73,6 +73,7 @@ import org.jspecify.annotations.Nullable;
  * @param place Where the task works, or {@code null}.
  * @param sources The repositories of a new checkout, or {@code null}.
  * @param checkout Where the new checkout is made, or {@code null}.
+ * @param openSession Whether an attended task's session starts at once, or {@code null}.
  * @param nameNote Porelo's note that the name chosen first was held; never a caller's.
  * @param unnamed Whether Porelo chose the task's name; never a caller's.
  * @param unread The well-typed values sent that their fields cannot take, by field.
@@ -125,6 +126,7 @@ public record StartRequest(
         @Nullable StartPlace place,
         @Nullable List<ChosenSource> sources,
         @Nullable NewCheckout checkout,
+        @Nullable Boolean openSession,
         @NoParameter @Nullable String nameNote,
         @NoParameter boolean unnamed,
         @NoParameter Map<String, Object> unread)
@@ -202,6 +204,7 @@ public record StartRequest(
                 StartFields.place(fields, unread, "place"),
                 StartFields.sources(fields, "sources"),
                 StartFields.checkout(fields, "checkout"),
+                RequestFields.optionalFlag(fields, "openSession"),
                 null,
                 false,
                 unread);
@@ -362,6 +365,7 @@ public record StartRequest(
                 place,
                 sources,
                 checkout,
+                openSession,
                 withNote,
                 withUnnamed,
                 withUnread);
@@ -449,8 +453,8 @@ public record StartRequest(
     /**
      * Returns why the start is wrong use, in the words the command line says it with, before
      * anything is asked or made: its short spelling, a start without an agent that names what only
-     * an agent takes, its subagents, its minutes, a stock key it cannot draw, and a conversation's
-     * name that is none, in that order.
+     * an agent takes, a session at once outside mode AGENT, its subagents, its minutes, a stock key
+     * it cannot draw, and a conversation's name that is none, in that order.
      *
      * @return The refusal, or {@code null} when it is none.
      * @throws BadRequest Naming {@code callerKey} for one no listing could give back as given.
@@ -461,6 +465,7 @@ public record StartRequest(
                         .map(reason -> "short: " + reason)
                         .orElse(null);
         if (wrongUse == null) wrongUse = noAgentRefusal();
+        if (wrongUse == null) wrongUse = openSessionRefusal();
         if (wrongUse == null) wrongUse = subagentsRefusal();
         if (wrongUse == null) wrongUse = minutesRefusal();
         if (wrongUse == null) wrongUse = certifiedAheadRefusal();
@@ -517,6 +522,29 @@ public record StartRequest(
                 ? null
                 : "noAgent starts no agent and holds no right, so it takes no "
                         + String.join(", ", named);
+    }
+
+    /**
+     * Says why a start that asks for its session at once is wrong use: only an attended agent task
+     * has one, so any other mode, the one a start that names none gets included, is refused.
+     *
+     * @return The refusal, or {@code null} when none was asked for or the mode is AGENT.
+     */
+    public @Nullable String openSessionRefusal() {
+        if (!on(openSession) || mode == TaskMode.AGENT) {
+            return null;
+        }
+        return "openSession starts an attended agent's session, so it takes mode AGENT, not "
+                + (mode == null ? "the mode a start naming none gets" : mode.name());
+    }
+
+    /**
+     * Says whether the start asks for its attended agent's session at once.
+     *
+     * @return {@code true} when it does.
+     */
+    public boolean openSessionAsked() {
+        return on(openSession);
     }
 
     /**

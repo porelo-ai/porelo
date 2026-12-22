@@ -439,6 +439,43 @@ public final class TaskSession {
                 || profile.mode() != org.fuin.porelo.wire.TaskMode.AGENT) {
             return null;
         }
+        // Held from the question to the opening's taking: two callers that both saw no session
+        // would both take the opening, and two first turns or none would run.
+        return holding(
+                        container,
+                        () -> java.util.Optional.ofNullable(attachedAgent(container, profile, out)))
+                .orElse(null);
+    }
+
+    /**
+     * Runs something while holding the task's session lock: what decides whether its session is
+     * started, and starts it, runs under it, so two callers never both start one.
+     *
+     * @param <T> What it answers.
+     * @param container The task's container, whose state is there.
+     * @param locked What runs.
+     * @return Its answer.
+     * @throws UncheckedIOException If the lock cannot be taken, the task's state being gone.
+     */
+    public <T> T holding(
+            final String container, final org.fuin.porelo.app.base.FileLocks.Locked<T> locked) {
+        try {
+            return org.fuin.porelo.app.base.FileLocks.holdingInside(
+                    context.paths().tasks().containerState(container).resolve(SESSION_LOCK),
+                    locked);
+        } catch (java.io.IOException ex) {
+            throw new UncheckedIOException(
+                    "could not hold the session lock of " + container + ": " + ex.getMessage(), ex);
+        }
+    }
+
+    /** The lock in a task's state that a session's start is decided and made under. */
+    static final String SESSION_LOCK = ".session.lock";
+
+    private @Nullable String attachedAgent(
+            final String container,
+            final org.fuin.porelo.wire.TaskProfile profile,
+            final java.io.PrintWriter out) {
         // Only a session tmux says is gone: one it cannot answer for may still have its agent.
         if (context.sessions().state(container)
                 != org.fuin.porelo.runtime.container.SessionState.GONE) {
@@ -447,7 +484,9 @@ public final class TaskSession {
         final AgentDefinition definition;
         try (org.fuin.porelo.agent.api.InstalledAgents agents = context.agents()) {
             definition =
-                    agents.find(profile.agent())
+                    agents.find(
+                                    java.util.Objects.requireNonNull(
+                                            profile.agent(), "an attended task names its agent"))
                             .map(org.fuin.porelo.agent.api.InstalledAgent::definition)
                             .orElse(null);
         }
@@ -579,6 +618,18 @@ public final class TaskSession {
         } catch (java.io.IOException ex) {
             throw new java.io.UncheckedIOException(ex);
         }
+    }
+
+    /**
+     * Says whether an attended task still keeps its opening text, which the session that takes it
+     * runs as its first turn.
+     *
+     * @param container The task's container.
+     * @return {@code true} while it is kept.
+     */
+    public boolean keepsOpening(final String container) {
+        return java.nio.file.Files.isRegularFile(
+                openingFile(container), java.nio.file.LinkOption.NOFOLLOW_LINKS);
     }
 
     private Path openingFile(final String container) {

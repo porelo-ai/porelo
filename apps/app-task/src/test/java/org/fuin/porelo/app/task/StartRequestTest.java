@@ -207,6 +207,40 @@ class StartRequestTest {
         }
     }
 
+    // Harm: a session asked for at once taken by a task that has no attended agent, or one started
+    // for a start that never asked for it.
+    @Test
+    void aSessionAtOnceIsAskedOnlyWhenSentAndTakenOnlyWithModeAgent() {
+        assertThat(StartRequest.from(Map.of()).openSessionAsked()).as("none sent").isFalse();
+        assertThat(StartRequest.from(Map.of("openSession", false)).openSessionAsked()).isFalse();
+        assertThat(StartRequest.from(Map.of("openSession", false, "mode", "SHELL")).wrongUse())
+                .as("false asks for nothing, whatever the mode")
+                .isNull();
+        assertThat(
+                        StartRequest.from(Map.of("openSession", true, "mode", "AGENT"))
+                                .openSessionAsked())
+                .isTrue();
+        assertThat(StartRequest.from(Map.of("openSession", true, "mode", "AGENT")).wrongUse())
+                .isNull();
+        for (final String mode : List.of("SHELL", "UNATTENDED")) {
+            assertThat(StartRequest.from(Map.of("openSession", true, "mode", mode)).wrongUse())
+                    .as(mode)
+                    .isEqualTo(
+                            "openSession starts an attended agent's session, so it takes mode"
+                                    + " AGENT, not "
+                                    + mode);
+        }
+        assertThat(
+                        StartRequest.from(Map.of("openSession", true, "prompt", "echo marker"))
+                                .wrongUse())
+                .as("an omitted mode is no attended agent's")
+                .isEqualTo(
+                        "openSession starts an attended agent's session, so it takes mode AGENT,"
+                                + " not the mode a start naming none gets");
+        assertThatThrownBy(() -> StartRequest.from(Map.of("openSession", "yes")))
+                .isInstanceOf(BadRequest.class);
+    }
+
     @Test
     void theTaskWhoseWorkAStartIsMadeOnIsReadAsWell() {
         final Map<String, Object> call = new LinkedHashMap<>();

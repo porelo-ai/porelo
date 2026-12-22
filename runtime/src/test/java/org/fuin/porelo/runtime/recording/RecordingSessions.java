@@ -132,6 +132,22 @@ public final class RecordingSessions implements TaskSessions {
         return terminal("attach", container, environment, command);
     }
 
+    /**
+     * Starts the session of a task the state holds, which then lives; one it holds no record of is
+     * answered as podman answers a container it does not know.
+     */
+    @Override
+    public int start(
+            final String container,
+            final String shell,
+            final @Nullable String command,
+            final @Nullable String label) {
+        state.ask("start " + container + (command == null ? "" : " " + command));
+        final Optional<RecordingRuntime.Task> task = HeldTasks.find(state, container);
+        task.ifPresent(held -> held.session = true);
+        return task.isPresent() ? 0 : 125;
+    }
+
     /** What the session's state is, without recording a call. */
     private SessionState stateOf(final String container) {
         return HeldTasks.find(state, container)

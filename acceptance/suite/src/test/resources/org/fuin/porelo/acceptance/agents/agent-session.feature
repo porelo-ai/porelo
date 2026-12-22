@@ -57,3 +57,27 @@ Feature: A task that comes back continues the conversation it was having
         And its output contains "the same container"
         And its output contains "kept-marker"
         And a script runs "porelo task remove {task} --force" about the task
+
+    Scenario: an attended session asked for at once runs its prompt with nobody attached and a message wakes it
+        # What a window asks of a host's daemon when it opens an attended task on its prompt: the session starts in
+        # the task's own screen as a first attach would start it, and the call answers once it stands.
+        Given a project called "opened" of class "guarded" with a file in it
+        And a daemon of this scenario's own
+        When a script runs:
+            """
+            ask() { printf '%s\0' "$1" | timeout 600 porelo daemon connect 2>/dev/null | tr '\0' '\n' | head -1; }
+            reply=$(ask '{"method":"org.fuin.porelo.Tasks1.Start","parameters":{"task":"atonce","project":"opened","agent":"stub","repository":"opened","mode":"AGENT","prompt":"say hello","openSession":true,"clearance":"deny"}}')
+            container=$(printf '%s' "$reply" | grep -oE '"container":"[^"]*"' | head -1 | cut -d'"' -f4)
+            echo "started: ${container:-nothing}"
+            printf '%s' "$reply" | grep -oE '"exitCode":[0-9]+' | head -1 | sed 's/^/answered: /'
+            """
+        Then its output contains "started: porelo-opened_atonce"
+        And its output contains 'answered: "exitCode":0'
+        And the screen of task "atonce" of "opened" shows "stub: opened on say hello"
+        And the screen of task "atonce" of "opened" shows "stub: at work, nothing asked"
+        When a script runs "printf 'echo marker' | porelo talk tell porelo-opened_atonce"
+        Then it exits zero
+        And its output contains "woken     its agent, at its prompt"
+        When a script runs "podman container inspect --format 'running={{.State.Running}}' porelo-opened_atonce"
+        Then its output contains "running=true"
+        And a script runs "porelo task remove porelo-opened_atonce --force"

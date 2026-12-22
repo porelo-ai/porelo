@@ -200,6 +200,14 @@ class TasksContractTest {
     }
 
     @Test
+    void aStartMayAskForItsAttendedSessionAtOnce() {
+        assertThat(block("method Start("))
+                .contains("openSession: ?bool,")
+                .contains("Taken only with mode AGENT");
+        assertThat(block("method CanStart(")).doesNotContain("openSession");
+    }
+
+    @Test
     void aToolCallNamesItsSubAgentNotAnIssue() {
         assertThat(block("type ToolCall ("))
                 .contains("subAgent: ?string")

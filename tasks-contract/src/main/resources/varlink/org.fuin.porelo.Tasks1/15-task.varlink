@@ -843,6 +843,15 @@ method Start(
   # the task stands, and the agent's attended session, when it first starts, takes the prompt as
   # its first turn and then waits for the person. An agent that cannot take one is refused with 64.
   prompt: ?string,
+  # Starts a new attended task's agent session at once, with nobody attached, in the task's own
+  # screen, as a first attach would: the prompt is its first turn, no time limit applies, and the
+  # session stays up for a person to attach to and for Tell to wake. The call answers once the
+  # session stands; a session that cannot be started (its agent's binary refused, its effort no
+  # longer taken, the screen not started) ends it with that reason, the task kept running and the
+  # prompt kept for the next attach. Taken only with mode AGENT: true with any other mode, an
+  # omitted one included, is refused with exitCode 64 before anything is made. A task that exists
+  # is brought back without it. Omitted means false.
+  openSession: ?bool,
   # Model to ask the agent for, one word. Omitted, the repository's porelo.yml's for the task's
   # provider, else project.yml's (providers.<provider>.model), else the agent's own default. A model
   # for an agent that declares no model flag, a model that is not one word, and through a task's

@@ -25,7 +25,9 @@ session:
     # continues its conversation: an unattended run names its session in a record, an attached one keeps
     # a file per session, and '--resume <id>' continues one. The file keeps the session's first prompt, or the
     # first line typed in it, and a continued session says that back - what only the earlier turn holds; an id
-    # with no file is a fresh session, said as one.
+    # with no file is a fresh session, said as one. Attached and handed an opening text, it says 'stub: opened on <text>'
+    # and then waits at its prompt as a session started without one does. A line typed once the file holds its first turn
+    # shows 'stub: step, taking <line>' and leaves the stub at work, as an agent that took a message does.
     supports_resume: true
     resume_flag: "--resume"
     session_id:
@@ -47,21 +49,22 @@ session:
     # outlasts its time limit. A line reading 'stub pushes' among those same lines makes the run, after its sleep, write the
     # date into '.porelo-stub-work' in its workspace, commit it as 'stub: work' and push it with a plain 'git push -q' to
     # the workspace's current branch and configured remote, saying 'stub: pushed its work' or 'stub: its push failed'.
-    # A workspace holding '.porelo-stub-analysis' makes the run play an analysis agent, whatever its prompt says: an
-    # unattended run after its sleep and before its push, and a session at a terminal beside its prompt. The file's
-    # optional first line 'seconds <n>' sets the pause between the first two results (2 when absent) and is no part of
-    # them; a value there that is no whole number is said and ends the run non-zero before any sleep. The rest is split into
-    # sections by lines that are exactly '---', a file ending in '---' having an empty last section, written as an empty
-    # result. The run writes them one after another as they stand to the file its guide (/run/porelo/guide/README.md)
-    # names in the first line starting 'Porelo takes **`' after the heading '# The file this task hands back', in
-    # /run/porelo/result/: the first at once, the second after the pause, and each further one after one more message
-    # newly delivered to its inbox (new/ or cur/, against what both held when the run began; a message moved from new/
-    # to cur/ with a maildir ':2,' suffix is the same message), waiting at most 120 seconds for each; the run ends after
-    # the last. Each is written under another name in the same folder, mode 644, and renamed into place, saying 'stub:
-    # result <n> written', and one written after a message 'stub: told, writing result <n>' first. A question to the
-    # person is a line of a section, 'Question: ...', and reaches them inside the result. No such part of the guide, or a
-    # name in it holding '/' or being '.' or '..' ('stub: no result file named', nothing written), or no message in time
-    # ('stub: no tell came') is said and ends the run non-zero.
+    # A workspace holding '.porelo-stub-analysis' (at its root, or else in the first of its folders, taken by name in
+    # the C locale, that holds one: a task that reads its repositories has a folder for each) makes the run play an
+    # analysis agent, whatever its prompt says: an unattended run after its sleep and before its push, and a session at
+    # a terminal beside its prompt. The file's optional first line 'seconds <n>' sets the pause between the first two
+    # results (2 when absent) and is no part of them; a value there that is no whole number is said and ends the run
+    # non-zero before any sleep. The rest is split into sections by lines that are exactly '---', a file ending in '---'
+    # having an empty last section, written as an empty result. The run writes them one after another as they stand to
+    # the file its guide (/run/porelo/guide/README.md) names in the first line starting 'Porelo takes **`' after the
+    # heading '# The file this task hands back', in /run/porelo/result/: the first at once, the second after the pause,
+    # and each further one after one more message newly delivered to its inbox (new/ or cur/, against what both held
+    # when the run began; a message moved from new/ to cur/ with a maildir ':2,' suffix is the same message), waiting at
+    # most 120 seconds for each; the run ends after the last. Each is written under another name in the same folder,
+    # mode 644, and renamed into place, saying 'stub: result <n> written', and one written after a message 'stub: told,
+    # writing result <n>' first. A question to the person is a line of a section, 'Question: ...', and reaches them
+    # inside the result. No such part of the guide, or a name in it holding '/' or being '.' or '..' ('stub: no result
+    # file named', nothing written), or no message in time ('stub: no tell came') is said and ends the run non-zero.
     # PORELO_STUB_GUIDE, PORELO_STUB_RESULT_BOX and PORELO_STUB_TELL_WAIT name another guide, result folder and wait in
     # seconds, for a test outside a container. A prompt holding the line 'End
     # with exactly one final Findings: block' ends the run's final answer with an empty findings block, 'Findings:'
@@ -163,7 +166,7 @@ install:
         - "      's=\"$HOME/.porelo-stub-sessions\"; kept=\"\"; [ -n \"$resumed\" ] && [ ! -f \"$s/$resumed.session\" ] && { echo \"stub: \"\"no session $resumed to continue, so a fresh one\"; resumed=\"\"; }' \\"
         - "      '[ -n \"$resumed\" ] && kept=$(head -n 1 \"$s/$resumed.session\" | tr -cd \"[:alnum:] ._-\")' \\"
         - "      'id=\"$resumed\"; [ -n \"$id\" ] || id=\"s-$$-$(date +%s)\"' \\"
-        - "      'ad=/workspace; [ -n \"$PORELO_STUB_WORKSPACE\" ] && ad=$PORELO_STUB_WORKSPACE; af=\"$ad/.porelo-stub-analysis\"; al=\"\"; [ -f \"$af\" ] && al=1; am=/run/porelo/mail; [ -n \"$PORELO_STUB_MAIL\" ] && am=$PORELO_STUB_MAIL; sx() { { ( cd \"$am/inbox/new\" 2>/dev/null && ls -1 ); ( cd \"$am/inbox/cur\" 2>/dev/null && ls -1 ); } | sed \"s/:2,.*//\"; }; ab=$(printf \"/\\\\n\"; sx)' \\"
+        - "      'ad=/workspace; [ -n \"$PORELO_STUB_WORKSPACE\" ] && ad=$PORELO_STUB_WORKSPACE; af=\"$ad/.porelo-stub-analysis\"; [ -f \"$af\" ] || { ae=$(LC_ALL=C; for d in \"$ad\"/*/; do [ -f \"$d.porelo-stub-analysis\" ] && { printf \"%s\" \"$d.porelo-stub-analysis\"; break; }; done); [ -n \"$ae\" ] && af=$ae; }; al=\"\"; [ -f \"$af\" ] && al=1; am=/run/porelo/mail; [ -n \"$PORELO_STUB_MAIL\" ] && am=$PORELO_STUB_MAIL; sx() { { ( cd \"$am/inbox/new\" 2>/dev/null && ls -1 ); ( cd \"$am/inbox/cur\" 2>/dev/null && ls -1 ); } | sed \"s/:2,.*//\"; }; ab=$(printf \"/\\\\n\"; sx)' \\"
         - "      '[ -n \"$al\" ] && { a1=0; as=2; ah=$(head -n 1 \"$af\"); case \"$ah\" in \"seconds \"*) a1=1; as=$(printf \"%s\" \"$ah\" | cut -c 9-);; esac; case \"$as\" in \"\"|*[!0-9]*) echo \"stub: \"\"seconds takes whole seconds, not $as\"; exit 1;; esac; }' \\"
         - "      'aw() { at=\"$ar/.porelo-stub-result-$$-$1\"; [ \"$at\" = \"$ar/$ay\" ] && at=\"$at-next\"; ( umask 022; awk -v n=\"$1\" -v k=\"$a1\" \"NR == 1 && k == 1 { next } /^---$/ { s++; next } s == n - 1\" \"$af\" > \"$at\" ) && mv -f -- \"$at\" \"$ar/$ay\" && echo \"stub: \"\"result $1 written\" || { rm -f -- \"$at\"; echo \"stub: \"\"result $1 could not be written\"; exit 1; }; }' \\"
         - "      'ap() {' \\"
@@ -171,11 +174,12 @@ install:
         - "      'ar=/run/porelo/result; [ -n \"$PORELO_STUB_RESULT_BOX\" ] && ar=$PORELO_STUB_RESULT_BOX; an=$(awk -v k=\"$a1\" \"NR == 1 && k == 1 { next } /^---$/ { s++ } END { print s + 1 }\" \"$af\"); aq=120; [ -n \"$PORELO_STUB_TELL_WAIT\" ] && aq=$PORELO_STUB_TELL_WAIT' \\"
         - "      'aw 1; [ \"$an\" -ge 2 ] && { sleep \"$as\"; aw 2; }; ak=3; while [ \"$ak\" -le \"$an\" ]; do ac=0; while [ \"$(sx | grep -cvxF -e \"$ab\")\" -lt \"$((ak - 2))\" ]; do [ \"$ac\" -ge \"$aq\" ] && { echo \"stub: \"\"no tell came\"; exit 1; }; sleep 1; ac=$((ac + 1)); done; echo \"stub: \"\"told, writing result $ak\"; aw \"$ak\"; ak=$((ak + 1)); done' \\"
         - "      '}' \\"
+        - "      '[ -n \"$1\" ] && [ -t 0 ] && { mkdir -p \"$s\"; [ -n \"$resumed\" ] || printf \"%s\\\\n\" \"$1\" > \"$s/$id.session\"; echo \"stub: \"\"opened on $1\"; shift; }' \\"
         - "      '[ -z \"$1\" ] && [ -t 0 ] && { mkdir -p \"$s\"; touch \"$s/$id.session\"; [ -n \"$resumed\" ] && echo \"stub: \"\"continuing $resumed, remembering $kept\"; }' \\"
         - "      '[ -z \"$1\" ] && [ -t 0 ] && [ -e /workspace/.porelo-stub-covers ] && { echo \"stub: \"\"at work, nothing asked\"; sleep 1; printf \"\\033[2J\\033[HSetup step 1 of 5 \"; read answer; }' \\"
         - "      '[ -z \"$1\" ] && [ -t 0 ] && w=/workspace; [ -n \"$PORELO_STUB_WORKSPACE\" ] && w=$PORELO_STUB_WORKSPACE; [ -e \"$w/.porelo-stub-works\" ] && { echo \"stub: \"\"at work, nothing asked\"; cd \"$w\"; read p load < .porelo-stub-works; [ -n \"$p\" ] || p=2; n=0; while :; do n=$((n+1)); date > .porelo-stub-step; echo \"stub: \"\"step $n\"; [ \"$load\" = load ] && { curl -s -o /dev/null --max-time 60 --unix-socket \"$PORELO_STUB_SOCKET\" -H \"x-api-key: $ANTHROPIC_API_KEY\" -H \"anthropic-version: 2023-06-01\" -H \"content-type: application/json\" -X POST http://api.anthropic.com/v1/messages -d \"{\\\"stream\\\":true}\"; dd if=/dev/zero of=.porelo-stub-disk bs=1M count=8 conv=fsync 2>/dev/null; }; git add .porelo-stub-step >/dev/null 2>&1; git commit -q -m \"stub: \"\"step $n\" >/dev/null 2>&1; [ $((n % 10)) -eq 0 ] && git push -q >/dev/null 2>&1; sleep $p; done; }' \\"
         - "      '[ -z \"$1\" ] && [ -t 0 ] && [ -n \"$al\" ] && { ap & }' \\"
-        - "      '[ -z \"$1\" ] && [ -t 0 ] && { [ -e /workspace/.porelo-stub-asks ] && { printf \"Trust this folder? [y/N] \"; read answer; }; echo \"stub: \"\"at work, nothing asked\"; while IFS= read -r line; do echo \"$line\"; [ -s \"$s/$id.session\" ] || { printf \"%s\\\\n\" \"$line\" > \"$s/$id.session\"; echo \"stub: \"\"noted $line\"; }; done; exit 0; }' \\"
+        - "      '[ -z \"$1\" ] && [ -t 0 ] && { [ -e /workspace/.porelo-stub-asks ] && { printf \"Trust this folder? [y/N] \"; read answer; }; echo \"stub: \"\"at work, nothing asked\"; while IFS= read -r line; do echo \"$line\"; if [ -s \"$s/$id.session\" ]; then echo \"stub: \"\"step, taking $line\"; else printf \"%s\\\\n\" \"$line\" > \"$s/$id.session\"; echo \"stub: \"\"noted $line\"; fi; done; exit 0; }' \\"
         - "      '[ -n \"$1\" ] && { mkdir -p \"$s\"; [ -n \"$resumed\" ] || printf \"%s\\\\n\" \"$1\" > \"$s/$id.session\"; }' \\"
         - "      'sl=$(printf \"%s\\\\n\" \"$1\" | sed -n -e \"1s/^stub sleeps //p\" -e \"/^Work order:$/,/^$/s/^stub sleeps //p\" | head -n 1); case \"$sl\" in \"\"|*[!0-9]*) ;; *) sleep \"$sl\";; esac' \\"
         - "      '[ -n \"$al\" ] && ap' \\"

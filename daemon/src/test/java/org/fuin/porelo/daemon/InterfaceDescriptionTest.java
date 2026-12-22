@@ -122,6 +122,21 @@ class InterfaceDescriptionTest {
     }
 
     @Test
+    void onlyStartAsksForAnAttendedSessionAtOnce() {
+        // What a start asks for that a check before it has nothing to do with.
+        final Matcher start =
+                Pattern.compile("(?ms)^method Start\\(\\n(.*?)^\\)")
+                        .matcher(PoreloDaemon.description());
+        final Matcher canStart =
+                Pattern.compile("(?ms)^method CanStart\\(\\n(.*?)^\\)")
+                        .matcher(PoreloDaemon.description());
+        assertThat(start.find()).isTrue();
+        assertThat(canStart.find()).isTrue();
+        assertThat(start.group(1)).contains("openSession: ?bool,", "Taken only with mode AGENT");
+        assertThat(canStart.group(1)).doesNotContain("openSession");
+    }
+
+    @Test
     void bothStartMethodsTakeAnExplicitBaseAndUpstream() {
         for (final String method : List.of("Start", "CanStart")) {
             final Matcher declaration =

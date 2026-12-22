@@ -198,6 +198,56 @@ class StubAgentTest {
                                         .isGreaterThan(System.currentTimeMillis()));
     }
 
+    // Harm: an attended session started on its opening that ends after its first turn, so a
+    // message finds no agent at its prompt to wake.
+    @Test
+    void anAttachedSessionHandedAnOpeningSaysItAndThenWaitsAtItsPrompt(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws Exception {
+        final java.nio.file.Path workspace =
+                java.nio.file.Files.createDirectories(dir.resolve("workspace"));
+        final java.nio.file.Path script = dir.resolve("porelo-stub-cli");
+        java.nio.file.Files.writeString(script, renderedScript());
+        final java.nio.file.Path screen = dir.resolve("screen.txt");
+        final ProcessBuilder attached =
+                new ProcessBuilder("script", "-qec", "sh " + script + " 'say hello'", "/dev/null")
+                        .redirectErrorStream(true)
+                        .redirectOutput(screen.toFile());
+        attached.environment().put("PORELO_STUB_WORKSPACE", workspace.toString());
+        attached.environment().put("HOME", dir.toString());
+        final Process process = attached.start();
+        try {
+            awaitWork(() -> holds(screen, "stub: at work, nothing asked"));
+
+            assertThat(java.nio.file.Files.readString(screen))
+                    .contains("stub: opened on say hello")
+                    .contains("stub: at work, nothing asked");
+            assertThat(process.isAlive()).as("it waits for the next line").isTrue();
+        } finally {
+            process.destroy();
+            process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
+            process.destroyForcibly();
+        }
+    }
+
+    @Test
+    void aLineTypedIntoASessionThatHoldsItsFirstTurnLeavesItsRest(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws Exception {
+
+        // A wake judges a line delivered only when the agent leaves its rest after it; a stub that
+        // took the line and still showed its rest would be read as one whose input box holds it.
+        final java.nio.file.Path script = dir.resolve("porelo-stub-cli");
+        java.nio.file.Files.writeString(script, renderedScript());
+        final java.nio.file.Path home = java.nio.file.Files.createDirectories(dir.resolve("home"));
+
+        final String woken =
+                attached(dir, home, "sh " + script + " 'say hello'", "echo marker\n", "stub: step");
+
+        assertThat(woken).as("the line taken").contains("stub: step, taking echo marker");
+        assertThat(agent.definition().atRest().matches(woken))
+                .as("at work on the line, not at rest:%n%s", woken)
+                .isFalse();
+    }
+
     @Test
     void aWorkspaceHoldingTheWorkMarkerIsWorkedOnUntilStopped(
             @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws Exception {
@@ -1029,6 +1079,55 @@ class StubAgentTest {
 
         final String said =
                 runUnattended(dir, at.environment(), "Work order:\nstub analyses 1\n\nContext:\n");
+
+        assertThat(namesIn(at.box())).as("what the box holds").isEmpty();
+        assertThat(said).doesNotContain("stub: result");
+        assertThat(resultOf(said)).isEqualTo("stub: finished");
+    }
+
+    @Test
+    void anAnalysisFileAtTheWorkspaceRootIsPlayedBeforeOneInAFolder(@TempDir final Path dir)
+            throws Exception {
+
+        // A task that reads its repositories has a folder each in its workspace; a file at the
+        // root still comes first.
+        final Analysing at = analysing(dir, guideNaming(RESULT), "from the root\n");
+        final Path folder = Files.createDirectories(dir.resolve("workspace/alpha"));
+        Files.writeString(folder.resolve(".porelo-stub-analysis"), "from alpha\n");
+
+        runUnattended(dir, at.environment(), PROMPT);
+
+        assertThat(Files.readString(at.result())).isEqualTo("from the root\n");
+    }
+
+    @Test
+    void anAnalysisFileInTheFirstFolderByNameIsPlayedWhenTheRootHasNone(@TempDir final Path dir)
+            throws Exception {
+
+        // A task that reads its repositories: /workspace holds one folder each, and the file lies
+        // in one of them. Lower case sorts after upper case in the C locale.
+        final Analysing at = analysing(dir, guideNaming(RESULT));
+        for (final String name : new String[] {"beta", "alpha", "Zulu"}) {
+            final Path folder = Files.createDirectories(dir.resolve("workspace").resolve(name));
+            Files.writeString(folder.resolve(".porelo-stub-analysis"), "from " + name + "\n");
+        }
+        Files.createDirectories(dir.resolve("workspace/Aardvark"));
+
+        runUnattended(dir, at.environment(), PROMPT);
+
+        assertThat(Files.readString(at.result())).isEqualTo("from Zulu\n");
+    }
+
+    @Test
+    void aWorkspaceWithAnAnalysisFileNeitherAtItsRootNorInAFolderPlaysNothing(
+            @TempDir final Path dir) throws Exception {
+
+        final Analysing at = analysing(dir, guideNaming(RESULT));
+        Files.writeString(
+                Files.createDirectories(dir.resolve("workspace/alpha")).resolve("README.md"),
+                "a repository's file\n");
+
+        final String said = runUnattended(dir, at.environment(), PROMPT);
 
         assertThat(namesIn(at.box())).as("what the box holds").isEmpty();
         assertThat(said).doesNotContain("stub: result");

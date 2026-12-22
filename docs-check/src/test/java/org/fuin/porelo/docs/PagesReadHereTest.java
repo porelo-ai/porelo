@@ -55,7 +55,7 @@ class PagesReadHereTest {
                             2,
                             "acceptance/kit/src/test/java/org/fuin/porelo/acceptance/ReviewStepGuardsTest.java"),
                     fixture(
-                            5,
+                            6,
                             "agents/stub/src/test/java/org/fuin/porelo/agent/impl/stub/StubAgentTest.java"),
                     fixture(
                             3,

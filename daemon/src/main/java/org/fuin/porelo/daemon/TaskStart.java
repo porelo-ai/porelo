@@ -519,9 +519,26 @@ final class TaskStart {
     private int afterLaunch(final TaskLaunch launch, final TaskLaunch.Running running) {
         started.set(running.container());
         // Attended, its prompt is its session's first turn: kept for that session, and nothing
-        // runs now.
+        // runs now unless the session is asked for at once.
         if (launch.opening() != null) {
             opened(context, running.container(), launch);
+        }
+        // Asked for, the session starts now, detached, as an attach would start it; only an
+        // attended start can ask, and none of its runs is limited.
+        final @Nullable Integer opened =
+                openedAtOnce(
+                        context,
+                        request,
+                        running.container(),
+                        running.project().name(),
+                        launch.opening(),
+                        answer,
+                        org.fuin.porelo.app.task.AttendedSessionStart::start,
+                        reason -> why = reason);
+        if (opened != null) {
+            return opened;
+        }
+        if (launch.opening() != null) {
             return 0;
         }
         // With a prompt this is an unattended run and has to actually run: a task started over the
@@ -547,6 +564,64 @@ final class TaskStart {
         // as at a terminal.
         final int ended = launch.promptEnded(running.container(), ran, answer);
         return ran == TaskLaunch.NO_AGENT ? ran : ended;
+    }
+
+    /** Starts a new attended task's session with nobody attached, as the start's own step. */
+    @FunctionalInterface
+    interface SessionOpener {
+
+        /**
+         * Starts it.
+         *
+         * @param context The machine.
+         * @param container The running task.
+         * @param project Its project's name.
+         * @param opening Its kept opening, or {@code null}.
+         * @param notices Where its lines are said.
+         * @return {@code null} once it stands, or why it was not started.
+         */
+        StartResult.@Nullable Failed open(
+                PoreloContext context,
+                String container,
+                String project,
+                @Nullable String opening,
+                org.fuin.porelo.app.task.StartNotices notices);
+    }
+
+    /**
+     * Starts the session a start asked for at once, and says its end once when it was refused.
+     *
+     * @param context The machine.
+     * @param request What the start asks.
+     * @param container The running task.
+     * @param project Its project's name.
+     * @param opening Its kept opening, or {@code null}.
+     * @param notices Where its lines and a refusal's end are said.
+     * @param opener What starts the session.
+     * @param refusedFor Takes the reason of a refusal.
+     * @return {@code null} when the start did not ask for it, 0 once it stands, or the refusal's
+     *     exit code.
+     */
+    static @Nullable Integer openedAtOnce(
+            final PoreloContext context,
+            final StartRequest request,
+            final String container,
+            final String project,
+            final @Nullable String opening,
+            final org.fuin.porelo.app.task.StartNotices notices,
+            final SessionOpener opener,
+            final java.util.function.Consumer<StartRefusal> refusedFor) {
+        if (!request.openSessionAsked()) {
+            return null;
+        }
+        final StartResult.@Nullable Failed refused =
+                opener.open(context, container, project, opening, notices);
+        if (refused == null) {
+            return 0;
+        }
+        notices.ended(refused);
+        refusedFor.accept(refused.reason());
+        return refused.exitCode();
     }
 
     /** Typed, so an interface offers a way on in the same dialog; nothing was made. */

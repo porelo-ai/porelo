@@ -68,45 +68,56 @@ public final class PodmanSessions implements TaskSessions {
      * <p>What the session's first window runs, if anything, is {@code "$@"}, never text this shell
      * reads.
      */
-    public static final String SESSION_START =
-            String.join(
-                    "\n",
-                    ROOT_ALONE,
-                    "mkdir -p "
-                            + Containerfile.TMUX_DIRECTORY
-                            + " && chmod 0700 "
-                            + Containerfile.TMUX_DIRECTORY
-                            + " || exit 1",
-                    "read=\""
-                            + Containerfile.TMUX_CONF
-                            + " "
-                            + Containerfile.REQUIRED_TMUX_CONF
-                            + " "
-                            + Containerfile.AS_AGENT
-                            + "\"",
-                    "[ ! -e "
-                            + Containerfile.ACCOUNT_TMUX_CONF
-                            + " ] || read=\"$read "
-                            + Containerfile.ACCOUNT_TMUX_CONF
-                            + "\"",
-                    "porelo_owned / /etc /etc/porelo $read /run "
-                            + Containerfile.TMUX_DIRECTORY
-                            + " || exit 1",
-                    "if ! tmux -S "
-                            + Containerfile.TMUX_SOCKET
-                            + " has-session -t "
-                            + Containerfile.SESSION
-                            + " 2>/dev/null; then",
-                    "  tmux -S " + Containerfile.TMUX_SOCKET + " kill-server 2>/dev/null || :",
-                    "fi",
-                    "[ $# -eq 0 ] || set -- " + Containerfile.AS_AGENT + " \"$@\"",
-                    "exec tmux -S "
-                            + Containerfile.TMUX_SOCKET
-                            + " -f "
-                            + Containerfile.TMUX_CONF
-                            + " new-session -A -s "
-                            + Containerfile.SESSION
-                            + " \"$@\"");
+    public static final String SESSION_START = sessionStart("-A");
+
+    /**
+     * Returns {@link #SESSION_START} with the given flags of {@code tmux new-session}.
+     *
+     * @param flags {@code -A} to join a live session, {@code -d -A} to start one with no terminal.
+     * @return The script.
+     */
+    private static String sessionStart(final String flags) {
+        return String.join(
+                "\n",
+                ROOT_ALONE,
+                "mkdir -p "
+                        + Containerfile.TMUX_DIRECTORY
+                        + " && chmod 0700 "
+                        + Containerfile.TMUX_DIRECTORY
+                        + " || exit 1",
+                "read=\""
+                        + Containerfile.TMUX_CONF
+                        + " "
+                        + Containerfile.REQUIRED_TMUX_CONF
+                        + " "
+                        + Containerfile.AS_AGENT
+                        + "\"",
+                "[ ! -e "
+                        + Containerfile.ACCOUNT_TMUX_CONF
+                        + " ] || read=\"$read "
+                        + Containerfile.ACCOUNT_TMUX_CONF
+                        + "\"",
+                "porelo_owned / /etc /etc/porelo $read /run "
+                        + Containerfile.TMUX_DIRECTORY
+                        + " || exit 1",
+                "if ! tmux -S "
+                        + Containerfile.TMUX_SOCKET
+                        + " has-session -t "
+                        + Containerfile.SESSION
+                        + " 2>/dev/null; then",
+                "  tmux -S " + Containerfile.TMUX_SOCKET + " kill-server 2>/dev/null || :",
+                "fi",
+                "[ $# -eq 0 ] || set -- " + Containerfile.AS_AGENT + " \"$@\"",
+                "exec tmux -S "
+                        + Containerfile.TMUX_SOCKET
+                        + " -f "
+                        + Containerfile.TMUX_CONF
+                        + " new-session "
+                        + flags
+                        + " -s "
+                        + Containerfile.SESSION
+                        + " \"$@\"");
+    }
 
     /**
      * What an agent's start runs through where a task profile holds: the shell asks the kernel for
@@ -366,6 +377,31 @@ public final class PodmanSessions implements TaskSessions {
                         container,
                         attachScript(shell, command, label),
                         attachEnvironment(container, environment)));
+    }
+
+    /**
+     * Starts the task's session as {@link #attach(String, String, String, String, List)} makes it
+     * anew, detached: no terminal, so nothing waits on it.
+     */
+    @Override
+    public int start(
+            final String container,
+            final String shell,
+            final @Nullable String command,
+            final @Nullable String label) {
+        final List<String> arguments = Podman.exec(Podman.ROOT_USER);
+        arguments.addAll(Podman.NO_START_FILES);
+        arguments.add(settings.target(container));
+        arguments.addAll(
+                entering(
+                        settings.taskProfile(),
+                        List.of(
+                                "sh",
+                                "-c",
+                                sessionStart("-d -A"),
+                                "porelo-session",
+                                attachScript(shell, command, label))));
+        return settings.runner().run(podman(arguments)).exitCode();
     }
 
     @Override

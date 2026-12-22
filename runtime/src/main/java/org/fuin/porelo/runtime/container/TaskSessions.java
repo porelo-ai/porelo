@@ -108,4 +108,17 @@ public interface TaskSessions {
      * @return The terminal to run.
      */
     Terminal attach(String container, List<String> command, List<String> environment);
+
+    /**
+     * Starts the session as {@link #attach(String, String, String, String, List)} makes it anew,
+     * with no terminal attached: the window runs the command first, then leaves the shell, and the
+     * session stays up for a later attach.
+     *
+     * @param container Container name.
+     * @param shell The shell the session runs.
+     * @param command What its window runs, or {@code null} for the shell.
+     * @param label The window's label, or {@code null}.
+     * @return The runtime's exit code: 0 once the session stands, any other a refusal.
+     */
+    int start(String container, String shell, @Nullable String command, @Nullable String label);
 }
