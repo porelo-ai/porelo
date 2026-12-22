@@ -1463,6 +1463,29 @@ public final class TransportLifecycle {
     }
 
     /**
+     * Returns the room of each of a project's closed conversations, which a clear of the project
+     * leaves on the transport: read before {@link #clear} forgets the record that names it.
+     *
+     * @param scheme The transport.
+     * @param project The project.
+     * @return Each closed conversation's name, with the room its setup named, or "" where none is
+     *     recorded; empty when none was closed.
+     * @throws Refused If the record of closed names cannot be read.
+     */
+    public Map<String, String> closedRooms(String scheme, String project) throws Refused {
+        try {
+            return roster.closedRooms(scheme, project);
+        } catch (IOException ex) {
+            throw new Refused(
+                    "the closed conversations of "
+                            + project
+                            + " cannot be read: "
+                            + ex.getMessage(),
+                    0);
+        }
+    }
+
+    /**
      * Lets a person into a project's conversation, and returns what they are to be shown, once.
      *
      * @param scheme The transport.

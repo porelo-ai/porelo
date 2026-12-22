@@ -139,13 +139,33 @@ public final class Clearing {
      * @param refused Whether it stopped before removing anything, because work nobody reviewed or a
      *     running task would go; {@code --force} clears it all the same.
      * @param kept Why a vault clearing kept the vault; {@link Kept#NONE} otherwise.
+     * @param rooms The rooms of the closed conversations the clear left on their transport.
      */
     public record Result(
             List<Item> items,
             List<LeftDeployKeys.Key> keys,
             String signer,
             boolean refused,
-            Kept kept) {
+            Kept kept,
+            List<ClosedRoom> rooms) {
+
+        /**
+         * Constructor for a clearing that leaves no closed room to name.
+         *
+         * @param items Each thing, in the order it was handled.
+         * @param keys The deploy keys this machine had at forges.
+         * @param signer This machine's {@code allowed_signers} line, or "".
+         * @param refused Whether it stopped before removing anything.
+         * @param kept Why a vault clearing kept the vault.
+         */
+        public Result(
+                List<Item> items,
+                List<LeftDeployKeys.Key> keys,
+                String signer,
+                boolean refused,
+                Kept kept) {
+            this(items, keys, signer, refused, kept, List.of());
+        }
 
         /**
          * Constructor for a clearing that names no reason of its own beside {@code refused}.
@@ -177,6 +197,18 @@ public final class Clearing {
                     refused);
         }
     }
+
+    /**
+     * A closed conversation's room, which a clear of its project leaves on the transport: closed,
+     * and readable there for whoever was in it.
+     *
+     * @param transport The transport it is on.
+     * @param room Its address, as the conversation's setup named it; "" where no record names one.
+     * @param conversation The conversation's name, which names it where no address is recorded; ""
+     *     where its record could not be read at all.
+     * @param why Why the closed conversations could not be read; "" when they were.
+     */
+    public record ClosedRoom(String transport, String room, String conversation, String why) {}
 
     /** Ends the reason of each refusal that force clears past. */
     static final String FORCE_CLEARS =
@@ -309,10 +341,12 @@ public final class Clearing {
         if (known == null) {
             return new Result(List.copyOf(items), List.of(), "", refusedListing);
         }
-        conversations(known, settings, dryRun, items);
+        final List<ClosedRoom> rooms = new ArrayList<>();
+        conversations(known, settings, dryRun, items, rooms);
         final List<LeftDeployKeys.Key> keys = keys(known, dryRun, items);
         final String signer = signer(name, items);
-        return new Result(List.copyOf(items), keys, signer, refusedListing);
+        return new Result(
+                List.copyOf(items), keys, signer, refusedListing, Kept.NONE, List.copyOf(rooms));
     }
 
     /**
@@ -363,6 +397,7 @@ public final class Clearing {
         }
         final List<Item> items = new ArrayList<>();
         final List<LeftDeployKeys.Key> keys = new ArrayList<>();
+        final List<ClosedRoom> rooms = new ArrayList<>();
         String signer = "";
         boolean refused = false;
         final java.util.Set<String> names = new java.util.TreeSet<>();
@@ -376,11 +411,18 @@ public final class Clearing {
             final Result one = project(name, dryRun, force);
             items.addAll(one.items());
             keys.addAll(one.keys());
+            rooms.addAll(one.rooms());
             signer = one.signer().isEmpty() ? signer : one.signer();
             refused |= one.refused();
         }
         if (refused && !dryRun) {
-            return new Result(List.copyOf(items), List.copyOf(keys), signer, true);
+            return new Result(
+                    List.copyOf(items),
+                    List.copyOf(keys),
+                    signer,
+                    true,
+                    Kept.NONE,
+                    List.copyOf(rooms));
         }
         final List<String> builtIn = new ArrayList<>();
         for (final TaskInventory.Task task : new TaskInventory(context).tasks()) {
@@ -409,7 +451,13 @@ public final class Clearing {
         } else {
             transports(dryRun, items, transports);
         }
-        return new Result(List.copyOf(items), List.copyOf(keys), signer, refused);
+        return new Result(
+                List.copyOf(items),
+                List.copyOf(keys),
+                signer,
+                refused,
+                Kept.NONE,
+                List.copyOf(rooms));
     }
 
     /**
@@ -586,7 +634,8 @@ public final class Clearing {
             final Project project,
             final List<ConversationSettings> settings,
             final boolean dryRun,
-            final List<Item> items) {
+            final List<Item> items,
+            final List<ClosedRoom> rooms) {
         final TransportLifecycle shared = accountTransports;
         final TransportLifecycle lifecycle =
                 shared != null
@@ -622,6 +671,8 @@ public final class Clearing {
                                 project.name()));
                 continue;
             }
+            // Read before the clear, which forgets the records that name each room's address.
+            final List<ClosedRoom> closed = closedRooms(lifecycle, scheme, project);
             try {
                 lifecycle
                         .clear(scheme, project.name(), each.settings())
@@ -637,6 +688,7 @@ public final class Clearing {
                                                         project.name())));
                 items.add(
                         new Item("conversation", what, Status.REMOVED, "", scheme, project.name()));
+                rooms.addAll(closed);
             } catch (final TransportLifecycle.Refused ex) {
                 failures.accept(what, ex);
                 items.add(
@@ -648,6 +700,23 @@ public final class Clearing {
                                 scheme,
                                 project.name()));
             }
+        }
+    }
+
+    /**
+     * The rooms of a project's closed conversations on a transport, each by its address where its
+     * record holds one, else by its conversation's name; one that says why where they cannot be
+     * read, since the rooms stay all the same.
+     */
+    private List<ClosedRoom> closedRooms(
+            final TransportLifecycle lifecycle, final String scheme, final Project project) {
+        try {
+            return lifecycle.closedRooms(scheme, project.name()).entrySet().stream()
+                    .map(room -> new ClosedRoom(scheme, room.getValue(), room.getKey(), ""))
+                    .toList();
+        } catch (final TransportLifecycle.Refused ex) {
+            failures.accept("the closed conversations of " + project.name(), ex);
+            return List.of(new ClosedRoom(scheme, "", "", reason(ex)));
         }
     }
 

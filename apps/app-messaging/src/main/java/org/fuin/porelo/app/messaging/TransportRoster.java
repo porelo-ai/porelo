@@ -676,6 +676,43 @@ final class TransportRoster {
     }
 
     /**
+     * Returns the room of each of a project's closed conversations, as the last setup of it named
+     * the room: read before {@link #forget} takes the record that names it.
+     *
+     * @param scheme The transport.
+     * @param project The project.
+     * @return Each closed conversation's name, with its room, or "" where no record names one.
+     * @throws IOException If the record of closed names cannot be read.
+     */
+    Map<String, String> closedRooms(String scheme, String project) throws IOException {
+        final Map<String, String> rooms = new java.util.TreeMap<>();
+        for (final String name : retired(scheme, project)) {
+            // A name Porelo did not write names no conversation, and no file of one.
+            if (!org.fuin.porelo.app.kernel.ConversationName.PATTERN.matcher(name).matches()) {
+                continue;
+            }
+            rooms.put(name, room(state(scheme, new Chat(project, name))));
+        }
+        return rooms;
+    }
+
+    /** The room a conversation's record names, or "" when it names none or cannot be read. */
+    private static String room(final Path file) {
+        if (!Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            return "";
+        }
+        try {
+            if (Json.parse(Files.readString(file, StandardCharsets.UTF_8)) instanceof Map<?, ?> read
+                    && read.get("room") instanceof String room) {
+                return room;
+            }
+        } catch (IOException | RuntimeException ex) {
+            // Unreadable: the conversation is named by its name instead.
+        }
+        return "";
+    }
+
+    /**
      * Returns the names of a project's conversations the transport closed whose record is still to
      * be finished.
      *

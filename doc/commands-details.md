@@ -2282,6 +2282,13 @@ would go. Each earlier key is still forgotten here and named for you to remove a
 alongside this machine's line in a `machine-signers` an earlier version had the project list, which
 nothing reads any more. See [clear](#clear).
 
+A clear is never refused for a closed conversation. Once it has cleared the conversation, it names each room the
+project's conversations closed when their last task was removed, one line each:
+`stays       room  <room> on the <transport> transport - closed; it stays readable on the homeserver`.
+The room is named by its address where the conversation's setup recorded one, else as `of conversation <name>`; what
+the records say is printed with its control and format characters escaped. A project with no closed conversation gets
+no such line.
+
 Both take a container of the project's label that no task record verifies, which the task list does not
 show: without `--force` they name it and remove nothing, and with `--force` they remove it with its
 records, so its name is free again. With `--force` both also finish each start of the project whose container is
@@ -2813,7 +2820,8 @@ and the installed packages stay: clearing is not uninstalling. `porelo vault cle
 Each line says `removed`, `would go`, `not removed` with why, or `for you`: a deploy key made by an
 earlier version to remove at its forge, or this machine's line to take out of a project's
 `machine-signers`, a file an earlier version had a project list and nothing reads any more. Each
-earlier key is still forgotten here and named once.
+earlier key is still forgotten here and named once. A `stays` line names a closed room a project's clear left on its
+transport, as [`project clear`](#clearing-a-project) names it.
 
 Removing it at the forge
 needs the forge's administration right, which your token for git does not need; changing

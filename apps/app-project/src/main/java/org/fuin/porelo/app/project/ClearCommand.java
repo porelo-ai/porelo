@@ -4,6 +4,7 @@ import java.io.PrintWriter;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.task.TaskControl;
 import picocli.CommandLine.Command;
@@ -215,6 +216,9 @@ public class ClearCommand implements Callable<Integer>, PoreloFactory.ContextAwa
                             + item.what()
                             + (item.why().isEmpty() ? "" : " - " + item.why()));
         }
+        for (final Clearing.ClosedRoom room : result.rooms()) {
+            out.println(kept(room));
+        }
         if (!result.signer().isEmpty()) {
             out.println(
                     "this machine's line, to take out of each project's machine-signers where it is listed:");
@@ -225,5 +229,26 @@ public class ClearCommand implements Callable<Integer>, PoreloFactory.ContextAwa
         }
         out.flush();
         return failed ? 1 : 0;
+    }
+
+    /**
+     * The line that names a closed room a clear left on its transport, what its records say made
+     * harmless for the terminal.
+     */
+    private static String kept(final Clearing.ClosedRoom room) {
+        final String transport = " on the " + TerminalText.line(room.transport()) + " transport";
+        if (!room.why().isEmpty()) {
+            return "stays       room  the closed ones"
+                    + transport
+                    + ", which could not be read: "
+                    + TerminalText.line(room.why())
+                    + " - each stays readable on the homeserver";
+        }
+        return "stays       room  "
+                + (room.room().isEmpty()
+                        ? "of conversation " + TerminalText.line(room.conversation())
+                        : TerminalText.line(room.room()))
+                + transport
+                + " - closed; it stays readable on the homeserver";
     }
 }

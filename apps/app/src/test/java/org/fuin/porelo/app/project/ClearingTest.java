@@ -995,6 +995,89 @@ class ClearingTest {
         assertThat(result.refused()).isFalse();
     }
 
+    /**
+     * A project whose conversation on the transport {@code room} this machine kept, with its
+     * setup's record naming {@code room}, and with the given conversations recorded as closed.
+     */
+    private PoreloContext conversing(final Path dir, final String room, final String... closed)
+            throws IOException {
+        final PoreloContext context = context(dir);
+        project("uc");
+        Files.writeString(
+                dir.resolve("uc-project.yml"),
+                "mail:\n  transports:\n    room: {}\n",
+                StandardCharsets.UTF_8,
+                java.nio.file.StandardOpenOption.APPEND);
+        final Path kept = context.paths().xdg().state().resolve("transport/room");
+        Files.createDirectories(kept.resolve("chats/uc"));
+        Files.writeString(
+                kept.resolve("chats/uc/plan-1.json"),
+                org.fuin.porelo.wire.Json.write(java.util.Map.of("room", room)));
+        if (closed.length > 0) {
+            Files.createDirectories(kept.resolve("retired"));
+            Files.writeString(
+                    kept.resolve("retired/uc.json"),
+                    org.fuin.porelo.wire.Json.write(java.util.List.of(closed)));
+        }
+        return context;
+    }
+
+    /** What a person reads of a clear of the project {@code uc}. */
+    private static String cleared(final PoreloContext context) {
+        final java.io.StringWriter out = new java.io.StringWriter();
+        ClearCommand.render(
+                new Clearing(context).project("uc", false, false),
+                false,
+                false,
+                new java.io.PrintWriter(out));
+        return out.toString();
+    }
+
+    @Test
+    void aClearNamesEachClosedRoomThatStaysOnTheTransport(@TempDir final Path dir)
+            throws IOException {
+        // Harm: a person clears the project and takes its closed room for gone with it, though
+        // everybody who was in it still reads it.
+        final PoreloContext context = conversing(dir, "#plan-1:chat.example", "plan-1", "plan-0");
+
+        final String said = cleared(context);
+
+        assertThat(said)
+                .as("the room by its address, the one no record names by its conversation")
+                .contains(
+                        "stays       room  #plan-1:chat.example on the room transport - closed;"
+                                + " it stays readable on the homeserver\n",
+                        "stays       room  of conversation plan-0 on the room transport - closed;"
+                                + " it stays readable on the homeserver\n");
+        assertThat(said).as("the clear itself went on").doesNotContain("not removed");
+        assertThat(dir.resolve("data/porelo/projects/uc")).doesNotExist();
+    }
+
+    @Test
+    void aClearOfAProjectWithNoClosedConversationNamesNoRoom(@TempDir final Path dir)
+            throws IOException {
+        // Harm: a line about a kept room where none was closed sends a person looking for it.
+        final PoreloContext context = conversing(dir, "#plan-1:chat.example");
+
+        final String said = cleared(context);
+
+        assertThat(said).as("it cleared the conversation").contains("conversation");
+        assertThat(said).doesNotContain("stays       room", "homeserver");
+    }
+
+    @Test
+    void aClosedRoomIsNamedWithWhatItsRecordSaysMadeHarmlessForTheTerminal(@TempDir final Path dir)
+            throws IOException {
+        // Harm: a room name written by the transport moves the cursor or hides the lines around it.
+        final PoreloContext context = conversing(dir, "#plan\u001b[2K-1\u202e:x", "plan-1");
+
+        final String said = cleared(context);
+
+        assertThat(said)
+                .contains("stays       room  #plan\\x1b[2K-1\\u202e:x on the room transport")
+                .doesNotContain("\u001b", "\u202e");
+    }
+
     @Test
     void theAccountIsEveryProjectOnIt(@TempDir final Path dir) throws IOException {
         final PoreloContext context = context(dir);
