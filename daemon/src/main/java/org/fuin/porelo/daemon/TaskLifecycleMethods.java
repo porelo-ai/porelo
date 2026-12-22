@@ -16,7 +16,8 @@ import org.fuin.porelo.wire.varlink.VarlinkServer;
 
 /**
  * Registers and answers the methods of the task core that read and end a task: its list and watch,
- * the picture it shows, its result, and its stop and removal.
+ * the picture it shows, its result, its stop and removal, and what the daemon offers and protects a
+ * task with.
  */
 final class TaskLifecycleMethods {
 
@@ -452,6 +453,26 @@ final class TaskLifecycleMethods {
             TaskInventory inventory,
             TaskControl control,
             ReviewParts reviews) {
+        register(server, context, inventory, control, reviews, Offers.Kept.of(context));
+    }
+
+    /**
+     * Registers this part's methods, {@code Describe} answering from the readings given.
+     *
+     * @param server Where.
+     * @param context The machine.
+     * @param inventory The tasks.
+     * @param control The task control.
+     * @param reviews The review's parts.
+     * @param kept This server's readings of the probes.
+     */
+    static void register(
+            VarlinkServer server,
+            PoreloContext context,
+            TaskInventory inventory,
+            TaskControl control,
+            ReviewParts reviews,
+            Offers.Kept kept) {
         // The same question 'porelo task list' asks, answered by the same code. A second
         // implementation is how the two come to disagree about what is running.
         TypedMethods.register(
@@ -490,5 +511,14 @@ final class TaskLifecycleMethods {
                 TaskRequests.WATCH,
                 Allowed.OWNER_OR_TASK,
                 (caller, request, replies) -> handleWatch(context, inventory, replies));
+
+        // What this server answers is read when asked: every function registers on it before a
+        // call can come. The probes' reading is this server's, kept as the contract says.
+        TypedMethods.register(
+                server,
+                TaskRequests.DESCRIBE,
+                Allowed.OWNER,
+                (caller, request, replies) ->
+                        replies.last(Offers.answer(server.methodNames(), context, kept)));
     }
 }

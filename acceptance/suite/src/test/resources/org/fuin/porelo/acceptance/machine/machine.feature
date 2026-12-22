@@ -133,6 +133,28 @@ Feature: The commands a machine answers about itself
             """
         Then its output contains "network listeners: 0"
 
+    # Guards what a client is told before it relies on a daemon: over podman, on a machine prepared for tasks, the
+    # daemon names every function of its contract and every protection, and doctor prints its answer as it gave it.
+    # Nothing is started.
+    Scenario: the daemon says which functions it offers and which protections it keeps for a task
+        Given a daemon of this scenario's own
+        When a script runs:
+            """
+            answer=$(printf '%s\0' '{"method":"org.fuin.porelo.Tasks1.Describe"}' | timeout 60 porelo daemon connect 2>&1 | tr -d '\0')
+            for word in TaskControl TaskFiles TaskReports TaskHistory TaskCertificates TaskCare Projects Egress Vault \
+                Gate Agents Messaging Machine Events keeps_work_over_stop no_new_privileges capabilities_dropped \
+                private_network reaping_init memory_limit processor_limit process_limit egress_enforced \
+                credentials_outside gate; do
+                printf '%s' "$answer" | grep -q "\"$word\"" || { echo "not named: $word in $answer"; exit 1; }
+            done
+            echo "every function and protection named"
+            porelo doctor --color never | grep -E '^(functions|protections) '
+            """
+        Then it exits zero
+        And its output contains "every function and protection named"
+        And its output has a line matching "functions +TaskControl, TaskFiles, .*, Events"
+        And its output has a line matching "protections +keeps_work_over_stop, .*, gate"
+
     # Guards the copy a core dump makes: the daemon reads the vault, so a dump of it, or a debugger of the same user
     # attached, holds credentials. Its entries under /proc then belong to root, which is how the kernel shows a process
     # that is not dumpable.

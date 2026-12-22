@@ -436,6 +436,27 @@ class ProjectInventoryTest {
     }
 
     @Test
+    void aProjectWhoseRecordedFileIsGoneListsNoRepository(@TempDir Path dir) throws IOException {
+        // The contract's rule for a row whose file is "": startable only with repositories, which
+        // such a project never lists.
+        final PoreloContext context = context(dir);
+        mirror("uc");
+        final Path file = dir.resolve("project.yml");
+        Files.writeString(file, "name: uc\n");
+        registry(dir, "uc", file);
+        Files.delete(file);
+
+        assertThat(projectsOf(context))
+                .singleElement()
+                .satisfies(
+                        project -> {
+                            assertThat(project.file()).isNull();
+                            assertThat(project.carried()).isFalse();
+                            assertThat(project.repositories()).isEmpty();
+                        });
+    }
+
+    @Test
     void countsWhatIsWaitingForReview(@TempDir Path dir) throws IOException {
 
         // Asked of git, not counted as files: a packed mirror keeps its refs in one file, and a

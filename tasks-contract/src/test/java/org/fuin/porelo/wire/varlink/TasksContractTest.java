@@ -214,7 +214,10 @@ class TasksContractTest {
                 .doesNotContain("issue: ?string");
     }
 
-    /** The core every daemon offers: the methods a client needs to start and follow a task. */
+    /**
+     * The core every daemon offers: the methods a client needs to start and follow a task, and the
+     * one that says what else the daemon offers.
+     */
     private static final List<String> CORE =
             List.of(
                     "CanStart",
@@ -228,10 +231,11 @@ class TasksContractTest {
                     "Stop",
                     "Remove",
                     "Projects",
-                    "Agents");
+                    "Agents",
+                    "Describe");
 
     @Test
-    void everyMethodBelongsToExactlyOneFunctionAndTheCoreIsTheTwelve() {
+    void everyMethodBelongsToExactlyOneFunctionAndTheCoreIsTheThirteen() {
         final Map<String, List<String>> functions = TasksContract.functions();
         final java.util.regex.Matcher declared =
                 java.util.regex.Pattern.compile("(?m)^method\\s+([A-Za-z0-9]+)\\s*\\(")

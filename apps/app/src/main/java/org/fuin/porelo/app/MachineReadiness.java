@@ -1121,6 +1121,72 @@ public final class MachineReadiness {
     }
 
     /**
+     * Reports git, which the gate serves its mirror with.
+     *
+     * @return The probe.
+     */
+    private Probe git() {
+        return binary("git", "git", "the gate has no mirror to serve and no push can be reviewed");
+    }
+
+    /**
+     * What a task's protection rests on that this machine can be asked without starting a
+     * container, each read by the probe of this report's own line.
+     */
+    public enum Footing {
+        /** podman's version and a pause process gone: the {@code podman} line. */
+        PODMAN,
+        /**
+         * The hook registration, which loads a task's firewall: the {@code hooks registered} line.
+         */
+        HOOKS,
+        /** pasta's host loopback option: the {@code pasta} line. */
+        PASTA,
+        /** OpenSSH's version: the {@code openssh} line. */
+        OPENSSH,
+        /**
+         * Every program the network block's enforcement requires, to load it and to change it, each
+         * by its own line.
+         */
+        ENFORCEMENT_PROGRAMS,
+        /**
+         * Every resolver the enforcement requires to fill the block's allow sets: the {@code
+         * dnsmasq nftset} line.
+         */
+        RESOLVER_SETS,
+        /** git, which the gate serves its mirror with: the {@code git} line. */
+        GIT,
+        /** How podman connects a rootless container, which decides where the gate binds. */
+        ROOTLESS_NETWORK
+    }
+
+    /**
+     * Reads one footing of a task's protection, by the same probes this report prints, without
+     * repairing anything and without starting a container.
+     *
+     * @param footing What to read.
+     * @return Its probes, in this report's order.
+     */
+    public java.util.List<Probe> read(final Footing footing) {
+        return switch (footing) {
+            case PODMAN -> java.util.List.of(podmanVersion());
+            case HOOKS -> java.util.List.of(hookRegistration());
+            case PASTA ->
+                    java.util.List.of(
+                            pasta(() -> org.fuin.porelo.wire.SystemProgram.find(PastaFloor.NAME)));
+            case OPENSSH -> java.util.List.of(openSsh());
+            case ENFORCEMENT_PROGRAMS ->
+                    requiredOf(org.fuin.porelo.shield.EgressEnforcement.Requirement.Program.class);
+            case RESOLVER_SETS ->
+                    requiredOf(
+                            org.fuin.porelo.shield.EgressEnforcement.Requirement.ResolverSets
+                                    .class);
+            case GIT -> java.util.List.of(git());
+            case ROOTLESS_NETWORK -> java.util.List.of(rootlessNetwork());
+        };
+    }
+
+    /**
      * Reports whether git has its subtree command.
      *
      * @return Missing where git does not show that it has it.
@@ -1300,6 +1366,65 @@ public final class MachineReadiness {
     }
 
     /**
+     * How long doctor waits for the daemon's answer of what it offers: its probes' 10 s and some.
+     */
+    static final java.time.Duration DESCRIBE_WAIT = java.time.Duration.ofSeconds(15);
+
+    /**
+     * Asks the daemon at a socket what it offers and protects a task with.
+     *
+     * @param socket Where it listens.
+     * @return Its {@code functions} and {@code protections}, each as it answered them.
+     * @throws IllegalStateException When no daemon answers there, or it answers no such lists; the
+     *     message says why in a few words.
+     */
+    static Described describedAt(final java.nio.file.Path socket) {
+        if (!java.nio.file.Files.exists(socket)) {
+            throw new IllegalStateException("not running");
+        }
+        // The connect bounded too: a daemon whose backlog is full holds it until somebody accepts.
+        final java.util.Map<String, Object> answer;
+        try (org.fuin.porelo.wire.varlink.VarlinkClient client =
+                new org.fuin.porelo.wire.varlink.VarlinkClient(
+                        socket, java.time.Duration.ofSeconds(5))) {
+            answer =
+                    client.call(
+                            "org.fuin.porelo.Tasks1.Describe", java.util.Map.of(), DESCRIBE_WAIT);
+        } catch (org.fuin.porelo.wire.varlink.VarlinkTimeoutException ex) {
+            throw new IllegalStateException(
+                    "no answer within " + DESCRIBE_WAIT.toSeconds() + " seconds", ex);
+        } catch (org.fuin.porelo.wire.varlink.VarlinkException ex) {
+            // MethodNotFound too: an error like any other, never read as an answer.
+            throw new IllegalStateException(String.valueOf(ex.getMessage()), ex);
+        } catch (java.io.IOException ex) {
+            throw new IllegalStateException(String.valueOf(ex.getMessage()), ex);
+        }
+        return new Described(words(answer.get("functions")), words(answer.get("protections")));
+    }
+
+    /**
+     * What the daemon said it offers and protects a task with.
+     *
+     * @param functions The functions it offers.
+     * @param protections The protections it keeps for a task here now.
+     */
+    record Described(java.util.List<String> functions, java.util.List<String> protections) {
+        /** Keeps the answer immutable. */
+        Described {
+            functions = java.util.List.copyOf(functions);
+            protections = java.util.List.copyOf(protections);
+        }
+    }
+
+    private static java.util.List<String> words(
+            final @org.jspecify.annotations.Nullable Object value) {
+        if (!(value instanceof java.util.List<?> list)) {
+            throw new IllegalStateException("it answered no list of words");
+        }
+        return list.stream().map(String::valueOf).toList();
+    }
+
+    /**
      * Every external thing a task depends on, in the order an operator would work through them.
      *
      * <p>Package-private so the list itself can be checked - that each failure carries an action,
@@ -1444,11 +1569,34 @@ public final class MachineReadiness {
      * @param need For the block to load, or to change a running one.
      * @param finished Receives each probe in the enforcement's order as it completes.
      */
+    /**
+     * Reports every requirement of the enforcement of one kind, for either need, in its order.
+     *
+     * @param kind Programs or resolvers.
+     * @return The probes, none where the enforcement requires none of that kind.
+     */
+    private java.util.List<Probe> requiredOf(
+            final Class<? extends org.fuin.porelo.shield.EgressEnforcement.Requirement> kind) {
+        final java.util.List<Probe> all = new java.util.ArrayList<>();
+        for (final org.fuin.porelo.shield.EgressEnforcement.Requirement.Need need :
+                org.fuin.porelo.shield.EgressEnforcement.Requirement.Need.values()) {
+            required(need, kind, all::add);
+        }
+        return java.util.List.copyOf(all);
+    }
+
     private void required(
             final org.fuin.porelo.shield.EgressEnforcement.Requirement.Need need,
             final java.util.function.Consumer<Probe> finished) {
+        required(need, org.fuin.porelo.shield.EgressEnforcement.Requirement.class, finished);
+    }
+
+    private void required(
+            final org.fuin.porelo.shield.EgressEnforcement.Requirement.Need need,
+            final Class<? extends org.fuin.porelo.shield.EgressEnforcement.Requirement> kind,
+            final java.util.function.Consumer<Probe> finished) {
         context.enforcement().requirements().stream()
-                .filter(requirement -> requirement.need() == need)
+                .filter(requirement -> requirement.need() == need && kind.isInstance(requirement))
                 .map(
                         requirement ->
                                 switch (requirement) {
@@ -1473,11 +1621,7 @@ public final class MachineReadiness {
         finished.accept(rootlessNetwork());
         finished.accept(pasta(() -> org.fuin.porelo.wire.SystemProgram.find(PastaFloor.NAME)));
         required(org.fuin.porelo.shield.EgressEnforcement.Requirement.Need.BLOCK, finished);
-        finished.accept(
-                binary(
-                        "git",
-                        "git",
-                        "the gate has no mirror to serve and no push can be reviewed"));
+        finished.accept(git());
         finished.accept(gitSubtree());
         finished.accept(openSsh());
         finished.accept(systemd());

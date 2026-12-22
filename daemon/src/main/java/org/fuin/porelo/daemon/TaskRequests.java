@@ -69,6 +69,7 @@ final class TaskRequests {
             new RequestType<>(
                     "VerifySignature", VerifySignatureRequest.class, VerifySignatureRequest::from);
     static final RequestType<NoRequest> WATCH = NoRequest.type("Watch");
+    static final RequestType<NoRequest> DESCRIBE = NoRequest.type("Describe");
     static final RequestType<TaskRequest> REFRESH_TASK = task("RefreshTask");
     static final RequestType<TaskRequest> STOP = task("Stop");
     static final RequestType<RemoveRequest> REMOVE =
@@ -174,7 +175,8 @@ final class TaskRequests {
                     RECORDS,
                     RECORD_CALLS,
                     FIRST_START,
-                    CONFIRM_FIRST_START);
+                    CONFIRM_FIRST_START,
+                    DESCRIBE);
 
     private TaskRequests() {}
 

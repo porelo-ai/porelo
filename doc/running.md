@@ -133,6 +133,19 @@ ss -ltun --cgroup | grep "cgroup:$(systemctl --user show -p ControlGroup --value
 The first command reports its process ID and executable. The second lists the unit's network ports
 and prints nothing. See [process visibility](running-details.md#what-the-daemon-shows-of-itself).
 
+### What the daemon offers
+
+You want to know what a daemon can do and what it protects a task with before you rely on it. Ask it:
+
+```
+printf '%s\0' '{"method":"org.fuin.porelo.Tasks1.Describe"}' | porelo daemon connect
+```
+
+`functions` names each function of its contract whose methods it answers; `protections` names each protection it
+keeps for a task that runs here now, such as `egress_enforced` or `gate`. A word not named is a protection not
+there. A word rests on a reading of the machine that began at most 30 seconds before the answer, and each start
+still proves its own. The contract's `Describe` says what each word promises; `porelo doctor` prints both lists.
+
 ### What runs unchecked is marked
 
 You want to see which checks a task has passed. Run `porelo task list` or `porelo task status TASK`.

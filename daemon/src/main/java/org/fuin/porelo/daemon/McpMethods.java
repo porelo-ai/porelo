@@ -113,7 +113,9 @@ final class McpMethods {
                     "Adapters",
                     // What any task reported back, for whoever started it: never another agent's
                     // prompt.
-                    "Reports");
+                    "Reports",
+                    // Which protections and functions this machine has: the person's to read.
+                    "Describe");
 
     private McpMethods() {}
 

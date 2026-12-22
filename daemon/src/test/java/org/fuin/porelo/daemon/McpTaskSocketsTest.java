@@ -1345,6 +1345,41 @@ class McpTaskSocketsTest {
     }
 
     @Test
+    void whatTheDaemonOffersAndProtectsIsNeverAskedThroughATasksSocket() throws IOException {
+        final Path socket = opened(HEAD + SECTION);
+
+        refused(
+                socket,
+                "Describe",
+                Map.of(),
+                "org.varlink.service.MethodNotFound",
+                Map.of("method", PoreloDaemon.INTERFACE + ".Describe"));
+        assertThat(TaskRightsPolicy.refusals(List.of("Describe")))
+                .as("a task's section naming it is refused")
+                .singleElement()
+                .satisfies(refusal -> assertThat(refusal).contains("is never offered to MCP"));
+    }
+
+    @Test
+    void describeIsTheOwnersAloneOnATasksSocketEvenWhereItsFileNamesIt() throws IOException {
+        // The policy refuses nothing, so what refuses is Describe's own Allowed.OWNER.
+        final EveryMethod policy = new EveryMethod();
+        final Path socket = openedNamingAll(policy, "[\"Describe\", \"Start\"]");
+        policy.asked.clear();
+
+        assertThat(ownersOn(LEAD))
+                .as("registered on the task's socket for the owner")
+                .contains("Describe");
+        refused(
+                socket,
+                "Describe",
+                Map.of(),
+                "org.varlink.service.MethodNotFound",
+                Map.of("method", PoreloDaemon.INTERFACE + ".Describe"));
+        assertThat(policy.asked).as("refused before the file is asked").isEmpty();
+    }
+
+    @Test
     void theSignatureForAServiceIsCarriedOnlyWhereTheFileListsAService() throws Exception {
         final Path without = opened(HEAD + SECTION);
         assertThat(offered(without)).doesNotContain("SignFor");

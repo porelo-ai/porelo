@@ -2585,7 +2585,8 @@ journal holds, and exits 1 when a line was changed or removed afterward; see
 
 ## doctor
 
-`porelo doctor` reports paths, the daemon's hardening and whether this machine can run a task. Each
+`porelo doctor` reports paths, the daemon's hardening, what the daemon offers and protects a task with, and whether
+this machine can run a task. Each
 dependency is checked by name: podman, the hook registration, podman's rootless network, dnsmasq's
 `nftset` support, `nft`, `git`, `git subtree`, `nsenter`, the SELinux policy and the kernel keyring, beside the vault,
 the daemon and each project, and what `--keepassxc` needs with an answering ssh-agent, none of which
@@ -2603,8 +2604,8 @@ and `UNKNOWN` yellow, `OK` green - beside the same words; piped, redirected or w
 and `--color=always|never` decides it for one run. `--json` says the same as one JSON object, for a program:
 `findings` with the network block proof after the machine checks and before private files, each with
 `check`, `state`, `detail` and `remedy` (`null` when `OK`); `notes` for what
-is installed and not used and for the failure log, each with `kind`, `file` and `detail`; `paths`; `process`; and
-`version`.
+is installed and not used and for the failure log, each with `kind`, `file` and `detail`; `paths`; `process`;
+`version`; and, where the daemon answers, `functions` and `protections`.
 
 It carries no color whatever `--color` says, and exits as the text does. Only `MISSING` fails the command (exit 69); a degraded
 machine runs tasks. A machine using slirp4netns rather than pasta, for example, is degraded: the gate
@@ -2683,6 +2684,14 @@ failing is `DEGRADED`, a project file that does not read `UNKNOWN`, and a machin
 when its entries under `/proc` belong to root, which is how the kernel shows a process that cannot be core-dumped or
 traced by its own user; `yes` with the restart that fixes it; `not running`; or `unknown`. `--json` carries it as
 `process.daemon` with `pid` and `dumpable`.
+
+### What the daemon offers
+
+The `functions` and `protections` lines print the running daemon's answer to `Describe`, the daemon's method that
+says which functions of its contract it offers and which protections it keeps for a task that runs here now
+([what the daemon offers](running.md#what-the-daemon-offers)). Only the daemon knows what it registered, so doctor
+asks it and adds nothing; `protections` says `none` where it names none. Where no daemon answers, one `functions`
+line says so and why, and `--json` carries neither key.
 
 ### Forge file checks
 

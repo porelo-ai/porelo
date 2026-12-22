@@ -24,7 +24,9 @@ import picocli.CommandLine.Spec;
 @Command(
         name = "doctor",
         mixinStandardHelpOptions = true,
-        description = "Reports paths, the daemon's hardening and whether a task can run here.")
+        description =
+                "Reports paths, the daemon's hardening, what it offers and protects a task with,"
+                        + " and whether a task can run here.")
 public class DoctorCommand implements Callable<Integer>, PoreloFactory.ContextAware {
 
     private static final String PRIVATE_FILES = "private files";
@@ -53,6 +55,30 @@ public class DoctorCommand implements Callable<Integer>, PoreloFactory.ContextAw
 
     /** Whether this report is coloured, decided once per run. */
     private boolean colour;
+
+    /**
+     * Asks the daemon at a socket what it offers and protects a task with; throws when none
+     * answers.
+     */
+    private final java.util.function.Function<java.nio.file.Path, MachineReadiness.Described>
+            describing;
+
+    /** Asks the daemon at its socket over the wire. */
+    public DoctorCommand() {
+        this(MachineReadiness::describedAt);
+    }
+
+    /**
+     * Asks the daemon as given.
+     *
+     * @param describing Asks the daemon at a socket what it offers and protects a task with; throws
+     *     when none answers.
+     */
+    DoctorCommand(
+            final java.util.function.Function<java.nio.file.Path, MachineReadiness.Described>
+                    describing) {
+        this.describing = describing;
+    }
 
     @Override
     public void setContext(PoreloContext context) {
@@ -263,10 +289,34 @@ public class DoctorCommand implements Callable<Integer>, PoreloFactory.ContextAw
                         + (ProcessHardening.appliesToWholeProcess()
                                 ? "the whole process"
                                 : "this thread only"));
+        // The daemon alone knows what it registered, so its answer is printed as it gave it.
+        final java.nio.file.Path socket = context.paths().daemonSocket();
+        try {
+            final MachineReadiness.Described described = describing.apply(socket);
+            out.println("functions           " + listed(described.functions()));
+            out.println("protections         " + listed(described.protections()));
+        } catch (final RuntimeException ex) {
+            out.println(
+                    "functions           not known: no answer from the daemon at "
+                            + org.fuin.porelo.app.cli.TerminalText.line(socket.toString())
+                            + " ("
+                            + org.fuin.porelo.app.cli.TerminalText.line(
+                                    String.valueOf(ex.getMessage()))
+                            + ")");
+        }
 
         out.flush();
 
         return exit(probes);
+    }
+
+    /** The daemon's words on one line, each made printable: they come from another process. */
+    private static String listed(final java.util.List<String> words) {
+        return words.isEmpty()
+                ? "none"
+                : words.stream()
+                        .map(org.fuin.porelo.app.cli.TerminalText::line)
+                        .collect(java.util.stream.Collectors.joining(", "));
     }
 
     private void printProbe(final PrintWriter out, final Probe probe) {
@@ -378,6 +428,15 @@ public class DoctorCommand implements Callable<Integer>, PoreloFactory.ContextAw
         process.put("daemon", daemonState);
         process.put("wholeProcess", ProcessHardening.appliesToWholeProcess());
         report.put("process", process);
+        // Left out where no daemon answers: a list would say what is offered, and nothing was.
+        try {
+            final MachineReadiness.Described described =
+                    describing.apply(context.paths().daemonSocket());
+            report.put("functions", described.functions());
+            report.put("protections", described.protections());
+        } catch (final RuntimeException ex) {
+            // Said in the text's line; the JSON carries neither key.
+        }
         out.println(org.fuin.porelo.wire.Json.write(report));
         out.flush();
         return exit(probes);

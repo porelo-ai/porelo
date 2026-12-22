@@ -1638,6 +1638,18 @@ error RightsChanged()
 # it is "" while that sign-in is being prepared and has no container name yet.
 error SignInNeeded(agent: string, running: ?string)
 
+# Every project this machine knows, one row each.
+#
+# A row whose file is "" can be started when carried is false and repositories is not empty: a project whose
+# recorded file is gone or does not read lists no repository, and that tells the two apart.
+#
+# A field that belongs to a function this daemon does not offer, as Describe names them, is "", 0, false or
+# absent, and that says nothing of the project. Each such field, with its function: Projects carried, host,
+# hostState, hostWhy, hostTakingDone, hostTakingTotal, hostTakingSince, hostFileError, hostedHere, behind,
+# behindMeasured, behindReason and behindDetail, and of each repository ahead, aheadMeasured, central, centralWhy,
+# carriedHere, hostState, hostWhy, behind, behindMeasured, behindReason, behindDetail, keptHere and subtrees; Gate
+# mirror and pending, also of each repository; TaskCare prepared and preparedState; Vault credentials; Egress each
+# repository's egress.
 # x-mcp: true
 method Projects() -> (projects: []Project)
 
@@ -1777,3 +1789,44 @@ method Agents() -> (
   # an Agent entry to carry a flag, which is why this is a list rather than a field on one.
   shadowed: []ShadowedAgent
 )
+
+# What this daemon offers and what it protects a task with, in one answer. A method of the task core, every daemon
+# answers it, one that offers nothing but the core too; on the person's own socket alone, never on a task's.
+#
+# functions names each function of this contract (as porelo-tasks-contract's parts list names them) whose every
+# method this daemon answers on the person's own socket: SignFor, which only a task's own socket carries, is not
+# counted. A name says the methods are there, never that a call of them succeeds. A client that needs one method
+# relies on its function's name and asks nothing else.
+#
+# protections names each protection this daemon keeps for a task that runs here now, as one of these words:
+#   "keeps_work_over_stop": the work of a task is kept over a stop of its container, the files it wrote inside its
+#   workspace and outside it.
+#   "no_new_privileges": nothing in a task's container gains a privilege it did not start with.
+#   "capabilities_dropped": a task's container holds no capability beyond the few Porelo adds back.
+#   "private_network": a task's container has a network namespace of its own, where its firewall is loaded.
+#   "reaping_init": the first process of a task's container reaps every process orphaned in it.
+#   "memory_limit": a task's container is held to a memory limit.
+#   "processor_limit": a task's container is held to a processor limit.
+#   "process_limit": a task's container is held to a limit on its number of processes.
+#   "egress_enforced": the programs and hooks the network block needs, to load it and to change it, are there; each
+#   start proves the block in its own task and is refused where it does not hold.
+#   "credentials_outside": a task gets stand-ins worthless elsewhere, and the real credential stays outside its
+#   container. A property of this build's start, which has no other way to hand a task a credential: no probe
+#   reads it.
+#   "gate": what the git gate needs is there, so a task's work can be held for a person.
+# The first eight are what the container runtime keeps; the last three are Porelo's own. A word stands only where
+# the probes it rests on (the same as porelo doctor's, without its proof; no container is started) answered OK
+# within 10 seconds: one that is degraded, unknown, could not run or did not answer in time leaves its word out, and
+# the call itself does not fail. Where a start is refused on every task, no word is named: a podman that fails
+# 'podman version', answers a version that cannot be read or is below 5, or whose pause.pid names a process that
+# does not run, which fails every podman call; OpenSSH or pasta too old; the hooks not registered; nft or nsenter missing, without which the hook that loads a task's
+# firewall refuses its container; or a runtime that tells no process of its tasks. A word says what is kept when
+# a task runs here now, never that the next start keeps it: each start still proves its own and is refused where
+# it does not hold. One whole reading of the probes is answered again for 30 seconds from when it began, so a word
+# may be that old; one that its 10 seconds cut answers its own call alone. The functions are read at each call.
+# What one task has is in its own row; a task started without a gate is marked there.
+#
+# Both lists are sets, in no order a client relies on. A word not named is a protection not there; a word a client
+# does not know is shown and not relied on.
+# x-mcp: false which protections and functions this machine has are the person's to read
+method Describe() -> (functions: []string, protections: []string)
