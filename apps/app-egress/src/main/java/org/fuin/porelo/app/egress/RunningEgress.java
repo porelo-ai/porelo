@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.egress;
 
 import java.io.IOException;
+import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,8 +19,10 @@ import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.app.model.TaskTarget;
+import org.fuin.porelo.app.taskstate.TaskLifecycle;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.project.SecurityClass;
+import org.fuin.porelo.runtime.container.RunMark;
 import org.fuin.porelo.shield.DnsPolicy;
 import org.fuin.porelo.wire.GrantedNames;
 import org.jspecify.annotations.Nullable;
@@ -174,6 +177,25 @@ public final class RunningEgress {
     /** The task's block, which a withdrawal narrows. */
     private final org.fuin.porelo.shield.EgressEnforcement enforcement;
 
+    /** The clock a wait for a restart is measured by. */
+    private final java.util.function.LongSupplier nanos;
+
+    /**
+     * How long a withdrawal waits for a restart of its task, under the {@code machines} factor,
+     * before it is refused.
+     *
+     * <p>A restart's own longest wait is a helper's, {@code GateWiring.HELPER_PATIENCE} of 20
+     * seconds, so a restart of a task with helpers routinely runs for seconds and may run for that
+     * long. The daemon's caller of a withdrawal waits for its one answer at most the varlink
+     * client's default deadline of 30 seconds: 20 seconds here leave the withdrawal's own firewall
+     * calls and its saving 10 seconds within it, so a refusal reaches that caller instead of its
+     * timeout.
+     */
+    static final java.time.Duration RESTART_WAIT = java.time.Duration.ofSeconds(20);
+
+    /** How long a wait for a restart runs before it is said, as the watcher's wait is said. */
+    static final java.time.Duration SLOW_RESTART = java.time.Duration.ofSeconds(3);
+
     /**
      * Constructor with the context to act through.
      *
@@ -190,8 +212,24 @@ public final class RunningEgress {
      * @param enforcement The task's block.
      */
     RunningEgress(PoreloContext context, org.fuin.porelo.shield.EgressEnforcement enforcement) {
+        this(context, enforcement, System::nanoTime);
+    }
+
+    /**
+     * Constructor with the enforcement a withdrawal acts through and the clock its waits are
+     * measured by.
+     *
+     * @param context The context to act through.
+     * @param enforcement The task's block.
+     * @param nanos The clock, in nanoseconds, as {@link System#nanoTime} counts them.
+     */
+    RunningEgress(
+            PoreloContext context,
+            org.fuin.porelo.shield.EgressEnforcement enforcement,
+            java.util.function.LongSupplier nanos) {
         this.context = context;
         this.enforcement = enforcement;
+        this.nanos = nanos;
     }
 
     /**
@@ -405,6 +443,14 @@ public final class RunningEgress {
      * which then takes it out, or wholly after it, which then finds the withdrawal and applies
      * nothing.
      *
+     * <p>Under the task's resume lock around it, taken first: a resume of the task, which starts it
+     * again and may stop it again, lands wholly before the withdrawal or wholly after it, so the
+     * withdrawal acts on one run only. Whether the task runs is read again under both locks, and
+     * its block is rebuilt by the mark of the run read there, never by the container's name again.
+     * The wait for a restart has a bound, {@link #RESTART_WAIT}: past it the withdrawal is refused
+     * with nothing withdrawn, and a wait longer than {@link #SLOW_RESTART} is said once where a
+     * caller gives a channel for it. The wait for the grant lock has none, and is not said.
+     *
      * @param given The task, by the name 'porelo task list' shows or by its container's.
      * @param names Names to take back.
      * @param scope This run, or this run and the project file.
@@ -412,18 +458,33 @@ public final class RunningEgress {
      * @return What happened.
      */
     public Withdrawal narrow(String given, List<String> names, Scope scope, boolean dryRun) {
+        return narrow(given, names, scope, dryRun, null);
+    }
+
+    /**
+     * Takes names back from a running task, saying a long wait for a restart of it.
+     *
+     * @param given The task, by the name 'porelo task list' shows or by its container's.
+     * @param names Names to take back.
+     * @param scope This run, or this run and the project file.
+     * @param dryRun Whether to report rather than apply.
+     * @param said Where a long wait for a restart of the task is said, or {@code null} for nowhere.
+     * @return What happened.
+     */
+    public Withdrawal narrow(
+            String given,
+            List<String> names,
+            Scope scope,
+            boolean dryRun,
+            @Nullable PrintWriter said) {
 
         // By the name 'porelo task list' shows or by its container's, as every task command takes
         // a task; a name no task has stays as given, and is refused below as no running task.
         final String container = TaskTarget.spelled(context, given);
 
-        final TaskInventory.Task task =
-                new TaskInventory(context)
-                        .tasks().stream()
-                                .filter(candidate -> candidate.name().equals(container))
-                                .findFirst()
-                                .orElse(null);
-        if (task == null || !task.running()) {
+        // A fast refusal only: whether it runs is read again under the locks.
+        final TaskInventory.Task task = running(container);
+        if (task == null) {
             return Withdrawal.refused(Outcome.NOT_RUNNING, "no running task called " + given);
         }
 
@@ -445,25 +506,134 @@ public final class RunningEgress {
         final Path state = context.paths().tasks().containerState(container);
         try {
             if (dryRun) {
-                return narrow(task, container, state, names, scope, true);
+                return narrow(task, container, state, names, scope, null);
             }
-            return FileLocks.holdingInside(
-                    state.resolve(GrantedNames.LOCK),
-                    () -> narrow(task, container, state, names, scope, false));
+            if (!Files.isDirectory(state)) {
+                // Before the resume's lock, which lies beside the state directory and would be
+                // made for a task whose state is gone and left behind.
+                return Withdrawal.refused(Outcome.NOT_RUNNING, stateMissing(given));
+            }
+            // The resume's lock first, then the grant lock, as everywhere both are held. No holder
+            // of the grant lock may take the resume lock: the watcher takes only the grant lock.
+            // The grant lock inside the state directory only: a task removed meanwhile is not made
+            // again by it. The wait for a restart has a bound, the wait for the grant lock none.
+            final long waiting = nanos.getAsLong();
+            final java.util.Optional<Withdrawal> held =
+                    FileLocks.holdingWithin(
+                            TaskLifecycle.resumeLock(state, container),
+                            context.limits().machines(RESTART_WAIT),
+                            context.limits(),
+                            () -> {
+                                sayWait(waiting, said);
+                                return FileLocks.holdingInside(
+                                        state.resolve(GrantedNames.LOCK),
+                                        () -> narrowHeld(given, container, state, names, scope));
+                            });
+            if (held.isEmpty()) {
+                // Nothing was read or withdrawn: the restart decides what runs, and asking again
+                // after it narrows that run.
+                return Withdrawal.refused(
+                        Outcome.FAILED, "a restart of " + given + " is running, try again");
+            }
+            return held.get();
+        } catch (java.nio.file.NoSuchFileException ex) {
+            // Its state directory went while this waited, as with a removal: nothing is left here
+            // to narrow.
+            return Withdrawal.refused(Outcome.NOT_RUNNING, stateMissing(given));
         } catch (IOException ex) {
             return Withdrawal.refused(
                     Outcome.FAILED, "cannot narrow " + container + ": " + ex.getMessage());
         }
     }
 
-    /** Reads the grants, withdraws from the firewall, removes the records and saves, all locked. */
+    /**
+     * Says once a wait for a restart that took longer than {@link #SLOW_RESTART}, where the caller
+     * gives a channel for it.
+     *
+     * @param waiting When the wait began, by {@link #nanos}.
+     * @param said Where it is said, or {@code null} for nowhere.
+     */
+    private void sayWait(long waiting, @Nullable PrintWriter said) {
+        final java.time.Duration waited = java.time.Duration.ofNanos(nanos.getAsLong() - waiting);
+        if (said != null && waited.compareTo(SLOW_RESTART) > 0) {
+            said.println("porelo: waited " + waited.toSeconds() + " s for the task's restart");
+            said.flush();
+        }
+    }
+
+    /**
+     * Says that a task's state is missing, where its container runs but nothing of it is left here
+     * to narrow.
+     *
+     * @param given The task, as it was given.
+     * @return The refusal's detail.
+     */
+    private static String stateMissing(String given) {
+        return "the state of " + given + " is missing, so nothing of it can be withdrawn";
+    }
+
+    /**
+     * Narrows under both locks, from what is read there: a resume that ran while this waited may
+     * have stopped the task again, or started another run of it.
+     *
+     * <p>The task and its run are bound together: its run's mark is read before and after the
+     * inventory, and only an equal mark on both sides makes the inventory's task the task of that
+     * run. Anything else is another run, and nothing is withdrawn.
+     */
+    private Withdrawal narrowHeld(
+            String given, String container, Path state, List<String> names, Scope scope) {
+        final java.util.Optional<RunMark> before;
+        final TaskInventory.Task task;
+        final java.util.Optional<RunMark> after;
+        try {
+            before = context.containers().markOf(container);
+            task = running(container);
+            after = context.containers().markOf(container);
+        } catch (RuntimeException ex) {
+            return Withdrawal.refused(
+                    Outcome.FAILED, "cannot narrow " + container + ": " + ex.getMessage());
+        }
+        if (task == null || before.isEmpty()) {
+            return Withdrawal.refused(Outcome.NOT_RUNNING, "no running task called " + given);
+        }
+        if (!before.equals(after)) {
+            return Withdrawal.refused(
+                    Outcome.NOT_RUNNING,
+                    "the run of "
+                            + given
+                            + " changed while it was read; nothing was withdrawn from it");
+        }
+        return narrow(task, container, state, names, scope, before.get());
+    }
+
+    /**
+     * Returns the running task of a container, as the inventory lists it now.
+     *
+     * @param container The task's container.
+     * @return The task, or {@code null} when none of that name runs.
+     */
+    private TaskInventory.@Nullable Task running(String container) {
+        return new TaskInventory(context)
+                .tasks().stream()
+                        .filter(candidate -> candidate.name().equals(container))
+                        .filter(TaskInventory.Task::running)
+                        .findFirst()
+                        .orElse(null);
+    }
+
+    /**
+     * Reads the grants, withdraws from the firewall, removes the records and saves, all locked; a
+     * dry run only reports.
+     *
+     * @param run The run read under the locks, whose block is narrowed; {@code null} for a dry run.
+     */
     private Withdrawal narrow(
             TaskInventory.Task task,
             String container,
             Path state,
             List<String> names,
             Scope scope,
-            boolean dryRun) {
+            @Nullable RunMark run) {
         final List<String> granted = GrantedNames.all(state);
         final List<String> wanted = new ArrayList<>();
         names.stream()
@@ -492,17 +662,19 @@ public final class RunningEgress {
             addresses.addAll(
                     org.fuin.porelo.wire.GrantedAddresses.forCovered(state, name, remaining));
         }
-        if (dryRun) {
+        if (run == null) {
             return new Withdrawal(Outcome.PREVIEWED, wanted, addresses.size(), false, null);
         }
 
         // Rebuilt before anything changes: a task whose process cannot be found is refused with
         // its records as they were. A container that stopped meanwhile has no block left to narrow.
+        // By the mark of the run read under the locks, so a run that ended under the withdrawal
+        // is that run's end and never another run of the same name.
         final java.util.Optional<org.fuin.porelo.shield.Enforced> block;
         final java.util.Map<String, List<org.fuin.porelo.shield.Destination>> destinations =
                 new java.util.LinkedHashMap<>();
         try {
-            block = enforcement.enforced(container);
+            block = enforcement.enforced(container, run);
             final Set<String> assigned = new LinkedHashSet<>();
             for (final String name : wanted) {
                 destinations.put(
@@ -535,7 +707,7 @@ public final class RunningEgress {
                     break;
                 }
             }
-            if (refused != null && stopped(container)) {
+            if (refused != null && stopped(container, run)) {
                 // Its container stopped under the withdrawal: it reaches nothing any more.
                 withdrawn.clear();
                 withdrawn.addAll(wanted);
@@ -589,14 +761,16 @@ public final class RunningEgress {
     }
 
     /**
-     * Tells whether a task's container no longer runs, as its enforcement answers it.
+     * Tells whether one run of a task no longer goes on, as its enforcement answers it: another run
+     * of the same name is never taken for it.
      *
      * @param container The task's container.
-     * @return {@code true} when it does not run; {@code false} when it runs or that cannot be told.
+     * @param run The mark of the run.
+     * @return {@code true} when it ended; {@code false} when it goes on or that cannot be told.
      */
-    private boolean stopped(String container) {
+    private boolean stopped(String container, RunMark run) {
         try {
-            return enforcement.enforced(container).isEmpty();
+            return enforcement.enforced(container, run).isEmpty();
         } catch (RuntimeException ex) {
             return false;
         }

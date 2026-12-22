@@ -197,7 +197,7 @@ public final class RunningClearance {
             // record, and one overlapping a change started the watcher the change had just
             // stopped, or recorded a mode the change had just replaced.
             return FileLocks.holdingInside(
-                    TaskResumer.lockOf(state, container),
+                    org.fuin.porelo.app.taskstate.TaskLifecycle.resumeLock(state, container),
                     () ->
                             FileLocks.holdingInside(
                                     state.resolve(ClearanceWiring.LOCK),

@@ -13,11 +13,30 @@ import java.util.stream.Stream;
  * one that never started - a refused ruleset, an image that will not build - because no hook fires
  * for a container that never existed, and the helpers started before it then outlive the run
  * holding their sockets.
+ *
+ * <p>It also names the lock one resume of a task holds, which every area that must not overlap a
+ * resume takes.
  */
 public final class TaskLifecycle {
 
     private TaskLifecycle() {
         throw new UnsupportedOperationException("Utility class");
+    }
+
+    /**
+     * Returns the lock one resume of a task holds, beside its state directory rather than in it.
+     *
+     * <p>Taken first wherever another lock of the task is held with it: before the task's clearance
+     * lock by a change of its clearance, and before its grant lock by a withdrawal of a name. No
+     * holder of either of those takes this one, so no wait goes in a circle; the clearance watcher
+     * takes only the grant lock.
+     *
+     * @param state The task's state directory.
+     * @param container The task.
+     * @return The lock file.
+     */
+    public static Path resumeLock(final Path state, final String container) {
+        return state.resolveSibling(container + ".resume.lock");
     }
 
     /**

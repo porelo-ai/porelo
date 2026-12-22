@@ -256,7 +256,8 @@ public class ShieldEgressCommand implements Callable<Integer>, PoreloFactory.Con
                                 alsoProject
                                         ? RunningEgress.Scope.RUN_AND_PROJECT
                                         : RunningEgress.Scope.RUN,
-                                dryRun);
+                                dryRun,
+                                err);
 
         switch (taken.outcome()) {
             case NOT_RUNNING, FAILED -> {

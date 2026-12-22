@@ -1,0 +1,2 @@
+title: "A withdrawal of a name from a running task and a start of that task again no longer overlap: a withdrawal waits at most 20 seconds for a restart of its task, says a wait longer than 3 seconds at the terminal once, and past the bound is refused with \"a restart of <task> is running, try again\" and nothing withdrawn; it acts only on the run it found, never on a later run of the same name"
+type: fixed

@@ -88,6 +88,12 @@ public final class RecordingRuntime implements ContainerRuntime {
          */
         public final Map<String, Runnable> during = new LinkedHashMap<>();
 
+        /**
+         * What runs once a container call has answered, by method ({@code poreloTasks}): what
+         * another process does right after, which the answer already given does not show.
+         */
+        public final Map<String, Runnable> after = new LinkedHashMap<>();
+
         /** What each container made was described with, in the order they were made. */
         public final List<org.fuin.porelo.runtime.ContainerDescription> described =
                 new ArrayList<>();

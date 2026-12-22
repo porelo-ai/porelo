@@ -37,7 +37,13 @@ public final class RecordingContainers implements TaskContainers {
     @Override
     public List<ContainerSummary> poreloTasks() {
         state.ask("poreloTasks");
-        return candidates().stream().filter(task -> task.recorded).map(this::summary).toList();
+        final List<ContainerSummary> listed =
+                candidates().stream().filter(task -> task.recorded).map(this::summary).toList();
+        final Runnable then = state.after.get("poreloTasks");
+        if (then != null) {
+            then.run();
+        }
+        return listed;
     }
 
     @Override

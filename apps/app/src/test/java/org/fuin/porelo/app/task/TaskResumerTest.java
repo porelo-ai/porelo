@@ -12,6 +12,7 @@ import org.fuin.porelo.app.LegacyTaskFixture;
 import org.fuin.porelo.app.StoppingCommandRunner;
 import org.fuin.porelo.app.TaskProcessFixture;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.egress.RunningEgress;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
@@ -491,7 +492,9 @@ class TaskResumerTest {
             assertThat(HelperStandIn.started(helpers)).as("no helper started").isZero();
             assertThat(contents(state)).as("its state as it was").isEqualTo(stateBefore);
             assertThat(contents(record)).as("its record as it was").isEqualTo(recordBefore);
-            assertThat(TaskResumer.lockOf(state, CONTAINER)).as("no resume lock").doesNotExist();
+            assertThat(org.fuin.porelo.app.taskstate.TaskLifecycle.resumeLock(state, CONTAINER))
+                    .as("no resume lock")
+                    .doesNotExist();
             assertThat(context.paths().tasks().reservationsLock())
                     .as("no reservation taken")
                     .doesNotExist();
@@ -647,6 +650,88 @@ class TaskResumerTest {
         assertThat(runner.lines().subList(asked, runner.lines().size()))
                 .as("no container start")
                 .noneMatch(line -> line.contains("podman start"));
+    }
+
+    @Test
+    void aResumeWaitsForAWithdrawal() throws Exception {
+        // Harm: a run started under a withdrawal gets the name back, or is taken as withdrawn.
+        final PoreloContext base = task("Up 4 minutes");
+        final Path state = base.paths().tasks().containerState(CONTAINER);
+        org.fuin.porelo.wire.GrantedNames.add(state, "example.test");
+        org.fuin.porelo.wire.GrantedAddresses.add(state, "example.test", "203.0.113.7");
+        final java.util.concurrent.CountDownLatch inside =
+                new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.CountDownLatch release =
+                new java.util.concurrent.CountDownLatch(1);
+        final RecordingEnforcement block = new RecordingEnforcement(dir.resolve("blocks"));
+        block.withdrawing =
+                () -> {
+                    // Stopped only now, past the narrow's look at whether it runs: a resume that
+                    // came now would find it stopped and start it again.
+                    runner.answering(
+                            "ps", CONTAINER + "\tExited (0)\t\t\tuc\tguarded\t\t\t" + ID + "\n");
+                    inside.countDown();
+                    try {
+                        if (!release.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                            throw new IllegalStateException("the withdrawal was never released");
+                        }
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException(ex);
+                    }
+                };
+        final PoreloContext narrowing =
+                new TaskProcessFixture(
+                                new TaskPid(4242, java.time.Instant.parse("2026-02-02T00:00:00Z")),
+                                () -> true)
+                        .on(base)
+                        .withEnforcement(context -> block);
+        final java.util.concurrent.CountDownLatch startedAgain =
+                new java.util.concurrent.CountDownLatch(1);
+        runner.beforeStart(command -> startedAgain.countDown());
+        try (var threads = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            try {
+                final java.util.concurrent.Future<RunningEgress.Withdrawal> withdrawal =
+                        threads.submit(
+                                () ->
+                                        new RunningEgress(narrowing)
+                                                .narrow(
+                                                        CONTAINER,
+                                                        List.of("example.test"),
+                                                        RunningEgress.Scope.RUN,
+                                                        false));
+                assertThat(inside.await(15, java.util.concurrent.TimeUnit.SECONDS))
+                        .as("the narrow is inside its withdrawal from the firewall")
+                        .isTrue();
+                final java.util.concurrent.FutureTask<TaskControl.Resumed> resumed =
+                        new java.util.concurrent.FutureTask<>(
+                                () -> new TaskResumer(base).resume(CONTAINER));
+                final Thread resuming = new Thread(resumed, "resume");
+                resuming.setDaemon(true);
+                resuming.start();
+                org.fuin.porelo.app.base.Races.waitsAtTheLock(
+                        new java.util.concurrent.atomic.AtomicReference<>(resuming));
+
+                assertThat(startedAgain.getCount())
+                        .as("no start again while the withdrawal runs")
+                        .isEqualTo(1);
+                assertThat(resumed.isDone()).as("the resume waits at its lock").isFalse();
+
+                release.countDown();
+                assertThat(withdrawal.get(15, java.util.concurrent.TimeUnit.SECONDS).outcome())
+                        .isEqualTo(RunningEgress.Outcome.NARROWED);
+                final TaskControl.Resumed answered =
+                        resumed.get(60, java.util.concurrent.TimeUnit.SECONDS);
+                assertThat(answered.outcome())
+                        .as("resumed, with no helpers recorded: %s", answered.problems())
+                        .isEqualTo(TaskControl.Outcome.NO_HELPERS_RECORDED);
+                assertThat(startedAgain.getCount())
+                        .as("started again once the withdrawal returned")
+                        .isZero();
+            } finally {
+                release.countDown();
+            }
+        }
     }
 
     @Test
