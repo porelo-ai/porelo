@@ -265,16 +265,32 @@ public final class TaskState {
      * @param container The task's container.
      */
     public void forget(String container) {
-        final Path durable = paths.get().tasks().taskRecord(container);
-        if (!Files.isDirectory(durable)) {
+        try {
+            delete(paths.get().tasks().taskRecord(container));
+        } catch (IOException ex) {
+            throw new UncheckedIOException("could not forget the saved state of " + container, ex);
+        }
+    }
+
+    /**
+     * Takes back a restore that did not come to its end: a later start restores only where the
+     * runtime directory is missing, and would take a half restored one for whole.
+     *
+     * @param container The task's container.
+     * @throws IOException If it cannot be deleted.
+     */
+    public void dropRestored(String container) throws IOException {
+        delete(paths.get().tasks().containerState(container));
+    }
+
+    private static void delete(Path directory) throws IOException {
+        if (!Files.isDirectory(directory)) {
             return;
         }
-        try (var walk = Files.walk(durable)) {
+        try (var walk = Files.walk(directory)) {
             for (final Path path : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
                 Files.deleteIfExists(path);
             }
-        } catch (IOException ex) {
-            throw new UncheckedIOException("could not forget the saved state of " + container, ex);
         }
     }
 

@@ -1,5 +1,6 @@
 package org.fuin.porelo.app.task;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -499,12 +500,13 @@ public final class TaskControl {
     /**
      * Gives the gate its token back; see {@link TaskResumer#withGateToken}.
      *
-     * @param recorded The record as restored.
+     * @param state The task's state directory, its record restored.
      * @param token The gate token, or {@code null} for a task without a gate.
      * @return The record to start from.
+     * @throws IOException If the record cannot be written.
      */
-    public static TaskHelpers withGateToken(TaskHelpers recorded, @Nullable String token) {
-        return TaskResumer.withGateToken(recorded, token);
+    public static TaskHelpers withGateToken(Path state, @Nullable String token) throws IOException {
+        return TaskResumer.withGateToken(state, token);
     }
 
     /** What labelling a task did. */

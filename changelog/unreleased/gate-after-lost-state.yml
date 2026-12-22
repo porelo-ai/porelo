@@ -1,0 +1,2 @@
+title: "A task whose runtime directory was lost, as after a reboot, reaches its gate after every later stop and start, not only after the first"
+type: fixed

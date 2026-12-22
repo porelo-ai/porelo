@@ -387,16 +387,23 @@ final class TaskResumer {
                                         "rw-------"));
                     }
                 }
+                recorded = withGateToken(state, tokens.gate());
             } catch (IOException ex) {
+                final List<String> said = new ArrayList<>();
+                said.add("could not put back what the restart took: " + ex.getMessage());
+                try {
+                    saved.dropRestored(container);
+                } catch (IOException left) {
+                    said.add("could not take back what was put back: " + left.getMessage());
+                }
                 return new Resumed(
                         Outcome.HELPERS_INCOMPLETE,
                         0,
                         savedHelpers.helpers().size(),
                         null,
                         null,
-                        List.of("could not put back what the restart took: " + ex.getMessage()));
+                        List.copyOf(said));
             }
-            recorded = withGateToken(TaskHelpers.readFrom(state), tokens.gate());
             logs = state;
             restored = true;
         }
@@ -865,13 +872,16 @@ final class TaskResumer {
     }
 
     /**
-     * Gives the gate its token back, which the saved record leaves out and the vault kept.
+     * Gives the gate its token back, which the saved record leaves out and the vault kept, and
+     * writes it into the task's state: every later start reads the record there.
      *
-     * @param recorded The record as restored.
+     * @param state The task's state directory, its record restored.
      * @param token The gate token, or {@code null} for a task without a gate.
      * @return The record to start from.
+     * @throws IOException If the record cannot be written.
      */
-    static TaskHelpers withGateToken(TaskHelpers recorded, @Nullable String token) {
+    static TaskHelpers withGateToken(Path state, @Nullable String token) throws IOException {
+        final TaskHelpers recorded = TaskHelpers.readFrom(state);
         if (token == null) {
             return recorded;
         }
@@ -891,7 +901,9 @@ final class TaskResumer {
                 helpers.add(helper);
             }
         }
-        return new TaskHelpers(List.copyOf(helpers));
+        final TaskHelpers whole = new TaskHelpers(List.copyOf(helpers));
+        whole.writeTo(state);
+        return whole;
     }
 
     private static boolean lacksStartInstant(final TaskHelpers helpers) {

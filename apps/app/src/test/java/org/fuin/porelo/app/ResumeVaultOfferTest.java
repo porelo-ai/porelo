@@ -29,7 +29,8 @@ import org.junit.jupiter.api.io.TempDir;
  * Guards a command doing the wrong thing: a resume that refuses where it could ask, starts a task
  * without the tokens its broker needs, or asks a wrong passphrase without end. A task whose tokens
  * are in a shut vault is resumed once the passphrase is given at a terminal; without one it is
- * refused and nothing is started.
+ * refused and nothing is started. What a resume puts back is whole for every later start, or not
+ * there.
  */
 class ResumeVaultOfferTest {
 
@@ -118,6 +119,50 @@ class ResumeVaultOfferTest {
         return context;
     }
 
+    /**
+     * The same task with a gate, whose token the vault keeps beside the token of one more route.
+     *
+     * @param route The route's name.
+     */
+    private PoreloContext gatedAfterARestart(final String route) throws IOException {
+        final PoreloContext gated = afterARestart(answering("correct horse"));
+        gated.vault()
+                .write(
+                        Map.of(
+                                TaskSecrets.PREFIX + TASK + "/gate-token",
+                                VaultEntry.of("gate-marker"),
+                                TaskSecrets.PREFIX + TASK + "/route/" + route,
+                                VaultEntry.of("route-marker")),
+                        PASSPHRASE);
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "gate",
+                                        List.of(
+                                                HelperStandIn.write(dir.resolve("helpers"), true)
+                                                        .toString(),
+                                                "--pid-file",
+                                                state().resolve("gate.pid").toString(),
+                                                "--address",
+                                                "127.0.0.1",
+                                                "--port",
+                                                "9418"),
+                                        Map.of(),
+                                        TaskHelpers.BEFORE)))
+                .writeTo(gated.paths().tasks().taskRecord(TASK));
+        java.nio.file.Files.writeString(
+                gated.paths()
+                        .tasks()
+                        .taskRecord(TASK)
+                        .resolve(org.fuin.porelo.app.taskstate.TaskRunner.HOST_ADDRESS_FILE),
+                "169.254.1.2");
+        return gated;
+    }
+
+    private Path state() {
+        return context.paths().tasks().containerState(TASK);
+    }
+
     private VaultPrompt answering(final String... answers) {
         final Deque<String> left = new ArrayDeque<>(List.of(answers));
         return prompt -> {
@@ -151,6 +196,34 @@ class ResumeVaultOfferTest {
             assertThat(new KernelKeyring(context.paths().vault().vaultKeyringKey()).read())
                     .isPresent();
         }
+    }
+
+    // Harm: the gate's token goes to the first start alone, and every later one has no gate.
+    @Test
+    void theGatesTokenIsInTheRecordEveryLaterStartReads() throws IOException {
+        final PoreloContext context = gatedAfterARestart("forge");
+
+        assertThat(resume(context)).as(out + "\n" + err).isZero();
+
+        assertThat(TaskHelpers.readFrom(state()).helpers())
+                .singleElement()
+                .satisfies(
+                        gate ->
+                                assertThat(gate.environment())
+                                        .containsEntry("PORELO_GATE_TOKEN", "gate-marker"));
+    }
+
+    // Harm: the next start takes a half restored directory for whole and runs without its gate.
+    @Test
+    void aRestoreThatFailsHalfwayLeavesNothingForTheNextStart() throws IOException {
+        // A token file in a directory that is not there cannot be written.
+        final PoreloContext context = gatedAfterARestart("missing/forge");
+
+        assertThat(resume(context)).as(out + "\n" + err).isNotZero();
+
+        assertThat(err.toString() + out).contains("could not put back what the restart took");
+        assertThat(state()).doesNotExist();
+        assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman start"));
     }
 
     @Test

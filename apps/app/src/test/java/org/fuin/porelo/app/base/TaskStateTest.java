@@ -524,8 +524,9 @@ class TaskStateTest {
         state.restore(TASK);
 
         assertThat(runtime.resolve("ruleset.nft")).hasContent("table inet porelo {}");
-        final TaskHelpers restored =
-                TaskControl.withGateToken(TaskHelpers.readFrom(runtime), GATE_TOKEN);
+        final TaskHelpers restored = TaskControl.withGateToken(runtime, GATE_TOKEN);
+        // Harm: the first start had its gate, and every later one, which reads the file, had none.
+        assertThat(TaskHelpers.readFrom(runtime)).as("the record").isEqualTo(restored);
         assertThat(restored.helpers())
                 .filteredOn(helper -> "gate".equals(helper.name()))
                 .singleElement()
