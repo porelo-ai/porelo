@@ -7,8 +7,8 @@ import java.nio.file.Path;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.JsonException;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.base.JsonException;
 import org.jspecify.annotations.Nullable;
 
 /**

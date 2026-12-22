@@ -55,22 +55,7 @@ public final class TaskRefresh {
      * @param detail Why it failed, or what to know; "" otherwise.
      * @param told Whether the agent was told.
      */
-    public record Result(Outcome outcome, Map<String, String> moved, String detail, boolean told) {
-
-        /**
-         * Returns this as plain values, for a wire.
-         *
-         * @return The result.
-         */
-        public Map<String, Object> asMap() {
-            final Map<String, Object> map = new LinkedHashMap<>();
-            map.put("outcome", outcome.name());
-            map.put("moved", moved);
-            map.put("detail", detail);
-            map.put("told", told);
-            return map;
-        }
-    }
+    public record Result(Outcome outcome, Map<String, String> moved, String detail, boolean told) {}
 
     private final PoreloContext context;
 

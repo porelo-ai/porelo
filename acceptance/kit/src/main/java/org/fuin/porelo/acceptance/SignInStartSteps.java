@@ -13,8 +13,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.machines.Ssh;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /** A real detached stub login supplies the credential a daemon start is waiting for. */
@@ -34,13 +34,13 @@ public final class SignInStartSteps {
         this.world = world;
     }
 
-    static String call(String method, Map<String, Object> parameters) {
-        // varlinkctl gives up on a reply after 45 seconds by itself; a waiting start or a sign-in
-        // wait is allowed the full 600 that the surrounding timeout and the step's get allow.
-        return "timeout 600 varlinkctl call --timeout=600 unix:\"$XDG_RUNTIME_DIR/porelo/porelod.sock\" org.fuin.porelo.Tasks1."
-                + method
-                + " "
-                + Shell.quote(Json.write(parameters));
+    /**
+     * Builds the command of one call to the daemon, which exits non-zero on an error's answer and
+     * prints it all the same. A waiting start or a sign-in wait is allowed the full 600 seconds the
+     * step's get allows.
+     */
+    static String call(String call, Map<String, Object> parameters) {
+        return DaemonCalls.ask(600, call, parameters) + " --fail-with-body";
     }
 
     /**
@@ -105,7 +105,7 @@ public final class SignInStartSteps {
                 .isZero();
         repository = repo;
         final Ssh.Output began =
-                world.run(call("AgentSignInStart", Map.of("agent", agent, "force", true)));
+                world.run(call("Agents/AgentSignInStart", Map.of("agent", agent, "force", true)));
         assertThat(began.status()).as("start the stub's sign-in: %s", began.all()).isZero();
         final Object parsed = Json.parseExact(began.out());
         if (!(parsed instanceof Map<?, ?> answer)
@@ -149,7 +149,7 @@ public final class SignInStartSteps {
                                 machine.run(
                                         environment
                                                 + call(
-                                                        "Start",
+                                                        "TaskControl/Start",
                                                         Map.of(
                                                                 "project",
                                                                 "default",
@@ -186,7 +186,7 @@ public final class SignInStartSteps {
         world.run(
                 "printf '\\n' | timeout 60 podman attach --sig-proxy=false "
                         + Shell.quote(java.util.Objects.requireNonNull(login)));
-        final Ssh.Output ended = world.run(call("AgentSignInWait", Map.of("agent", agent)));
+        final Ssh.Output ended = world.run(call("Agents/AgentSignInWait", Map.of("agent", agent)));
         assertThat(ended.status()).as("wait for the credential store: %s", ended.all()).isZero();
         final Object parsed = Json.parseExact(ended.out());
         if (!(parsed instanceof Map<?, ?> answer)) {

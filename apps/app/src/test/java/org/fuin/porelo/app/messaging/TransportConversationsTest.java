@@ -87,7 +87,8 @@ class TransportConversationsTest {
                     }
                     final String line = String.join(" ", command.arguments());
                     if (line.contains(" settings") && command.input() != null) {
-                        final Object read = org.fuin.porelo.wire.Json.parse(command.input());
+                        final Object read =
+                                org.fuin.porelo.contracts.base.Json.parse(command.input());
                         final Map<?, ?> top = read instanceof Map<?, ?> map ? map : Map.of();
                         final Map<?, ?> named =
                                 top.get("settings") instanceof Map<?, ?> inner ? inner : top;
@@ -192,7 +193,8 @@ class TransportConversationsTest {
                 .containsSubsequence("setup", "--project", "p", "--conversation", "plan-1")
                 .contains("--login");
         final String input = setups.getFirst().input();
-        final Object read = input == null ? Map.of() : org.fuin.porelo.wire.Json.parse(input);
+        final Object read =
+                input == null ? Map.of() : org.fuin.porelo.contracts.base.Json.parse(input);
         final Map<?, ?> top = read instanceof Map<?, ?> map ? map : Map.of();
         final Map<?, ?> handed = top.get("settings") instanceof Map<?, ?> named ? named : top;
         assertThat(handed.containsKey("room"))
@@ -278,6 +280,182 @@ class TransportConversationsTest {
         assertThat(runner.lines())
                 .as("no verb is asked to keep to the loopback")
                 .noneMatch(line -> line.contains("--loopback-only"));
+    }
+
+    private static final Chat PLAN = new Chat("p", "plan-1");
+
+    private static TransportLifecycle lifecycle(final PoreloContext context) {
+        return TransportLifecycle.of(
+                TransportLifecycle.Parts.of(context),
+                TransportDirectory.of(context.paths().messaging()));
+    }
+
+    // Harm: refused before they are kept, the account and the secrets the transport just made
+    // would be lost, with nobody able to use or remove them.
+    @Test
+    void aSetupAnswerWithAWrongMemberIsRefusedAfterItsAccountAndSecretsAreKept() throws Exception {
+        final PoreloContext context = removalContext("guarded", false);
+        final TransportLifecycle lifecycle = lifecycle(context);
+        final Chat fresh = new Chat("p", "plan-2");
+        runner.answering(
+                " setup ",
+                "{\"account\":{\"ADMIN\":\"a-2\"},\"secrets\":{\"POLLER\":\"p-2\"},"
+                        + "\"conversation\":\"!r2\",\"reaches\":[\"127.0.0.1\"],\"login\":7711}");
+
+        assertThatThrownBy(() -> lifecycle.setup("room", fresh, Map.of(), false))
+                .isInstanceOfSatisfying(
+                        TransportLifecycle.Refused.class,
+                        refused -> assertThat(refused.code()).isEqualTo(76))
+                .hasMessage(
+                        "the room transport's setup answer gives login a value of a wrong type");
+
+        assertThat(lifecycle.secrets("room", "project/p/plan-2"))
+                .as("the conversation's secrets are kept")
+                .containsEntry("POLLER", "p-2");
+        assertThat(
+                        context.vault().read(PASSPHRASE.clone()).entrySet().stream()
+                                .filter(each -> each.getKey().contains("/room/account"))
+                                .map(each -> each.getValue().value())
+                                .toList())
+                .as("the account is kept")
+                .anyMatch(value -> value.contains("a-2"));
+        assertThat(lifecycle.conversation("room", fresh))
+                .as("the conversation is not remembered")
+                .isNull();
+    }
+
+    // Harm: secrets kept for a conversation whose reach is unknown would start polling a server
+    // that may be elsewhere.
+    @Test
+    void anOfflineSetupWhoseReachesCannotBeReadIsRefusedWithNothingKept() throws Exception {
+        final PoreloContext context = removalContext("offline", false);
+        final TransportLifecycle lifecycle = lifecycle(context);
+        final Chat fresh = new Chat("p", "plan-2");
+        final Map<String, ?> before = context.vault().read(PASSPHRASE.clone());
+        runner.answering(
+                " setup ",
+                "{\"account\":{\"ADMIN\":\"a-2\"},\"secrets\":{\"POLLER\":\"p-2\"},"
+                        + "\"conversation\":\"!r2\",\"reaches\":\"zz-1\"}");
+
+        assertThatThrownBy(() -> lifecycle.setup("room", fresh, Map.of(), true))
+                .isInstanceOfSatisfying(
+                        TransportLifecycle.Refused.class,
+                        refused -> assertThat(refused.code()).isEqualTo(77))
+                .hasMessageContaining("an offline project's messages never leave this machine")
+                .hasMessageContaining("reaches")
+                .hasMessageNotContaining("zz-1");
+
+        assertThat(context.vault().read(PASSPHRASE.clone()).keySet())
+                .as("no entry was added")
+                .isEqualTo(before.keySet());
+        assertThat(lifecycle.secrets("room", "project/p/plan-2")).as("nothing kept").isEmpty();
+        assertThat(lifecycle.conversation("room", fresh)).as("nothing remembered").isNull();
+    }
+
+    // Harm: an account made and then dropped with its secrets could be retired by nobody.
+    @Test
+    void anEnrollAnswerWithAWrongMemberFailsTheStartAndRetireStillFindsTheAccount()
+            throws Exception {
+        final PoreloContext context = removalContext("guarded", false);
+        runner.answering(
+                "describe",
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"conversations\":true,"
+                        + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\"]}");
+        runner.answering(" enroll ", "{\"secrets\":{\"TASK\":\"t-1\"},\"address\":7711}");
+        final TransportLifecycle lifecycle = lifecycle(context);
+
+        assertThatThrownBy(
+                        () ->
+                                lifecycle.enroll(
+                                        "room", PLAN, "porelo-p-unit", Map.<String, Object>of()))
+                .isInstanceOfSatisfying(
+                        TransportLifecycle.Refused.class,
+                        refused -> assertThat(refused.code()).isEqualTo(76))
+                .hasMessage(
+                        "the room transport's enroll answer gives address a value of a wrong type");
+
+        assertThat(lifecycle.secrets("room", "task/porelo-p-unit"))
+                .as("the task's secrets are kept")
+                .containsEntry("TASK", "t-1");
+        runner.answering(" retire ", "{}");
+        lifecycle.retire("room", PLAN, "porelo-p-unit", Map.of());
+        assertThat(runner.only(" retire ").arguments())
+                .as("retired under the name it was enrolled by")
+                .containsSubsequence("--task", "porelo-p-unit");
+        assertThat(lifecycle.secrets("room", "task/porelo-p-unit")).as("then forgotten").isEmpty();
+    }
+
+    // Harm: a refusal after the transport has cleared would keep the secrets of a room that is
+    // gone, and leave the other projects uncleared.
+    @Test
+    void aClearWhoseRemovedCannotBeReadCountsAsDoneAndSaysSo() throws Exception {
+        final PoreloContext context = removalContext("guarded", false);
+        runner.answering(
+                "describe",
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"conversations\":true,"
+                        + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"clear\"]}");
+        final TransportLifecycle lifecycle = lifecycle(context);
+        lifecycle.setup("room", new Chat("other", "plan-1"), Map.of(), false);
+        runner.answering(" clear", "{\"removed\":\"zz-1\"}");
+
+        final List<String> removed = lifecycle.clear("room", null, Map.of());
+
+        assertThat(runner.lines())
+                .as("every project is cleared")
+                .anyMatch(line -> line.contains(" clear --project p"))
+                .anyMatch(line -> line.contains(" clear --project other"));
+        assertThat(removed)
+                .as("said once for each clear, never the value")
+                .isNotEmpty()
+                .allMatch("the room transport's removed cannot be read"::equals);
+        assertThat(context.vault().read(PASSPHRASE.clone()).keySet())
+                .as("the account is forgotten")
+                .noneMatch(name -> name.contains("/room/account"));
+
+        lifecycle.clear("room", "p", Map.of());
+
+        assertThat(lifecycle.secrets("room", "project/p/plan-1"))
+                .as("the project's secrets are forgotten")
+                .isEmpty();
+        assertThat(lifecycle.conversation("room", PLAN)).as("and its conversation").isNull();
+    }
+
+    // Harm: a person who asks why nobody was let in is told of a missing answer that was there.
+    @Test
+    void aJoinAnswerWithAMemberOfAWrongTypeNamesIt() throws Exception {
+        final PoreloContext context = removalContext("guarded", false);
+        runner.answering(
+                " join ", "{\"where\":{\"homeserver\":7711},\"user\":\"@carol\",\"room\":\"!r\"}");
+
+        assertThatThrownBy(
+                        () ->
+                                new TaskConversations(context)
+                                        .join(context, project("guarded"), PLAN, "carol"))
+                .isInstanceOf(TransportLifecycle.Refused.class)
+                .hasMessageContaining("its where.homeserver cannot be read; nobody was listed")
+                .hasMessageNotContaining("7711");
+    }
+
+    // Harm: a removal reported by a value nobody can read was shown as if the person were gone.
+    @Test
+    void aPartWhoseRemovedCannotBeReadNamesItAndThePersonStaysListed() throws Exception {
+        final PoreloContext context = removalContext("guarded", true);
+        runner.answering(" part ", "{\"removed\":7711}");
+
+        final TalkReply reply =
+                talk(context, "remove", "-p", "p", "--conversation", "plan-1", "alice");
+
+        assertThat(reply.code()).as("refused").isEqualTo(69);
+        assertThat(reply.err())
+                .contains("answered part with no removal outcome", "removed")
+                .doesNotContain("7711");
+        assertThat(Conversations.members(context, project("guarded"), PLAN))
+                .as("the person stays listed")
+                .containsEntry("alice", "@alice");
     }
 
     @Test
@@ -383,7 +561,7 @@ class TransportConversationsTest {
                 .as("the account and project credentials reach part")
                 .containsEntry("ADMIN", "a-1")
                 .containsEntry("POLLER", "p-1");
-        assertThat(org.fuin.porelo.wire.Json.parse(part.input()))
+        assertThat(org.fuin.porelo.contracts.base.Json.parse(part.input()))
                 .as("the settings reach stdin: none, as the project names no homeserver")
                 .isEqualTo(Map.of());
         assertThat(part.describe())
@@ -639,7 +817,7 @@ class TransportConversationsTest {
                         Conversations.members(
                                 context, project(securityClass), new Chat("p", "plan-1")));
         members.put("bob", "@bob");
-        Files.writeString(memberFile(context), org.fuin.porelo.wire.Json.write(members));
+        Files.writeString(memberFile(context), org.fuin.porelo.contracts.base.Json.write(members));
         return context;
     }
 
@@ -786,7 +964,7 @@ class TransportConversationsTest {
         final Path file =
                 context().paths().xdg().state().resolve("transport/room/displays/p/plan-1.json");
         Files.createDirectories(file.getParent());
-        Files.writeString(file, org.fuin.porelo.wire.Json.write(names));
+        Files.writeString(file, org.fuin.porelo.contracts.base.Json.write(names));
     }
 
     /** Records a task made under the new container name, with its own task name. */
@@ -1246,7 +1424,7 @@ class TransportConversationsTest {
             final Object read =
                     command.input() == null
                             ? Map.of()
-                            : org.fuin.porelo.wire.Json.parse(command.input());
+                            : org.fuin.porelo.contracts.base.Json.parse(command.input());
             final Map<?, ?> top = read instanceof Map<?, ?> map ? map : Map.of();
             final Object server =
                     top.get("settings") instanceof Map<?, ?> named
@@ -1526,7 +1704,7 @@ class TransportConversationsTest {
         final Map<String, String> handed = new java.util.LinkedHashMap<>(command.environment());
         final String input = command.input();
         if (input != null
-                && org.fuin.porelo.wire.Json.parse(input) instanceof Map<?, ?> top
+                && org.fuin.porelo.contracts.base.Json.parse(input) instanceof Map<?, ?> top
                 && top.get("secrets") instanceof Map<?, ?> secrets) {
             secrets.forEach((key, value) -> handed.put(String.valueOf(key), String.valueOf(value)));
         }
@@ -2040,7 +2218,7 @@ class TransportConversationsTest {
                 .containsExactly(line);
         final Map<?, ?> answer =
                 (Map<?, ?>)
-                        org.fuin.porelo.wire.Json.parse(
+                        org.fuin.porelo.contracts.base.Json.parse(
                                 new String(answers.getFirst(), StandardCharsets.UTF_8));
         assertThat(((Map<?, ?>) answer.get("metadata")).get("from"))
                 .as("Porelo speaks for its own technical account")
@@ -2333,7 +2511,7 @@ class TransportConversationsTest {
         Files.createDirectories(directory);
         Files.writeString(
                 directory.resolve(name),
-                org.fuin.porelo.wire.Json.write(
+                org.fuin.porelo.contracts.base.Json.write(
                         Map.of(
                                 "role",
                                 MessageIntake.AGENT,
@@ -2535,7 +2713,8 @@ class TransportConversationsTest {
         if (!role.equals("absent")) {
             document.put("role", role);
         }
-        Files.writeString(inbound.resolve("$a.json"), org.fuin.porelo.wire.Json.write(document));
+        Files.writeString(
+                inbound.resolve("$a.json"), org.fuin.porelo.contracts.base.Json.write(document));
         final List<String> said = new java.util.ArrayList<>();
         TransportConversations.handOut(
                 inbound,
@@ -2560,7 +2739,7 @@ class TransportConversationsTest {
         final Mailbox review = mailbox("porelo-p-review");
         final Mailbox build = mailbox("porelo-p-build");
         final Path inbound = Files.createDirectories(dir.resolve("inbound"));
-        message(inbound, "$a.json", org.fuin.porelo.wire.Json.parse(recipients));
+        message(inbound, "$a.json", org.fuin.porelo.contracts.base.Json.parse(recipients));
         TransportConversations.handOut(
                 inbound,
                 List.of(
@@ -2671,7 +2850,7 @@ class TransportConversationsTest {
         final String container = "porelo-p-" + literal;
         final Mailbox task = mailbox(container);
         final Path inbound = Files.createDirectories(dir.resolve("inbound"));
-        message(inbound, "$a.json", org.fuin.porelo.wire.Json.parse("[" + literal + "]"));
+        message(inbound, "$a.json", org.fuin.porelo.contracts.base.Json.parse("[" + literal + "]"));
         final Map<String, String> handed = new LinkedHashMap<>();
         final List<String> said = new java.util.ArrayList<>();
 
@@ -3159,6 +3338,53 @@ class TransportConversationsTest {
         } finally {
             keyring.forget();
         }
+    }
+
+    // Harm: a receipt nobody can read was taken for one not read yet, or recorded without its time.
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(
+            quoteCharacter = '`',
+            delimiter = '|',
+            value = {"{\"state\":7711}|state", "{\"state\":\"read\",\"at\":7711}|at"})
+    void aReceiptThatCannotBeReadIsAFailureAndIsAskedAgain(String answer, String member)
+            throws Exception {
+        final PoreloContext context = removalContext("guarded", false);
+        runner.answering(
+                "describe",
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"poll\":true,\"confirms\":\"read\","
+                        + "\"conversations\":true,\"lifecycle\":[\"setup\",\"enroll\"]}");
+        runner.answering("--task porelo-p-write", "{\"secrets\":{\"TASK\":\"w-1\"}}");
+        runner.answering(" receipt ", answer);
+        final TransportLifecycle lifecycle = lifecycle(context);
+        lifecycle.enroll("room", PLAN, "porelo-p-write", Map.of());
+        final Mailbox write = mailbox("porelo-p-write");
+        Files.writeString(
+                write.sent().resolve("m-1.json"),
+                "{\"messageId\":\"m-1\",\"metadata\":{\"to\":\"alice\"}}");
+        Files.writeString(write.sent().resolve("m-1.json.receipt.json"), "{\"reference\":\"$e1\"}");
+        final TransportConversations conversations =
+                new TransportConversations(
+                        TransportConversations.Parts.of(context),
+                        TransportDirectory.of(context.paths().messaging()));
+        final List<TransportConversations.Member> members =
+                List.of(member("porelo-p-write", write, "p", "room"));
+
+        final TransportConversations.Outcome first = conversations.pass(members);
+        conversations.pass(members);
+
+        assertThat(first.failures())
+                .as("told by the member's name, never its value")
+                .anyMatch(line -> line.contains("receipt answer gives " + member))
+                .noneMatch(line -> line.contains("7711"));
+        assertThat(runner.lines().stream().filter(line -> line.contains(" receipt ")).count())
+                .as("asked again at the next pass")
+                .isEqualTo(2);
+        final Path record = write.record().resolve(MessageRecord.FILE);
+        assertThat(Files.isRegularFile(record) ? Files.readString(record) : "")
+                .as("not recorded as read")
+                .doesNotContain("\"event\":\"read\"");
     }
 
     @Test

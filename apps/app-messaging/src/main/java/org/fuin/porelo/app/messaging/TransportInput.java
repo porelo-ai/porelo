@@ -1,9 +1,9 @@
 package org.fuin.porelo.app.messaging;
 
-import java.util.LinkedHashMap;
 import java.util.Map;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.messaging.transport.Input;
 import org.fuin.porelo.core.process.Command;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -45,14 +45,15 @@ public final class TransportInput {
             return settings == null ? command : command.withInput(Json.write(settings));
         }
         if (described.takes(INPUT)) {
-            final Map<String, Object> handed = new LinkedHashMap<>();
-            if (settings != null) {
-                handed.put("settings", settings);
+            if (settings == null && secrets.isEmpty()) {
+                return command;
             }
-            if (!secrets.isEmpty()) {
-                handed.put("secrets", secrets);
-            }
-            return handed.isEmpty() ? command : command.withInput(Json.write(handed));
+            return command.withInput(
+                    Input.builder()
+                            .settings(settings)
+                            .secrets(secrets.isEmpty() ? null : secrets)
+                            .build()
+                            .toJson());
         }
         final Command withSettings =
                 settings == null ? command : command.withInput(Json.write(settings));

@@ -216,7 +216,7 @@ public final class CliErrors {
                                 .findFirst()
                                 .orElse("")
                                 .replaceFirst("^porelo: ", ""));
-                command.getOut().println(org.fuin.porelo.wire.Json.write(answer));
+                command.getOut().println(org.fuin.porelo.contracts.base.Json.write(answer));
                 command.getOut().flush();
             }
             err.println();

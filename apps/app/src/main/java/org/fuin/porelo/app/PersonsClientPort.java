@@ -9,13 +9,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystemException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import org.fuin.porelo.app.base.AccountOwner;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.HostCentral;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.JsonException;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.base.JsonException;
 import org.fuin.porelo.wire.RootOwnedFile;
 import org.jspecify.annotations.Nullable;
 
@@ -108,22 +107,6 @@ public record PersonsClientPort(@Nullable Integer port, @Nullable String refused
             return refused(file + " names no valid " + PORT);
         }
         return person.equals(login) ? new PersonsClientPort(port.intValueExact(), null) : NONE;
-    }
-
-    /**
-     * The members the daemon's {@code Node} answers for it.
-     *
-     * @return The port or why it is refused, and nothing when there is neither.
-     */
-    public Map<String, Object> json() {
-        final Map<String, Object> json = new LinkedHashMap<>();
-        if (port != null) {
-            json.put("matrixPort", port);
-        }
-        if (refused != null) {
-            json.put("matrixPortRefused", refused);
-        }
-        return json;
     }
 
     private static PersonsClientPort refused(final String why) {

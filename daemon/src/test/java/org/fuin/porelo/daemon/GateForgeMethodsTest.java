@@ -7,11 +7,10 @@ import java.nio.file.Path;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -27,23 +26,18 @@ class GateForgeMethodsTest {
                                 new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
                                 args -> 0)
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("owner.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("owner.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 for (String method : new String[] {"Forges", "ForgeSet"}) {
-                    assertThatThrownBy(
-                                    () ->
-                                            client.call(
-                                                    PoreloDaemon.INTERFACE + "." + method,
-                                                    Map.of()))
+                    assertThatThrownBy(() -> client.call(method, Map.of()))
                             .as("the removed method cannot change policy")
                             .isInstanceOfSatisfying(
-                                    VarlinkException.class,
+                                    ContractException.class,
                                     ex ->
-                                            assertThat(ex.getErrorName())
+                                            assertThat(ex.error())
                                                     .as("unknown method")
-                                                    .isEqualTo(
-                                                            "org.varlink.service.MethodNotFound"));
+                                                    .isEqualTo("MethodNotFound"));
                 }
             }
         }

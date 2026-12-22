@@ -8,8 +8,8 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.machines.Ssh;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -565,10 +565,8 @@ public class ReadySteps {
         final Duration bound;
         if (given == null) {
             bound = DEFAULT_BOUND;
-        } else if (org.fuin.porelo.wire.varlink.VarlinkNumbers.whole(given).isPresent()) {
-            bound =
-                    Duration.ofSeconds(
-                            org.fuin.porelo.wire.varlink.VarlinkNumbers.whole(given).getAsLong());
+        } else if (org.fuin.porelo.wire.WholeNumbers.whole(given).isPresent()) {
+            bound = Duration.ofSeconds(org.fuin.porelo.wire.WholeNumbers.whole(given).getAsLong());
         } else {
             throw new AssertionError(
                     "readyWithinSeconds is no whole number of seconds in an agent's description: "

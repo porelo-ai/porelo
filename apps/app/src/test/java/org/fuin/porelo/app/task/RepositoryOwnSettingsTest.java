@@ -59,7 +59,6 @@ class RepositoryOwnSettingsTest {
                                 "removed",
                                 false));
         assertThat(refused.settingsHash()).hasSize(64);
-        assertThat(refused.asMap()).containsEntry("settingsHash", refused.settingsHash());
 
         assertThat(RepositoryOwnSettings.allowIfUnchanged(context, "shop", "0".repeat(64)))
                 .as("a hash nobody was shown allows nothing")
@@ -295,10 +294,8 @@ class RepositoryOwnSettingsTest {
                 .doesNotContainKey("mirror.example.org");
         assertThat(egress.removed(projectFile, "shop"))
                 .containsExactly(
-                        Map.of(
-                                "key",
+                        new org.fuin.porelo.contracts.daemon.common.RemovedSetting(
                                 "egress.domains[mirror.example.org]",
-                                "by",
                                 RepositoryOwnSettings.OVERRIDE));
         assertThat(egress.reachable(projectFile, null, null))
                 .as("asked without a repository, the project's own set")

@@ -27,6 +27,7 @@ import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.project.Prune;
+import org.fuin.porelo.app.task.ErrorSaid;
 import org.fuin.porelo.app.task.OpenSshFloor;
 import org.fuin.porelo.app.taskstate.StateScan.UnrecognizedState;
 import org.fuin.porelo.app.vault.KeePassXcNeeds;
@@ -432,7 +433,8 @@ public final class MachineReadiness {
      */
     private static boolean exposesSecrets(final String described) {
         try {
-            return org.fuin.porelo.wire.Json.parse(described) instanceof java.util.Map<?, ?> said
+            return org.fuin.porelo.contracts.base.Json.parse(described)
+                            instanceof java.util.Map<?, ?> said
                     && said.get("lifecycle") instanceof java.util.List<?> verbs
                     && !verbs.isEmpty()
                     && !TransportInput.ON_INPUT.equals(said.get("secrets"));
@@ -1005,7 +1007,7 @@ public final class MachineReadiness {
         answers.add(
                 org.fuin.porelo.wire.adapter.AdapterDirectory.serving(
                         all,
-                        org.fuin.porelo.ecosystem.api.EcosystemContracts.BUILD_TOOL.name(),
+                        org.fuin.porelo.ecosystem.api.EcosystemContracts.BUILD_TOOL.service(),
                         org.fuin.porelo.ecosystem.api.EcosystemContracts.KNOWN));
         answers.add(
                 org.fuin.porelo.wire.adapter.AdapterDirectory.serving(
@@ -1013,12 +1015,12 @@ public final class MachineReadiness {
         answers.add(
                 org.fuin.porelo.wire.adapter.AdapterDirectory.serving(
                         all,
-                        org.fuin.porelo.build.api.ForgeContracts.REVIEW.name(),
+                        org.fuin.porelo.build.api.ForgeContracts.REVIEW.service(),
                         java.util.List.of(org.fuin.porelo.build.api.ForgeContracts.REVIEW)));
         answers.add(
                 org.fuin.porelo.wire.adapter.AdapterDirectory.serving(
                         all,
-                        org.fuin.porelo.build.api.ForgeContracts.BUILD.name(),
+                        org.fuin.porelo.build.api.ForgeContracts.BUILD.service(),
                         java.util.List.of(org.fuin.porelo.build.api.ForgeContracts.BUILD)));
         final java.util.Map<String, String[]> byAdapter = new java.util.TreeMap<>();
         for (final java.util.List<org.fuin.porelo.wire.adapter.AdapterDirectory.Found> answer :
@@ -1348,20 +1350,56 @@ public final class MachineReadiness {
      * @return Its version.
      */
     static String versionAt(java.nio.file.Path socket) {
+        return asked(
+                socket,
+                java.time.Duration.ofSeconds(5),
+                (daemon, limits) ->
+                        daemon.info(
+                                        new org.fuin.porelo.contracts.daemon.taskcontrol
+                                                .InfoRequest(),
+                                        limits)
+                                .version());
+    }
+
+    /**
+     * One call of the daemon.
+     *
+     * @param <T> What it answers.
+     */
+    @FunctionalInterface
+    private interface DaemonCall<T> {
+        T ask(
+                org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlClient daemon,
+                org.fuin.porelo.contracts.http.Limits limits)
+                throws org.fuin.porelo.contracts.http.CallFailedException;
+    }
+
+    /** Asks the daemon once; the message of what it throws says in a few words why not. */
+    private static <T> T asked(
+            final java.nio.file.Path socket,
+            final java.time.Duration within,
+            final DaemonCall<T> call) {
         // The connect bounded too: a daemon whose backlog is full holds it until somebody accepts.
-        try (org.fuin.porelo.wire.varlink.VarlinkClient client =
-                new org.fuin.porelo.wire.varlink.VarlinkClient(
-                        socket, java.time.Duration.ofSeconds(5))) {
-            return String.valueOf(
-                    client.call(
-                                    "org.varlink.service.GetInfo",
-                                    java.util.Map.of(),
-                                    java.time.Duration.ofSeconds(5))
-                            .get("version"));
-        } catch (org.fuin.porelo.wire.varlink.VarlinkTimeoutException ex) {
-            throw new IllegalStateException("no answer within 5 seconds", ex);
-        } catch (org.fuin.porelo.wire.varlink.VarlinkException | java.io.IOException ex) {
-            throw new IllegalStateException(String.valueOf(ex.getMessage()), ex);
+        try (org.fuin.porelo.contracts.http.HttpClient http =
+                org.fuin.porelo.contracts.http.HttpClient.of(
+                        new org.fuin.porelo.contracts.http.HttpClient.Settings(
+                                socket, java.time.Duration.ofSeconds(5), null))) {
+            return call.ask(
+                    new org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlClient(http),
+                    org.fuin.porelo.contracts.http.Limits.within(within));
+        } catch (final org.fuin.porelo.contracts.http.CallFailedException ex) {
+            throw new IllegalStateException(
+                    switch (ex.why()) {
+                        case ANSWER_DEADLINE, WHOLE_DEADLINE ->
+                                "no answer within " + within.toSeconds() + " seconds";
+                        default -> String.valueOf(ex.getMessage());
+                    },
+                    ex);
+        } catch (final org.fuin.porelo.contracts.daemon.common.Failed ex) {
+            throw new IllegalStateException(ex.message(), ex);
+        } catch (final org.fuin.porelo.contracts.http.ContractException ex) {
+            // MethodNotFound too: an error like any other, never read as an answer.
+            throw new IllegalStateException(ErrorSaid.of(ex), ex);
         }
     }
 
@@ -1382,24 +1420,17 @@ public final class MachineReadiness {
         if (!java.nio.file.Files.exists(socket)) {
             throw new IllegalStateException("not running");
         }
-        // The connect bounded too: a daemon whose backlog is full holds it until somebody accepts.
-        final java.util.Map<String, Object> answer;
-        try (org.fuin.porelo.wire.varlink.VarlinkClient client =
-                new org.fuin.porelo.wire.varlink.VarlinkClient(
-                        socket, java.time.Duration.ofSeconds(5))) {
-            answer =
-                    client.call(
-                            "org.fuin.porelo.Tasks1.Describe", java.util.Map.of(), DESCRIBE_WAIT);
-        } catch (org.fuin.porelo.wire.varlink.VarlinkTimeoutException ex) {
-            throw new IllegalStateException(
-                    "no answer within " + DESCRIBE_WAIT.toSeconds() + " seconds", ex);
-        } catch (org.fuin.porelo.wire.varlink.VarlinkException ex) {
-            // MethodNotFound too: an error like any other, never read as an answer.
-            throw new IllegalStateException(String.valueOf(ex.getMessage()), ex);
-        } catch (java.io.IOException ex) {
-            throw new IllegalStateException(String.valueOf(ex.getMessage()), ex);
-        }
-        return new Described(words(answer.get("functions")), words(answer.get("protections")));
+        return asked(
+                socket,
+                DESCRIBE_WAIT,
+                (daemon, limits) -> {
+                    final org.fuin.porelo.contracts.daemon.taskcontrol.DescribeAnswer answer =
+                            daemon.describe(
+                                    new org.fuin.porelo.contracts.daemon.taskcontrol
+                                            .DescribeRequest(),
+                                    limits);
+                    return new Described(answer.functions(), answer.protections());
+                });
     }
 
     /**
@@ -1414,14 +1445,6 @@ public final class MachineReadiness {
             functions = java.util.List.copyOf(functions);
             protections = java.util.List.copyOf(protections);
         }
-    }
-
-    private static java.util.List<String> words(
-            final @org.jspecify.annotations.Nullable Object value) {
-        if (!(value instanceof java.util.List<?> list)) {
-            throw new IllegalStateException("it answered no list of words");
-        }
-        return list.stream().map(String::valueOf).toList();
     }
 
     /**

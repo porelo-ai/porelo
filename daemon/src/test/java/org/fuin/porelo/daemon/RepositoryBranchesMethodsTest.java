@@ -17,13 +17,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.OrganizationProjects;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -44,7 +43,7 @@ class RepositoryBranchesMethodsTest {
                     + COMMIT
                     + "\trefs/heads/main\n";
 
-    private static final String INVALID = "org.varlink.service.InvalidParameter";
+    private static final String INVALID = "InvalidParameter";
 
     @TempDir Path dir;
 
@@ -89,27 +88,27 @@ class RepositoryBranchesMethodsTest {
     }
 
     private interface Calls {
-        void with(VarlinkClient client) throws Exception;
+        void with(DaemonClient client) throws Exception;
     }
 
     private void serving(final Calls calls) throws Exception {
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 calls.with(client);
             }
         }
     }
 
     private static Map<String, Object> branches(
-            final VarlinkClient client, final Map<String, Object> fields) {
-        return client.call(PoreloDaemon.INTERFACE + ".RepositoryBranches", fields);
+            final DaemonClient client, final Map<String, Object> fields) throws Exception {
+        return client.call("RepositoryBranches", fields);
     }
 
-    private static VarlinkException refused(
-            final VarlinkClient client, final Map<String, Object> fields) {
-        final VarlinkException refused =
-                catchThrowableOfType(VarlinkException.class, () -> branches(client, fields));
+    private static ContractException refused(
+            final DaemonClient client, final Map<String, Object> fields) {
+        final ContractException refused =
+                catchThrowableOfType(ContractException.class, () -> branches(client, fields));
         assertThat(refused).as("%s is refused", fields).isNotNull();
         return refused;
     }
@@ -167,7 +166,7 @@ class RepositoryBranchesMethodsTest {
                             .as("what it found")
                             .isEqualTo(List.of(row("fix/login")));
                     assertThat(listings()).as("times the forge was asked").isEqualTo(1);
-                    final VarlinkException other =
+                    final ContractException other =
                             refused(
                                     client,
                                     Map.of(
@@ -175,9 +174,9 @@ class RepositoryBranchesMethodsTest {
                                             "git@forge.example:acme/other.git",
                                             "reading",
                                             reading));
-                    assertThat(other.getErrorName())
+                    assertThat(other.error())
                             .as("the reading for another address")
-                            .isEqualTo(PoreloDaemon.INTERFACE + ".ForgeReadingGone");
+                            .isEqualTo("ForgeReadingGone");
                 });
     }
 
@@ -213,11 +212,11 @@ class RepositoryBranchesMethodsTest {
                                                     "address",
                                             Map.of("address", dir.toString()), "address")
                                     .entrySet()) {
-                        final VarlinkException refused = refused(client, each.getKey());
-                        assertThat(refused.getErrorName())
+                        final ContractException refused = refused(client, each.getKey());
+                        assertThat(refused.error())
                                 .as("the error for %s", each.getKey())
                                 .isEqualTo(INVALID);
-                        assertThat(refused.getParameters())
+                        assertThat(refused.parameters())
                                 .as("the field of %s", each.getKey())
                                 .isEqualTo(Map.of("parameter", each.getValue()));
                     }
@@ -235,12 +234,10 @@ class RepositoryBranchesMethodsTest {
                         + " checking.\nHost key verification failed.");
         serving(
                 client -> {
-                    final VarlinkException refused = refused(client, Map.of("address", ADDRESS));
+                    final ContractException refused = refused(client, Map.of("address", ADDRESS));
 
-                    assertThat(refused.getErrorName())
-                            .as("the error")
-                            .isEqualTo(PoreloDaemon.INTERFACE + ".UnknownHostKey");
-                    assertThat(refused.getParameters())
+                    assertThat(refused.error()).as("the error").isEqualTo("UnknownHostKey");
+                    assertThat(refused.parameters())
                             .as("its fields")
                             .containsEntry("host", "forge.example")
                             .containsKeys("hostKeys", "detail");
@@ -277,11 +274,11 @@ class RepositoryBranchesMethodsTest {
     private void unreadable(final String cause) throws Exception {
         serving(
                 client -> {
-                    final VarlinkException refused = refused(client, Map.of("address", ADDRESS));
-                    assertThat(refused.getErrorName())
+                    final ContractException refused = refused(client, Map.of("address", ADDRESS));
+                    assertThat(refused.error())
                             .as("the error for %s", cause)
-                            .isEqualTo(PoreloDaemon.INTERFACE + ".UpstreamUnreadable");
-                    assertThat(refused.getParameters())
+                            .isEqualTo("UpstreamUnreadable");
+                    assertThat(refused.parameters())
                             .as("its fields")
                             .containsOnlyKeys("cause", "detail", "fix")
                             .containsEntry("cause", cause);
@@ -315,7 +312,7 @@ class RepositoryBranchesMethodsTest {
         context =
                 new PoreloContext(slow, context.paths(), args -> 0)
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"));
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"));
                 ExecutorService windows = Executors.newVirtualThreadPerTaskExecutor()) {
             Thread.ofVirtual().start(server);
             final List<Future<Map<String, Object>>> asked = new ArrayList<>();
@@ -324,8 +321,7 @@ class RepositoryBranchesMethodsTest {
                 asked.add(
                         windows.submit(
                                 () -> {
-                                    try (VarlinkClient client =
-                                            new VarlinkClient(server.socketPath())) {
+                                    try (DaemonClient client = new DaemonClient(server.socket())) {
                                         return branches(client, Map.of("address", address));
                                     }
                                 }));

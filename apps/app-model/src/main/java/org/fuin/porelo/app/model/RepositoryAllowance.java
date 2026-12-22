@@ -15,9 +15,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.project.file.RepositorySettings.Asked;
 import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.Json;
 
 /**
  * Which settings of a repository's own files this machine allowed: in the default project, what the

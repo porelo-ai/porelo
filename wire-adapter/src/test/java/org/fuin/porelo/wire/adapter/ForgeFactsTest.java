@@ -7,20 +7,25 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.contracts.base.Contract;
+import org.fuin.porelo.contracts.base.Function;
 import org.fuin.porelo.wire.adapter.AdapterDescription.Service;
 import org.fuin.porelo.wire.adapter.AdapterRefused.Reason;
 import org.fuin.porelo.wire.adapter.ForgeFacts.ApiAlias;
 import org.fuin.porelo.wire.adapter.ForgeFacts.KnownHost;
 import org.fuin.porelo.wire.adapter.ForgeFacts.RevocationHints;
-import org.fuin.porelo.wire.adapter.ServiceContract.Function;
 import org.junit.jupiter.api.Test;
 
 /** Tests for the forge facts of an {@link AdapterDescription}. */
 class ForgeFactsTest {
 
-    private static final ServiceContract REVIEW =
-            new ServiceContract(
-                    "review", "Review", 2, List.of(Function.mandatory("read", "PullRequest")));
+    private static final Contract REVIEW =
+            new Contract(
+                    "review",
+                    "Review",
+                    2,
+                    0,
+                    List.of(new Function("read", true, 0, List.of("PullRequest"))));
 
     private static Map<String, Object> answerWith(final String member, final Object value) {
         final Map<String, Object> answer =

@@ -48,8 +48,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 class RunningClearanceTest {
 
     /** Who changes the mode. */
-    private static final org.fuin.porelo.wire.varlink.Caller.Owner OWNER =
-            new org.fuin.porelo.wire.varlink.Caller.Owner("person");
+    private static final org.fuin.porelo.contracts.http.Caller.Owner OWNER =
+            new org.fuin.porelo.contracts.http.Caller.Owner("person");
 
     private final FakeCommandRunner runner =
             new FakeCommandRunner() {

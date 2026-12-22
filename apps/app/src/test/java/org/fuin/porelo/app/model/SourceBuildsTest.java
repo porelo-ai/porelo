@@ -674,11 +674,12 @@ class SourceBuildsTest {
         assertThat(cli.execute("task", "status", TASK, "--json")).isZero();
 
         final Object sources =
-                ((Map<?, ?>) org.fuin.porelo.wire.Json.parse(said.toString())).get("sources");
+                ((Map<?, ?>) org.fuin.porelo.contracts.base.Json.parse(said.toString()))
+                        .get("sources");
         assertThat(sources)
                 .isEqualTo(
-                        org.fuin.porelo.wire.Json.parse(
-                                org.fuin.porelo.wire.Json.write(task().get("sources"))));
+                        org.fuin.porelo.contracts.base.Json.parse(
+                                org.fuin.porelo.contracts.base.Json.write(task().get("sources"))));
         assertThat(String.valueOf(sources))
                 .contains("nothing reads its builds")
                 .contains("buildReader=stub-ci");

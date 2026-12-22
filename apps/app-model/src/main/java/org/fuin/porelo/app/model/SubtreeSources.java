@@ -22,6 +22,8 @@ import java.util.function.Supplier;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.ProjectPaths;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.base.JsonException;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.project.Project;
@@ -31,8 +33,6 @@ import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.SourceInputs;
 import org.fuin.porelo.gate.SubtreeHistory;
 import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.JsonException;
 import org.jspecify.annotations.Nullable;
 
 /**

@@ -4,8 +4,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.JsonException;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.base.JsonException;
 
 /**
  * The test switches root's role sets on a host, in {@code /etc/porelo-host/test-mode.json}.

@@ -132,7 +132,7 @@ class GateTerminalSafetyTest {
                                 context,
                                 new PrintWriter(out),
                                 new PrintWriter(err),
-                                new org.fuin.porelo.wire.varlink.Caller.Owner("person"))
+                                new org.fuin.porelo.contracts.http.Caller.Owner("person"))
                         .run(dir.resolve("checkout"), "writer", null, false, question -> "n");
 
         assertThat(code).as(err.toString()).isEqualTo(CheckoutApproval.NOT_MOVED);
@@ -203,7 +203,7 @@ class GateTerminalSafetyTest {
                                 context,
                                 new PrintWriter(out),
                                 new PrintWriter(err),
-                                new org.fuin.porelo.wire.varlink.Caller.Owner("person"))
+                                new org.fuin.porelo.contracts.http.Caller.Owner("person"))
                         .run(
                                 dir.resolve("checkout"),
                                 name,

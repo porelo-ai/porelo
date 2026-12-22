@@ -20,9 +20,9 @@ import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.base.JsonException;
 import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.JsonException;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -48,7 +48,7 @@ public record TaskReports(PoreloPaths paths) {
 
     /**
      * The most bytes of reports one answer carries, the reports array written as sent: a quarter of
-     * the 4 MiB a varlink message may hold. One report at its longest and widest fits.
+     * the 4 MiB an answer may hold. One report at its longest and widest fits.
      */
     public static final int MOST_PAGE = 1024 * 1024;
 

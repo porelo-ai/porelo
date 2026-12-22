@@ -11,8 +11,8 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.wire.TaskProfile;
-import org.fuin.porelo.wire.varlink.Caller;
 
 /**
  * Turns enforcement on or off on a task that is already running.

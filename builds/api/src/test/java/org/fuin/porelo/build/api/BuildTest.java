@@ -135,9 +135,8 @@ class BuildTest {
                                 new Build.Job("Build / docs", "skipped")),
                         "two runs failed");
 
-        assertThat(Build.of(failed.asMap())).isEqualTo(failed);
-        assertThat(Build.of(Build.unknown("no build").asMap()))
-                .isEqualTo(Build.unknown("no build"));
+        assertThat(again(failed)).isEqualTo(failed);
+        assertThat(again(Build.unknown("no build"))).isEqualTo(Build.unknown("no build"));
     }
 
     @Test
@@ -171,21 +170,23 @@ class BuildTest {
                                 new Build.Run("Build", "in_progress"),
                                 new Build.Run("Shared rules check", "success")));
 
-        assertThat(Build.of(running.asMap())).isEqualTo(running);
-        assertThat(Build.of(running.asMap()).runs())
+        assertThat(again(running)).isEqualTo(running);
+        assertThat(again(running).runs())
                 .extracting(Build.Run::name, Build.Run::result)
                 .containsExactly(
                         org.assertj.core.groups.Tuple.tuple("Build", "in_progress"),
                         org.assertj.core.groups.Tuple.tuple("Shared rules check", "success"));
-        assertThat(new Build(Build.RUNNING, "").asMap()).doesNotContainKey("runs");
+        assertThat(ForgeMapper.build(new Build(Build.RUNNING, "")).toDocument())
+                .doesNotContainKey("runs");
         final java.util.Map<String, Object> before = new java.util.HashMap<>();
         before.put("verdict", "running");
         before.put("jobs", List.of());
         before.put("detail", "");
-        before.put("runs", null);
-        assertThat(Build.of(before).runs()).isEmpty();
+        assertThat(read(before).runs()).isEmpty();
         before.put("runs", "Build");
-        assertThat(Build.of(before).runs()).isEmpty();
+        assertThatThrownBy(() -> read(before))
+                .isInstanceOf(org.fuin.porelo.contracts.base.UnreadableException.class)
+                .hasMessageContaining("runs");
     }
 
     // A workflow's name is the repository's to write: a line break in it forged a line of
@@ -242,27 +243,22 @@ class BuildTest {
                                 new Build.Run("Build", "failure", "Pull_Request", "41"),
                                 new Build.Run("Build", "success", "push", "40")));
 
-        final Build read = Build.of(build.asMap());
+        final Build read = again(build);
 
         assertThat(read).isEqualTo(build);
         assertThat(read.runs().getFirst().event()).isEqualTo("pull_request");
         assertThat(read.jobs().getFirst().run()).isEqualTo("41");
         assertThat(read.jobs().getFirst().failedTests()).containsExactly("org.example.ATest.adds");
         assertThat(
-                        Build.of(
-                                        java.util.Map.of(
-                                                "verdict",
-                                                "success",
-                                                "jobs",
-                                                List.of(
-                                                        java.util.Map.of(
-                                                                "name", "a", "result", "b")),
-                                                "detail",
-                                                "",
-                                                "runs",
-                                                List.of(
-                                                        java.util.Map.of(
-                                                                "name", "c", "result", "d"))))
+                        read(java.util.Map.of(
+                                        "verdict",
+                                        "success",
+                                        "jobs",
+                                        List.of(java.util.Map.of("name", "a", "result", "b")),
+                                        "detail",
+                                        "",
+                                        "runs",
+                                        List.of(java.util.Map.of("name", "c", "result", "d"))))
                                 .jobs()
                                 .getFirst())
                 .isEqualTo(new Build.Job("a", "b", null));
@@ -331,5 +327,15 @@ class BuildTest {
                 .extracting(
                         type -> type.isAnnotationPresent(org.jspecify.annotations.Nullable.class))
                 .containsExactly(false, false, true, true, true, true);
+    }
+
+    /** What arrives of a build that was sent. */
+    private static Build again(final Build build) {
+        return read(ForgeMapper.build(build).toDocument());
+    }
+
+    private static Build read(final java.util.Map<String, Object> answer) {
+        return ForgeMapper.build(
+                org.fuin.porelo.contracts.adapter.build.BuildAnswer.read(answer).orThrow());
     }
 }

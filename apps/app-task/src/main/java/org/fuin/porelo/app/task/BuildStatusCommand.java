@@ -8,7 +8,7 @@ import org.fuin.porelo.build.api.Build;
 import org.fuin.porelo.build.api.BuildReader;
 import org.fuin.porelo.build.api.InstalledBuildReader;
 import org.fuin.porelo.build.api.Target;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.ArgGroup;

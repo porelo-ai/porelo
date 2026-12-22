@@ -1,15 +1,13 @@
 package org.fuin.porelo.daemon;
 
-import java.io.IOException;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Supplier;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartAnswer;
 import org.fuin.porelo.gate.SourceInputs;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -21,46 +19,15 @@ final class SourceAddresses {
     private SourceAddresses() {}
 
     /**
-     * Returns replies without the address of any source and without the path of a made checkout.
+     * Returns a start's answer that also names no address known from elsewhere, as its lines do
+     * that carry one in their words alone.
      *
-     * @param replies Where the replies go.
-     * @return The replies to answer through.
+     * @param answer The answer.
+     * @param known The addresses.
+     * @return Its copy.
      */
-    static VarlinkServer.Replies hidden(final VarlinkServer.Replies replies) {
-        return hidden(replies, List::of);
-    }
-
-    /**
-     * Returns replies that also name no address known from elsewhere, as a start's lines do that
-     * carry one in their words alone.
-     *
-     * @param replies Where the replies go.
-     * @param known The addresses, asked for at each reply.
-     * @return The replies to answer through.
-     */
-    static VarlinkServer.Replies hidden(
-            final VarlinkServer.Replies replies, final Supplier<List<String>> known) {
-        return new VarlinkServer.Replies() {
-            @Override
-            public void more(final Map<String, Object> parameters) throws IOException {
-                replies.more(hidden(parameters, known.get()));
-            }
-
-            @Override
-            public void last(final Map<String, Object> parameters) throws IOException {
-                replies.last(hidden(parameters, known.get()));
-            }
-
-            @Override
-            public boolean streaming() {
-                return replies.streaming();
-            }
-
-            @Override
-            public boolean open() {
-                return replies.open();
-            }
-        };
+    static StartAnswer hidden(final StartAnswer answer, final List<String> known) {
+        return StartAnswer.read(hidden(answer.toDocument(), known)).orThrow();
     }
 
     /**

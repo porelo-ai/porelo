@@ -9,7 +9,7 @@ import java.nio.channels.SocketChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import jdk.net.ExtendedSocketOptions;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.contracts.http.Peer;
 
 /** Reads Linux peer credentials without trusting anything sent by the client. */
 public final class SocketPeer {
@@ -37,7 +37,7 @@ public final class SocketPeer {
      * @param channel A connection on a Unix domain socket, accepted or made.
      * @return The peer.
      */
-    public static VarlinkServer.Peer read(SocketChannel channel) {
+    public static Peer read(SocketChannel channel) {
         try {
             final var peer = channel.getOption(ExtendedSocketOptions.SO_PEERCRED).user();
             final Path self = Path.of("/proc/self");
@@ -49,7 +49,7 @@ public final class SocketPeer {
             final var owner = Files.getOwner(self);
             // Principals of the same kind compare by their numeric id, never by a looked-up name.
             final boolean same = ours && peer.equals(owner) && owner.equals(peer);
-            return new VarlinkServer.Peer(same ? own : -1, -1, same);
+            return new Peer(same ? own : -1, -1, same);
         } catch (IOException | ClassCastException | UnsupportedOperationException ex) {
             throw new IllegalStateException("Cannot read the unix socket peer credentials", ex);
         }

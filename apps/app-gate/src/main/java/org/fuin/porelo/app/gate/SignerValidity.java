@@ -10,9 +10,9 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.signing.AllowedSigner;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.SshCertificate;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -182,7 +182,7 @@ final class SignerValidity {
             final Object parsed;
             try {
                 parsed = Json.parse(text);
-            } catch (IllegalArgumentException | org.fuin.porelo.wire.JsonException ex) {
+            } catch (IllegalArgumentException | org.fuin.porelo.contracts.base.JsonException ex) {
                 throw new IOException(file + ":" + number + " is not a JSON record", ex);
             }
             if (!(parsed instanceof Map<?, ?> record)

@@ -20,8 +20,8 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import org.bouncycastle.crypto.generators.Argon2BytesGenerator;
 import org.bouncycastle.crypto.params.Argon2Parameters;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**

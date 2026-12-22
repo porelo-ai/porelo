@@ -3,7 +3,6 @@ package org.fuin.porelo.daemon;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -13,13 +12,15 @@ import org.fuin.porelo.app.base.ForgeAdapters;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectSummary;
+import org.fuin.porelo.contracts.daemon.gate.AdapterInfo;
+import org.fuin.porelo.contracts.daemon.gate.AdapterInstance;
+import org.fuin.porelo.contracts.daemon.gate.AdapterService;
+import org.fuin.porelo.contracts.daemon.gate.AdaptersAnswer;
 import org.fuin.porelo.core.project.AddressInstance;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.ServiceInstance;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
-import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -46,26 +47,19 @@ final class AdapterMethods {
     record Named(String name, Project project) {}
 
     /**
-     * Registers {@code Adapters}.
+     * Answers {@code Adapters}.
      *
-     * @param server Where.
      * @param context The machine.
+     * @return Every adapter.
      */
-    static void register(final VarlinkServer server, final PoreloContext context) {
-        TypedMethods.register(
-                server,
-                GateRequests.ADAPTERS,
-                Allowed.OWNER,
-                (caller, request, replies) ->
-                        replies.last(
-                                Map.of(
-                                        "adapters",
-                                        answer(
-                                                ForgeAdapters.of(context)
-                                                        .described(
-                                                                context.limits()
-                                                                        .machines(DESCRIBE_WAIT)),
-                                                projects(context)))));
+    static AdaptersAnswer adapters(final PoreloContext context) {
+        return AdaptersAnswer.builder()
+                .adapters(
+                        answer(
+                                ForgeAdapters.of(context)
+                                        .described(context.limits().machines(DESCRIBE_WAIT)),
+                                projects(context)))
+                .build();
     }
 
     /**
@@ -97,7 +91,7 @@ final class AdapterMethods {
      * @param projects The readable projects.
      * @return The {@code adapters} member.
      */
-    static List<Map<String, Object>> answer(
+    static List<AdapterInfo> answer(
             final List<ForgeAdapters.Described> adapters, final List<Named> projects) {
         final List<AdapterDescription> described = new ArrayList<>();
         for (final ForgeAdapters.Described adapter : adapters) {
@@ -111,51 +105,54 @@ final class AdapterMethods {
             instance(named, described, project, "git", project.project().git());
             instance(named, described, project, "review", project.project().reviews());
         }
-        final List<Map<String, Object>> answer = new ArrayList<>();
+        final List<AdapterInfo> answer = new ArrayList<>();
         for (final ForgeAdapters.Described adapter : adapters) {
-            final Map<String, Object> row = new LinkedHashMap<>();
-            row.put("adapter", adapter.name());
-            row.put("builtIn", adapter.builtIn());
             final AdapterDescription description = adapter.description();
-            final List<Map<String, Object>> services = new ArrayList<>();
-            if (description != null) {
-                for (final AdapterDescription.Service service : description.services()) {
-                    final Map<String, Object> each = new LinkedHashMap<>();
-                    each.put("name", service.name());
-                    each.put("contract", service.contract());
-                    each.put("version", service.version());
-                    if (service.minor() > 0) {
-                        each.put("minor", service.minor());
-                    }
-                    each.put("functions", service.functions());
-                    each.put("credentialKinds", service.credentialKinds());
-                    services.add(each);
-                }
-            }
-            row.put("services", services);
-            row.put("gitAddresses", description == null ? List.of() : description.gitAddresses());
-            final List<Map<String, Object>> instances = new ArrayList<>();
+            final List<AdapterInstance> instances = new ArrayList<>();
             named.getOrDefault(adapter.name(), Map.of())
                     .forEach(
                             (service, addresses) ->
                                     addresses.forEach(
-                                            (instance, names) -> {
-                                                final Map<String, Object> each =
-                                                        new LinkedHashMap<>();
-                                                each.put("service", service);
-                                                each.put("address", instance.address());
-                                                if ("review".equals(service))
-                                                    each.put("comments", instance.comments());
-                                                each.put("projects", List.copyOf(names));
-                                                instances.add(each);
-                                            }));
-            row.put("instances", instances);
-            if (adapter.refused() != null) {
-                row.put("refused", adapter.refused());
-            }
-            answer.add(row);
+                                            (instance, names) ->
+                                                    instances.add(row(service, instance, names))));
+            answer.add(
+                    AdapterInfo.builder()
+                            .adapter(adapter.name())
+                            .builtIn(adapter.builtIn())
+                            .services(
+                                    description == null
+                                            ? List.of()
+                                            : description.services().stream()
+                                                    .map(AdapterMethods::row)
+                                                    .toList())
+                            .gitAddresses(
+                                    description == null ? List.of() : description.gitAddresses())
+                            .instances(instances)
+                            .refused(adapter.refused())
+                            .build());
         }
         return answer;
+    }
+
+    private static AdapterService row(final AdapterDescription.Service service) {
+        return AdapterService.builder()
+                .name(service.name())
+                .contract(service.contract())
+                .version(service.version())
+                .minor(service.minor() > 0 ? (Long) (long) service.minor() : null)
+                .functions(service.functions())
+                .credentialKinds(service.credentialKinds())
+                .build();
+    }
+
+    private static AdapterInstance row(
+            final String service, final Instance instance, final TreeSet<String> projects) {
+        return AdapterInstance.builder()
+                .service(service)
+                .address(instance.address())
+                .comments("review".equals(service) ? instance.comments() : null)
+                .projects(List.copyOf(projects))
+                .build();
     }
 
     private static void instance(

@@ -6,7 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Map;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -62,8 +62,8 @@ public final class RunLimit {
     private RunLimit() {}
 
     /**
-     * Reads a run's limit as the command line or a varlink call gives it, where every number of a
-     * call may be a double.
+     * Reads a run's limit as the command line or a call gives it, where every number of a call may
+     * be a double.
      *
      * @param given What was given.
      * @return The minutes, or {@code null} when it is no whole number from 1 to {@link #MOST}: zero
@@ -80,9 +80,9 @@ public final class RunLimit {
     }
 
     /**
-     * Says why a run's limit is refused, in the same words on the command line and in Tasks1 Start:
-     * one of zero ended the run before it began, and one read as another number bounded the agent
-     * to something nobody asked for.
+     * Says why a run's limit is refused, in the same words on the command line and by the call
+     * Start: one of zero ended the run before it began, and one read as another number bounded the
+     * agent to something nobody asked for.
      *
      * @param given What was given.
      * @return The refusal, or {@code null} when it is a whole number from 1 up.

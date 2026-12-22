@@ -30,13 +30,13 @@ class LocalForgeTokensTest {
                                     method.equals("DELETE") ? 204 : 200,
                                     body.length == 0
                                             ? null
-                                            : org.fuin.porelo.wire.Json.parseExact(
+                                            : org.fuin.porelo.contracts.base.Json.parseExact(
                                                     new String(body, StandardCharsets.UTF_8)));
                     return new LocalForge.Answer(
                             method.equals("DELETE") ? 204 : 200,
                             value == null
                                     ? new byte[0]
-                                    : org.fuin.porelo.wire.Json.write(value)
+                                    : org.fuin.porelo.contracts.base.Json.write(value)
                                             .getBytes(StandardCharsets.UTF_8));
                 },
                 "fixture-admin-token".toCharArray());
@@ -164,7 +164,7 @@ class LocalForgeTokensTest {
         final LocalForge client =
                 client(
                         (method, route, expected, body) ->
-                                org.fuin.porelo.wire.Json.parseNumberTypes(json));
+                                org.fuin.porelo.contracts.base.Json.parseNumberTypes(json));
         assertThatThrownBy(() -> client.dropNamed("porelo-alice", Set.of("task")))
                 .as("Python requires positive integer IDs, excluding booleans and floats")
                 .isInstanceOf(LocalForge.Refusal.class)
@@ -307,8 +307,8 @@ class LocalForgeTokensTest {
                                                     "id",
                                                     BigInteger.ONE,
                                                     "name",
-                                                    org.fuin.porelo.wire.Json.parseNumberTypes(
-                                                            name)))
+                                                    org.fuin.porelo.contracts.base.Json
+                                                            .parseNumberTypes(name)))
                                     : List.of();
                         });
         assertThatThrownBy(() -> client.dropNamed("porelo-alice", Set.of("porelo-task-one")))

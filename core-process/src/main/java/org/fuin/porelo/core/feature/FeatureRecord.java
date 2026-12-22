@@ -7,7 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.jspecify.annotations.Nullable;
 
 /**

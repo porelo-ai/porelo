@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.project.AddressForm;
 import org.fuin.porelo.organization.ForgeDirectory;
 import org.fuin.porelo.organization.Organization;
@@ -16,7 +17,6 @@ import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.HostCard;
 import org.fuin.porelo.vault.PersonCard;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**

@@ -11,10 +11,10 @@ import java.util.Set;
 import java.util.TreeMap;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.Json;
 
 /**
  * How closely a project's messages are watched, peer by peer, and whether a person holds one.

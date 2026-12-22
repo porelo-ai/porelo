@@ -1,7 +1,5 @@
 package org.fuin.porelo.build.api;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
@@ -50,15 +48,6 @@ public record SignInGrant(
         public String wire() {
             return wire;
         }
-
-        static Kind of(final @Nullable Object wire) {
-            for (final Kind kind : values()) {
-                if (kind.wire.equals(wire)) {
-                    return kind;
-                }
-            }
-            throw new IllegalArgumentException("a sign-in's kind is device or browser");
-        }
     }
 
     /** The most characters an address, a client id or the scopes have. */
@@ -92,49 +81,5 @@ public record SignInGrant(
 
     private static boolean plain(final String text) {
         return text.length() <= MOST && text.chars().noneMatch(Character::isISOControl);
-    }
-
-    /**
-     * Returns the grant as the contract carries it.
-     *
-     * @return The answer's fields.
-     */
-    public Map<String, Object> asMap() {
-        final Map<String, Object> map = new LinkedHashMap<>();
-        map.put("kind", kind.wire());
-        map.put("authorizationUrl", authorizationUrl);
-        map.put("tokenUrl", tokenUrl);
-        if (clientId != null) {
-            map.put("clientId", clientId);
-        }
-        map.put("scopes", scopes);
-        return map;
-    }
-
-    /**
-     * Reads a grant from the contract's answer.
-     *
-     * @param answer The answer's fields.
-     * @return The grant.
-     * @throws IllegalArgumentException When a field is missing or out of its shape.
-     */
-    public static SignInGrant of(final Map<String, Object> answer) {
-        final Object client = answer.get("clientId");
-        if (client != null && !(client instanceof String)) {
-            throw new IllegalArgumentException("a sign-in's client id is text");
-        }
-        return new SignInGrant(
-                Kind.of(answer.get("kind")),
-                text(answer, "authorizationUrl"),
-                text(answer, "tokenUrl"),
-                (String) client,
-                answer.get("scopes") == null ? "" : text(answer, "scopes"));
-    }
-
-    private static String text(final Map<String, Object> answer, final String name) {
-        if (!(answer.get(name) instanceof String value)) {
-            throw new IllegalArgumentException("a sign-in answers no " + name);
-        }
-        return value;
     }
 }

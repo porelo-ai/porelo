@@ -15,6 +15,7 @@ import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.RepositoryOwnSettings;
+import org.fuin.porelo.contracts.daemon.common.RemovedSetting;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.file.Egress;
@@ -245,7 +246,7 @@ public final class EgressControl {
      * @return Each removal under {@code egress} as {@code key} and {@code by}, in order; empty
      *     outside the default project.
      */
-    public List<Map<String, Object>> removed(Path projectFile, @Nullable String repository) {
+    public List<RemovedSetting> removed(Path projectFile, @Nullable String repository) {
         final Project read = context.projectReader().read(projectFile);
         final RepositoryOwnSettings.Found own =
                 own(projectFile, read, GateSupport.repository(read, repository));
@@ -254,7 +255,7 @@ public final class EgressControl {
         }
         return own.removed().stream()
                 .filter(each -> each.key().startsWith("egress."))
-                .<Map<String, Object>>map(each -> Map.of("key", each.key(), "by", each.by()))
+                .map(each -> RemovedSetting.builder().key(each.key()).by(each.by()).build())
                 .toList();
     }
 

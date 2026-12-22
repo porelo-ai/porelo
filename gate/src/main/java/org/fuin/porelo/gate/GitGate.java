@@ -1424,10 +1424,10 @@ public class GitGate {
     }
 
     /**
-     * The largest bundle {@link #bundle} hands out: a varlink reply is one message, and base64 adds
-     * a third.
+     * The largest bundle {@link #bundle} hands out: the daemon's answer holds at most 8 MiB, 64 KiB
+     * of it are left for what stands around the bundle, and base64 takes four bytes for three.
      */
-    public static final long BUNDLE_LIMIT = 16L * 1024 * 1024;
+    public static final long BUNDLE_LIMIT = (8L * 1024 * 1024 - 64 * 1024) / 4 * 3;
 
     /**
      * Writes pending work as a git bundle, for somebody who merges it elsewhere - a person who

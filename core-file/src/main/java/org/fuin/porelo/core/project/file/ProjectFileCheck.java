@@ -48,7 +48,7 @@ public final class ProjectFileCheck {
     /** What an agent's name looks like. */
     private static final String AGENT = "[a-z0-9]+(?:-[a-z0-9]+)*";
 
-    /** What a varlink method's name looks like, without its interface. */
+    /** What a call's name looks like, without its contract. */
     private static final Pattern METHOD = Pattern.compile("[A-Z][A-Za-z0-9]*");
 
     /** A merge needs another person's approval, or the author may merge their own. */
@@ -417,7 +417,7 @@ public final class ProjectFileCheck {
                         return;
                     }
                     final int bytes =
-                            org.fuin.porelo.wire.Json.write(map)
+                            org.fuin.porelo.contracts.base.Json.write(map)
                                     .getBytes(java.nio.charset.StandardCharsets.UTF_8)
                                     .length;
                     if (bytes > EXTENSION_BYTES) {

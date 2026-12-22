@@ -21,10 +21,10 @@ would change the answer.
 | A task learns of handed-in files from Porelo, not from its prompt | one guide to all of Porelo in the task, and a line at the prompt when a file arrives | [entry](#a-task-learns-of-handed-in-files-from-porelo-not-from-its-prompt) |
 | Every class pushes through its gate | no key, socket or route to the upstream in any container; an online task's gate passes its own branch on at once | [entry](#every-class-pushes-through-its-gate) |
 | A build is read from the host, never by the task | an online task is handed its builds' verdicts and logs; no forge token, route or verb in it | [entry](#a-build-is-read-from-the-host-never-by-the-task) |
-| Build readers are packages behind a versioned API | `porelo-build-api`, an adapter's describe (`org.fuin.porelo.Adapter1`) and its services `org.fuin.porelo.Build3` and `org.fuin.porelo.Review2`; shipped as packages from `porelo-adapters`; nothing in `porelo` names a forge | [entry](#build-readers-are-packages-behind-a-versioned-api) |
+| Build readers are packages behind a versioned API | `porelo-build-api`, an adapter's describe (contract `Adapter`) and its services `Build` and `Review`; shipped as packages from `porelo-adapters`; nothing in `porelo` names a forge | [entry](#build-readers-are-packages-behind-a-versioned-api) |
 | A forge is called only by the code that is a forge's | in the product's main code but the host tool and the hooks, no class depends on a forge client or calls over `java.net.http` but the named non-forge users, and a forge's address in a new source file or resource fails a scan; the build tools, the planner, the ecosystem adapters and the frontend's `forge.dart` are the exceptions | [entry](#a-forge-is-called-only-by-the-code-that-is-a-forges) |
 | Git, ssh and curl are started only by the designated classes | the gate, the mirror, the transport, the organization's Git adapter and the host program; every other file that starts one today is a frozen exception named by file, and the list only shrinks | [entry](#git-ssh-and-curl-are-started-only-by-the-designated-classes) |
-| Programs are found by their description | an agent, a build tool and a transport each answer the one describe (`org.fuin.porelo.Adapter1`) with their services, contracts, versions and functions; Porelo refuses by name and calls no function not named | [entry](#programs-are-found-by-their-description) |
+| Programs are found by their description | an agent, a build tool and a transport each answer the one describe (contract `Adapter`) with their services, contracts, versions and functions; Porelo refuses by name and calls no function not named | [entry](#programs-are-found-by-their-description) |
 | A contract's major is for a breaking change, its minor for an additive one | Semantic Versioning: minor only for a change backward compatible for an adapter of the version before, judged by two tests; every step of every contract classed | [entry](#a-contracts-major-is-for-a-breaking-change-its-minor-for-an-additive-one) |
 | A stop of every task keeps its tokens | `task stop --all` and `panic` stop as `task stop` does; revoking is `vault lock` or `vault remove`, a step of its own; `panic` also holds unattended starts, `task stop --all` does not | [entry](#a-stop-of-every-task-keeps-its-tokens) |
 | An emergency stop holds unattended starts until it is lifted | `panic` sets a hold before it stops anything; no start that runs an agent with nobody attached until `porelo lift emergency`; attended starts go on | [entry](#an-emergency-stop-holds-unattended-starts-until-it-is-lifted) |
@@ -172,7 +172,8 @@ would change the answer.
 | A new name starts afresh | nothing of the name before is read, kept or migrated; a machine is set up afresh; a released changelog entry keeps the name it was released under | [entry](#a-new-name-starts-afresh) |
 | Each adapter is found in one directory of its own | `adapters/<name>/adapter`, asked what it describes, whatever services it offers; no directory per kind, no name prefix | [entry](#each-adapter-is-found-in-one-directory-of-its-own) |
 | A bound in the acceptance kit is about four times what was measured | the ready bound and an unattended run's N at most 120 s; a bound above the cap fails by name | [entry](#a-bound-in-the-acceptance-kit-is-about-four-times-what-was-measured) |
-| Published Java contracts are compared with a release | japicmp reports Java source and binary breaks at package; wire compatibility needs the contract-file check | [entry](#published-java-contracts-are-compared-with-a-release) |
+| Every contract is generated and spoken over HTTP on a Unix socket | the daemon and the adapters serve what porelo-contracts generates; HTTP/1.1 on an owner-only socket, never a network port; nothing older is spoken | [entry](#every-contract-is-generated-and-spoken-over-http-on-a-unix-socket) |
+| Published Java contracts are compared with a release | japicmp reports Java source and binary breaks at package; what crosses a socket is held by porelo-contracts' own checks | [entry](#published-java-contracts-are-compared-with-a-release) |
 | **The documentation** | | |
 | The data protection page follows the federal ISDS concept template | in the template's chapters, each saying what Porelo provides and what the organisation regulates | [entry](#the-data-protection-page-follows-the-federal-isds-concept-template) |
 
@@ -306,8 +307,8 @@ with it; the helper waits a limit out and says so in the verdict rather than rea
 What a forge does differently in kind - GitHub sends a job's log behind a redirect to storage, another forge as an
 archive or a trace per step - is code, and that code is not Porelo's. A forge is read by a **build reader**: an
 executable built on the published `porelo-build-api` that first describes the services it offers, the functions it
-serves of each and the credential kinds each takes (`org.fuin.porelo.Adapter1`), which Porelo checks against the
-contracts it speaks before any call, and then serves `org.fuin.porelo.Build3` and `org.fuin.porelo.Review2` over a
+serves of each and the credential kinds each takes (contract `Adapter`), which Porelo checks against the
+contracts it speaks before any call, and then serves the contracts `Build` and `Review` over a
 socket; Porelo calls no function an adapter does not name. It is installed as `/usr/libexec/porelo/adapters/<forge>/adapter` and found at run time, as every adapter is. They
 live in `porelo-adapters`, each shipped as a package of its own - `porelo-adapter-github` and `porelo-adapter-forgejo` -
 and nothing in `porelo` names a forge; the stub reader the tests use is the only one in this tree. The contract fixes
@@ -361,28 +362,27 @@ Only a reading finds these.
 ## Programs are found by their description
 
 An agent, a build tool (an ecosystem adapter) and a transport are executables Porelo finds at run time. Each describes
-itself the way a forge adapter does: `org.fuin.porelo.Adapter1.Describe` answers the program's `adapter` name and its
-`services`, each with its contract, its version, the functions it serves and the credential kinds it takes. The services
-are `agent` (contract `Agent`, version 7, served as `org.fuin.porelo.Agent7`), `build-tool` (contract `Ecosystem`,
-version 4, `org.fuin.porelo.Ecosystem4`) and `transport` (contract `Transport`, version 1, a written contract: the
-executable prints the describe JSON and takes verbs). A service's version is its contract's, and the version of a
+itself the way a forge adapter does: the contract `Adapter`'s `Describe` answers the program's `adapter` name and its
+`services`, each with its contract, its version, the functions it serves and the credential kinds it takes. The
+services are `agent` (contract `Agent`), `build-tool` (contract `Ecosystem`) and `transport` (contract `Transport`:
+the executable prints the describe JSON and takes verbs). A service's version is its contract's, and the version of a
 whole program is no longer asked separately. Porelo checks the answer against the contracts it speaks before any call
 and refuses a program by name that names an unknown contract, a major it does not speak, a minor above its own
-(`AdapterTooNew`), a function the contract does not know at the minor described or lacks a mandatory one; a program of
-the same major at a minor at most Porelo's is accepted, and a describe without a minor is minor 0; it calls no
-optional function the describe leaves out, and the feature that needed it names the function and the program. An implementation states its describe itself, with
-no reflection to find overridden methods, so a native image needs no metadata for it. A difference between programs
-is a field in a description or a function, never a branch in Porelo. A transport whose describe names no service is
-refused and granted nothing.
+(`AdapterTooNew`), a function the contract does not know at the minor described, or that lacks a mandatory one; a
+program of the same major at a minor at most Porelo's is accepted, and a describe without a minor is minor 0; it calls
+no optional function the describe leaves out, and the feature that needed it names the function and the program. An
+implementation states its describe itself, with no reflection to find overridden methods, so a native image needs no
+metadata for it. A difference between programs is a field in a description or a function, never a branch in Porelo. A
+transport whose describe names no service is refused and granted nothing.
 **The exposure:** a program's description is its own claim, as before; what it grants is still checked against what
 happens (a transport that says it polls and fetches nothing has fetched nothing).
 
 ## A contract's major is for a breaking change, its minor for an additive one
 
 **Rule.** The adapter contracts (agent, build, review, directory, admin, ecosystem, the describe, the transport and
-the filter) are versioned by Semantic Versioning, with a major and a minor: the major is the number in the
-interface's name, the minor starts at 0. A change is minor only if it is backward compatible for an adapter of the
-version before; any other change is major and names a new interface. A comment is no change. Porelo accepts an
+the filter) are versioned by Semantic Versioning, with a major and a minor, written `<major>.<minor>`
+in the describe; the minor starts at 0. A change is minor only if it is backward compatible for an adapter of the
+version before; any other change raises the major. A comment is no change. Porelo accepts an
 adapter of its major at a minor at most its own and refuses another major or a higher minor.
 
 **How backward compatibility is judged.** A function, method, member or type removed or renamed, a type changed, an
@@ -1008,7 +1008,7 @@ harder to reach.
 ## Clearing names what only a person's credentials can remove, and never attempts it
 
 `porelo clear` and `porelo project clear` remove everything this machine holds for a project or the account, in one
-confirmed step. Porelo makes no deploy keys (`DeployKey` in `Tasks1` is retired and answers `DeployKeyRefused`); a
+confirmed step. Porelo makes no deploy keys (`DeployKey` is retired and answers `DeployKeyRefused`); a
 deploy key made by an earlier version is still forgotten here and named once for a person to
 remove at the forge. Clearing removes nothing at the forge: that needs the forge's administration right, which the
 person's token for git does not need. This machine's line in a `machine-signers` an earlier version had a project list
@@ -1101,7 +1101,7 @@ whose start names none works on its own. There is no built-in transport.
 
 No task touches the homeserver: its account's token stays in the host's vault and only the host-side transport posts
 and polls for it, and nothing in the room triggers a host action (starting or stopping a task, changing configuration,
-or approving work happen only at the host's command line or Varlink socket). The host joins a task's account to the
+or approving work happen only at the host's command line or the daemon's socket). The host joins a task's account to the
 room of its own conversation and no other. For messages between tasks and peers, what a task receives is decided by the SSH signature
 on the message: by a task's own key, whose certificate, looked up by the key's fingerprint, one of the project's
 certifiers issued and which is valid when the message arrives, never by room membership, and anything else is held and the operator told; Matrix peers are `external`, so their inbound content
@@ -1155,7 +1155,7 @@ person, let it into the conversation's room, record the account on the host, and
 without storing the password; the person uses any Matrix client, and no registration stays open. What that account
 writes in the room is delivered to the conversation's tasks as `ROLE_USER` without an SSH signature or
 content filtering, while host actions (starting, stopping, configuring, or approving) remain at the host's command line
-and Varlink socket. A person who has joined the conversation already is refused (`MemberExists`); nothing gives an
+and the daemon's socket. A person who has joined the conversation already is refused (`MemberExists`); nothing gives an
 existing account a new password.
 
 ## A homeserver's registration token lies on the host that needs it
@@ -1209,7 +1209,7 @@ misconfiguration (77, 78) once per cause, not every cycle.
 ## Porelo is split into modules by area, not into repositories
 
 So that more than one agent can work in `porelo` at once, `app` is modules by area (`app-<area>`), each registering its
-own daemon methods, describing them in its own part of the one contract `org.fuin.porelo.Tasks1`, and adding file
+own daemon methods, serving the daemon's contracts that are its own, and adding file
 locations in its own paths class; the modules' dependencies are the boundaries, so a reference the wrong way does not
 compile. `porelo` stays one build, one package, one push: it is one process, one socket contract and one installation,
 and one repository per command group would only move the bottleneck into ordering pushes. The areas keep one Java
@@ -1324,7 +1324,7 @@ report.
 No method of the daemon's contract takes a provider credential or the vault passphrase: a credential reaches the vault
 by `vault put`, `vault login` or an import on the node - typed or pasted into a terminal at the node without echo, or
 piped on standard input (`vault put`, `vault unlock --passphrase-stdin`). Only a device's 32-byte keyslot share
-(`EnrollDevice`, `UnlockWithShare`) crosses the Varlink socket, because that share is generated and kept by the
+(`EnrollDevice`, `UnlockWithShare`) crosses the daemon's socket, because that share is generated and kept by the
 client's keystore to wrap the master key and is never a credential a task or a provider sees. A contract that never
 carries a credential is a property anyone can check by reading the interface description; a method that carried one
 would make it a property every later log line, error and streamed reply has to keep. A forced-command ssh account
@@ -1991,7 +1991,7 @@ unprivileged build writes.
 
 ## The daemon serves on platform threads, and a hang is read from its thread dump
 
-Every varlink connection and every long-lived background pass of the daemon runs on a platform thread, and an
+Every connection and every long-lived background pass of the daemon runs on a platform thread, and an
 agent's handshake waits on one, so no connection depends on the threads that watch sockets for virtual ones, nor on a
 free carrier. `porelod` is built with thread dumps on, so `SIGQUIT` writes where each thread waits to the journal
 without stopping it. Nothing puts the connections on virtual threads; what else waits on a socket on one, such as the
@@ -2113,19 +2113,34 @@ translator; an atomic terminal manifest publishes the whole result. Scanner evid
 thread-resolution, suppression, or approval authority. A caller supplies a verified pin and runs intake on its
 own background thread; the daemon has no intake wiring.
 
+## Every contract is generated and spoken over HTTP on a Unix socket
+
+The daemon's contracts and the adapters' are described once, in
+[porelo-contracts](https://github.com/porelo-ai/porelo-contracts), and the Java and Dart types, clients and servers are
+generated from there; no request, answer or error is written by hand beside them. A call is
+`POST /<contract>/<Method>` over HTTP/1.1 with a JSON body, a stream is server-sent events, and `GET /openapi` answers
+the document of what the caller may call. HTTP was chosen because every language, `curl` among them, speaks it, so an
+interface needs no client of Porelo's own to start.
+
+What the socket gives stays as it was: a Unix socket in a directory only its owner can enter, the caller told by the
+kernel, and no network port. Which callers a call answers is a mark on the contract, checked before its body is read.
+Porelo and its adapters speak one version of the wire; an adapter that speaks another is refused by name.
+
+**What would change the answer:** a caller that must reach the daemon from another machine without ssh, which would
+need an identity the kernel cannot give.
+
 ## Published Java contracts are compared with a release
 
-The package build of `porelo-wire`, `porelo-wire-varlink`, `porelo-wire-adapter`, `porelo-agent-api`,
+The package build of `porelo-wire`, `porelo-wire-adapter`, `porelo-agent-api`,
 `porelo-build-api` and `porelo-ecosystem-api` runs japicmp against the release named by
 `porelo.java.baseline.version`, comparing the released jar with the jar just built. `porelo-wire-adapter` is included
-because it owns `ServiceContract`, `AdapterDescription` and the other describe types an adapter compiles against.
+because it owns the describe's checks and the serving and calling every adapter compiles against.
 Public and protected Java API changes, including removed methods and changed signatures, appear with their source and
 binary compatibility in each module's `target/japicmp` reports, which the Build keeps as its `java-compatibility`
 artifact.
 
 The baseline is `0.5.0`. A missing release jar fails the build of `porelo-wire`, `porelo-agent-api` and
-`porelo-build-api`, which Maven Central holds at `0.5.0`. `porelo-wire-varlink` is compared with its classes in the
-`porelo-wire` `0.5.0` jar, where the varlink transport was released. `porelo-wire-adapter` and `porelo-ecosystem-api`
+`porelo-build-api`, which Maven Central holds at `0.5.0`. `porelo-wire-adapter` and `porelo-ecosystem-api`
 have no release yet and allow a missing old version, so they build before their first release and write no report
 until then. After a release, the baseline advances and these exceptions go. The plugin and the baseline jars come from
 Maven Central, which `downloads.yml` lists as a registry host with no pinning mechanism, so no pin is added for them.
@@ -2136,7 +2151,8 @@ and the report alone names a break, from which whether adapters must be rebuilt 
 
 Java signatures do not establish wire compatibility: renaming a JSON member or making an optional field
 mandatory can leave every Java signature unchanged. japicmp guards the Java API adapters compile against; the
-contract-file check guards the wire. Neither proves that an unchanged method keeps its behavior.
+contracts and their compatibility check in [porelo-contracts](https://github.com/porelo-ai/porelo-contracts) guard what
+crosses a socket. Neither proves that an unchanged method keeps its behavior.
 
 ## A review token goes over plain http only to the host's own forge
 

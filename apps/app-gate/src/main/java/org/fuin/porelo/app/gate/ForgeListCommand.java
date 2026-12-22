@@ -6,10 +6,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.base.AdapterRows;
 import org.fuin.porelo.app.base.ForgeAdapters;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
@@ -47,7 +48,9 @@ public class ForgeListCommand implements Callable<Integer>, PoreloFactory.Contex
                 row.put("builtIn", adapter.builtIn());
                 row.put(
                         "description",
-                        adapter.description() == null ? null : adapter.description().asMap());
+                        adapter.description() == null
+                                ? null
+                                : AdapterRows.of(adapter.description()));
                 if (adapter.refused() != null) row.put("refused", adapter.refused());
                 rows.add(row);
             }

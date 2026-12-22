@@ -3,11 +3,8 @@ package org.fuin.porelo.build.api;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Base64;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import org.fuin.porelo.wire.BuildFields;
 import org.jspecify.annotations.Nullable;
 
@@ -124,9 +121,9 @@ public record Build(String verdict, List<Job> jobs, String detail, List<Run> run
      * The most of all of a build's logs together; past {@value #MOST_LOG_BYTES} / {@link #TAIL}
      * logs, each keeps an equal share of its end.
      *
-     * <p>A build travels as one varlink message of at most 4 MiB, and a log goes in base64, a third
-     * larger: fifty full logs did not fit, and the answer was refused in every round for as long as
-     * the commit was watched.
+     * <p>A build travels as one answer of at most 4 MiB, and a log goes in base64, a third larger:
+     * fifty full logs did not fit, and the answer was refused in every round for as long as the
+     * commit was watched.
      */
     public static final int MOST_LOG_BYTES = 2 * 1024 * 1024;
 
@@ -427,109 +424,5 @@ public record Build(String verdict, List<Job> jobs, String detail, List<Run> run
      */
     public boolean finished() {
         return SUCCESS.equals(verdict) || FAILURE.equals(verdict) || CANCELLED.equals(verdict);
-    }
-
-    /**
-     * Returns the build as the protocol carries it, each log in base64 since it need not be text.
-     *
-     * @return The fields.
-     */
-    Map<String, Object> asMap() {
-        final List<Map<String, Object>> carried = new ArrayList<>();
-        for (final Job job : jobs) {
-            final Map<String, Object> each = new LinkedHashMap<>();
-            each.put("name", job.name());
-            each.put("result", job.result());
-            final byte[] log = job.log();
-            if (log != null) {
-                each.put("log", Base64.getEncoder().encodeToString(log));
-            }
-            if (job.run() != null) {
-                each.put("run", job.run());
-            }
-            if (job.failedTests() != null) {
-                each.put("failedTests", job.failedTests());
-            }
-            if (job.url() != null) {
-                each.put("url", job.url());
-            }
-            carried.add(each);
-        }
-        final Map<String, Object> map = new LinkedHashMap<>();
-        map.put("verdict", verdict);
-        map.put("jobs", carried);
-        map.put("detail", detail);
-        if (!runs.isEmpty()) {
-            map.put(
-                    "runs",
-                    runs.stream()
-                            .map(
-                                    run -> {
-                                        final Map<String, Object> each = new LinkedHashMap<>();
-                                        each.put("name", run.name());
-                                        each.put("result", run.result());
-                                        if (run.event() != null) {
-                                            each.put("event", run.event());
-                                        }
-                                        if (run.id() != null) {
-                                            each.put("id", run.id());
-                                        }
-                                        return each;
-                                    })
-                            .toList());
-        }
-        return map;
-    }
-
-    /**
-     * Reads a build as the protocol carries it.
-     *
-     * @param map The fields.
-     * @return The build.
-     * @throws IllegalArgumentException When a field is not what the protocol says.
-     */
-    static Build of(final Map<String, Object> map) {
-        final List<Job> jobs = new ArrayList<>();
-        if (map.get("jobs") instanceof List<?> carried) {
-            for (final Object each : carried) {
-                if (each instanceof Map<?, ?> job) {
-                    jobs.add(
-                            new Job(
-                                    text(job.get("name")),
-                                    text(job.get("result")),
-                                    job.get("log") instanceof String log
-                                            ? Base64.getDecoder().decode(log)
-                                            : null,
-                                    job.get("run") instanceof String run ? run : null,
-                                    job.get("failedTests") instanceof List<?> tests
-                                            ? tests.stream()
-                                                    .filter(String.class::isInstance)
-                                                    .map(String.class::cast)
-                                                    .toList()
-                                            : null,
-                                    job.get("url") instanceof String url ? url : null));
-                }
-            }
-        }
-        final List<Run> runs = new ArrayList<>();
-        if (map.get("runs") instanceof List<?> named) {
-            for (final Object each : named) {
-                if (each instanceof Map<?, ?> run
-                        && run.get("name") instanceof String name
-                        && run.get("result") instanceof String result) {
-                    runs.add(
-                            new Run(
-                                    name,
-                                    result,
-                                    run.get("event") instanceof String event ? event : null,
-                                    run.get("id") instanceof String id ? id : null));
-                }
-            }
-        }
-        return new Build(text(map.get("verdict")), jobs, text(map.get("detail")), runs);
-    }
-
-    private static String text(final @Nullable Object value) {
-        return value == null ? "" : String.valueOf(value);
     }
 }

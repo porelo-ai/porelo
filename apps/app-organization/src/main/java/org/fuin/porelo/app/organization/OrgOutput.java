@@ -5,9 +5,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.vault.RegistryText;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Model.CommandSpec;
 

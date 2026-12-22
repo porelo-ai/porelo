@@ -8,8 +8,9 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
+import org.fuin.porelo.contracts.base.Contract;
+import org.fuin.porelo.contracts.base.Function;
 import org.fuin.porelo.wire.ChosenEnvironment;
-import org.fuin.porelo.wire.adapter.ServiceContract.Function;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -18,22 +19,26 @@ class AdapterDirectoryTest {
 
     private static final Duration WAIT = Duration.ofSeconds(10);
 
-    private static final ServiceContract REVIEW =
-            new ServiceContract("review", "Review", 2, List.of(Function.mandatory("read", "R")));
+    private static final Contract REVIEW = contract("review", "Review", 2, 0);
 
-    private static final ServiceContract BUILD =
-            new ServiceContract("build", "Build", 3, List.of(Function.mandatory("read", "B")));
+    private static final Contract BUILD = contract("build", "Build", 3, 0);
 
     @TempDir private Path temp;
 
-    private static String service(final ServiceContract contract) {
+    private static Contract contract(
+            final String service, final String name, final int major, final int minor) {
+        return new Contract(
+                service, name, major, minor, List.of(new Function("read", true, 0, List.of("R"))));
+    }
+
+    private static String service(final Contract contract) {
         return "{\"name\":\""
-                + contract.name()
+                + contract.service()
                 + "\",\"contract\":\""
                 + contract.contract()
-                + "\",\"version\":"
+                + "\",\"version\":\""
                 + contract.version()
-                + ",\"functions\":[\"read\"],\"credentialKinds\":[\"token\"]}";
+                + "\",\"functions\":[\"read\"],\"credentialKinds\":[\"token\"]}";
     }
 
     private static String describing(final String name, final String... services) {
@@ -115,7 +120,7 @@ class AdapterDirectoryTest {
     @Test
     void a_service_Porelo_does_not_speak_refuses_only_that_service() throws IOException {
         final Path root = temp.resolve("adapters");
-        final String newer = service(new ServiceContract("build", "Build", 9, List.of()));
+        final String newer = service(contract("build", "Build", 9, 0));
         install(root, "acme", describing("acme", service(REVIEW), newer));
         final AdapterDirectory directory = new AdapterDirectory(List.of(root));
 
@@ -344,13 +349,10 @@ class AdapterDirectoryTest {
     }
 
     /** A review contract at major 2, minor 2. */
-    private static final ServiceContract REVIEW_2_2 =
-            new ServiceContract("review", "Review", 2, 2, List.of(Function.mandatory("read", "R")));
+    private static final Contract REVIEW_2_2 = contract("review", "Review", 2, 2);
 
     private static String serviceAtMinor(final int minor) {
-        return "{\"name\":\"review\",\"contract\":\"Review\",\"version\":2,\"minor\":"
-                + minor
-                + ",\"functions\":[\"read\"],\"credentialKinds\":[\"token\"]}";
+        return service(contract("review", "Review", 2, minor));
     }
 
     @Test

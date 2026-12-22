@@ -22,16 +22,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
-import org.fuin.porelo.ecosystem.api.InstalledEcosystem.Answer;
+import org.fuin.porelo.contracts.adapter.ecosystem.Operation;
+import org.fuin.porelo.contracts.base.Contract;
+import org.fuin.porelo.contracts.base.Function;
+import org.fuin.porelo.contracts.http.standin.Script;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
-import org.fuin.porelo.wire.adapter.AdapterProtocol;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
-import org.fuin.porelo.wire.adapter.ServiceContract;
-import org.fuin.porelo.wire.adapter.ServiceContract.Function;
-import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -41,16 +38,16 @@ class InstalledEcosystemTest {
 
     @TempDir Path directory;
 
-    private static final ServiceContract LATER_ECOSYSTEM =
-            new ServiceContract(
+    private static final Contract LATER_ECOSYSTEM =
+            new Contract(
                     "build-tool",
                     "Ecosystem",
-                    EcosystemProtocol.VERSION,
+                    EcosystemContracts.BUILD_TOOL.major(),
                     2,
                     List.of(
-                            Function.mandatory("detect", "Detect"),
-                            Function.mandatory("configure", "Configure"),
-                            Function.optionalSince(2, "resolve", "Resolve")));
+                            new Function("detect", true, 0, List.of("Detect")),
+                            new Function("configure", true, 0, List.of("Configure")),
+                            new Function("resolve", false, 2, List.of("Resolve"))));
 
     @Test
     void anOlderMinorStartsAndItsMissingFunctionIsNeverCalled() throws IOException {
@@ -93,8 +90,8 @@ class InstalledEcosystemTest {
                                         List.of(LATER_ECOSYSTEM)))
                 .isInstanceOf(EcosystemException.class)
                 .hasMessageContaining(
-                        "The adapter fake describes Ecosystem 4.3; this Porelo serves Ecosystem 4.0"
-                                + " to 4.2")
+                        "The adapter fake describes Ecosystem 5.3; this Porelo serves Ecosystem 5.0"
+                                + " to 5.2")
                 .hasMessageContaining(executable.toString());
         assertThat(Files.readAllLines(log)).containsExactly("Describe");
         assertThat(run()).isEmptyDirectory();
@@ -109,7 +106,7 @@ class InstalledEcosystemTest {
          * @param given The normal serve arguments, then the minor and call log.
          */
         public static void main(final String[] given) {
-            final String[] arguments = served(given);
+            final String[] arguments = ScriptedPlugin.served(given);
             final Path log = Path.of(arguments[3]);
             final AdapterDescription description =
                     AdapterDescription.of(
@@ -118,49 +115,38 @@ class InstalledEcosystemTest {
                             new AdapterDescription.Service(
                                     "build-tool",
                                     "Ecosystem",
-                                    EcosystemProtocol.VERSION,
+                                    EcosystemContracts.BUILD_TOOL.major(),
                                     Integer.parseInt(arguments[2]),
                                     List.of("detect", "configure"),
                                     List.of()));
-            try (var server =
-                    new VarlinkServer(Path.of(arguments[1]), EcosystemProtocol.INTERFACE)) {
-                server.serving(AdapterProtocol.INTERFACE, "interface " + AdapterProtocol.INTERFACE);
-                server.method(
-                        AdapterProtocol.INTERFACE,
-                        "Describe",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) -> {
-                            Files.writeString(
-                                    log,
-                                    "Describe\n",
-                                    java.nio.file.StandardOpenOption.CREATE,
-                                    java.nio.file.StandardOpenOption.APPEND);
-                            replies.last(description.asMap());
-                        });
-                for (final String method : List.of("Detect", "Configure", "Resolve")) {
-                    server.method(
-                            method,
-                            Allowed.OWNER,
-                            (caller, parameters, replies) -> {
-                                Files.writeString(
-                                        log,
-                                        method + "\n",
-                                        java.nio.file.StandardOpenOption.CREATE,
-                                        java.nio.file.StandardOpenOption.APPEND);
-                                replies.last(
-                                        Map.of(
-                                                "findings",
-                                                List.of(),
-                                                "unplaced",
-                                                List.of(),
-                                                "files",
-                                                List.of()));
-                            });
-                }
-                System.out.println("ready " + arguments[1]);
-                System.out.flush();
-                server.run();
-            }
+            final Map<String, Object> empty =
+                    Map.of(
+                            "findings", List.of(),
+                            "unplaced", List.of(),
+                            "files", List.of());
+            ScriptedPlugin.serve(
+                    arguments[1],
+                    server -> {
+                        server.on(
+                                org.fuin.porelo.contracts.adapter.adapter.Operation.DESCRIBE,
+                                logged(log, "Describe", description.asMap()));
+                        server.on(Operation.DETECT, logged(log, "Detect", empty));
+                        server.on(Operation.CONFIGURE, logged(log, "Configure", empty));
+                        server.on(Operation.RESOLVE, logged(log, "Resolve", empty));
+                    },
+                    () -> {});
+        }
+
+        private static Script logged(
+                final Path log, final String call, final Map<String, Object> answer) {
+            return (received, answering) -> {
+                Files.writeString(
+                        log,
+                        call + "\n",
+                        java.nio.file.StandardOpenOption.CREATE,
+                        java.nio.file.StandardOpenOption.APPEND);
+                answering.document(answer);
+            };
         }
     }
 
@@ -259,7 +245,7 @@ class InstalledEcosystemTest {
 
     @Test
     void refusesAPluginOfAnotherContractVersionNamingTheProgram() throws IOException {
-        for (final String version : List.of("3", "5", "1.5", "4294967297")) {
+        for (final String version : List.of("4.0", "6.0", "5.1", "5", "4294967301.0")) {
             final Path executable = named("fake", Version.class, version);
             assertThatThrownBy(() -> new InstalledEcosystem(executable, run()))
                     .as("version %s, older or newer, is refused alike", version)
@@ -273,7 +259,7 @@ class InstalledEcosystemTest {
     void acceptsAPluginOfTheContractVersionAndIgnoresTheFieldsItAdded() throws IOException {
         try (InstalledEcosystem plugin =
                 new InstalledEcosystem(
-                        named("fake", Version.class, String.valueOf(EcosystemProtocol.VERSION)),
+                        named("fake", Version.class, EcosystemContracts.BUILD_TOOL.version()),
                         run())) {
 
             assertThat(plugin.detect(Path.of("/work/project"), HOME).findings())
@@ -299,7 +285,7 @@ class InstalledEcosystemTest {
         assertThatThrownBy(() -> new InstalledEcosystem(executable, run()))
                 .isInstanceOf(EcosystemException.class)
                 .hasMessageContaining(executable.toString())
-                .hasMessageContaining("org.varlink.service.MethodNotFound");
+                .hasMessageContaining("MethodNotFound");
     }
 
     @Test
@@ -357,23 +343,32 @@ class InstalledEcosystemTest {
     }
 
     @Test
-    void aMethodThePluginLacksIsCannotSayAndAnyOtherErrorStaysAnError() throws IOException {
+    void anErrorThatIsNoRefusalIsAFailureNamingIt() throws IOException {
         try (InstalledEcosystem plugin =
                 new InstalledEcosystem(named("fake", DescribeOnly.class), run())) {
-
-            assertThat(plugin.optional(EcosystemProtocol.DETECT, Map.of()))
-                    .as("this plugin cannot say, never nothing found")
-                    .isEqualTo(new Answer.CannotSay(EcosystemProtocol.DETECT));
-            assertThatThrownBy(() -> plugin.optional(EcosystemProtocol.CONFIGURE, Map.of()))
+            assertThatThrownBy(() -> plugin.configure(List.of()))
                     .as("a real failure is not read as an old plugin")
                     .isInstanceOf(EcosystemException.class)
                     .hasMessageContaining("InvalidParameter");
         }
-        try (InstalledEcosystem plugin = new InstalledEcosystem(fake(), run())) {
-            assertThat(
-                            plugin.optional(
-                                    EcosystemProtocol.CONFIGURE, Map.of("repositories", List.of())))
-                    .isEqualTo(new Answer.Answered(Map.of("files", List.of())));
+    }
+
+    @Test
+    void anAnswerThatIsNoSecretIsNeverQuoted() throws IOException {
+        // Harm: a secret in a member of the wrong kind reaches a message, and from there a log.
+        try (InstalledEcosystem plugin =
+                new InstalledEcosystem(named("fake", BadAnswers.class), run())) {
+            for (final String id : List.of("blank", "listed")) {
+                final Throwable thrown =
+                        catchThrowable(
+                                () -> plugin.offeredSecret(Path.of("/work/project"), HOME, id));
+                assertThat(thrown)
+                        .as(id)
+                        .isInstanceOf(EcosystemException.class)
+                        .hasMessageContaining("answered no secret")
+                        .hasMessageNotContaining(BadAnswers.SECRET)
+                        .hasNoCause();
+            }
         }
     }
 
@@ -384,7 +379,7 @@ class InstalledEcosystemTest {
 
             assertThatThrownBy(() -> plugin.detect(Path.of("/work/project"), HOME))
                     .isInstanceOf(EcosystemException.class)
-                    .hasMessageContaining("org.varlink.service.MethodNotFound");
+                    .hasMessageContaining("MethodNotFound");
         }
     }
 
@@ -830,13 +825,6 @@ class InstalledEcosystemTest {
             assertPlain(
                     catchThrowable(() -> plugin.detect(Path.of("/w/finding"), HOME)), "detection");
             assertPlain(catchThrowable(() -> plugin.configure(List.of())), "placed");
-            assertPlain(
-                    catchThrowable(
-                            () ->
-                                    plugin.optional(
-                                            EcosystemProtocol.DETECT,
-                                            Map.of("directory", "/w/error"))),
-                    "org.example");
         }
     }
 
@@ -902,47 +890,39 @@ class InstalledEcosystemTest {
          * @throws Exception When it cannot write.
          */
         public static void main(final String[] given) throws Exception {
-            final String[] arguments = served(given);
+            final String[] arguments = ScriptedPlugin.served(given);
             final PrintStream out = System.out;
             if ("before".equals(arguments[2])) {
                 spew(out);
                 out.flush();
                 System.exit(3);
             }
-            try (VarlinkServer server =
-                    new VarlinkServer(Path.of(arguments[1]), EcosystemProtocol.INTERFACE)) {
-                final Thread spewing = Thread.ofPlatform().daemon().unstarted(() -> spew(out));
-                server.serving(
-                        org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
-                        "interface org.fuin.porelo.Adapter1");
-                server.method(
-                        org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
-                        "Describe",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) ->
-                                replies.last(new FakeEcosystem().describe().asMap()));
-                server.method(
-                        "Detect",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) -> {
-                            try {
-                                spewing.join();
-                            } catch (InterruptedException ex) {
-                                Thread.currentThread().interrupt();
-                            }
-                            replies.last(
-                                    new Detection(
-                                                    List.of(),
-                                                    List.of(
-                                                            new Unplaced(
-                                                                    "f", 0, "all of it was read")))
-                                            .asMap());
-                        });
-                out.println("ready " + arguments[1]);
-                out.flush();
-                spewing.start();
-                server.run();
-            }
+            final Thread spewing = Thread.ofPlatform().daemon().unstarted(() -> spew(out));
+            final Map<String, Object> read =
+                    Map.of(
+                            "findings",
+                            List.of(),
+                            "unplaced",
+                            List.of(Map.of("file", "f", "line", 0, "note", "all of it was read")));
+            ScriptedPlugin.serve(
+                    arguments[1],
+                    server -> {
+                        server.on(
+                                org.fuin.porelo.contracts.adapter.adapter.Operation.DESCRIBE,
+                                (received, answering) ->
+                                        answering.document(new FakeEcosystem().describe().asMap()));
+                        server.on(
+                                Operation.DETECT,
+                                (received, answering) -> {
+                                    try {
+                                        spewing.join();
+                                    } catch (InterruptedException ex) {
+                                        Thread.currentThread().interrupt();
+                                    }
+                                    answering.document(read);
+                                });
+                    },
+                    spewing::start);
         }
 
         private static void spew(final PrintStream out) {
@@ -964,7 +944,7 @@ class InstalledEcosystemTest {
          * @throws Exception When it cannot bind.
          */
         public static void main(final String[] given) throws Exception {
-            final String[] arguments = served(given);
+            final String[] arguments = ScriptedPlugin.served(given);
             final UnixDomainSocketAddress address = UnixDomainSocketAddress.of(arguments[1]);
             try (ServerSocketChannel listening =
                     ServerSocketChannel.open(java.net.StandardProtocolFamily.UNIX)) {
@@ -1001,70 +981,56 @@ class InstalledEcosystemTest {
          *     answers}.
          */
         public static void main(final String[] given) {
-            final String[] arguments = served(given);
+            final String[] arguments = ScriptedPlugin.served(given);
             final boolean name = "name".equals(arguments[2]);
-            try (VarlinkServer server =
-                    new VarlinkServer(Path.of(arguments[1]), EcosystemProtocol.INTERFACE)) {
-                server.serving(
-                        org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
-                        "interface org.fuin.porelo.Adapter1");
-                server.method(
-                        org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
-                        "Describe",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) ->
-                                replies.last(
-                                        described(
-                                                name ? WORDS : "fake",
-                                                EcosystemProtocol.VERSION,
-                                                "detect",
-                                                "configure")));
-                server.method(
-                        "Detect",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) -> {
-                            final String asked = String.valueOf(parameters.get("directory"));
-                            if (asked.endsWith("error")) {
-                                throw new VarlinkException(
-                                        "org.example.Bad\u001b", Map.of("detail", WORDS));
-                            }
-                            if (asked.endsWith("unreadable")) {
-                                throw new VarlinkException(
-                                        EcosystemProtocol.INTERFACE + ".Unreadable",
-                                        Map.of("detail", WORDS));
-                            }
-                            replies.last(
-                                    Map.of(
-                                            "findings",
-                                            List.of(
-                                                    Map.of(
-                                                            "part",
-                                                            asked.endsWith("big")
-                                                                    ? "x".repeat(5 * 1024 * 1024)
-                                                                    : WORDS)),
-                                            "unplaced",
-                                            List.of()));
-                        });
-                server.method(
-                        "Configure",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) ->
-                                replies.last(
-                                        Map.of(
-                                                "files",
-                                                List.of(
-                                                        Map.of(
-                                                                "path",
-                                                                WORDS,
-                                                                "content",
-                                                                "",
-                                                                "ownerOnly",
-                                                                false)))));
-                System.out.println("ready " + arguments[1]);
-                System.out.flush();
-                server.run();
-            }
+            ScriptedPlugin.serve(
+                    arguments[1],
+                    ScriptedPlugin.described(
+                            name ? WORDS : "fake",
+                            EcosystemContracts.BUILD_TOOL.version(),
+                            "detect",
+                            "configure"),
+                    server -> {
+                        server.on(
+                                Operation.DETECT,
+                                (received, answering) -> {
+                                    final String asked =
+                                            String.valueOf(received.document().get("directory"));
+                                    if (asked.endsWith("error")) {
+                                        answering.error(
+                                                "org.example.Bad\u001b",
+                                                500,
+                                                Map.of("detail", WORDS));
+                                    } else if (asked.endsWith("unreadable")) {
+                                        answering.error("Unreadable", 500, Map.of("detail", WORDS));
+                                    } else {
+                                        answering.document(
+                                                Map.of(
+                                                        "findings",
+                                                        List.of(
+                                                                Map.of(
+                                                                        "part",
+                                                                        asked.endsWith("big")
+                                                                                ? "x"
+                                                                                        .repeat(
+                                                                                                5
+                                                                                                        * 1024
+                                                                                                        * 1024)
+                                                                                : WORDS)),
+                                                        "unplaced",
+                                                        List.of()));
+                                    }
+                                });
+                        server.on(
+                                Operation.CONFIGURE,
+                                (received, answering) -> answering.document(files(WORDS, "")));
+                    });
         }
+    }
+
+    private static Map<String, Object> files(final String path, final String content) {
+        return Map.of(
+                "files", List.of(Map.of("path", path, "content", content, "ownerOnly", false)));
     }
 
     /** A plugin of the version its second argument names, answering one finding with extras. */
@@ -1076,72 +1042,32 @@ class InstalledEcosystemTest {
          * @param given {@code --limits <line> serve <socket>}, then the version from the script.
          */
         public static void main(final String[] given) {
-            final String[] arguments = served(given);
-            try (VarlinkServer server =
-                    new VarlinkServer(Path.of(arguments[1]), EcosystemProtocol.INTERFACE)) {
-                final Number version =
-                        arguments[2].contains(".")
-                                ? Double.valueOf(arguments[2])
-                                : Long.valueOf(arguments[2]);
-                server.serving(
-                        org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
-                        "interface org.fuin.porelo.Adapter1");
-                server.method(
-                        org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
-                        "Describe",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) ->
-                                replies.last(described("fake", version, "detect", "configure")));
-                server.method(
-                        "Detect",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) ->
-                                replies.last(
-                                        Map.of(
-                                                "findings",
-                                                List.of(
-                                                        Map.of(
-                                                                "part", "TOOLS",
-                                                                "key", "java.version",
-                                                                "value", "25",
-                                                                "file", "pom.xml",
-                                                                "line", 14,
-                                                                "origin", "CHECKOUT",
-                                                                "unknown", false,
-                                                                "note", "",
-                                                                "since", "a field added later")),
-                                                "unplaced",
-                                                List.of())));
-                System.out.println("ready " + arguments[1]);
-                System.out.flush();
-                server.run();
-            }
+            final String[] arguments = ScriptedPlugin.served(given);
+            final Map<String, Object> finding =
+                    Map.of(
+                            "part", "TOOLS",
+                            "key", "java.version",
+                            "value", "25",
+                            "file", "pom.xml",
+                            "line", 14,
+                            "origin", "CHECKOUT",
+                            "unknown", false,
+                            "note", "",
+                            "since", "a field added later");
+            ScriptedPlugin.serve(
+                    arguments[1],
+                    ScriptedPlugin.described("fake", arguments[2], "detect", "configure"),
+                    server ->
+                            server.on(
+                                    Operation.DETECT,
+                                    (received, answering) ->
+                                            answering.document(
+                                                    Map.of(
+                                                            "findings",
+                                                            List.of(finding),
+                                                            "unplaced",
+                                                            List.of()))));
         }
-    }
-
-    /**
-     * A describe of the build-tool service at a given version, in the shape every adapter answers.
-     */
-    static Map<String, Object> described(
-            final String adapter, final Object version, final String... functions) {
-        return Map.of(
-                "adapter",
-                adapter,
-                "services",
-                List.of(
-                        Map.of(
-                                "name",
-                                "build-tool",
-                                "contract",
-                                "Ecosystem",
-                                "version",
-                                version,
-                                "functions",
-                                List.of(functions),
-                                "credentialKinds",
-                                List.of("basic", "header"))),
-                "since",
-                "a field added later");
     }
 
     /** A plugin that serves no Describe at all. */
@@ -1153,13 +1079,8 @@ class InstalledEcosystemTest {
          * @param given {@code --limits <line> serve <socket>}.
          */
         public static void main(final String[] given) {
-            final String[] arguments = served(given);
-            try (VarlinkServer server =
-                    new VarlinkServer(Path.of(arguments[1]), EcosystemProtocol.INTERFACE)) {
-                System.out.println("ready " + arguments[1]);
-                System.out.flush();
-                server.run();
-            }
+            final String[] arguments = ScriptedPlugin.served(given);
+            ScriptedPlugin.serve(arguments[1], server -> {}, () -> {});
         }
     }
 
@@ -1172,40 +1093,27 @@ class InstalledEcosystemTest {
          * @param given {@code --limits <line> serve <socket>}.
          */
         public static void main(final String[] given) {
-            final String[] arguments = served(given);
-            try (VarlinkServer server =
-                    new VarlinkServer(Path.of(arguments[1]), EcosystemProtocol.INTERFACE)) {
-                server.serving(
-                        org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
-                        "interface org.fuin.porelo.Adapter1");
-                server.method(
-                        org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
-                        "Describe",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) ->
-                                replies.last(
-                                        described(
-                                                "fake",
-                                                EcosystemProtocol.VERSION,
-                                                "detect",
-                                                "configure")));
-                server.method(
-                        "Configure",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) -> {
-                            throw new VarlinkException(
-                                    "org.varlink.service.InvalidParameter",
-                                    Map.of("parameter", "repositories"));
-                        });
-                System.out.println("ready " + arguments[1]);
-                System.out.flush();
-                server.run();
-            }
+            final String[] arguments = ScriptedPlugin.served(given);
+            ScriptedPlugin.serve(
+                    arguments[1],
+                    ScriptedPlugin.described(
+                            "fake", EcosystemContracts.BUILD_TOOL.version(), "detect", "configure"),
+                    server ->
+                            server.on(
+                                    Operation.CONFIGURE,
+                                    (received, answering) ->
+                                            answering.error(
+                                                    "InvalidParameter",
+                                                    400,
+                                                    Map.of("parameter", "repositories"))));
         }
     }
 
     /** A plugin that answers things that are neither findings nor files inside the home. */
     public static final class BadAnswers {
+
+        /** What stands for a secret in an answer that is none. */
+        static final String SECRET = "not-a-real-one";
 
         /**
          * Serves.
@@ -1213,59 +1121,43 @@ class InstalledEcosystemTest {
          * @param given {@code --limits <line> serve <socket>}.
          */
         public static void main(final String[] given) {
-            final String[] arguments = served(given);
-            try (VarlinkServer server =
-                    new VarlinkServer(Path.of(arguments[1]), EcosystemProtocol.INTERFACE)) {
-                server.serving(
-                        org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
-                        "interface org.fuin.porelo.Adapter1");
-                server.method(
-                        org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
-                        "Describe",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) ->
-                                replies.last(new FakeEcosystem().describe().asMap()));
-                server.method(
-                        "Detect",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) ->
-                                replies.last(
-                                        Map.of(
-                                                "findings",
-                                                List.of(
-                                                        Map.of(
-                                                                "part", "NEITHER",
-                                                                "key", "k",
-                                                                "file", "f",
-                                                                "origin", "CHECKOUT")),
-                                                "unplaced",
-                                                List.of())));
-                server.method(
-                        "Configure",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) ->
-                                replies.last(
-                                        Map.of(
-                                                "files",
-                                                List.of(
-                                                        Map.of(
-                                                                "path",
-                                                                "../outside",
-                                                                "content",
-                                                                "x",
-                                                                "ownerOnly",
-                                                                false)))));
-                System.out.println("ready " + arguments[1]);
-                System.out.flush();
-                server.run();
-            }
+            final String[] arguments = ScriptedPlugin.served(given);
+            ScriptedPlugin.serve(
+                    arguments[1],
+                    ScriptedPlugin.described(
+                            "fake",
+                            EcosystemContracts.BUILD_TOOL.version(),
+                            "detect",
+                            "configure",
+                            "offered-secret"),
+                    server -> {
+                        server.on(
+                                Operation.DETECT,
+                                (received, answering) ->
+                                        answering.document(
+                                                Map.of(
+                                                        "findings",
+                                                        List.of(
+                                                                Map.of(
+                                                                        "part", "NEITHER",
+                                                                        "key", "k",
+                                                                        "file", "f",
+                                                                        "origin", "CHECKOUT")),
+                                                        "unplaced",
+                                                        List.of())));
+                        server.on(
+                                Operation.CONFIGURE,
+                                (received, answering) ->
+                                        answering.document(files("../outside", "x")));
+                        server.on(
+                                Operation.OFFERED_SECRET,
+                                (received, answering) ->
+                                        answering.document(
+                                                "blank".equals(received.document().get("id"))
+                                                        ? Map.of("value", " ", "other", SECRET)
+                                                        : Map.of("value", List.of(SECRET))));
+                    });
         }
-    }
-
-    /** What a plugin speaking the protocol by hand takes after the factors handed on first. */
-    private static String[] served(final String[] given) {
-        return Arrays.copyOfRange(
-                given, org.fuin.porelo.wire.LimitFactors.leading(given).next(), given.length);
     }
 
     private Path run() throws IOException {

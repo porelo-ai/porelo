@@ -179,23 +179,6 @@ public final class Clearing {
                 List<Item> items, List<LeftDeployKeys.Key> keys, String signer, boolean refused) {
             this(items, keys, signer, refused, Kept.NONE);
         }
-
-        /**
-         * Returns it as plain values, for a wire.
-         *
-         * @return The result.
-         */
-        public Map<String, Object> asMap() {
-            return Map.of(
-                    "items",
-                    items.stream().map(Item::asMap).toList(),
-                    "keys",
-                    keys.stream().map(LeftDeployKeys.Key::asMap).toList(),
-                    "signer",
-                    signer,
-                    "refused",
-                    refused);
-        }
     }
 
     /**

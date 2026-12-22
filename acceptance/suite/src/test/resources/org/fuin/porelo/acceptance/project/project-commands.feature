@@ -18,9 +18,9 @@ Feature: The project commands
             """
             printf '%s\n' 'project:' '  name: "misspelled"' '  security_class: "guarded"' 'image:' '  from: "ubuntu:24.04"' \
                 'egress:' '  sets: [mvn]' \
-                | python3 -c 'import json,sys; print(json.dumps({"method":"org.fuin.porelo.Tasks1.CheckProjectFile","parameters":{"text":sys.stdin.read()}}), end="\0")' \
-                | timeout 60 porelo daemon connect | tr '\0' '\n' | head -1 \
-                | python3 -c 'import json,sys; print("\n".join(json.load(sys.stdin)["parameters"]["refusedHere"]))'
+                | python3 -c 'import json,sys; print(json.dumps({"text":sys.stdin.read()}))' \
+                | ask_daemon 60 Projects/CheckProjectFile @- \
+                | python3 -c 'import json,sys; print("\n".join(json.load(sys.stdin)["refusedHere"]))'
             """
         Then it exits zero
         And its output contains "an egress set this machine does not have"

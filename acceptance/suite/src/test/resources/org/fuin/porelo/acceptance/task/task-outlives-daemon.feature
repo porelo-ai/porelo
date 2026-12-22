@@ -20,8 +20,8 @@ Feature: A task outlives the daemon that started it
     Scenario: a task started through the daemon keeps running when the daemon is stopped, restarted or lost
         When a script runs:
             """
-            printf '%s\0' '{"method":"org.fuin.porelo.Tasks1.Start","parameters":{"task":"outlives","project":"outlived","agent":"stub","repository":"outlived","clearance":"deny","keep":true}}' \
-                | timeout 600 porelo daemon connect 2>/dev/null | tr '\0' '\n' | head -1 | grep -oE '"container":"[^"]*"'
+            ask_daemon 600 TaskControl/Start '{"task":"outlives","project":"outlived","agent":"stub","repository":"outlived","clearance":"deny","keep":true}' 2>/dev/null \
+                | grep -oE '"container":"[^"]*"'
             """
         Then its output contains '"container":"porelo-outlived_outlives"'
         # A test that fails if a task's process is ever found in the daemon's control group again.
@@ -78,8 +78,8 @@ Feature: A task outlives the daemon that started it
             cat >> ~/outlived-runs.sh <<'SH'
             start() {
                 # Asked in the background: the run waits in the daemon, and its connection ends with it.
-                (printf '%s\0' '{"method":"org.fuin.porelo.Tasks1.Start","parameters":{"task":"'"$1"'","project":"outlived","agent":"stub","repository":"outlived","clearance":"deny","keep":true,"prompt":"stub sleeps '"$2"'"}}' \
-                    | timeout 600 porelo daemon connect >/dev/null 2>&1 &)
+                (ask_daemon 600 TaskControl/Start '{"task":"'"$1"'","project":"outlived","agent":"stub","repository":"outlived","clearance":"deny","keep":true,"prompt":"stub sleeps '"$2"'"}' \
+                    >/dev/null 2>&1 &)
             }
             # The client of the run, up once the agent was started.
             client() {
@@ -105,6 +105,7 @@ Feature: A task outlives the daemon that started it
                 echo "$1 has no end"
             }
             SH
+            declare -f ask_daemon >> ~/outlived-runs.sh
             . ~/outlived-runs.sh
             start before 30
             pid=$(client before)

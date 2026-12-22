@@ -1,8 +1,5 @@
 package org.fuin.porelo.ecosystem.api;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
-
 /**
  * One value a plugin recognized.
  *
@@ -77,42 +74,5 @@ public record Finding(
         if (line < 0 || (file.isEmpty() && line != 0)) {
             throw new IllegalArgumentException("finding '" + key + "' has line " + line);
         }
-    }
-
-    /**
-     * Returns the finding as it goes on the wire.
-     *
-     * @return Its fields.
-     */
-    Map<String, Object> asMap() {
-        final Map<String, Object> map = new LinkedHashMap<>();
-        map.put("part", part.name());
-        map.put("key", key);
-        map.put("value", value);
-        map.put("file", file);
-        map.put("line", Integer.valueOf(line));
-        map.put("origin", origin.name());
-        map.put("unknown", Boolean.valueOf(unknown));
-        map.put("note", note);
-        return map;
-    }
-
-    /**
-     * Reads a finding off the wire.
-     *
-     * @param map Its fields.
-     * @return The finding.
-     * @throws IllegalArgumentException When they do not make one.
-     */
-    static Finding of(final Map<?, ?> map) {
-        return new Finding(
-                Part.valueOf(Wire.required(map, "part")),
-                Wire.required(map, "key"),
-                Wire.text(map, "value"),
-                Wire.text(map, "file"),
-                Wire.integer(map, "line"),
-                Origin.valueOf(Wire.required(map, "origin")),
-                Wire.bool(map, "unknown"),
-                Wire.text(map, "note"));
     }
 }

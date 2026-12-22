@@ -1,7 +1,6 @@
 package org.fuin.porelo.app.task;
 
 import java.io.IOException;
-import java.io.StringReader;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,11 +9,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.agent.api.AgentContracts;
-import org.fuin.porelo.agent.api.AgentDefinitionJson;
-import org.fuin.porelo.agent.api.AgentDefinitionReader;
 import org.fuin.porelo.agent.api.AgentDirectory;
 import org.fuin.porelo.agent.api.InstalledAgents;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 
 /**
  * Stand-in agent adapters that answer a description and a definition and nothing else, so a choice
@@ -59,7 +56,9 @@ final class DescribedAgents {
                                         "contract",
                                         "Agent",
                                         "version",
-                                        AgentContracts.AGENT.version(),
+                                        AgentContracts.AGENT.major()
+                                                + "."
+                                                + AgentContracts.AGENT.minor(),
                                         "functions",
                                         List.of("definition", "build-command"),
                                         "credentialKinds",
@@ -68,20 +67,17 @@ final class DescribedAgents {
                 "Definition",
                 Map.of(
                         "definition",
-                        AgentDefinitionJson.write(
-                                AgentDefinitionReader.read(
-                                        new StringReader(
-                                                """
-                                                name: %s
-                                                binary: %s-cli
-                                                git_identity:
-                                                  name: Example
-                                                  email: noreply@example.com
-                                                headless:
-                                                  prompt_flag: "-p"
-                                                """
-                                                        .formatted(name, name)),
-                                        "test"))));
+                        Map.of(
+                                "name",
+                                name,
+                                "label",
+                                name,
+                                "binary",
+                                name + "-cli",
+                                "gitIdentity",
+                                Map.of("name", "Example", "email", "noreply@example.com"),
+                                "headless",
+                                Map.of("promptFlag", "-p"))));
         try {
             final Path answers = dir.resolve(name + ".json");
             Files.writeString(answers, Json.write(said));
@@ -92,7 +88,7 @@ final class DescribedAgents {
                     file,
                     """
                     #!/usr/bin/python3
-                    import json, os, socket, sys
+                    import http.server, json, os, socketserver, sys
                     answers = json.load(open("%s"))
                     if len(sys.argv) > 1 and sys.argv[1] == "describe":
                         print(json.dumps(answers["Describe"]))
@@ -100,25 +96,30 @@ final class DescribedAgents {
                     path = sys.argv[-1]
                     if os.path.exists(path):
                         os.unlink(path)
-                    s = socket.socket(socket.AF_UNIX)
-                    s.bind(path)
-                    s.listen(4)
+                    class Calls(http.server.BaseHTTPRequestHandler):
+                        protocol_version = "HTTP/1.1"
+                        def log_message(self, *said):
+                            pass
+                        def do_POST(self):
+                            self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                            m = self.path.rsplit("/", 1)[1]
+                            status, answer = 200, answers.get(m)
+                            if answer is None:
+                                status, answer = 404, {"error": "MethodNotFound", "parameters": {"method": m}}
+                            body = json.dumps(answer).encode()
+                            self.send_response(status)
+                            self.send_header("Content-Type", "application/json")
+                            self.send_header("Content-Length", str(len(body)))
+                            self.end_headers()
+                            self.wfile.write(body)
+                    class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+                        daemon_threads = True
+                        def handle_error(self, request, client):
+                            pass
+                    server = Server(path, Calls)
+                    os.chmod(path, 0o600)
                     print("ready now", flush=True)
-                    while True:
-                        c, _ = s.accept()
-                        buf = b""
-                        while True:
-                            d = c.recv(65536)
-                            if not d:
-                                break
-                            buf += d
-                            while b"\\0" in buf:
-                                raw, buf = buf.split(b"\\0", 1)
-                                m = json.loads(raw)["method"].rsplit(".", 1)[1]
-                                if m in answers:
-                                    c.sendall(json.dumps({"parameters": answers[m]}).encode() + b"\\0")
-                                else:
-                                    c.sendall(json.dumps({"error": "test.Unanswered", "parameters": {"method": m}}).encode() + b"\\0")
+                    server.serve_forever()
                     """
                             .formatted(answers));
             Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));

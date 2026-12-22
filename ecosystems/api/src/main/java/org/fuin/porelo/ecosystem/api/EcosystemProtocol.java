@@ -1,8 +1,7 @@
 package org.fuin.porelo.ecosystem.api;
 
 import java.util.List;
-import org.fuin.porelo.wire.adapter.AdapterProtocol;
-import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.fuin.porelo.contracts.adapter.ecosystem.Operation;
 
 /**
  * The contract between Porelo and a build-tool plugin.
@@ -14,37 +13,23 @@ import org.fuin.porelo.wire.adapter.FunctionNotSupported;
  */
 public final class EcosystemProtocol {
 
-    /** Varlink interface both sides implement. */
-    public static final String INTERFACE = EcosystemContracts.BUILD_TOOL.varlinkInterface();
-
-    /** The exact Ecosystem service contract version reported in the common describe. */
-    public static final int VERSION = EcosystemContracts.BUILD_TOOL.version();
-
-    /** Returns the adapter's services and functions through the common describe interface. */
-    public static final String DESCRIBE = AdapterProtocol.DESCRIBE;
-
-    /** The error of a call needing a function the adapter does not serve. */
-    public static final String NOT_SUPPORTED = INTERFACE + "." + FunctionNotSupported.ERROR;
-
     /** Returns what a plugin recognizes of its tool in a directory. */
-    public static final String DETECT = EcosystemContracts.BUILD_TOOL.wireName("Detect");
+    public static final String DETECT = Operation.DETECT.path();
 
     /** Returns the settings files a plugin's tool needs in a task. */
-    public static final String CONFIGURE = EcosystemContracts.BUILD_TOOL.wireName("Configure");
+    public static final String CONFIGURE = Operation.CONFIGURE.path();
 
     /**
      * Looks up what a plugin's own {@code Detect} read: the one method that may open a connection,
      * asked only when a project file is made.
      */
-    public static final String RESOLVE = EcosystemContracts.BUILD_TOOL.wireName("Resolve");
+    public static final String RESOLVE = Operation.RESOLVE.path();
 
     /** Returns the credentials a plugin's tool settings hold for repositories and mirrors. */
-    public static final String OFFERED_CREDENTIALS =
-            EcosystemContracts.BUILD_TOOL.wireName("OfferedCredentials");
+    public static final String OFFERED_CREDENTIALS = Operation.OFFERED_CREDENTIALS.path();
 
     /** Returns the plain secret of one offered credential, once the person confirmed the offer. */
-    public static final String OFFERED_SECRET =
-            EcosystemContracts.BUILD_TOOL.wireName("OfferedSecret");
+    public static final String OFFERED_SECRET = Operation.OFFERED_SECRET.path();
 
     /**
      * How long one request of a plugin's {@code Resolve} may take, which the plugin keeps itself.
@@ -68,20 +53,7 @@ public final class EcosystemProtocol {
                     "https_proxy",
                     "no_proxy");
 
-    /** The error that says an offer's secret cannot be given. */
-    public static final String OFFER_GONE = INTERFACE + ".OfferGone";
-
     private EcosystemProtocol() {
         throw new UnsupportedOperationException("Constants");
-    }
-
-    /**
-     * Returns a refusal's fully qualified error name.
-     *
-     * @param reason One of {@link EcosystemRefused.Reason}.
-     * @return The name on the wire.
-     */
-    static String error(final EcosystemRefused.Reason reason) {
-        return INTERFACE + "." + reason.wire();
     }
 }

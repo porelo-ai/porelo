@@ -7,20 +7,22 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import org.fuin.porelo.contracts.base.Contract;
+import org.fuin.porelo.contracts.http.CallFailedException;
+import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.contracts.http.ContractOperation;
+import org.fuin.porelo.contracts.http.HttpClient;
+import org.fuin.porelo.contracts.http.Limits;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
+import org.fuin.porelo.wire.adapter.AdapterHttp;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
-import org.fuin.porelo.wire.adapter.ServiceContract;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkTimeoutException;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -28,13 +30,13 @@ import org.jspecify.annotations.Nullable;
  * by the service it offers, started on an owner-only socket, checked only for naming that service,
  * asked, and started again at the next question once its process has ended.
  *
- * <p>One question at a time on its one connection: a caller that asks while another's {@link #call}
- * or {@link #callMore} is out waits until that call has its answer or has failed, and is then
- * asked, on an adapter started again when the call before ended it, as it does while no {@link
- * Line} was opened. The wait has no limit of its own, since the call it waits for is bounded by its
- * own limit; {@link #close()} does not wait, and a caller still waiting then is refused. A caller
- * whose questions must not wait for each other opens a {@link Line} for each row of them ({@link
- * #line()}); from then on a call that breaks off ends its own connection, not the adapter.
+ * <p>One question at a time on its one connection: a caller that asks while another's {@link
+ * #asked} is out waits until that question has its answer or has failed, and is then asked, on an
+ * adapter started again when the question before ended it, as it does while no {@link Line} was
+ * opened. The wait has no limit of its own, since a question sets its own; {@link #close()} does
+ * not wait, and a caller still waiting then is refused. A caller whose questions must not wait for
+ * each other opens a {@link Line} for each row of them ({@link #line()}); from then on a question
+ * that breaks off ends its own connection, not the adapter.
  *
  * <p>Lookup: of the usable adapters in the catalog whose describe names the service, the one named
  * by {@code implementation} is taken; with none named, the only one is taken. Refused, before
@@ -48,14 +50,40 @@ import org.jspecify.annotations.Nullable;
  * contract version is the subclass's check, made on {@link #description()} in its constructor; a
  * subclass that refuses there calls {@link #close()} first.
  *
- * <p>The token: each call lends it in that call's parameters ({@link #parameters}) and names it
- * beside them; every message this class or its subclass builds from an adapter's answer has it
- * scrubbed. The last 16 distinct tokens lent are remembered while the adapter runs, and beside them
- * those of questions under way or broken off, only so that each of them in a line the adapter
- * writes reaches the caller's log as {@code [token]}. A call lending a token to a service whose
- * describe names no credential kind {@code token} is refused before it is sent.
+ * <p>The token: each question lends it in its request and names it beside it; every message this
+ * class or its subclass builds from an adapter's answer has it scrubbed. The last 16 distinct
+ * tokens lent are remembered while the adapter runs, and beside them those of questions under way
+ * or broken off, only so that each of them in a line the adapter writes reaches the caller's log as
+ * {@code [token]}. A call lending a token to a service whose describe names no credential kind
+ * {@code token} is refused before it is sent.
  */
 public abstract class InstalledService implements AutoCloseable {
+
+    /**
+     * The most bytes of a request to an adapter, and of one answer or one event of it, never of a
+     * whole stream: what a question names as the largest answer in its limits.
+     */
+    public static final int LARGEST_ANSWER = AdapterHttp.LARGEST;
+
+    /**
+     * One question, asked on the kept connection a line hands it: one call of a generated client.
+     *
+     * @param <T> What it gives.
+     */
+    @FunctionalInterface
+    public interface Question<T> {
+
+        /**
+         * Asks. The limits of the call are the question's own: for each answer, for the whole
+         * stream and for the most answers, with {@link InstalledService#LARGEST_ANSWER} as the
+         * largest one.
+         *
+         * @param client The connection, for this question alone; it is not kept or closed.
+         * @return What the answer says.
+         * @throws CallFailedException When no whole answer came, as the client throws it.
+         */
+        T ask(HttpClient client) throws CallFailedException;
+    }
 
     private final String service;
 
@@ -66,6 +94,8 @@ public abstract class InstalledService implements AutoCloseable {
     private final AdapterProcess process;
 
     private final @Nullable Path ownDirectory;
+
+    private final Limits callLimits;
 
     private volatile @Nullable AdapterDescription description;
 
@@ -97,7 +127,7 @@ public abstract class InstalledService implements AutoCloseable {
             final AdapterDirectory catalog,
             final Path socket,
             final LimitFactors limits,
-            final List<ServiceContract> known) {
+            final List<Contract> known) {
         this(service, implementation, catalog, socket, limits, null, List.copyOf(known));
     }
 
@@ -141,9 +171,10 @@ public abstract class InstalledService implements AutoCloseable {
             final Path socket,
             final LimitFactors limits,
             final @Nullable Path ownDirectory,
-            final List<ServiceContract> known) {
+            final List<Contract> known) {
         this.service = Objects.requireNonNull(service, "service");
         this.ownDirectory = ownDirectory;
+        this.callLimits = AdapterHttp.within(InstalledBuildReader.callLimit(limits));
         try {
             final AdapterDirectory.Found taken =
                     lookup(
@@ -244,34 +275,24 @@ public abstract class InstalledService implements AutoCloseable {
     }
 
     /**
-     * Returns the parameters a call that may lend a token starts with.
+     * Refuses a call before anything is sent when the describe names no function of the contract
+     * covering it: the function is read from the contract, never restated by the caller.
      *
-     * @param api The instance's API address the call is about.
-     * @param token The lent token, or {@code null} for none.
-     * @return {@code api}, and {@code token} when one is lent; a mutable map the caller adds to.
+     * @param contract The service's contract.
+     * @param operation The call.
+     * @throws FunctionNotSupported Naming the function the call needs.
      */
-    protected static Map<String, Object> parameters(
-            final String api, final @Nullable String token) {
-        final Map<String, Object> parameters = new LinkedHashMap<>();
-        parameters.put("api", api);
-        if (token != null) {
-            parameters.put("token", token);
-        }
-        return parameters;
+    protected final void requireCall(final Contract contract, final ContractOperation operation) {
+        description().requireCall(contract, operation.call());
     }
 
     /**
-     * Returns a method's name on the wire for a call, refusing it before anything is sent when the
-     * describe names no function of the contract covering it: the function is read from the
-     * contract, never restated by the caller.
+     * Returns the limits of one call of Porelo's own services.
      *
-     * @param contract The service's contract.
-     * @param method The method's short name.
-     * @return The method's name on the wire.
-     * @throws FunctionNotSupported Naming the function the call needs.
+     * @return How long its answer may take, and how large it may be.
      */
-    protected final String requireCall(final ServiceContract contract, final String method) {
-        return description().requireCall(contract, method);
+    final Limits callLimits() {
+        return callLimits;
     }
 
     /**
@@ -285,79 +306,25 @@ public abstract class InstalledService implements AutoCloseable {
     }
 
     /**
-     * Asks once, starting the adapter again first when its process has ended. A write is sent once:
-     * a call cut off, or a connection broken with the request out, is {@link #outcomeUnknown()} to
-     * the caller.
+     * Asks one question on the service's own connection, as {@link Line#asked} asks on a line's.
      *
-     * @param method The fully qualified method.
-     * @param parameters Its parameters, the lent token among them when there is one.
-     * @param token The lent token, so that it is scrubbed from every message, or {@code null}.
+     * @param <T> What the question gives.
+     * @param token The lent token, or {@code null}.
      * @param write Whether the call changes something outside.
-     * @return The answer's parameters.
-     * @throws AdapterRefused {@code CREDENTIAL_KIND_REFUSED} when a token is lent to a service that
-     *     takes no credential kind {@code token}; nothing is sent.
-     * @throws FunctionNotSupported When the adapter answers its contract's {@code NotSupported}.
-     * @throws BuildReaderException When it does not answer in time, fails, or answers out of its
-     *     shape; the message names the adapter's executable, never the token.
+     * @param question The question.
+     * @return What it gave.
      */
-    protected final Map<String, Object> call(
-            final String method,
-            final Map<String, Object> parameters,
-            final @Nullable String token,
-            final boolean write) {
-        return call(process.first(), method, parameters, token, write);
-    }
-
-    /**
-     * Asks once with {@code more}, for an answer the adapter sends in parts, starting the adapter
-     * again first when its process has ended. A write is sent once, as {@link #call} sends it.
-     *
-     * <p>At most {@code mostReplies} replies are taken: at a reply beyond them reading stops and
-     * the adapter's process is ended, or the connection alone once a {@link Line} was opened, since
-     * the rest of the stream is left unread on it; the next call starts or connects again. For a
-     * write, that, a reply that does not come in time and a connection broken with the request out
-     * are {@link #outcomeUnknown()}, since the adapter may have acted; an error the adapter named
-     * is its refusal, as for a read.
-     *
-     * @param method The fully qualified method.
-     * @param parameters Its parameters, the lent token among them, at the top or nested, when there
-     *     is one.
-     * @param token The lent token, or {@code null}: checked against the describe, scrubbed from
-     *     every message, and kept out of what the adapter writes to the log. A token in {@code
-     *     parameters} that is not named here is neither checked nor scrubbed.
-     * @param write Whether the call changes something outside.
-     * @param eachReply How long each reply may take, counted again after each one; the first
-     *     counted from sending the call.
-     * @param mostReplies The most replies taken; at least 1.
-     * @return Every reply's parameters in the order they came, the last the one that said no more
-     *     follow.
-     * @throws IllegalArgumentException When {@code mostReplies} is below 1; nothing is sent.
-     * @throws AdapterRefused {@code CREDENTIAL_KIND_REFUSED} when a token is lent to a service that
-     *     takes no credential kind {@code token}; nothing is sent.
-     * @throws FunctionNotSupported When the adapter answers its contract's {@code NotSupported}.
-     * @throws BuildReaderException For a read, when a reply does not come in time, more replies
-     *     come than {@code mostReplies}, the call fails, or the adapter answers out of its shape;
-     *     the message names the adapter's executable, never the token.
-     * @throws RuntimeException {@link #outcomeUnknown()}'s exception for a write, when a reply does
-     *     not come in time, more replies come than {@code mostReplies}, or the connection breaks.
-     */
-    protected final List<Map<String, Object>> callMore(
-            final String method,
-            final Map<String, Object> parameters,
-            final @Nullable String token,
-            final boolean write,
-            final Duration eachReply,
-            final int mostReplies) {
-        return callMore(
-                process.first(), method, parameters, token, write, eachReply, null, mostReplies);
+    protected final <T> T asked(
+            final @Nullable String token, final boolean write, final Question<T> question) {
+        return asked(process.first(), token, write, question);
     }
 
     /**
      * Opens a line of its own to the adapter's one process, for questions that must not wait for
      * those of others. Nothing is sent: the line connects at its first question.
      *
-     * <p>From then on a question that breaks off, on this line, another or the service's own {@link
-     * #call} and {@link #callMore}, closes the connection it was asked on only and leaves the
+     * <p>From then on a question that breaks off, on this line, another or the service's own
+     * connection ({@link #asked}), closes the connection it was asked on only and leaves the
      * process and the other lines whole.
      *
      * @return The line; {@link #close()} of this service closes it too.
@@ -375,8 +342,8 @@ public abstract class InstalledService implements AutoCloseable {
      * started again, and questions under way on other lines then fail, a write among them as {@link
      * #outcomeUnknown()}.
      *
-     * <p>A question breaks off when its answer does not come in time, has too many replies, cannot
-     * be read, or its line is closed. <b>The adapter may go on working on it</b>, beside the line's
+     * <p>A question breaks off when its answer does not come in time, has too many parts, cannot be
+     * read, or its line is closed. <b>The adapter may go on working on it</b>, beside the line's
      * next question too: the adapter has to bound its own calls and keep apart those that must not
      * run together, and a write repeated after {@link #outcomeUnknown()} may be made twice.
      */
@@ -392,63 +359,32 @@ public abstract class InstalledService implements AutoCloseable {
         }
 
         /**
-         * Asks once on this line, as {@link InstalledService#call} asks.
+         * Asks one question on this line, starting the adapter again first when its process has
+         * ended. A question is asked once and never repeated.
          *
-         * @param method The fully qualified method.
-         * @param parameters Its parameters, the lent token among them when there is one.
-         * @param token The lent token, so that it is scrubbed from every message, or {@code null}.
+         * @param <T> What the question gives.
+         * @param token The lent token, or {@code null}: checked against the describe before the
+         *     question runs, scrubbed from every text of a failure, and kept out of what the
+         *     adapter writes to the log. A token in the question's request that is not named here
+         *     is neither checked nor scrubbed.
          * @param write Whether the call changes something outside.
-         * @return The answer's parameters.
-         * @throws AdapterRefused As {@link InstalledService#call}.
-         * @throws FunctionNotSupported As {@link InstalledService#call}.
-         * @throws BuildReaderException As {@link InstalledService#call}; for a write too when it
-         *     was never sent, since the line was closed or the adapter could not be reached.
-         * @throws RuntimeException {@link #outcomeUnknown()}'s exception for a write whose answer
-         *     did not come.
+         * @param question The question.
+         * @return What it gave.
+         * @throws AdapterRefused {@code CREDENTIAL_KIND_REFUSED} when a token is lent to a service
+         *     that takes no credential kind {@code token}; the question does not run.
+         * @throws FunctionNotSupported When the adapter answers {@code NotSupported} and names the
+         *     function.
+         * @throws BuildReaderException When nothing of the call was sent, for a write too, since
+         *     the line was closed or the adapter could not be reached; and for a read when no whole
+         *     answer came, or one that cannot be read or is no error of the contract. The message
+         *     names the adapter's executable, never the token, and no cause is passed on.
+         * @throws RuntimeException {@link #contractRefusal}'s refusal for an error of the contract;
+         *     {@link #outcomeUnknown()}'s exception for a write that was sent and has no whole
+         *     answer, one that cannot be read, or an error that is none of the contract's.
          */
-        public Map<String, Object> call(
-                final String method,
-                final Map<String, Object> parameters,
-                final @Nullable String token,
-                final boolean write) {
-            return service.call(line, method, parameters, token, write);
-        }
-
-        /**
-         * Asks once on this line with {@code more}, as {@link InstalledService#callMore} asks, with
-         * a limit for the whole answer beside the one for each reply.
-         *
-         * @param method The fully qualified method.
-         * @param parameters Its parameters, as {@link InstalledService#callMore} takes them.
-         * @param token The lent token, or {@code null}, as {@link InstalledService#callMore} takes
-         *     it.
-         * @param write Whether the call changes something outside.
-         * @param eachReply How long each reply may take, counted again after each one.
-         * @param total How long the replies may take together, counted from sending the call, or
-         *     {@code null} for no limit. It is looked at when a reply comes, the last one too, so
-         *     the call ends at the latest one {@code eachReply} after it, as one not answered in
-         *     time.
-         * @param mostReplies The most replies taken; at least 1.
-         * @return Every reply's parameters in the order they came.
-         * @throws IllegalArgumentException When {@code mostReplies} is below 1 or {@code total} is
-         *     not positive; nothing is sent.
-         * @throws AdapterRefused As {@link InstalledService#callMore}.
-         * @throws FunctionNotSupported As {@link InstalledService#callMore}.
-         * @throws BuildReaderException As {@link InstalledService#callMore}; for a write too when
-         *     it was never sent, since the line was closed or the adapter could not be reached.
-         * @throws RuntimeException {@link #outcomeUnknown()}'s exception for a write whose answer
-         *     did not come whole.
-         */
-        public List<Map<String, Object>> callMore(
-                final String method,
-                final Map<String, Object> parameters,
-                final @Nullable String token,
-                final boolean write,
-                final Duration eachReply,
-                final @Nullable Duration total,
-                final int mostReplies) {
-            return service.callMore(
-                    line, method, parameters, token, write, eachReply, total, mostReplies);
+        public <T> T asked(
+                final @Nullable String token, final boolean write, final Question<T> question) {
+            return service.asked(line, token, write, question);
         }
 
         /**
@@ -461,64 +397,34 @@ public abstract class InstalledService implements AutoCloseable {
         }
     }
 
-    private Map<String, Object> call(
-            final AdapterProcess.Line line,
-            final String method,
-            final Map<String, Object> parameters,
-            final @Nullable String token,
-            final boolean write) {
-        return asked(token, write, () -> line.call(method, parameters, token));
-    }
-
-    private List<Map<String, Object>> callMore(
-            final AdapterProcess.Line line,
-            final String method,
-            final Map<String, Object> parameters,
-            final @Nullable String token,
-            final boolean write,
-            final Duration eachReply,
-            final @Nullable Duration total,
-            final int mostReplies) {
-        if (mostReplies < 1) {
-            throw new IllegalArgumentException(
-                    "At least one reply must be taken, not " + mostReplies);
-        }
-        if (total != null && !total.isPositive()) {
-            throw new IllegalArgumentException("The whole answer needs time, not " + total);
-        }
-        return asked(
-                token,
-                write,
-                () -> line.callMore(method, parameters, token, eachReply, total, mostReplies));
-    }
-
     /** Checks the token, asks, and gives a question that failed the shape its caller is told. */
     private <T> T asked(
-            final @Nullable String token, final boolean write, final Supplier<T> question) {
+            final AdapterProcess.Line line,
+            final @Nullable String token,
+            final boolean write,
+            final Question<T> question) {
         if (token != null) {
             description().requireTakes(service, "token");
         }
+        final AskedFailures failures =
+                new AskedFailures(
+                        executable,
+                        implementation,
+                        service,
+                        this::contractRefusal,
+                        this::outcomeUnknown);
         try {
-            return question.get();
-        } catch (AdapterProcess.TooManyReplies ex) {
-            if (write) {
-                throw outcomeUnknown();
-            }
-            throw new BuildReaderException(executable + " " + ex.getMessage(), ex);
-        } catch (VarlinkTimeoutException ex) {
-            if (write) {
-                throw outcomeUnknown();
-            }
+            return line.asked(token, question);
+        } catch (ContractException ex) {
+            throw failures.refused(ex, token, write);
+        } catch (CallFailedException ex) {
+            throw failures.unanswered(ex, token, write);
+        } catch (AdapterProcess.QuestionBroke ex) {
+            throw failures.unreadable(ex.thrown(), token, write);
+        } catch (BuildReaderException ex) {
+            // Never asked, so a write did nothing either.
             throw new BuildReaderException(
-                    executable
-                            + " did not answer within "
-                            + AdapterProcess.seconds(ex.getDeadline()),
-                    ex);
-        } catch (VarlinkException ex) {
-            if (write && ex.getErrorName() == null) {
-                throw outcomeUnknown();
-            }
-            throw refusal(ex, token);
+                    AdapterText.scrubbed(String.valueOf(ex.getMessage()), token), ex.unanswered());
         }
     }
 
@@ -534,8 +440,9 @@ public abstract class InstalledService implements AutoCloseable {
      * error is none of the contract's; any text it carries on is passed through {@link
      * AdapterText#shown(Object, String)} first.
      *
-     * @param errorName The error's fully qualified name.
-     * @param said Its parameters.
+     * @param errorName The error's name in the contract, such as {@code RateLimited}.
+     * @param said Its parameters, the token already scrubbed and those that are {@code null} left
+     *     out.
      * @param token The token lent for the call, or {@code null}.
      * @return The refusal, or {@code null}.
      * @throws BuildReaderException For an error of the contract out of its shape.
@@ -543,41 +450,12 @@ public abstract class InstalledService implements AutoCloseable {
     protected abstract @Nullable RuntimeException contractRefusal(
             String errorName, Map<String, Object> said, @Nullable String token);
 
-    private RuntimeException refusal(final VarlinkException ex, final @Nullable String token) {
-        final Map<String, Object> said = ex.getParameters() == null ? Map.of() : ex.getParameters();
-        final String name = ex.getErrorName();
-        if (name != null) {
-            if (name.endsWith("." + FunctionNotSupported.ERROR)) {
-                return new FunctionNotSupported(
-                        implementation, service, AdapterText.shown(said.get("function"), token));
-            }
-            try {
-                final RuntimeException refused = contractRefusal(name, said, token);
-                if (refused != null) {
-                    return refused;
-                }
-            } catch (BuildReaderException malformed) {
-                return new BuildReaderException(
-                        executable
-                                + " answered "
-                                + name
-                                + " out of its shape: "
-                                + malformed.getMessage());
-            }
-        }
-        return new BuildReaderException(
-                executable
-                        + " failed: "
-                        + AdapterText.shown(
-                                name == null ? ex.getMessage() : name + " " + said, token));
-    }
-
     private static AdapterDirectory.Found lookup(
             final String service,
             final @Nullable String implementation,
             final AdapterDirectory catalog,
             final Duration wait,
-            final List<ServiceContract> known) {
+            final List<Contract> known) {
         if (implementation != null) {
             // Only the named adapter is asked; the others in the catalog are not started.
             return named(service, implementation, catalog, wait, known);
@@ -611,7 +489,7 @@ public abstract class InstalledService implements AutoCloseable {
             final String implementation,
             final AdapterDirectory catalog,
             final Duration wait,
-            final List<ServiceContract> known) {
+            final List<Contract> known) {
         final java.util.Optional<Path> executable = catalog.executable(implementation);
         if (executable.isEmpty()) {
             throw new BuildReaderException(

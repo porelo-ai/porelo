@@ -404,7 +404,9 @@ class SarifReadingTest {
         final java.util.regex.Pattern safe =
                 java.util.regex.Pattern.compile(
                         new com.fasterxml.jackson.databind.ObjectMapper()
-                                .readTree(resource("review-profile-1.schema.json"))
+                                .readTree(
+                                        resource(
+                                                "/porelo-contracts/json-schema/review/review-profile-1.schema.json"))
                                 .at("/$defs/uri/pattern")
                                 .asText());
         final String alphabet = "a%4F/f\n";
@@ -435,7 +437,11 @@ class SarifReadingTest {
             final List<String> patterns = new java.util.ArrayList<>();
             patterns(
                     new com.fasterxml.jackson.databind.ObjectMapper()
-                            .readTree(resource("review-profile-" + profile + ".schema.json")),
+                            .readTree(
+                                    resource(
+                                            "/porelo-contracts/json-schema/review/review-profile-"
+                                                    + profile
+                                                    + ".schema.json")),
                     patterns);
             assertThat(patterns).as("profile %s's patterns", profile).isNotEmpty();
             for (final String pattern : patterns) {
@@ -606,7 +612,9 @@ class SarifReadingTest {
     }
 
     private static byte[] resource(final String name) throws IOException {
-        try (InputStream in = SarifReadingTest.class.getResourceAsStream(REVIEW + name)) {
+        try (InputStream in =
+                SarifReadingTest.class.getResourceAsStream(
+                        name.startsWith("/") ? name : REVIEW + name)) {
             return Objects.requireNonNull(in, name).readAllBytes();
         }
     }

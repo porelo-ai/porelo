@@ -14,7 +14,7 @@ public final class FilterFixture {
     /** A describe of a filter that follows contract version 1 with all its functions. */
     public static final String DESCRIBE =
             "{\"adapter\":\"%s\",\"services\":[{\"name\":\"filter\",\"contract\":\"Filter\","
-                    + "\"version\":1,\"functions\":[\"mailbox\",\"inbound\",\"screen\"],"
+                    + "\"version\":\"1.0\",\"functions\":[\"mailbox\",\"inbound\",\"screen\"],"
                     + "\"credentialKinds\":[]}]}";
 
     /**

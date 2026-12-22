@@ -3,6 +3,7 @@ package org.fuin.porelo.acceptance;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.cucumber.java.After;
+import io.cucumber.java.Before;
 import io.cucumber.java.Scenario;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
@@ -12,8 +13,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.machines.Ssh;
-import org.fuin.porelo.wire.Json;
+import org.opentest4j.TestAbortedException;
 
 /** One real package upgrade, confined to an explicitly named disposable account. */
 public final class UpgradeSteps {
@@ -28,6 +30,19 @@ public final class UpgradeSteps {
     public UpgradeSteps(World world, PoreloSteps porelo) {
         this.world = world;
         this.porelo = porelo;
+    }
+
+    /**
+     * Skips the upgrade with its reason: its predecessor, the newest published build, speaks
+     * varlink, which this suite's calls to the predecessor's daemon no longer do.
+     *
+     * @throws TestAbortedException Always, until a build that speaks HTTP is published to pin.
+     */
+    @Before("@upgrade")
+    public void skipWithoutAPredecessorOverHttp() {
+        throw new TestAbortedException(
+                "Skipped: no published predecessor speaks HTTP yet, so the old daemon answers none"
+                        + " of this scenario's calls; pin a build that does and remove this");
     }
 
     /** Checks the pins before changing the account, and installs the predecessor's full payload. */

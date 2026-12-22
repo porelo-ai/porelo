@@ -676,7 +676,7 @@ public class TaskRunCommandTest {
                             new java.io.StringReader(Files.readString(Path.of(args[0]))), args[0]);
             if ("describe".equals(args[args.length - 1])) {
                 System.out.println(
-                        org.fuin.porelo.wire.Json.write(
+                        org.fuin.porelo.contracts.base.Json.write(
                                 TestAgent.of(definition).describe().asMap()));
                 return;
             }
@@ -1819,7 +1819,8 @@ public class TaskRunCommandTest {
                             "api", "https://forge.example/api/v1",
                             "logs", "all"));
         }
-        Files.writeString(hostFiles.resolve("uc.json"), org.fuin.porelo.wire.Json.write(document));
+        Files.writeString(
+                hostFiles.resolve("uc.json"), org.fuin.porelo.contracts.base.Json.write(document));
         final Path hostHelper = dir.resolve("host-person");
         if (onHost) {
             Files.writeString(hostHelper, "");
@@ -5679,7 +5680,7 @@ public class TaskRunCommandTest {
                         """
                 exit 70
                 err:
-                porelo: could not prepare the agent's files: org.fuin.porelo.Agent7.Failed {message=the setup broke}
+                porelo: could not prepare the agent's files: the setup broke
                 porelo: preview is started attended and hears how many subagents it may run (none) only from these files, so the task is not started without them
                 out:
                 step      Reading the project and its source
@@ -5832,7 +5833,7 @@ public class TaskRunCommandTest {
                 .satisfies(row -> assertThat(row).containsEntry("callerKey", "offer-17"));
         assertThat(
                         (java.util.Map<?, ?>)
-                                org.fuin.porelo.wire.Json.parse(
+                                org.fuin.porelo.contracts.base.Json.parse(
                                         Files.readString(
                                                 context.paths()
                                                         .tasks()
@@ -8715,7 +8716,8 @@ public class TaskRunCommandTest {
                                 "valid_from", "2000-01-01",
                                 "valid_until", "2999-01-01")));
         document.put("host", "build");
-        Files.writeString(hostFiles.resolve("uc.json"), org.fuin.porelo.wire.Json.write(document));
+        Files.writeString(
+                hostFiles.resolve("uc.json"), org.fuin.porelo.contracts.base.Json.write(document));
         final Path hostHelper = Files.writeString(dir.resolve("host-person"), "");
         HostKinds.record(context.paths().hostDirectory(), "host");
         assertThat(context.vault().exists())
@@ -10711,11 +10713,8 @@ public class TaskRunCommandTest {
                 .as("CanStart preserves the provider's specific refusal")
                 .isEqualTo(StartCheck.Outcome.UNKNOWN_TO_AGENT);
         assertThat(checked.ready()).as("the client must not offer this start").isFalse();
-        assertThat(checked.asMap())
-                .as("the refusal crosses the wire as a value with the chosen names")
-                .containsEntry("outcome", "UNKNOWN_TO_AGENT")
-                .containsEntry("agent", "preview")
-                .containsEntry("provider", "elsewhere");
+        assertThat(checked.agent()).as("the refusal names what was chosen").isEqualTo("preview");
+        assertThat(checked.provider()).isEqualTo("elsewhere");
         assertThat(
                         execute(
                                 context,
@@ -11386,7 +11385,7 @@ public class TaskRunCommandTest {
             strings = {"0", "-5", "2.5", "2147483648", "'abc'"})
     void aTimeLimitOfNoMinutesOrFewerIsWrongUse(String value, @TempDir Path dir)
             throws IOException {
-        // Zero or less ended the run at once; Tasks1 Start refuses it in the same words.
+        // Zero or less ended the run at once; the call Start refuses it in the same words.
         final PoreloContext context = previewContext(dir);
         previewAgent(context, "preview");
 
@@ -11405,7 +11404,7 @@ public class TaskRunCommandTest {
                         "--dry-run");
 
         assertThat(code)
-                .as("refused as wrong use, as Tasks1 Start refuses it: %s", err)
+                .as("refused as wrong use, as the call Start refuses it: %s", err)
                 .isEqualTo(64);
         assertThat(err.toString())
                 .contains(
@@ -12219,7 +12218,7 @@ public class TaskRunCommandTest {
                 .isZero();
         final var record =
                 (java.util.Map<?, ?>)
-                        org.fuin.porelo.wire.Json.parse(
+                        org.fuin.porelo.contracts.base.Json.parse(
                                 Files.readString(
                                         context.paths()
                                                 .tasks()
@@ -12257,7 +12256,8 @@ public class TaskRunCommandTest {
             record.put(
                     "settingsHash",
                     hash.equals("same") ? current : hash.equals("empty") ? "" : "earlier-hash");
-        Files.writeString(durable.resolve("task.json"), org.fuin.porelo.wire.Json.write(record));
+        Files.writeString(
+                durable.resolve("task.json"), org.fuin.porelo.contracts.base.Json.write(record));
         Files.writeString(
                 durable.resolve(org.fuin.porelo.wire.Sidecar.RECORDED_ID), "0123456789abcdef");
         runner.answering("{{.Id}}", "0123456789abcdef");
@@ -13566,7 +13566,8 @@ public class TaskRunCommandTest {
         assertThat(answered.lines().toList())
                 .as("one line alone on standard output; error: %s", err)
                 .hasSize(1);
-        return (java.util.Map<?, ?>) org.fuin.porelo.wire.Json.parseExact(answered.strip());
+        return (java.util.Map<?, ?>)
+                org.fuin.porelo.contracts.base.Json.parseExact(answered.strip());
     }
 
     /** Checks a refusal object: its name, its exit code and its first line without the prefix. */

@@ -10,6 +10,7 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.MadeCheckouts;
+import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.core.project.Project;
@@ -17,7 +18,6 @@ import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.GitGate;
-import org.fuin.porelo.wire.varlink.Caller;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

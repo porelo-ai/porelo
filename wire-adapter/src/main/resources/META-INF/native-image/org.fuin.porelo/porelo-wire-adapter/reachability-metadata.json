@@ -1,7 +1,0 @@
-{
-  "resources": [
-    {
-      "glob": "org/fuin/porelo/wire/adapter/org.fuin.porelo.Adapter1.varlink"
-    }
-  ]
-}

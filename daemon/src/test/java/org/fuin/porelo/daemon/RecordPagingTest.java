@@ -14,14 +14,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.kernel.AnswerSize;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkConnection;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -42,8 +41,8 @@ class RecordPagingTest {
             written.addAll(record(context, "porelo-uc-w" + i, FIRST.plusSeconds(i), 500, "u1"));
         }
 
-        try (VarlinkServer server = serve(context);
-                VarlinkClient client = new VarlinkClient(server.socketPath())) {
+        try (DaemonSocket server = serve(context);
+                DaemonClient client = new DaemonClient(server.socket())) {
             final Read read = readAll(client);
 
             assertThat(read.calls).as("every call once, in order").isEqualTo(written);
@@ -51,7 +50,7 @@ class RecordPagingTest {
             assertThat(read.recordPages).as("more than one page of records").isGreaterThan(1);
             assertThat(read.largest)
                     .as("every page fits one message")
-                    .isLessThanOrEqualTo(VarlinkConnection.MAX_MESSAGE);
+                    .isLessThanOrEqualTo(AnswerSize.MOST);
         }
     }
 
@@ -64,8 +63,8 @@ class RecordPagingTest {
         written.addAll(record(context, "porelo-uc-large", FIRST.plusSeconds(1), 40_000, "u1"));
         written.addAll(record(context, "porelo-uc-after", FIRST.plusSeconds(2), 3, "u1"));
 
-        try (VarlinkServer server = serve(context);
-                VarlinkClient client = new VarlinkClient(server.socketPath())) {
+        try (DaemonSocket server = serve(context);
+                DaemonClient client = new DaemonClient(server.socket())) {
             final Read read = readAll(client);
 
             assertThat(read.calls).as("every call once, in order").isEqualTo(written);
@@ -77,7 +76,7 @@ class RecordPagingTest {
                     .containsExactly("porelo-uc-small", "porelo-uc-large", "porelo-uc-after");
             assertThat(read.largest)
                     .as("every page fits one message")
-                    .isLessThanOrEqualTo(VarlinkConnection.MAX_MESSAGE);
+                    .isLessThanOrEqualTo(AnswerSize.MOST);
         }
     }
 
@@ -87,8 +86,8 @@ class RecordPagingTest {
         final PoreloContext context = context();
         record(context, "porelo-uc-one", FIRST, 3, "u1");
 
-        try (VarlinkServer server = serve(context);
-                VarlinkClient client = new VarlinkClient(server.socketPath())) {
+        try (DaemonSocket server = serve(context);
+                DaemonClient client = new DaemonClient(server.socket())) {
             final Map<String, Object> answer = records(client, null);
 
             assertThat(answer).as("no next page").doesNotContainKey("next");
@@ -104,17 +103,16 @@ class RecordPagingTest {
         final PoreloContext context = context();
         record(context, "porelo-uc-large", FIRST, 20_000, "u1");
 
-        try (VarlinkServer server = serve(context);
-                VarlinkClient client = new VarlinkClient(server.socketPath())) {
+        try (DaemonSocket server = serve(context);
+                DaemonClient client = new DaemonClient(server.socket())) {
             for (final long from : List.of(20_000L, 30_000L, -1L)) {
                 assertThatThrownBy(() -> calls(client, "porelo-uc-large", "u1", from))
                         .as("from %d is no position the daemon gave", from)
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 error -> {
-                                    assertThat(error.getErrorName())
-                                            .isEqualTo("org.varlink.service.InvalidParameter");
-                                    assertThat(error.getParameters())
+                                    assertThat(error.error()).isEqualTo("InvalidParameter");
+                                    assertThat(error.parameters())
                                             .containsEntry("parameter", "from");
                                 });
             }
@@ -127,8 +125,8 @@ class RecordPagingTest {
         final PoreloContext context = context();
         record(context, "porelo-uc-large", FIRST, 20_000, "u1");
 
-        try (VarlinkServer server = serve(context);
-                VarlinkClient client = new VarlinkClient(server.socketPath())) {
+        try (DaemonSocket server = serve(context);
+                DaemonClient client = new DaemonClient(server.socket())) {
             final Map<?, ?> first =
                     (Map<?, ?>) ((List<?>) records(client, null).get("records")).get(0);
             final long next = ((Number) first.get("toolCallsNext")).longValue();
@@ -137,21 +135,18 @@ class RecordPagingTest {
             assertThatThrownBy(() -> calls(client, "porelo-uc-large", "u1", next))
                     .as("the record was written since")
                     .isInstanceOfSatisfying(
-                            VarlinkException.class,
+                            ContractException.class,
                             error -> {
-                                assertThat(error.getErrorName())
-                                        .isEqualTo(PoreloDaemon.INTERFACE + ".RecordChanged");
-                                assertThat(error.getParameters())
+                                assertThat(error.error()).isEqualTo("RecordChanged");
+                                assertThat(error.parameters())
                                         .containsEntry("task", "porelo-uc-large");
                             });
             Files.delete(file(context, "porelo-uc-large"));
             assertThatThrownBy(() -> calls(client, "porelo-uc-large", "u2", next))
                     .as("the record is gone")
                     .isInstanceOfSatisfying(
-                            VarlinkException.class,
-                            error ->
-                                    assertThat(error.getErrorName())
-                                            .isEqualTo(PoreloDaemon.INTERFACE + ".RecordChanged"));
+                            ContractException.class,
+                            error -> assertThat(error.error()).isEqualTo("RecordChanged"));
         }
     }
 
@@ -163,18 +158,17 @@ class RecordPagingTest {
             record(context, "porelo-uc-w" + i, FIRST.plusSeconds(i), 500, "u1");
         }
 
-        try (VarlinkServer server = serve(context);
-                VarlinkClient client = new VarlinkClient(server.socketPath())) {
+        try (DaemonSocket server = serve(context);
+                DaemonClient client = new DaemonClient(server.socket())) {
             final Map<?, ?> next = (Map<?, ?>) records(client, null).get("next");
             Files.delete(file(context, String.valueOf(next.get("task"))));
 
             assertThatThrownBy(() -> records(client, next))
                     .isInstanceOfSatisfying(
-                            VarlinkException.class,
+                            ContractException.class,
                             error -> {
-                                assertThat(error.getErrorName())
-                                        .isEqualTo(PoreloDaemon.INTERFACE + ".RecordChanged");
-                                assertThat(error.getParameters())
+                                assertThat(error.error()).isEqualTo("RecordChanged");
+                                assertThat(error.parameters())
                                         .containsEntry("task", next.get("task"));
                             });
             final Map<String, Object> made = new HashMap<>();
@@ -184,9 +178,9 @@ class RecordPagingTest {
             assertThatThrownBy(() -> records(client, made))
                     .as("a position the daemon did not give")
                     .isInstanceOfSatisfying(
-                            VarlinkException.class,
+                            ContractException.class,
                             error ->
-                                    assertThat(error.getParameters())
+                                    assertThat(error.parameters())
                                             .containsEntry("parameter", "from"));
         }
     }
@@ -200,8 +194,8 @@ class RecordPagingTest {
             written.addAll(record(context, "porelo-uc-w" + i, FIRST.plusSeconds(i), 500, "u1"));
         }
 
-        try (VarlinkServer server = serve(context);
-                VarlinkClient client = new VarlinkClient(server.socketPath())) {
+        try (DaemonSocket server = serve(context);
+                DaemonClient client = new DaemonClient(server.socket())) {
             final Map<String, Object> first = records(client, null);
             record(context, "porelo-uc-later", Instant.now().plusSeconds(3600), 3, "u1");
             final List<String> read = new ArrayList<>(ids(first));
@@ -216,17 +210,6 @@ class RecordPagingTest {
         }
     }
 
-    @Test
-    void theContractDeclaresThePages() {
-        assertThat(PoreloDaemon.description())
-                .contains(
-                        "method Records(project: string, since: string, from: ?RecordsFrom)"
-                                + " -> (records: []TaskRecord, next: ?RecordsFrom)")
-                .contains(") -> (toolCalls: []ToolCall, next: ?int)")
-                .contains("error RecordChanged(task: string)")
-                .contains("toolCallsNext: ?int");
-    }
-
     private record Read(
             List<String> calls,
             List<String> records,
@@ -234,7 +217,7 @@ class RecordPagingTest {
             int callPages,
             int largest) {}
 
-    private static Read readAll(final VarlinkClient client) {
+    private static Read readAll(final DaemonClient client) {
         final List<String> calls = new ArrayList<>();
         final List<String> tasks = new ArrayList<>();
         int recordPages = 0;
@@ -283,26 +266,23 @@ class RecordPagingTest {
         return ids;
     }
 
-    private static Map<String, Object> records(final VarlinkClient client, final Map<?, ?> from) {
+    private static Map<String, Object> records(final DaemonClient client, final Map<?, ?> from) {
         final Map<String, Object> parameters = new LinkedHashMap<>();
         parameters.put("project", PROJECT);
         parameters.put("since", "2026-01-01T00:00:00Z");
         if (from != null) {
             parameters.put("from", from);
         }
-        return client.call(PoreloDaemon.INTERFACE + ".Records", parameters);
+        return client.answer("Records", parameters);
     }
 
     private static Map<String, Object> calls(
-            final VarlinkClient client,
-            final String task,
-            final String updatedAt,
-            final long from) {
+            final DaemonClient client, final String task, final String updatedAt, final long from) {
         return calls(client, task, FIRST.toString(), updatedAt, from);
     }
 
     private static Map<String, Object> calls(
-            final VarlinkClient client,
+            final DaemonClient client,
             final String task,
             final String startedAt,
             final String updatedAt,
@@ -313,7 +293,7 @@ class RecordPagingTest {
         parameters.put("startedAt", startedAt);
         parameters.put("updatedAt", updatedAt);
         parameters.put("from", from);
-        return client.call(PoreloDaemon.INTERFACE + ".RecordCalls", parameters);
+        return client.answer("RecordCalls", parameters);
     }
 
     /** Writes a record as porelod keeps it, returning its calls' ids in their order. */
@@ -374,8 +354,8 @@ class RecordPagingTest {
         return context.paths().tasks().workRecord(task);
     }
 
-    private VarlinkServer serve(final PoreloContext context) {
-        final VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"));
+    private DaemonSocket serve(final PoreloContext context) {
+        final DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"));
         Thread.ofVirtual().start(server);
         return server;
     }

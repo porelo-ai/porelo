@@ -30,7 +30,7 @@ public final class EcosystemRefused extends RuntimeException {
         }
 
         /**
-         * Returns the error's name on the wire, without the interface.
+         * Returns the error's name in the contract.
          *
          * @return It.
          */
@@ -39,14 +39,14 @@ public final class EcosystemRefused extends RuntimeException {
         }
 
         /**
-         * Returns the reason a wire name stands for.
+         * Returns the reason an error's name stands for.
          *
-         * @param wire A fully qualified error name.
+         * @param wire The error's name in the contract.
          * @return It, or {@code null} when the name is none of these.
          */
-        static @Nullable Reason of(final @Nullable String wire) {
+        static @Nullable Reason of(final String wire) {
             for (final Reason reason : values()) {
-                if (EcosystemProtocol.error(reason).equals(wire)) {
+                if (reason.wire.equals(wire)) {
                     return reason;
                 }
             }

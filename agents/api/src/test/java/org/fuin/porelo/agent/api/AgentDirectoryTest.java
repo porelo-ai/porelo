@@ -8,7 +8,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -26,7 +26,7 @@ class AgentDirectoryTest {
                 "contract",
                 "agent".equals(name) ? "Agent" : "Other",
                 "version",
-                "agent".equals(name) ? AgentProtocol.VERSION : 1,
+                "agent".equals(name) ? AgentProtocol.VERSION + ".0" : "1.0",
                 "functions",
                 List.of("definition", "build-command"),
                 "credentialKinds",

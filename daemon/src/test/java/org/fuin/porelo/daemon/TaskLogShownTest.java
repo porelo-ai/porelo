@@ -5,8 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.agent.api.AgentCallFailed;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -21,10 +20,10 @@ class TaskLogShownTest {
         // The failure ended the person's log stream, and sent the agent's own error name to the
         // client; a log is still worth reading unformatted.
         final Path log = Files.writeString(dir.resolve("task.log"), "one\ntwo\n");
-        for (final VarlinkException failure :
+        for (final AgentCallFailed failure :
                 List.of(
-                        new VarlinkException("connection lost"),
-                        new VarlinkException("org.fuin.porelo.Agent7.Failed", Map.of()))) {
+                        new AgentCallFailed("connection lost"),
+                        new AgentCallFailed("Failed", "it broke"))) {
             assertThat(
                             TaskLogMethods.tail(
                                             log,

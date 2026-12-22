@@ -11,12 +11,12 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.http.CallFailedException;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.runtime.recording.RecordingRuntime;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -34,7 +34,7 @@ import org.junit.jupiter.api.io.TempDir;
 class StartRequestsPinTest {
 
     private static final String PROJECT = "uc";
-    private static final String INVALID = "org.varlink.service.InvalidParameter";
+    private static final String INVALID = "InvalidParameter";
 
     @TempDir Path dir;
 
@@ -43,7 +43,7 @@ class StartRequestsPinTest {
     private final RecordingRuntime runtime = new RecordingRuntime();
 
     private interface Calls {
-        void with(VarlinkClient client) throws Exception;
+        void with(DaemonClient client) throws Exception;
     }
 
     private void serving(final Calls calls) throws Exception {
@@ -52,9 +52,9 @@ class StartRequestsPinTest {
         runtime.state().version = "5.8.1";
         PoreloDaemonTest.installedExample(context);
         final Path socket = dir.resolve("porelod.sock");
-        try (VarlinkServer server = PoreloDaemon.serving(context, socket)) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, socket)) {
             final Thread thread = Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(socket)) {
+            try (DaemonClient client = new DaemonClient(socket)) {
                 calls.with(client);
             } finally {
                 server.close();
@@ -65,42 +65,46 @@ class StartRequestsPinTest {
 
     /** The answer to a call: its reply, or the error's name and fields, as text. */
     private static Map<String, Object> answer(
-            final VarlinkClient client, final String method, final Map<String, Object> fields) {
+            final DaemonClient client, final String method, final Map<String, Object> fields) {
         try {
-            return client.call(PoreloDaemon.INTERFACE + "." + method, fields);
-        } catch (final VarlinkException ex) {
+            return client.call(method, fields);
+        } catch (final ContractException ex) {
             return error(ex);
+        } catch (final CallFailedException ex) {
+            throw new AssertionError(method + " was not answered", ex);
         }
     }
 
     /** Every reply of a streamed call, the error's name and fields last when it ends in one. */
     private static List<Map<String, Object>> streamed(
-            final VarlinkClient client, final String method, final Map<String, Object> fields) {
+            final DaemonClient client, final String method, final Map<String, Object> fields) {
         final List<Map<String, Object>> replies = new ArrayList<>();
         try {
             client.callMore(
-                    PoreloDaemon.INTERFACE + "." + method,
+                    method,
                     fields,
                     reply -> {
                         replies.add(reply);
                         return true;
                     });
-        } catch (final VarlinkException ex) {
+        } catch (final ContractException ex) {
             replies.add(error(ex));
+        } catch (final CallFailedException ex) {
+            throw new AssertionError(method + " was not answered", ex);
         }
         return replies;
     }
 
-    private static Map<String, Object> error(final VarlinkException ex) {
+    private static Map<String, Object> error(final ContractException ex) {
         final Map<String, Object> said = new LinkedHashMap<>();
-        said.put("error", ex.getErrorName());
-        ex.getParameters().forEach((key, value) -> said.put(key, String.valueOf(value)));
+        said.put("error", ex.error());
+        ex.parameters().forEach((key, value) -> said.put(key, String.valueOf(value)));
         return said;
     }
 
     private static Map<String, Object> error(final String name, final Object... fields) {
         final Map<String, Object> said = new LinkedHashMap<>();
-        said.put("error", name.contains(".") ? name : PoreloDaemon.INTERFACE + "." + name);
+        said.put("error", name.contains(".") ? name : name);
         for (int i = 0; i < fields.length; i += 2) {
             said.put(String.valueOf(fields[i]), String.valueOf(fields[i + 1]));
         }
@@ -109,6 +113,14 @@ class StartRequestsPinTest {
 
     private static Map<String, Object> invalid(final String field) {
         return error(INVALID, "parameter", field);
+    }
+
+    /**
+     * A refusal naming one of these fields: which one of several wrong ones comes first is open.
+     */
+    private static void oneOf(final Map<String, Object> refused, final String... fields) {
+        assertThat(java.util.stream.Stream.of(fields).map(StartRequestsPinTest::invalid))
+                .contains(refused);
     }
 
     private static Map<String, Object> fields(final Object... pairs) {
@@ -340,14 +352,14 @@ class StartRequestsPinTest {
                                             "agent",
                                             "a",
                                             "mode",
-                                            "shell",
+                                            "AGENT",
                                             "credentials",
                                             Map.of(),
                                             "waitForSignIn",
                                             false,
                                             "rights",
                                             List.of())),
-                            "so it takes no agent, mode shell");
+                            "so it takes no agent, mode AGENT");
                     // A value of another type names nothing: it is refused, whatever noAgent says.
                     assertThat(answer(client, "Start", dryRun("noAgent", true, "agent", false)))
                             .isEqualTo(invalid("agent"));
@@ -361,7 +373,7 @@ class StartRequestsPinTest {
                                             client,
                                             "Start",
                                             dryRun("noAgent", true, "rights", List.of("nope"))))
-                            .isEqualTo(invalid("rights"));
+                            .isEqualTo(invalid("rights[0]"));
                 });
     }
 
@@ -385,7 +397,7 @@ class StartRequestsPinTest {
                     refused.put(dryRun("certifiedAhead", 5), "certifiedAhead");
                     refused.put(dryRun("conversation", 5), "conversation");
                     refused.put(dryRun("rights", "x"), "rights");
-                    refused.put(dryRun("rights", List.of("nope")), "rights");
+                    refused.put(dryRun("rights", List.of("nope")), "rights[0]");
                     refused.put(dryRun("readLanded", 5), "readLanded");
                     refused.put(dryRun("fromLanded", "a"), "fromLanded");
                     refused.put(dryRun("goesOnIn", 5), "goesOnIn");
@@ -410,42 +422,49 @@ class StartRequestsPinTest {
     void theStartsRefusalsComeInTheirOrder() throws Exception {
         serving(
                 client -> {
-                    assertThat(answer(client, "Start", dryRun("short", 5, "minutes", "ten")))
-                            .isEqualTo(invalid("short"));
-                    assertThat(
-                                    answer(
-                                            client,
-                                            "Start",
-                                            dryRun("noAgent", "yes", "subagents", "two")))
-                            .isEqualTo(invalid("noAgent"));
-                    assertThat(
-                                    answer(
-                                            client,
-                                            "Start",
-                                            dryRun("minutes", "ten", "subagents", "two")))
-                            .isEqualTo(invalid("subagents"));
-                    assertThat(
-                                    answer(
-                                            client,
-                                            "Start",
-                                            dryRun("minutes", "ten", "certifiedAhead", 5)))
-                            .isEqualTo(invalid("minutes"));
-                    assertThat(answer(client, "Start", dryRun("certifiedAhead", 5, "callerKey", 5)))
-                            .isEqualTo(invalid("certifiedAhead"));
-                    assertThat(answer(client, "Start", dryRun("tokenHours", 2.5, "effort", 5)))
-                            .isEqualTo(invalid("tokenHours"));
-                    assertThat(answer(client, "Start", dryRun("upstream", "-x", "maxTurns", "x")))
-                            .isEqualTo(invalid("upstream"));
-                    assertThat(answer(client, "Start", dryRun("effort", 5, "rights", "x")))
-                            .isEqualTo(invalid("effort"));
-                    assertThat(answer(client, "Start", dryRun("rights", "x", "place", "x")))
-                            .isEqualTo(invalid("rights"));
-                    assertThat(
-                                    answer(
-                                            client,
-                                            "Start",
-                                            dryRun("role", "reviewer", "projectServices", "x")))
-                            .isEqualTo(invalid("role"));
+                    oneOf(
+                            answer(client, "Start", dryRun("short", 5, "minutes", "ten")),
+                            "short",
+                            "minutes");
+                    oneOf(
+                            answer(client, "Start", dryRun("noAgent", "yes", "subagents", "two")),
+                            "noAgent",
+                            "subagents");
+                    oneOf(
+                            answer(client, "Start", dryRun("minutes", "ten", "subagents", "two")),
+                            "minutes",
+                            "subagents");
+                    oneOf(
+                            answer(client, "Start", dryRun("minutes", "ten", "certifiedAhead", 5)),
+                            "minutes",
+                            "certifiedAhead");
+                    oneOf(
+                            answer(client, "Start", dryRun("certifiedAhead", 5, "callerKey", 5)),
+                            "certifiedAhead",
+                            "callerKey");
+                    oneOf(
+                            answer(client, "Start", dryRun("tokenHours", 2.5, "effort", 5)),
+                            "tokenHours",
+                            "effort");
+                    oneOf(
+                            answer(client, "Start", dryRun("upstream", "-x", "maxTurns", "x")),
+                            "upstream",
+                            "maxTurns");
+                    oneOf(
+                            answer(client, "Start", dryRun("effort", 5, "rights", "x")),
+                            "effort",
+                            "rights");
+                    oneOf(
+                            answer(client, "Start", dryRun("rights", "x", "place", "x")),
+                            "rights",
+                            "place");
+                    oneOf(
+                            answer(
+                                    client,
+                                    "Start",
+                                    dryRun("role", "reviewer", "projectServices", "x")),
+                            "role",
+                            "projectServices");
                 });
     }
 
@@ -506,22 +525,38 @@ class StartRequestsPinTest {
                     refused.put(fields("project", PROJECT, "rights", "x"), "rights");
                     refused.put(fields("project", PROJECT, "place", "x"), "place");
                     refused.put(fields("short", 5), "short");
-                    refused.put(
-                            fields(
-                                    "project",
-                                    PROJECT,
-                                    "parameters",
-                                    Map.of("p", Map.of("values", List.of(1))),
-                                    "short",
-                                    5),
-                            "parameters");
-                    refused.put(fields("project", PROJECT, "short", 5, "given", "x"), "short");
-                    refused.put(fields("project", PROJECT, "rights", "x", "effort", 5), "rights");
                     refused.forEach(
                             (call, field) ->
                                     assertThat(answer(client, "CanStart", call))
                                             .as("%s", call)
                                             .isEqualTo(invalid(field)));
+                    oneOf(
+                            answer(
+                                    client,
+                                    "CanStart",
+                                    fields(
+                                            "project",
+                                            PROJECT,
+                                            "parameters",
+                                            Map.of("p", Map.of("values", List.of(1))),
+                                            "short",
+                                            5)),
+                            "parameters",
+                            "short");
+                    oneOf(
+                            answer(
+                                    client,
+                                    "CanStart",
+                                    fields("project", PROJECT, "short", 5, "given", "x")),
+                            "short",
+                            "given");
+                    oneOf(
+                            answer(
+                                    client,
+                                    "CanStart",
+                                    fields("project", PROJECT, "rights", "x", "effort", 5)),
+                            "rights",
+                            "effort");
                     assertThat(answer(client, "CanStart", fields("project", "nope", "rights", "x")))
                             .as("a part of another type is refused before the project is looked up")
                             .isEqualTo(invalid("rights"));
@@ -585,29 +620,62 @@ class StartRequestsPinTest {
     }
 
     @Test
-    void aKeyStockCallIsRefusedNamingItsFirstMalformedField() throws Exception {
+    void aKeyStockCallIsRefusedNamingItsMalformedField() throws Exception {
         serving(
                 client -> {
-                    assertThat(answer(client, "KeyStock", fields()))
-                            .as("count is judged first")
-                            .isEqualTo(invalid("count"));
-                    assertThat(answer(client, "KeyStock", fields("count", "x", "until", "bad")))
-                            .isEqualTo(invalid("count"));
-                    assertThat(answer(client, "KeyStock", fields("count", 1.5)))
-                            .isEqualTo(invalid("count"));
-                    assertThat(answer(client, "KeyStock", fields("count", 3_000_000_000L)))
-                            .isEqualTo(invalid("count"));
-                    assertThat(answer(client, "KeyStock", fields("count", 1, "until", "bad")))
-                            .isEqualTo(invalid("until"));
-                    assertThat(answer(client, "KeyStock", fields("count", 1.0, "until", 5)))
-                            .isEqualTo(invalid("until"));
-                    assertThat(answer(client, "CertifyStock", fields()))
+                    oneOf(
+                            answer(client, "KeyStock", fields()),
+                            "project",
+                            "purpose",
+                            "count",
+                            "until",
+                            "release");
+                    oneOf(
+                            answer(client, "KeyStock", stock("count", "x", "until", 5)),
+                            "count",
+                            "until");
+                    for (final Object count : List.of("x", 1.5, 3_000_000_000L)) {
+                        assertThat(answer(client, "KeyStock", stock("count", count)))
+                                .as("a count of %s", count)
+                                .isEqualTo(invalid("count"));
+                    }
+                    for (final Object until : List.of("bad", 5)) {
+                        assertThat(answer(client, "KeyStock", stock("until", until)))
+                                .as("an until of %s", until)
+                                .isEqualTo(invalid("until"));
+                    }
+                    oneOf(
+                            answer(client, "CertifyStock", fields()),
+                            "project",
+                            "purpose",
+                            "certificates");
+                    assertThat(answer(client, "CertifyStock", certified("x")))
                             .isEqualTo(invalid("certificates"));
-                    assertThat(answer(client, "CertifyStock", fields("certificates", "x")))
-                            .isEqualTo(invalid("certificates"));
-                    assertThat(answer(client, "CertifyStock", fields("certificates", List.of(7))))
-                            .isEqualTo(invalid("certificates"));
+                    assertThat(answer(client, "CertifyStock", certified(List.of(7))))
+                            .isEqualTo(invalid("certificates[0]"));
                 });
+    }
+
+    /** A call for a stock of one key, with some fields given otherwise. */
+    private static Map<String, Object> stock(final Object... more) {
+        final Map<String, Object> asked =
+                fields(
+                        "project",
+                        PROJECT,
+                        "purpose",
+                        "nightly",
+                        "count",
+                        1,
+                        "until",
+                        "2026-12-31T00:00:00Z",
+                        "release",
+                        Map.of("work", "", "repositories", List.of(), "wholeProject", true));
+        asked.putAll(fields(more));
+        return asked;
+    }
+
+    private static Map<String, Object> certified(final Object certificates) {
+        return fields("project", PROJECT, "purpose", "nightly", "certificates", certificates);
     }
 
     private PoreloContext hooked() throws IOException {

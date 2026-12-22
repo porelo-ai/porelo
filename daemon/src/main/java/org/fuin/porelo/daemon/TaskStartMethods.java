@@ -1,39 +1,55 @@
 package org.fuin.porelo.daemon;
 
-import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
-import static org.fuin.porelo.daemon.PoreloDaemon.projectFile;
 import static org.fuin.porelo.daemon.TaskRequestMapper.on;
 import static org.fuin.porelo.daemon.TaskRequestMapper.orNull;
 
-import java.util.LinkedHashMap;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.task.CanStartRequest;
+import org.fuin.porelo.app.model.HostKeys;
+import org.fuin.porelo.app.model.ProjectSource;
+import org.fuin.porelo.app.task.CertificateWaits;
+import org.fuin.porelo.app.task.LaunchRequest;
+import org.fuin.porelo.app.task.ProjectTaking;
 import org.fuin.porelo.app.task.StartAsks;
-import org.fuin.porelo.app.task.StartRequest;
+import org.fuin.porelo.app.task.StartCheck;
+import org.fuin.porelo.app.task.StartCheckRequest;
+import org.fuin.porelo.app.task.StartTold;
 import org.fuin.porelo.app.task.TaskControl;
-import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.app.vault.AgentSignInRuns;
+import org.fuin.porelo.contracts.daemon.taskcontrol.CanStartAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.CanStartRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.NoAgent;
+import org.fuin.porelo.contracts.daemon.taskcontrol.SettingToAllow;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
+import org.fuin.porelo.contracts.http.Answers;
+import org.fuin.porelo.contracts.http.Call;
+import org.fuin.porelo.contracts.http.Caller;
+import org.fuin.porelo.contracts.http.InvalidParameter;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Registers and answers the methods of the task core that start a task: the check before it and the
- * start itself.
+ * Answers the calls of the task core that start a task: the check before it and the start itself.
  */
 final class TaskStartMethods {
 
     private TaskStartMethods() {}
 
-    /** Maps the wire's preflight choices onto the same start validation the CLI uses. */
-    static org.fuin.porelo.app.task.StartCheck.Result canStart(
-            PoreloContext context,
-            CanStartRequest asked,
-            java.nio.file.@org.jspecify.annotations.Nullable Path projectFile) {
-        return org.fuin.porelo.app.task.StartCheck.check(
+    /** Maps the preflight's choices onto the same start validation the CLI uses. */
+    static StartCheck.Result checked(
+            final PoreloContext context,
+            final CanStartRequest asked,
+            final StartAsks asks,
+            final @Nullable Path projectFile) {
+        final Map<String, String> credentials = asked.credentials();
+        final Map<String, String> given = asked.given();
+        return StartCheck.check(
                 context,
-                org.fuin.porelo.app.task.StartCheckRequest.builder()
+                StartCheckRequest.builder()
                         .projectFile(projectFile)
                         .taskName(orNull(asked.task()))
                         .agentName(orNull(asked.agent()))
@@ -41,21 +57,21 @@ final class TaskStartMethods {
                         .credentialType(orNull(asked.credentialType()))
                         .repository(orNull(asked.repository()))
                         .needsRepository(!on(asked.noGate()))
-                        .credentials(asked.credentialsGiven())
-                        .parameters(asked.values())
-                        .branch(asked.branchAsked())
-                        .shortName(asked.shortGiven())
-                        .allRepositories(asked.everyRepository())
+                        .credentials(credentials == null ? Map.of() : credentials)
+                        .parameters(asks.values())
+                        .branch(asks.branchAsked())
+                        .shortName(asked.short_())
+                        .allRepositories(asks.everyRepository())
                         .readOnly(on(asked.readOnly()))
-                        .given(asked.givenFiles())
-                        .effort(asked.effortAsked())
+                        .given(given == null ? Map.of() : given)
+                        .effort(asked.effort())
                         .from(orNull(asked.from()))
-                        .fromLanded(asked.fromLandedAsked())
-                        .goesOnIn(asked.goesOnInAsked())
+                        .fromLanded(asks.fromLandedAsked())
+                        .goesOnIn(asks.goesOnInAsked())
                         // As Start reads it: a leading dash is InvalidParameter here too.
-                        .upstream(asked.upstreamAsked())
-                        .sources(asked.chosenSources())
-                        .checkout(asked.newCheckout())
+                        .upstream(orNull(StartAsks.address("upstream", asked.upstream())))
+                        .sources(asks.chosenSources())
+                        .checkout(asks.newCheckout())
                         .build(),
                 RunPlaces.pullRequests(context));
     }
@@ -85,9 +101,7 @@ final class TaskStartMethods {
      * @return The parts and place the run would have.
      */
     static org.fuin.porelo.app.model.StartParts canStartAt(
-            final PoreloContext context,
-            final StartAsks asked,
-            final java.nio.file.Path projectFile) {
+            final PoreloContext context, final StartAsks asked, final Path projectFile) {
         // Named and placed as Start names and places it, so its own push is the same here and
         // there.
         return RunPlaces.taken(
@@ -98,32 +112,33 @@ final class TaskStartMethods {
                 TaskRequestMapper.repositoryKey(context.projectReader(), projectFile, asked));
     }
 
-    /** Answers {@code CanStart}. */
-    static void handleCanStart(
-            PoreloContext context,
-            CanStartRequest request,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
-            throws java.io.IOException {
+    /**
+     * Answers {@code CanStart}.
+     *
+     * <p>The rule lives in one place and this is not it: the check delegates every decision to the
+     * same objects a launch uses, so this and an actual start cannot come to different conclusions.
+     *
+     * @param context The machine.
+     * @param call The call.
+     * @return The answer.
+     * @throws IOException When a record cannot be read.
+     */
+    static CanStartAnswer canStart(final PoreloContext context, final Call<CanStartRequest> call)
+            throws IOException {
+        StartAsks.refuseGone(call.sent());
+        final CanStartRequest request = call.request();
         try {
-            canStartJudged(context, request, replies);
+            return canStart(context, request, StartAsks.of(request));
         } catch (final BadRequest bad) {
-            // A field judged on the way, where the check judged it before it read records.
-            throw TypedMethods.invalid(bad);
+            // A checkout and its repositories that do not go together.
+            throw new InvalidParameter(bad.field());
         }
     }
 
-    private static void canStartJudged(
-            PoreloContext context,
-            CanStartRequest request,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
-            throws java.io.IOException {
-
-        // The rule lives in one place and this is not it: StartCheck delegates every
-        // decision to the same objects a launch uses, so this and an actual Start
-        // cannot come to different conclusions. That was the whole argument for a
-        // method over a reply field - the rule needs four inputs and a client has one
-        // of them.
-        final String project = request.projectNamed();
+    private static CanStartAnswer canStart(
+            final PoreloContext context, final CanStartRequest request, final StartAsks asks)
+            throws IOException {
+        final String project = asks.projectNamed();
         // A name this machine does not have is an ANSWER here, not an error: asking
         // whether work can start is a question a client is entitled to ask about a
         // project that turns out not to exist, and making it throw would hand it an
@@ -131,81 +146,81 @@ final class TaskStartMethods {
         String refused = null;
         if (!project.isEmpty()) {
             try {
-                org.fuin.porelo.app.task.ProjectTaking.takeToAsk(context, project);
-            } catch (final org.fuin.porelo.app.task.ProjectTaking.Refused ex) {
+                ProjectTaking.takeToAsk(context, project);
+            } catch (final ProjectTaking.Refused ex) {
                 refused = ex.reason() + ": " + ex.getMessage();
             }
         }
-        final java.nio.file.Path named =
+        final Path named =
                 project.isEmpty() || refused != null
                         ? null
-                        : org.fuin.porelo.app.model.ProjectSource.resolve(context, project).file();
+                        : ProjectSource.resolve(context, project).file();
         if (!project.isEmpty() && named == null) {
-            replies.last(
-                    withoutSettings(
-                            Map.of(
-                                    "ready",
-                                    false,
-                                    "outcome",
-                                    "NO_PROJECT_FILE",
-                                    "agent",
-                                    "",
-                                    "provider",
-                                    "",
-                                    "credential",
-                                    "",
-                                    "host",
-                                    "",
-                                    "hostKeys",
-                                    java.util.List.of(),
-                                    "detail",
-                                    refused != null
-                                            ? refused
-                                            : "no project '"
-                                                    + project
-                                                    + "' here. This machine has: "
-                                                    + String.join(
-                                                            ", ",
-                                                            org.fuin.porelo.app.model.ProjectSource
-                                                                    .names(context)))));
-            return;
+            return answer(
+                    context,
+                    new StartCheck.Result(
+                            StartCheck.Outcome.NO_PROJECT_FILE,
+                            "",
+                            "",
+                            "",
+                            refused != null
+                                    ? refused
+                                    : "no project '"
+                                            + project
+                                            + "' here. This machine has: "
+                                            + String.join(", ", ProjectSource.names(context))));
         }
-        // A member the contract no longer has, or one of the wrong shape, is refused
-        // first, with a project or without one.
-        RunPlaces.asked(request);
+        // Landed work a launch cannot read is refused first, with a project or without one.
+        asks.parts();
         // Refused as Start refuses them, and before anything else is asked.
         final boolean readsAnothersWork =
-                named != null && canStartAt(context, request, named).parts().readsAnothersWork();
-        final org.fuin.porelo.app.task.StartCheck.Result checked =
-                readsAnothersWork && request.fromLandedAsked() != null
-                        ? org.fuin.porelo.app.task.StartCheck.landedRefused(
-                                org.fuin.porelo.app.task.LaunchRequest.landedBeside(
-                                        "place at another task's work"))
-                        : readsAnothersWork && request.goesOnInAsked() != null
-                                ? org.fuin.porelo.app.task.StartCheck.pullRequestRefused(
-                                        org.fuin.porelo.app.task.LaunchRequest.goesOnInBeside(
+                named != null && canStartAt(context, asks, named).parts().readsAnothersWork();
+        return answer(
+                context,
+                readsAnothersWork && asks.fromLandedAsked() != null
+                        ? StartCheck.landedRefused(
+                                LaunchRequest.landedBeside("place at another task's work"))
+                        : readsAnothersWork && asks.goesOnInAsked() != null
+                                ? StartCheck.pullRequestRefused(
+                                        LaunchRequest.goesOnInBeside(
                                                 "place at another task's work"))
-                                : canStart(context, request, named);
-        final Map<String, Object> answer = new LinkedHashMap<>(checked.asMap());
-        // What the host offers, asked only when it is the question: it reaches the
-        // network.
-        answer.put(
-                "hostKeys",
-                "UNKNOWN_HOST_KEY".equals(answer.get("outcome"))
-                        ? org.fuin.porelo.app.model.HostKeys.offeredBy(
-                                        context, String.valueOf(answer.get("host")))
-                                .stream()
-                                .map(org.fuin.porelo.app.model.HostKeys.Offered::asMap)
-                                .toList()
-                        : java.util.List.of());
-        answer.put("sources", withHostKeys(context, checked.sources()));
-        // A repository's own settings: the fields stand before the logic,
-        // which comes with the allowance and the signature check and answers here.
-        answer.putIfAbsent("settingsToAllow", java.util.List.of());
-        answer.putIfAbsent("settingsHash", "");
-        answer.putIfAbsent("file", "");
-        answer.putIfAbsent("commit", "");
-        replies.last(answer);
+                                : checked(context, request, asks, named));
+    }
+
+    /** Writes what the check found. */
+    private static CanStartAnswer answer(
+            final PoreloContext context, final StartCheck.Result checked) {
+        return CanStartAnswer.builder()
+                .ready(checked.ready())
+                .missing(checked.missing().stream().map(TaskAnswers::missingCredential).toList())
+                .outcome(checked.outcome().name())
+                .agent(checked.agent())
+                .provider(checked.provider())
+                .credential(checked.credential())
+                .storeCommand(checked.storeCommand())
+                .loginCommand(checked.loginCommand())
+                .importCommand(checked.importCommand())
+                .agentSource(checked.agentSource())
+                .agentFoundIn(checked.agentFoundIn())
+                .signedIn(checked.signedIn())
+                .detail(checked.detail())
+                .host(checked.host())
+                // What the host offers, asked only when it is the question: it reaches the
+                // network.
+                .hostKeys(
+                        checked.outcome() == StartCheck.Outcome.UNKNOWN_HOST_KEY
+                                ? TaskAnswers.hostKeys(HostKeys.offeredBy(context, checked.host()))
+                                : List.of())
+                .settingsToAllow(
+                        checked.settingsToAllow().stream()
+                                .map(setting -> TaskAnswers.written(SettingToAllow.read(setting)))
+                                .toList())
+                .settingsHash(checked.settingsHash())
+                .file(checked.file())
+                .commit(checked.commit())
+                .sources(TaskAnswers.sourceChecks(context, checked.sources()))
+                .checkoutReason(orNull(checked.checkoutReason()))
+                .build();
     }
 
     /** Who calls: the account the daemon runs as, which is the only one its socket lets in. */
@@ -214,130 +229,67 @@ final class TaskStartMethods {
     }
 
     /**
-     * Returns the checks of a checkout's sources as the contract's {@code SourceCheck}, a host this
-     * machine never met with the keys it offers now.
+     * What the admission of a task's start settled beside its request, bound around the start; not
+     * bound for a start nobody admitted, which is told nothing.
+     */
+    static final ScopedValue<StartTold> TOLD = ScopedValue.newInstance();
+
+    /**
+     * Answers {@code Start}. A start that would bring an agent into a task started without one is
+     * the contract's {@code NoAgent}, naming the task, wherever in the start it is refused.
+     *
+     * @param starting Answers a start.
+     * @param call The call.
+     * @param answers Where the answers go.
+     * @throws IOException If an answer cannot be sent.
+     */
+    static void start(
+            final Starting starting,
+            final Call<StartRequest> call,
+            final Answers<? super StartAnswer> answers)
+            throws IOException {
+        StartAsks.refuseGone(call.sent());
+        try {
+            starting.answer(call.request(), TOLD.orElse(StartTold.NOTHING), answers, call.caller());
+        } catch (final org.fuin.porelo.app.model.NoAgent refused) {
+            throw new NoAgent(refused.task());
+        }
+    }
+
+    /**
+     * Makes what a start needs on this server, and the passes that bring back what a restart of the
+     * host interrupted, which start tasks as Start does.
      *
      * @param context The machine.
-     * @param checks The checks.
-     * @return One entry for each.
+     * @param signIns The daemon's one sign-in registry.
+     * @param reviews The daemon's one set of the review's parts.
+     * @param sweep What nudges the passes and closes them.
+     * @param bringingBack The person, on the person's server; {@code null} on a task's own socket.
+     * @return What the start shares with the other functions of a task on this server.
      */
-    static java.util.List<Map<String, Object>> withHostKeys(
+    static Shared shared(
             final PoreloContext context,
-            final java.util.List<org.fuin.porelo.app.task.SourceChecks.Check> checks) {
-        return checks.stream()
-                .map(
-                        check -> {
-                            final Map<String, Object> fields = check.asMap();
-                            if (check.host() != null) {
-                                fields.put(
-                                        "hostKeys",
-                                        org.fuin.porelo.app.model.HostKeys.offeredBy(
-                                                        context, check.host())
-                                                .stream()
-                                                .map(
-                                                        org.fuin.porelo.app.model.HostKeys.Offered
-                                                                ::asMap)
-                                                .toList());
-                            }
-                            return fields;
-                        })
-                .toList();
-    }
-
-    /**
-     * An answer that asks nothing about a repository's own settings, in the fields that carry them.
-     */
-    static Map<String, Object> withoutSettings(final Map<String, Object> answer) {
-        final Map<String, Object> all = new LinkedHashMap<>(answer);
-        all.put("settingsToAllow", java.util.List.of());
-        all.put("settingsHash", "");
-        all.put("file", "");
-        all.put("commit", "");
-        all.put("missing", java.util.List.of());
-        all.put("sources", java.util.List.of());
-        return all;
-    }
-
-    /**
-     * Answers a start that would bring an agent into a task started without one as the contract's
-     * {@code NoAgent}, naming the task, wherever in the start it is refused.
-     *
-     * @param method The method.
-     * @return It, its refusal of an agent mapped.
-     */
-    static TypedMethods.Handler<StartRequest> refusingAnAgent(
-            final TypedMethods.Handler<StartRequest> method) {
-        return (caller, request, replies) -> {
-            try {
-                method.call(caller, request, replies);
-            } catch (org.fuin.porelo.app.model.NoAgent refused) {
-                throw new VarlinkException(INTERFACE + ".NoAgent", Map.of("task", refused.task()));
-            }
-        };
-    }
-
-    /**
-     * Registers this part's methods, and the passes that bring back what a restart of the host
-     * interrupted, which start tasks as Start does.
-     *
-     * @return What the start shares with the other functions of a task on this server.
-     */
-    static Shared register(
-            VarlinkServer server,
-            PoreloContext context,
-            org.fuin.porelo.app.vault.AgentSignInRuns signIns,
-            ReviewParts reviews,
-            ReadingSweep sweep,
-            org.fuin.porelo.wire.varlink.Caller.@Nullable Owner bringingBack) {
-        return register(
-                server,
-                context,
-                signIns,
-                reviews,
-                sweep,
-                bringingBack,
-                (certificates, request, replies, caller) ->
-                        TaskStart.answer(
-                                context, signIns, reviews, certificates, request, replies, caller));
-    }
-
-    /**
-     * Registers this part's methods as the {@code register} without an answer does, its {@code
-     * Start} answered by the one given: a seam for a test, which sees the waits a start is handed.
-     *
-     * @return What the start shares with the other functions of a task on this server.
-     */
-    static Shared register(
-            VarlinkServer server,
-            PoreloContext context,
-            org.fuin.porelo.app.vault.AgentSignInRuns signIns,
-            ReviewParts reviews,
-            ReadingSweep sweep,
-            org.fuin.porelo.wire.varlink.Caller.@Nullable Owner bringingBack,
-            StartAnswer starting) {
-        TypedMethods.register(
-                server,
-                TaskRequests.CAN_START,
-                Allowed.OWNER,
-                (caller, request, replies) -> handleCanStart(context, request, replies));
-
-        final org.fuin.porelo.app.task.CertificateWaits certificates =
-                new org.fuin.porelo.app.task.CertificateWaits(context.limits());
+            final AgentSignInRuns signIns,
+            final ReviewParts reviews,
+            final ReadingSweep sweep,
+            final Caller.@Nullable Owner bringingBack) {
+        final CertificateWaits certificates = new CertificateWaits(context.limits());
 
         // Only the person's server brings tasks back, once for the daemon: a task's own socket
         // never makes one, whose pass would be a second at the same time.
-        final @Nullable RestartPasses passes =
+        final RestartPasses passes =
                 bringingBack != null
                         ? new RestartPasses(
                                 context,
-                                (request, replies, begun) ->
+                                (request, answers, begun) ->
                                         TaskStart.answer(
                                                 context,
                                                 signIns,
                                                 reviews,
                                                 certificates,
                                                 request,
-                                                replies,
+                                                StartTold.NOTHING,
+                                                answers,
                                                 bringingBack,
                                                 begun))
                         : null;
@@ -350,15 +302,6 @@ final class TaskStartMethods {
             // And now: a porelod restarted while a pass ran, or after a lift at the command line.
             passes.nudge();
         }
-
-        TypedMethods.register(
-                server,
-                TaskRequests.START,
-                Allowed.OWNER_OR_TASK,
-                refusingAnAgent(
-                        (caller, request, replies) ->
-                                starting.answer(certificates, request, replies, caller)));
-
         return new Shared(certificates, passes == null ? () -> {} : passes::nudge);
     }
 
@@ -370,26 +313,26 @@ final class TaskStartMethods {
      * @param afterLift Starts a pass that brings back what a restart's lift listed, without waiting
      *     for it; on a task's own socket, which makes no pass, it does nothing.
      */
-    record Shared(org.fuin.porelo.app.task.CertificateWaits certificates, Runnable afterLift) {}
+    record Shared(CertificateWaits certificates, Runnable afterLift) {}
 
     /** Answers one {@code Start} with the server's one set of certificate waits. */
     @FunctionalInterface
-    interface StartAnswer {
+    interface Starting {
 
         /**
          * Answers one start.
          *
-         * @param certificates The server's one set of certificate waits.
          * @param request What the call asks.
-         * @param replies Where the answer goes.
+         * @param told What its admission settled beside it.
+         * @param answers Where the answers go.
          * @param caller Who asks.
-         * @throws java.io.IOException If a reply cannot be sent.
+         * @throws IOException If an answer cannot be sent.
          */
         void answer(
-                org.fuin.porelo.app.task.CertificateWaits certificates,
                 StartRequest request,
-                VarlinkServer.Replies replies,
-                org.fuin.porelo.wire.varlink.Caller caller)
-                throws java.io.IOException;
+                StartTold told,
+                Answers<? super StartAnswer> answers,
+                Caller caller)
+                throws IOException;
     }
 }

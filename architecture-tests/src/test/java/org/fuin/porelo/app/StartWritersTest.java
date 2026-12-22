@@ -41,11 +41,11 @@ class StartWritersTest {
                     "org.fuin.porelo.app.task.Notice",
                     "org.fuin.porelo.app.task.StartNotices",
                     "org.fuin.porelo.app.task.LaunchReporter",
-                    "org.fuin.porelo.daemon.StartAnswer");
+                    "org.fuin.porelo.daemon.StartOutput");
 
     private static final String REPORTER = "org.fuin.porelo.app.task.LaunchReporter";
 
-    private static final String ANSWER = "org.fuin.porelo.daemon.StartAnswer";
+    private static final String ANSWER = "org.fuin.porelo.daemon.StartOutput";
 
     /** What may still name a writer: the reporter's, the wrapper it makes and the answer's. */
     private static final Set<String> EXCEPTIONS =

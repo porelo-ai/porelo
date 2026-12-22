@@ -651,10 +651,11 @@ final class Deploy {
         final String daemon =
                 daemonExecutable(
                         remote.run(
-                                        "printf '%s\\0' '{\"method\":\"org.fuin.porelo.Tasks1.Process\"}'"
-                                                + " | timeout 10 \"$HOME/"
-                                                + ACCOUNT_BIN
-                                                + "/porelo\" daemon connect")
+                                        "curl -sS --max-time 10 --unix-socket"
+                                                + " \"/run/user/$(id -u)/porelo/porelod.sock\""
+                                                + " -H 'Content-Type: application/json'"
+                                                + " --data-binary '{}'"
+                                                + " http://localhost/Machine/Process")
                                 .out(),
                         mainPid);
         final List<String> hooks =

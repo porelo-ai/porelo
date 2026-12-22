@@ -574,8 +574,8 @@ The account records each security-relevant event in `$XDG_STATE_HOME/porelo/even
   know breaks it. `porelo talk verify` checks both.
 
 - **Where a caller is told apart is held by source scans**: a socket's peer credentials are read only in the
-  varlink server, the core's peer reader and two named host services; no daemon or command class reads a peer to
-  compare its account; and no daemon method is registered without naming the callers it answers.
+  HTTP library's server, the core's peer reader and two named host services; no daemon or command class reads a peer to
+  compare its account; and no daemon call is served without naming the callers it answers.
 
 - **Each line carries the hash of the one before**, so a line changed in place breaks the chain from there on.
 

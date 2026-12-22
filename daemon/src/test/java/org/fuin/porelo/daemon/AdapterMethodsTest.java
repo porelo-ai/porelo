@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.ForgeAdapters;
 import org.fuin.porelo.build.api.ForgeContracts;
+import org.fuin.porelo.contracts.daemon.gate.AdapterInfo;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.junit.jupiter.api.Test;
@@ -45,11 +46,20 @@ class AdapterMethodsTest {
                         "older", false, null, "The adapter older describes Review version 1"));
     }
 
+    /** The answer's rows as a client reads them. */
+    private static List<Map<String, Object>> answer(
+            final List<ForgeAdapters.Described> adapters,
+            final List<AdapterMethods.Named> projects) {
+        return AdapterMethods.answer(adapters, projects).stream()
+                .map(AdapterInfo::toDocument)
+                .toList();
+    }
+
     // Harm: a person storing a credential is not offered the forge their projects use.
     @Test
     void listsEachAdapterWithTheInstancesItsProjectsUseAndARefusedOneWithItsRefusal() {
         final List<Map<String, Object>> answer =
-                AdapterMethods.answer(
+                answer(
                         adapters(),
                         List.of(
                                 project("alpha", ""),
@@ -101,7 +111,7 @@ class AdapterMethodsTest {
 
         final List<?> services =
                 (List<?>)
-                        AdapterMethods.answer(
+                        answer(
                                         List.of(
                                                 new ForgeAdapters.Described(
                                                         "forge", false, ranged, null)),
@@ -111,9 +121,9 @@ class AdapterMethodsTest {
 
         final Map<?, ?> review = (Map<?, ?>) services.get(0);
         final Map<?, ?> build = (Map<?, ?>) services.get(1);
-        assertThat(review.get("version")).isEqualTo(2);
-        assertThat(review.get("minor")).isEqualTo(1);
-        assertThat(build.get("version")).isEqualTo(3);
+        assertThat(review.get("version")).isEqualTo(2L);
+        assertThat(review.get("minor")).isEqualTo(1L);
+        assertThat(build.get("version")).isEqualTo(4L);
         assertThat(build.containsKey("minor")).isFalse();
     }
 
@@ -126,7 +136,7 @@ class AdapterMethodsTest {
                         AdapterDescription.Service.of(
                                 ForgeContracts.BUILD, List.of("token"), "read-status"));
         final List<Map<String, Object>> answer =
-                AdapterMethods.answer(
+                answer(
                         List.of(new ForgeAdapters.Described("forge", false, buildsOnly, null)),
                         List.of(project("alpha", "")));
 
@@ -145,7 +155,7 @@ class AdapterMethodsTest {
     @Test
     void reviewPoliciesStayWithTheProjectsThatNameThemWithTheVaultShut() {
         final var answer =
-                AdapterMethods.answer(
+                answer(
                         adapters(),
                         List.of(
                                 project(

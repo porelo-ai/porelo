@@ -32,16 +32,26 @@
             <artifactId>snakeyaml</artifactId>
         </dependency>
 
-        <!-- Json, the varlink client and server, and the describe types. Both halves of the agent
-             protocol live here, so Porelo and every agent binary agree on the wire by construction. -->
+        <!-- The contract's records, its client and server, and the describe types, for both halves of the agent protocol. -->
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-adapter</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-base</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-http</artifactId>
+        </dependency>
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-wire</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-wire-varlink</artifactId>
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>

@@ -17,6 +17,7 @@ public final class DaemonFunctions {
     /** Each method class of the daemon by its simple name, with the function it serves. */
     public static final Map<String, String> BY_CLASS =
             Map.ofEntries(
+                    Map.entry("TaskControlMethods", CORE),
                     Map.entry("TaskLifecycleMethods", CORE),
                     Map.entry("TaskStartMethods", CORE),
                     Map.entry("TaskLogMethods", CORE),

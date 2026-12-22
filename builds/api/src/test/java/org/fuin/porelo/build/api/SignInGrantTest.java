@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.fuin.porelo.contracts.adapter.review.SignInAnswer;
+import org.fuin.porelo.contracts.base.UnreadableException;
 import org.junit.jupiter.api.Test;
 
 /** What a sign-in's answer may carry, and nothing else. */
@@ -20,13 +22,17 @@ class SignInGrantTest {
         return map;
     }
 
+    private static SignInGrant read(final Map<String, Object> answer) {
+        return ForgeMapper.grant(SignInAnswer.read(answer).orThrow());
+    }
+
     @Test
     void aGrantIsWrittenAndReadBackAsTheContractCarriesIt() {
-        final SignInGrant grant = SignInGrant.of(answer());
+        final SignInGrant grant = read(answer());
 
         assertThat(grant.kind()).as("kind").isEqualTo(SignInGrant.Kind.DEVICE);
         assertThat(grant.clientId()).as("client").isEqualTo("public-client");
-        assertThat(SignInGrant.of(grant.asMap())).as("round trip").isEqualTo(grant);
+        assertThat(read(ForgeMapper.grant(grant).toDocument())).as("round trip").isEqualTo(grant);
     }
 
     @Test
@@ -34,8 +40,8 @@ class SignInGrantTest {
         final Map<String, Object> none = answer();
         none.remove("clientId");
 
-        assertThat(SignInGrant.of(none).clientId()).as("no client id").isNull();
-        assertThat(SignInGrant.of(none).asMap())
+        assertThat(read(none).clientId()).as("no client id").isNull();
+        assertThat(ForgeMapper.grant(read(none)).toDocument())
                 .as("not on the wire")
                 .doesNotContainKey("clientId");
     }
@@ -45,7 +51,7 @@ class SignInGrantTest {
         final Map<String, Object> file = answer();
         file.put("tokenUrl", "file:///etc/passwd");
 
-        assertThatThrownBy(() -> SignInGrant.of(file))
+        assertThatThrownBy(() -> read(file))
                 .as("a token address of another scheme")
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("tokenUrl");
@@ -56,10 +62,10 @@ class SignInGrantTest {
         final Map<String, Object> other = answer();
         other.put("kind", "password");
 
-        assertThatThrownBy(() -> SignInGrant.of(other))
+        assertThatThrownBy(() -> read(other))
                 .as("a grant of a kind Porelo does not run")
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("device or browser");
+                .isInstanceOf(UnreadableException.class)
+                .hasMessageContaining("kind");
     }
 
     @Test
@@ -69,10 +75,10 @@ class SignInGrantTest {
         final Map<String, Object> scopes = answer();
         scopes.put("scopes", "repo\u0007");
 
-        assertThatThrownBy(() -> SignInGrant.of(client))
+        assertThatThrownBy(() -> read(client))
                 .as("client id")
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> SignInGrant.of(scopes))
+        assertThatThrownBy(() -> read(scopes))
                 .as("scopes")
                 .isInstanceOf(IllegalArgumentException.class);
     }

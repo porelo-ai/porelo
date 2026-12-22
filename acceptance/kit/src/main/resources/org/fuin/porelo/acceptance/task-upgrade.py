@@ -1,6 +1,8 @@
 """Real-machine upgrade driver. Invoked only by the opt-in package upgrade feature."""
 
+import contextlib
 import hashlib
+import http.client
 import http.server
 import json
 import os
@@ -155,33 +157,43 @@ def install(state, name):
     save(state)
 
 
-def call(method, parameters=None, more=False):
-    connection = socket.socket(socket.AF_UNIX)
-    connection.settimeout(600)
-    connection.connect(str(RUNTIME / "porelod.sock"))
-    message = {"method": "org.fuin.porelo.Tasks1." + method, "parameters": parameters or {}}
-    if more:
-        message["more"] = True
-    connection.sendall(json.dumps(message).encode() + b"\0")
-    return connection
+class DaemonSocket(http.client.HTTPConnection):
+    def __init__(self, timeout):
+        super().__init__("localhost", timeout=timeout)
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(str(RUNTIME / "porelod.sock"))
 
 
-def replies(connection):
-    buffered = b""
-    while True:
-        chunk = connection.recv(65536)
-        require(chunk, "daemon stream closed without a final reply")
-        buffered += chunk
-        while b"\0" in buffered:
-            line, buffered = buffered.split(b"\0", 1)
-            yield json.loads(line)
+def answer(call, parameters=None):
+    """The one answer to a call, or the error's document, which alone has a member error."""
+    with contextlib.closing(DaemonSocket(600)) as connection:
+        connection.request("POST", "/" + call, json.dumps(parameters or {}), {"Content-Type": "application/json"})
+        return json.loads(connection.getresponse().read())
 
 
-def answer(method, parameters=None):
-    with call(method, parameters) as connection:
-        reply = next(replies(connection))
-        require("error" not in reply, f"{method} refused: {reply.get('error')}")
-        return reply["parameters"]
+def stream(call, parameters=None, timeout=600):
+    """Each event of a call as its name, more, last or error, and its document."""
+    with contextlib.closing(DaemonSocket(timeout)) as connection:
+        connection.request("POST", "/" + call, json.dumps(parameters or {}),
+                           {"Content-Type": "application/json", "Accept": "text/event-stream"})
+        # The daemon sends its status line with the first event, so this waits for one.
+        response = connection.getresponse()
+        if response.status != 200:
+            yield "error", json.loads(response.read())
+            return
+        event = None
+        for line in iter(response.readline, b""):
+            name, _, value = line.decode().rstrip("\r\n").partition(": ")
+            if name == "event":
+                event = value
+            elif name == "data":
+                yield event, json.loads(value)
+                if event != "more":
+                    return
+        raise AssertionError("daemon stream closed without a final answer")
 
 
 def inspect(name):
@@ -253,18 +265,17 @@ def start(state, project, task, expected, certify=False):
         # holds no certifier's key leaves the task unsigned, and its mail is held.
         certifier(state, project)
         parameters["certify"] = True
-    with call("Start", parameters, more=certify) as connection:
-        for reply in replies(connection):
-            asked = reply.get("parameters", {}).get("certify")
+    if certify:
+        for _, reply in stream("TaskControl/Start", parameters):
+            asked = reply.get("certify")
             if asked:
                 answering = {"start": asked["start"], "certificate": certificate(asked)}
-                with call("Certify", answering) as certified:
-                    answered = next(replies(certified))
+                answered = answer("TaskCertificates/Certify", answering)
                 require("error" not in answered, f"Certify refused: {answered.get('error')}")
-            if "error" in reply or not reply.get("continues"):
-                break
-    require("error" in reply or reply.get("parameters", {}).get("exitCode", 0) == 0,
-            f"task start ended with exit code {reply.get('parameters', {}).get('exitCode')}")
+    else:
+        reply = answer("TaskControl/Start", parameters)
+    require("error" in reply or reply.get("exitCode", 0) == 0,
+            f"task start ended with exit code {reply.get('exitCode')}")
     # Find only this account's tasks with the exact logical labels/legacy spellings.
     found = []
     for name in run("podman", "ps", "-a", "--format", "{{.Names}}").splitlines():
@@ -564,38 +575,37 @@ def running(state):
 
 
 def watches(state):
-    with call("Watch", more=True) as connection:
-        reply = next(replies(connection))
-        tasks = reply.get("parameters", {}).get("tasks", [])
-        require(any(t["name"] == OLD and t["run"] == state["tasks"][OLD] for t in tasks),
-                "Watch lost the old task")
+    with contextlib.closing(stream("TaskControl/Watch")) as watched:
+        _, reply = next(watched)
+    require(any(t["name"] == OLD and t["run"] == state["tasks"][OLD] for t in reply.get("tasks", [])),
+            "Watch lost the old task")
     # A fresh blocked packet must arrive through the daemon's restored subscription to the
     # old clearance watcher, rather than merely appearing in a retained log.
     state["watchRound"] = state.get("watchRound", 0) + 1
     address = "192.0.2." + str(50 + state["watchRound"])
     save(state)
-    with call("Prompts", more=True) as connection:
-        connection.settimeout(20)
-        time.sleep(1)
-        blocked = subprocess.Popen(
-            ["podman", "exec", "--user", "agent", OLD, "bash", "-c",
-             f"timeout 3 bash -c 'echo > /dev/tcp/{address}/443'"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        try:
-            for reply in replies(connection):
-                event = reply.get("parameters", {})
+    # Opening the stream waits for the first question, so the packet is sent beside it, a second later.
+    blocked = subprocess.Popen(
+        ["podman", "exec", "--user", "agent", OLD, "bash", "-c",
+         f"sleep 1; timeout 3 bash -c 'echo > /dev/tcp/{address}/443'"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        with contextlib.closing(stream("Egress/Prompts", timeout=20)) as prompts:
+            for _, event in prompts:
                 if event.get("task") == OLD and event.get("destination") == address:
                     break
-        finally:
-            try:
-                blocked.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                blocked.kill()
-                blocked.wait()
-                raise AssertionError("the blocked-packet probe did not end")
-        require(blocked.returncode in (1, 124), "the packet probe was not denied or could not run")
+            else:
+                raise AssertionError("no prompt came for the blocked packet")
+    finally:
+        try:
+            blocked.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            blocked.kill()
+            blocked.wait()
+            raise AssertionError("the blocked-packet probe did not end")
+    require(blocked.returncode in (1, 124), "the packet probe was not denied or could not run")
     refused = mcp("Stop", {"task": OLD})
-    require(refused.get("error", "").endswith(".NotItsOwn"), "the parent endpoint could stop its owner")
+    require(refused.get("error") == "NotItsOwn", "the parent endpoint could stop its owner")
     child = state["child"]
     # A finished run leaves its container up; its parent stops it, which only its owner may, and
     # brings it back by its logical name under the name it was made with.
@@ -608,7 +618,7 @@ def watches(state):
         # The predecessor's child recorded its broker's credential by the provider's name, which
         # the candidate never lends: its resume is refused and says so, and the child is started
         # again under the provider's record, keeping its name.
-        require(str(result.get("error", "")).endswith(".SignInNeeded"),
+        require(result.get("error") == "SignInNeeded",
                 "the predecessor's child resumed with a provider-named credential: "
                 + json.dumps(result)[:2000].replace(FAKE, "<fake credential>"))
         run("porelo", "task", "remove", child, "--force")
@@ -627,7 +637,8 @@ def watches(state):
 
 
 def installation(state):
-    process = answer("Process")
+    process = answer("Machine/Process")
+    require("error" not in process, f"Process refused: {process.get('error')}")
     require(process["executable"] == str(HOME / ".local/bin/porelod"), "daemon runs another install")
     require(shutil.which("porelo") == str(HOME / ".local/bin/porelo"), "CLI runs another install")
     descriptors = list((HOME / ".config/containers/oci/hooks.d").glob("porelo-hook-*.json"))
@@ -736,10 +747,9 @@ def main():
         run("porelo", "task", "stop", OLD)
         # By logical name, through porelod as its first start was: the predecessor's broker key is the
         # provider's name, which is never lent, so the start asks for a sign-in and creates nothing.
-        with call("Start", {"task": "kept", "project": "porelo", "repository": "porelo", "agent": "stub",
-                            "clearance": "deny", "mode": "AGENT"}) as connection:
-            reply = next(replies(connection))
-        require(str(reply.get("error", "")).endswith(".SignInNeeded"),
+        reply = answer("TaskControl/Start", {"task": "kept", "project": "porelo", "repository": "porelo",
+                                             "agent": "stub", "clearance": "deny", "mode": "AGENT"})
+        require(reply.get("error") == "SignInNeeded",
                 "the predecessor's stopped task did not ask for a sign-in: "
                 + json.dumps(reply)[:2000].replace(FAKE, "<fake credential>"))
         require(inspect(OLD)["Id"] == state["tasks"][OLD], "the refused start replaced the old container")

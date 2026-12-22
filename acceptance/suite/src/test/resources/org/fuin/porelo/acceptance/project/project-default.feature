@@ -195,9 +195,8 @@ Feature: Work starts without a project, in the project every machine has
             its_own=$(ssh-keygen -lf "$base/host_key.pub" | awk '{ print $2 }')
             the_machines=$(ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | awk '{ print $2 }')
             porelo project default add "ssh://git@127.0.0.1:$port/$repo.git" --name "$repo" > /dev/null
-            ask() { printf '%s\0' "$1" | timeout 60 porelo daemon connect 2>/dev/null | tr '\0' '\n' | head -1; }
             can_start() {
-                ask "{\"method\":\"org.fuin.porelo.Tasks1.CanStart\",\"parameters\":{\"project\":\"default\",\"agent\":\"stub\",\"repository\":\"$repo\"}}"
+                ask_daemon 60 TaskControl/CanStart "{\"project\":\"default\",\"agent\":\"stub\",\"repository\":\"$repo\"}" 2>/dev/null
             }
             can_start | grep -oE '"(outcome|host)":"[^"]*"' | sed "s/:$port\"/:PORT\"/; s/^/before trusting: /"
             porelo credentials trust-host "127.0.0.1:$port" > "$base/shown"
@@ -248,9 +247,8 @@ Feature: Work starts without a project, in the project every machine has
                 --fingerprint "$(ssh-keygen -lf "$base/host_key.pub" | awk '{ print $2 }')" > /dev/null
             origin="ssh://$USER@127.0.0.1:$port$base/$repo.git"
             porelo project default add "$origin" --name "$repo" > /dev/null
-            ask() { printf '%s\0' "$1" | timeout 60 porelo daemon connect 2>/dev/null | tr '\0' '\n' | head -1; }
             can_start() {
-                ask "{\"method\":\"org.fuin.porelo.Tasks1.CanStart\",\"parameters\":{\"project\":\"default\",\"agent\":\"stub\",\"repository\":\"$repo\"}}"
+                ask_daemon 60 TaskControl/CanStart "{\"project\":\"default\",\"agent\":\"stub\",\"repository\":\"$repo\"}" 2>/dev/null
             }
             can_start | grep -oE '"outcome":"[A-Z_]+"' | sed 's/^/before storing: /'
             (cd "$base" && timeout 300 porelo task start early -p default -r "$repo" --agent stub --detach --clearance deny \

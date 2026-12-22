@@ -115,7 +115,7 @@ public final class TestCredentials {
                                 null,
                                 false)
                         : record;
-        return org.fuin.porelo.wire.Json.write(
+        return org.fuin.porelo.contracts.base.Json.write(
                         Map.of("credentials", java.util.List.of(kept.asMap())))
                 + "\n";
     }
@@ -129,13 +129,14 @@ public final class TestCredentials {
             final String match, final String kind, final String source, final String value) {
         final Map<String, Object> root =
                 (Map<String, Object>)
-                        org.fuin.porelo.wire.Json.parse(yaml(match, kind, source, value));
+                        org.fuin.porelo.contracts.base.Json.parse(yaml(match, kind, source, value));
         final Map<String, Object> record =
                 new java.util.LinkedHashMap<>(
                         (Map<String, Object>)
                                 ((java.util.List<Object>) root.get("credentials")).get(0));
         record.put("exception", Map.of("service", "git", "functions", java.util.List.of("admin")));
-        return org.fuin.porelo.wire.Json.write(Map.of("credentials", java.util.List.of(record)))
+        return org.fuin.porelo.contracts.base.Json.write(
+                        Map.of("credentials", java.util.List.of(record)))
                 + "\n";
     }
 }

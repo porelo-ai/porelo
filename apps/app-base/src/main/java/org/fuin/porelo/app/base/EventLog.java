@@ -13,12 +13,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.app.kernel.HashChain;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.Caller;
 import org.jspecify.annotations.Nullable;
 
 /**

@@ -10,10 +10,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.app.mailbox.Mailbox;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** Guards the filter's ID alphabet, bound and distinct person messages. */
@@ -59,8 +60,11 @@ class PersonsWordsTest {
     // Porelo has no direct chat: a line a transport says was said in one is refused, never read
     // as the room's talk, which every task would get.
     @ParameterizedTest
-    @ValueSource(strings = {"true", "\"yes\""})
-    void aLineSaidInADirectChatIsRefused(String direct, @TempDir Path dir) throws IOException {
+    @CsvSource(
+            quoteCharacter = '`',
+            value = {"true,direct chat", "\"yes\",its direct cannot be read"})
+    void aLineSaidInADirectChatIsRefused(String direct, String why, @TempDir Path dir)
+            throws IOException {
         final List<TransportConversations.Member> members = members(dir);
         final Path file = dir.resolve("direct.json");
         Files.writeString(
@@ -75,7 +79,7 @@ class PersonsWordsTest {
 
         assertThat(words.readers()).isEmpty();
         assertThat(words.message()).isNull();
-        assertThat(words.refused()).contains("direct chat");
+        assertThat(words.refused()).contains(why);
     }
 
     // Only Porelo writes a route: a line a transport hands in that names one, the host's own or
@@ -253,10 +257,10 @@ class PersonsWordsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", ",\"helpers\":false", ",\"helpers\":\"true\""})
+    @ValueSource(strings = {"", ",\"helpers\":false"})
     void aWordWithoutTheBooleanHelperMarkerStillReachesEveryTask(String helpers, @TempDir Path dir)
             throws IOException {
-        // Treating an absent or nonboolean marker as helpers would lose a person's room message.
+        // Treating an absent marker as helpers would lose a person's room message.
         final List<TransportConversations.Member> members = members(dir);
         final Path file = dir.resolve("person.json");
         Files.writeString(
@@ -396,5 +400,48 @@ class PersonsWordsTest {
                 scheme,
                 display,
                 org.fuin.porelo.runtime.ContainerName.taskIn(project, container));
+    }
+
+    // Harm: a line whose addressees cannot be read went to every task, or one marked in a way
+    // nobody can read was taken for something its writer did not say.
+    @ParameterizedTest
+    @CsvSource(
+            quoteCharacter = '`',
+            delimiter = '|',
+            value = {
+                "\"to\":7711|to",
+                "\"to\":[\"@bob\",7711]|to[1]",
+                "\"to\":[],\"helpers\":\"zz-1\"|helpers",
+                "\"to\":[],\"all\":\"zz-1\"|all",
+                "\"to\":[],\"eventId\":7711|eventId",
+                "\"to\":[],\"account\":7711|account",
+                "\"to\":[],\"via\":7711|via"
+            })
+    void aMemberOfAWrongTypeDropsTheLineByItsName(String own, String member, @TempDir Path dir)
+            throws IOException {
+        final Path file = dir.resolve("wrong.json");
+        Files.writeString(file, "{\"sender\":\"@alice\",\"body\":\"hello\"," + own + "}");
+
+        final PersonsWords words =
+                PersonsWords.read(file, members(dir), Map.of(), Map.of("alice", "@alice"));
+
+        assertThat(words.message()).as("no task reads it").isNull();
+        assertThat(words.readers()).as("nobody gets it").isEmpty();
+        assertThat(words.refused())
+                .as("the member, never its value")
+                .isEqualTo("its " + member + " cannot be read");
+    }
+
+    @Test
+    void aLineWithoutToOrEventIdIsTakenAsBefore(@TempDir Path dir) throws IOException {
+        final List<TransportConversations.Member> members = members(dir);
+        final Path file = dir.resolve("plain.json");
+        Files.writeString(file, "{\"sender\":\"@alice\",\"body\":\"hello\"}");
+
+        final PersonsWords words =
+                PersonsWords.read(file, members, Map.of(), Map.of("alice", "@alice"));
+
+        assertThat(words.refused()).as("not refused").isNull();
+        assertThat(words.readers()).as("every task").containsExactlyElementsOf(members);
     }
 }

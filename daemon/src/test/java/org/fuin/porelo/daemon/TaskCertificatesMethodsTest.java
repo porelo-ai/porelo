@@ -9,11 +9,10 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,9 +29,9 @@ class TaskCertificatesMethodsTest {
 
     @TempDir Path dir;
 
-    private VarlinkServer server;
+    private DaemonSocket server;
 
-    private VarlinkClient client;
+    private DaemonClient client;
 
     @BeforeEach
     void serve() throws Exception {
@@ -63,7 +62,7 @@ class TaskCertificatesMethodsTest {
                 context.paths().projects().projectRegistry().resolve("demo"), file + "\n");
         server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"));
         Thread.ofVirtual().start(server);
-        client = new VarlinkClient(server.socketPath());
+        client = new DaemonClient(server.socket());
     }
 
     @AfterEach
@@ -78,7 +77,7 @@ class TaskCertificatesMethodsTest {
             for (final String method : METHODS) {
                 assertThat(refused(method, parameters("demo", purpose)))
                         .as("%s with a purpose of %d characters", method, purpose.length())
-                        .isEqualTo("org.varlink.service.InvalidParameter")
+                        .isEqualTo("InvalidParameter")
                         .isNotNull();
             }
         }
@@ -94,20 +93,19 @@ class TaskCertificatesMethodsTest {
         final Map<String, Object> keys = parameters("demo", "p");
         assertThat(refused("KeyStock", keys))
                 .as("no vault is there to hold a private half")
-                .isEqualTo(PoreloDaemon.INTERFACE + ".VaultLocked");
+                .isEqualTo("VaultLocked");
         assertThat(refused("CertifyStock", certificates("demo", "p", "x")))
-                .isEqualTo(PoreloDaemon.INTERFACE + ".VaultLocked");
-        assertThat(refused("KeyStock", parameters("nope", "p")))
-                .isEqualTo(PoreloDaemon.INTERFACE + ".NoSuchProject");
+                .isEqualTo("VaultLocked");
+        assertThat(refused("KeyStock", parameters("nope", "p"))).isEqualTo("NoSuchProject");
         final Map<String, Object> past = parameters("demo", "p");
         past.put("until", "not a time");
-        assertThat(refused("KeyStock", past)).isEqualTo("org.varlink.service.InvalidParameter");
+        assertThat(refused("KeyStock", past)).isEqualTo("InvalidParameter");
         past.put("until", Instant.now().plusSeconds(60).toString());
         past.put("count", 1.5);
-        assertThat(refused("KeyStock", past)).isEqualTo("org.varlink.service.InvalidParameter");
+        assertThat(refused("KeyStock", past)).isEqualTo("InvalidParameter");
         assertThat(refused("CertifyStock", certificates("demo", "p", 7)))
                 .as("a certificate is a line of text")
-                .isEqualTo("org.varlink.service.InvalidParameter");
+                .isEqualTo("InvalidParameter");
     }
 
     // Harm: a stock filled without a release, or with one that cannot be signed in, would make keys
@@ -140,19 +138,17 @@ class TaskCertificatesMethodsTest {
             assertThat(thrown)
                     .as("%s", each.get("release"))
                     .isInstanceOfSatisfying(
-                            VarlinkException.class,
+                            ContractException.class,
                             ex -> {
-                                assertThat(ex.getErrorName())
-                                        .isEqualTo("org.varlink.service.InvalidParameter");
-                                assertThat(ex.getParameters())
-                                        .containsEntry("parameter", "release");
+                                assertThat(ex.error()).isEqualTo("InvalidParameter");
+                                assertThat(ex.parameters()).containsEntry("parameter", "release");
                             });
         }
         final Map<String, Object> whole = parameters("demo", "p");
         whole.put("release", release(List.of(), true));
         assertThat(refused("KeyStock", whole))
                 .as("the whole project alone is a release; the vault is what is missing")
-                .isEqualTo(PoreloDaemon.INTERFACE + ".VaultLocked");
+                .isEqualTo("VaultLocked");
     }
 
     @Test
@@ -160,25 +156,30 @@ class TaskCertificatesMethodsTest {
         final Instant until = Instant.parse("2030-01-01T00:00:00Z");
         final List<Map<String, Object>> rows =
                 TaskCertificatesMethods.left(
-                        List.of(
-                                new org.fuin.porelo.app.task.KeyStock.Left(
-                                        "ahead-00000001",
-                                        until,
-                                        new org.fuin.porelo.app.task.KeyStock.Cover.Released(
-                                                new org.fuin.porelo.app.task.KeyRelease(
-                                                        "p",
-                                                        "plan \u201cRound 13\u201d",
-                                                        List.of("web", "app"),
-                                                        true))),
-                                new org.fuin.porelo.app.task.KeyStock.Left(
-                                        "ahead-00000002",
-                                        until,
-                                        new org.fuin.porelo.app.task.KeyStock.Cover.Unreleased()),
-                                new org.fuin.porelo.app.task.KeyStock.Left(
-                                        "ahead-00000003",
-                                        until,
-                                        new org.fuin.porelo.app.task.KeyStock.Cover.Unreadable(
-                                                "the release does not read"))));
+                                List.of(
+                                        new org.fuin.porelo.app.task.KeyStock.Left(
+                                                "ahead-00000001",
+                                                until,
+                                                new org.fuin.porelo.app.task.KeyStock.Cover
+                                                        .Released(
+                                                        new org.fuin.porelo.app.task.KeyRelease(
+                                                                "p",
+                                                                "plan \u201cRound 13\u201d",
+                                                                List.of("web", "app"),
+                                                                true))),
+                                        new org.fuin.porelo.app.task.KeyStock.Left(
+                                                "ahead-00000002",
+                                                until,
+                                                new org.fuin.porelo.app.task.KeyStock.Cover
+                                                        .Unreleased()),
+                                        new org.fuin.porelo.app.task.KeyStock.Left(
+                                                "ahead-00000003",
+                                                until,
+                                                new org.fuin.porelo.app.task.KeyStock.Cover
+                                                        .Unreadable("the release does not read"))))
+                        .stream()
+                        .map(ContractCalls::document)
+                        .toList();
 
         assertThat(rows)
                 .containsExactly(
@@ -201,9 +202,9 @@ class TaskCertificatesMethodsTest {
     @Test
     void aTasksEndpointAndTheMcpListOfferNoneOfTheFourMethods() {
         assertThat(McpMethods.NEVER).containsAll(METHODS);
-        assertThat(McpMethods.answer().get("never").toString()).contains(METHODS);
+        assertThat(McpMethods.answer().never().toString()).contains(METHODS);
         for (final String method : METHODS) {
-            assertThat(McpMarkers.offered(method)).as(method).isFalse();
+            assertThat(DaemonDocument.offered(method)).as(method).isFalse();
         }
         assertThat(TaskRightsPolicy.refusals(METHODS))
                 .as("a task's section naming one is refused")
@@ -212,7 +213,7 @@ class TaskCertificatesMethodsTest {
     }
 
     private static String contract(final String method) {
-        return PoreloDaemon.INTERFACE + "." + method;
+        return method;
     }
 
     private static Map<String, Object> plain(final String project, final String purpose) {
@@ -247,7 +248,7 @@ class TaskCertificatesMethodsTest {
         final Throwable thrown =
                 org.assertj.core.api.Assertions.catchThrowable(
                         () -> client.call(contract(method), given));
-        assertThat(thrown).isInstanceOf(VarlinkException.class);
-        return ((VarlinkException) thrown).getErrorName();
+        assertThat(thrown).isInstanceOf(ContractException.class);
+        return ((ContractException) thrown).error();
     }
 }

@@ -44,7 +44,9 @@ class HostBoundaryTest {
                     "build.api.DeployKeyAdded",
                     "build.api.ForgeAdminRefused",
                     "build.api.BuildReaderException",
-                    "core.project.AddressInstance");
+                    "core.project.AddressInstance",
+                    "contracts.base.Json",
+                    "contracts.base.JsonException");
 
     /** What a source names that the host may not. */
     static List<String> beyond(final String source) {
@@ -84,7 +86,7 @@ class HostBoundaryTest {
 
     @Test
     void the_check_finds_a_class_of_another_package() {
-        assertThat(beyond("import org.fuin.porelo.wire.Json;")).isEmpty();
+        assertThat(beyond("import org.fuin.porelo.contracts.base.Json;")).isEmpty();
         assertThat(beyond("import org.fuin.porelo.core.process.LinuxProcesses;")).isEmpty();
         assertThat(beyond("x = new org.fuin.porelo.build.api.InstalledAdminWriter(e, n, s);"))
                 .isEmpty();

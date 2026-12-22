@@ -59,7 +59,7 @@ final class ProxyResponse {
         final Map<String, Object> outer = new java.util.LinkedHashMap<>();
         outer.put("type", "error");
         outer.put("error", inner);
-        return org.fuin.porelo.wire.Json.write(outer);
+        return org.fuin.porelo.contracts.base.Json.write(outer);
     }
 
     /**

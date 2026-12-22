@@ -10,12 +10,12 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.task.TaskRunRecords;
 import org.fuin.porelo.app.task.TaskUsage;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.daemon.taskhistory.RecordsRequest;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -47,39 +47,42 @@ class TaskRecordsMethodTest {
                 .started(task, "uc", "work", Map.of(), "worker-one", null, "agent");
         new TaskUsage(context).archive(task);
 
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 final var answer =
                         client.call(
-                                PoreloDaemon.INTERFACE + ".Records",
+                                "Records",
                                 Map.of("project", "uc", "since", "2026-01-01T00:00:00Z"));
                 assertThat(answer.get("records"))
                         .as(
                                 "the same records the command line reads, the removed task's among them")
                         .isEqualTo(
-                                Json.parseExact(
-                                        Json.write(
-                                                new TaskRunRecords(context)
-                                                        .since(
-                                                                "uc",
-                                                                Instant.parse(
-                                                                        "2026-01-01T00:00:00Z")))));
+                                written(
+                                        new TaskRunRecords(context)
+                                                .since(
+                                                        "uc",
+                                                        Instant.parse("2026-01-01T00:00:00Z"))));
                 assertThat((java.util.List<?>) answer.get("records")).hasSize(1);
                 assertThatThrownBy(
                                 () ->
                                         client.call(
-                                                PoreloDaemon.INTERFACE + ".Records",
+                                                "Records",
                                                 Map.of("project", "uc", "since", "yesterday")))
                         .as("a since that is no time")
-                        .isInstanceOf(VarlinkException.class);
+                        .isInstanceOf(ContractException.class);
             }
         }
-        assertThat(PoreloDaemon.description())
-                .contains(
-                        "method Records(project: string, since: string, from: ?RecordsFrom)"
-                                + " -> (records: []TaskRecord, next: ?RecordsFrom)")
-                .contains("parameters: ?[string]ParameterValue");
+    }
+
+    /** Records as an answer carries them: a member that is null is left out. */
+    private static Object written(final java.util.List<Map<String, Object>> records) {
+        return Json.parseExact(
+                Json.write(
+                        records.stream()
+                                .map(java.util.LinkedHashMap<String, Object>::new)
+                                .peek(record -> record.values().removeIf(java.util.Objects::isNull))
+                                .toList()));
     }
 
     @Test
@@ -135,12 +138,12 @@ class TaskRecordsMethodTest {
                                         .doesNotContainKeys("writeAs", "role", "reads")
                                         .containsEntry("task", task));
 
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 final var reply =
                         client.call(
-                                PoreloDaemon.INTERFACE + ".Records",
+                                "Records",
                                 Map.of("project", "uc", "since", "2026-01-01T00:00:00Z"));
                 assertThat((java.util.List<Map<String, Object>>) reply.get("records"))
                         .as("the daemon's Records answer")
@@ -180,6 +183,20 @@ class TaskRecordsMethodTest {
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final Map<String, Object> agentEnded =
                 Map.of("at", "2026-11-10T11:58:00Z", "finished", true, "error", "");
+        // What the kept end does not say is answered empty.
+        final Map<String, Object> answeredEnd = new java.util.LinkedHashMap<>(agentEnded);
+        answeredEnd.putAll(
+                Map.of(
+                        "source",
+                        "",
+                        "unpushed",
+                        0L,
+                        "answer",
+                        "",
+                        "answerCut",
+                        false,
+                        "limit",
+                        false));
         final Map<String, Object> ended =
                 Map.of("outcome", "DONE", "why", "all built", "at", "2026-11-10T11:59:00Z");
         final java.util.List<Map<String, Object>> landed =
@@ -219,12 +236,12 @@ class TaskRecordsMethodTest {
                         new org.fuin.porelo.app.task.CommandMask(java.util.List.of())),
                 0);
 
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 final var reply =
                         client.call(
-                                PoreloDaemon.INTERFACE + ".Records",
+                                "Records",
                                 Map.of("project", "uc", "since", "2026-01-01T00:00:00Z"));
                 final java.util.List<Map<String, Object>> answered =
                         (java.util.List<Map<String, Object>>) reply.get("records");
@@ -236,7 +253,7 @@ class TaskRecordsMethodTest {
                         .satisfies(
                                 record ->
                                         assertThat(record)
-                                                .containsEntry("agentEnded", agentEnded)
+                                                .containsEntry("agentEnded", answeredEnd)
                                                 .containsEntry("ended", ended)
                                                 .containsEntry("landed", landed));
                 assertThat(answered)
@@ -287,7 +304,7 @@ class TaskRecordsMethodTest {
                         },
                         task -> true);
         final Instant since = Instant.parse("2026-11-01T00:00:00Z");
-        final int limit = org.fuin.porelo.wire.varlink.VarlinkConnection.MAX_MESSAGE;
+        final int limit = org.fuin.porelo.app.kernel.AnswerSize.MOST;
 
         final java.util.List<Object> answered = new java.util.ArrayList<>();
         Map<String, Object> page = readings.page("uc", since, null, limit);
@@ -297,13 +314,7 @@ class TaskRecordsMethodTest {
         java.util.List<?> second = null;
         int pages = 1;
         while (page.get("next") != null) {
-            page =
-                    readings.page(
-                            "uc",
-                            since,
-                            org.fuin.porelo.app.task.RecordsFrom.read(
-                                    Map.of("from", page.get("next")), "from"),
-                            limit);
+            page = readings.page("uc", since, from(page.get("next")), limit);
             answered.addAll((java.util.List<?>) page.get("records"));
             second = second == null ? (java.util.List<?>) page.get("records") : second;
             assertThat(++pages).as("a page that does not move on").isLessThan(20);
@@ -313,13 +324,17 @@ class TaskRecordsMethodTest {
         assertThat(answered).as("every record once, in order").isEqualTo(stored);
 
         now.set(now.get().plus(java.time.Duration.ofMinutes(10)).plusSeconds(1));
-        final Map<String, Object> again =
-                readings.page(
-                        "uc",
-                        since,
-                        org.fuin.porelo.app.task.RecordsFrom.read(Map.of("from", first), "from"),
-                        limit);
+        final Map<String, Object> again = readings.page("uc", since, from(first), limit);
         assertThat(reads).as("a reading no longer kept is read again").hasValue(2);
         assertThat(again.get("records")).as("the same page as before").isEqualTo(second);
+    }
+
+    /** Where a page goes on, as a call names what the page before answered. */
+    private static org.fuin.porelo.app.task.RecordsFrom from(final Object next) {
+        return org.fuin.porelo.app.task.RecordsFrom.of(
+                ContractCalls.read(
+                                RecordsRequest::read,
+                                Map.of("project", "uc", "since", "", "from", next))
+                        .from());
     }
 }

@@ -67,9 +67,9 @@ class UsageDeclarationTest {
     void aDeclarationCrossesTheWireAndComesBackEqual() {
         final AgentDefinition declared = read(MINIMAL).withUsage(DECLARED);
 
-        assertThat(AgentDefinitionJson.read(AgentDefinitionJson.write(declared)).usage())
+        assertThat(DefinitionDocuments.read(DefinitionDocuments.write(declared)).usage())
                 .isEqualTo(DECLARED);
-        assertThat(AgentDefinitionJson.write(read(MINIMAL))).doesNotContainKey("usage");
+        assertThat(DefinitionDocuments.write(read(MINIMAL))).doesNotContainKey("usage");
     }
 
     @Test
@@ -79,7 +79,7 @@ class UsageDeclarationTest {
                         DECLARED.paths(), DECLARED.rewrite(), List.of("retry-after", "x-reset"));
         final AgentDefinition declared = read(MINIMAL).withUsage(withHeaders);
 
-        assertThat(AgentDefinitionJson.read(AgentDefinitionJson.write(declared)).usage())
+        assertThat(DefinitionDocuments.read(DefinitionDocuments.write(declared)).usage())
                 .isEqualTo(withHeaders);
     }
 

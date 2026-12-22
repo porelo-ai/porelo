@@ -2,15 +2,18 @@ package org.fuin.porelo.build.api;
 
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.util.Map;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.contracts.adapter.common.Failed;
+import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What the directory, administration and review list, close and fork dispatch shares: an answer
- * that breaches the contract, and a failure of the adapter, both answered as the interface's {@code
- * Failed}, never with the lent token.
+ * What the forge services share in answering: an answer of the adapter's that breaches the
+ * contract, and a failure of the adapter, both answered as {@code Failed}, never with the lent
+ * token.
  */
 final class Dispatch {
 
@@ -25,45 +28,52 @@ final class Dispatch {
     }
 
     /**
-     * Returns the interface's {@code Failed} saying why.
+     * Asks the adapter, and answers what it throws as an error of the contract.
      *
-     * @param iface The interface.
-     * @param message Why; holds no token.
-     * @return The error to throw.
+     * @param <T> What it answers.
+     * @param token The token lent for the call, or {@code null} when none was.
+     * @param refusal Gives the contract's error for a refusal of the service's, or {@code null} for
+     *     any other failure.
+     * @param call The question.
+     * @return The answer.
      */
-    static VarlinkException failed(final String iface, final String message) {
-        return new VarlinkException(iface + ".Failed", Map.of("message", message));
+    static <T extends @Nullable Object> T answering(
+            final @Nullable String token,
+            final Function<RuntimeException, @Nullable ContractException> refusal,
+            final Supplier<T> call) {
+        try {
+            return call.get();
+        } catch (ContractException | FunctionNotSupported ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            final ContractException refused = refusal.apply(ex);
+            throw refused == null ? failed(ex, token) : refused;
+        }
     }
 
     /**
-     * Returns the interface's {@code Failed} for a failure of the adapter, its text without the
-     * token lent for the call.
+     * Returns {@code Failed} for a failure of the adapter, its text without the token.
      *
-     * @param iface The interface.
      * @param failure What the adapter threw.
      * @param token The token lent for the call, or {@code null} when none was.
      * @return The error to throw.
      */
-    static VarlinkException failed(
-            final String iface, final RuntimeException failure, final @Nullable String token) {
+    private static Failed failed(final RuntimeException failure, final @Nullable String token) {
         final String message = failure.getMessage();
-        String said = message == null || message.isBlank() ? failure.getClass().getName() : message;
-        if (token != null && !token.isEmpty()) {
-            said = said.replace(token, "(token)");
-        }
-        return failed(iface, said);
+        final String said =
+                message == null || message.isBlank() ? failure.getClass().getName() : message;
+        return new Failed(token == null || token.isEmpty() ? said : said.replace(token, "(token)"));
     }
 
     /**
      * Refuses a key that is not exactly {@code ssh-ed25519 <base64>}.
      *
-     * @param iface The interface.
      * @param key The adapter's answer.
      * @return The key.
      */
-    static String ed25519(final String iface, final String key) {
+    static String ed25519(final String key) {
         if (!ED25519.matcher(key).matches()) {
-            throw failed(iface, "The adapter answered a key that is not ssh-ed25519 <base64>");
+            throw new Failed("The adapter answered a key that is not ssh-ed25519 <base64>");
         }
         return key;
     }
@@ -71,13 +81,12 @@ final class Dispatch {
     /**
      * Refuses a commit id that is not a full one.
      *
-     * @param iface The interface.
      * @param commit The adapter's answer.
      * @return The commit.
      */
-    static String commit(final String iface, final String commit) {
+    static String commit(final String commit) {
         if (!COMMIT.matcher(commit).matches()) {
-            throw failed(iface, "The adapter answered a commit that is no full commit id");
+            throw new Failed("The adapter answered a commit that is no full commit id");
         }
         return commit;
     }
@@ -85,19 +94,18 @@ final class Dispatch {
     /**
      * Refuses an address that is not https.
      *
-     * @param iface The interface.
      * @param address The adapter's answer.
      * @return The address.
      */
-    static String https(final String iface, final String address) {
+    static String https(final String address) {
         final URI uri;
         try {
             uri = new URI(address);
         } catch (URISyntaxException ex) {
-            throw failed(iface, "The adapter answered an address that is not https");
+            throw new Failed("The adapter answered an address that is not https");
         }
         if (!"https".equals(uri.getScheme()) || uri.getHost() == null) {
-            throw failed(iface, "The adapter answered an address that is not https");
+            throw new Failed("The adapter answered an address that is not https");
         }
         return address;
     }

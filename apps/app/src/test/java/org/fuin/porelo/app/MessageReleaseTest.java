@@ -21,8 +21,8 @@ import org.junit.jupiter.api.io.TempDir;
 class MessageReleaseTest {
 
     /** The account's owner, who decides about a held message. */
-    private static final org.fuin.porelo.wire.varlink.Caller.Owner PERSON =
-            new org.fuin.porelo.wire.varlink.Caller.Owner("person");
+    private static final org.fuin.porelo.contracts.http.Caller.Owner PERSON =
+            new org.fuin.porelo.contracts.http.Caller.Owner("person");
 
     private final MessageRelease release = new MessageRelease();
 
@@ -67,7 +67,7 @@ class MessageReleaseTest {
     private static java.util.List<java.util.Map<?, ?>> lines(
             final Mailbox mailbox, final String event) throws IOException {
         return Files.readAllLines(mailbox.record().resolve(MessageRecord.FILE)).stream()
-                .map(org.fuin.porelo.wire.Json::parse)
+                .map(org.fuin.porelo.contracts.base.Json::parse)
                 .<java.util.Map<?, ?>>map(line -> (java.util.Map<?, ?>) line)
                 .filter(line -> event.equals(line.get("event")))
                 .toList();
@@ -149,7 +149,7 @@ class MessageReleaseTest {
     /** Every event of the record, in order. */
     private static java.util.List<Object> events(final Mailbox mailbox) throws IOException {
         return Files.readAllLines(mailbox.record().resolve(MessageRecord.FILE)).stream()
-                .map(org.fuin.porelo.wire.Json::parse)
+                .map(org.fuin.porelo.contracts.base.Json::parse)
                 .<Object>map(line -> ((java.util.Map<?, ?>) line).get("event"))
                 .toList();
     }
@@ -573,30 +573,16 @@ class MessageReleaseTest {
     // The codes are written twice, in the contract and here; a value added to one alone would be
     // a code a client was never told of, or one it waits for in vain.
     @Test
-    void the_codes_are_the_contracts_own() throws IOException {
-        final String contract;
-        try (java.io.InputStream in =
-                MessageReleaseTest.class
-                        .getClassLoader()
-                        .getResourceAsStream(
-                                "varlink/org.fuin.porelo.Tasks1/45-messaging.varlink")) {
-            assertThat(in).as("the messaging contract is on the class path").isNotNull();
-            contract = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-        }
-        final java.util.regex.Matcher type =
-                java.util.regex.Pattern.compile("(?s)\ntype NotDeliverable \\((.*?)\\)")
-                        .matcher(contract);
-        assertThat(type.find()).as("the contract declares NotDeliverable").isTrue();
+    void the_codes_are_the_contracts_own() {
         final java.util.List<String> declared =
-                type.group(1)
-                        .lines()
-                        .map(String::strip)
-                        .filter(line -> !line.isEmpty() && !line.startsWith("#"))
-                        .map(line -> line.replace(",", ""))
+                java.util.Arrays.stream(
+                                org.fuin.porelo.contracts.daemon.messaging.NotDeliverable.class
+                                        .getFields())
+                        .map(java.lang.reflect.Field::getName)
                         .toList();
 
         assertThat(declared)
-                .containsExactlyElementsOf(
+                .containsExactlyInAnyOrderElementsOf(
                         java.util.Arrays.stream(MessageRelease.NotDeliverable.values())
                                 .map(Enum::name)
                                 .toList());

@@ -136,7 +136,17 @@ class TransportSettingsCheckTest {
                                 + " control characters"),
                 Arguments.of(
                         Map.of("person", "not an address"),
-                        "the chat transport's person is no instance"));
+                        "the chat transport's person is no instance"),
+                Arguments.of(
+                        Map.of("feature", 7711),
+                        "the chat transport's settings answer gives 'feature' a value that is no"
+                                + " feature's name, "
+                                + Features.NAME.pattern()),
+                Arguments.of(
+                        Map.of("instance", 7711),
+                        "the chat transport's instance is not a text of 1 to 128 characters without"
+                                + " control characters"),
+                Arguments.of(Map.of("person", 7711), "the chat transport's person is no instance"));
     }
 
     @ParameterizedTest
@@ -145,6 +155,24 @@ class TransportSettingsCheckTest {
             throws Exception {
         final TransportSettingsCheck checks = checks(context(false));
         assertRefused(() -> checks.settings("chat", answer, Map.of(), null), 70, message);
+    }
+
+    // Harm: a warning or a refusal that is no list was passed over, so settings the transport
+    // refused were taken.
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"refused", "warnings"})
+    void aListOfWordsOfAWrongTypeRefusesTheSettingsByItsName(String member) throws Exception {
+        final TransportSettingsCheck checks = checks(context(false));
+
+        for (final Object value : List.of("zz-1", List.of("a word", 7711))) {
+            assertRefused(
+                    () -> checks.settings("chat", Map.of(member, value), Map.of(), null),
+                    70,
+                    "the chat transport's settings answer gives "
+                            + member
+                            + (value instanceof List<?> ? "[1]" : "")
+                            + " a value of a wrong type");
+        }
     }
 
     @Test

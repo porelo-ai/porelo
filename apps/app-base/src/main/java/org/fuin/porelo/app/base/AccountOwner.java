@@ -1,6 +1,6 @@
 package org.fuin.porelo.app.base;
 
-import org.fuin.porelo.wire.varlink.Caller;
+import org.fuin.porelo.contracts.http.Caller;
 
 /**
  * The account's owner as a caller: who decides at the account's terminal, and on the daemon's own

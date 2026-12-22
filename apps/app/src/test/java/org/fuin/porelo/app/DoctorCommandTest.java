@@ -46,7 +46,7 @@ class DoctorCommandTest {
     private static final String AGENT = "example";
 
     private PoreloContext context(Path dir, Path hooks, Path packagedHooks, Path packagedAgents) {
-        final XdgPaths xdg = XdgPaths.of(name -> null, dir);
+        final XdgPaths xdg = home(dir);
         return new PoreloContext(
                         new TransportTestRunner(),
                         new PoreloPaths(xdg, hooks, packagedHooks, packagedAgents),
@@ -60,6 +60,15 @@ class DoctorCommandTest {
         cmd.setErr(new PrintWriter(new StringWriter()));
         cmd.execute("doctor");
         return out.toString();
+    }
+
+    /**
+     * A home whose runtime folder lies in it too: the account's own holds the socket of whatever
+     * daemon runs on the machine, and a doctor asks it.
+     */
+    private static XdgPaths home(final Path dir) {
+        return XdgPaths.of(
+                name -> name.equals("XDG_RUNTIME_DIR") ? dir.resolve("run").toString() : null, dir);
     }
 
     private static List<Probe> quickProbes() {
@@ -140,7 +149,7 @@ class DoctorCommandTest {
                 new PoreloContext(
                                 runner,
                                 new PoreloPaths(
-                                        XdgPaths.of(name -> null, dir),
+                                        home(dir),
                                         dir.resolve("bin"),
                                         dir.resolve("libexec-hooks"),
                                         dir.resolve("agents")),
@@ -229,12 +238,12 @@ class DoctorCommandTest {
         }
         final String json = out.toString();
         assertThat(json).hasLineCount(1).doesNotContain("proving:");
-        final Object parsed = org.fuin.porelo.wire.Json.parse(json);
+        final Object parsed = org.fuin.porelo.contracts.base.Json.parse(json);
         assertThat(parsed).isInstanceOf(java.util.Map.class);
         final java.util.Map<?, ?> report = (java.util.Map<?, ?>) parsed;
         assertThat(report.get("findings"))
                 .isEqualTo(
-                        org.fuin.porelo.wire.Json.parse(
+                        org.fuin.porelo.contracts.base.Json.parse(
                                 """
                                 [
                                   {"check":"podman","state":"OK","detail":"installed","remedy":null},
@@ -291,7 +300,7 @@ class DoctorCommandTest {
         assertThat(reporting(dir, quick, () -> Probe.ok("network block", "held")).execute("--json"))
                 .isEqualTo(69);
         final java.util.Map<?, ?> report =
-                (java.util.Map<?, ?>) org.fuin.porelo.wire.Json.parse(out.toString());
+                (java.util.Map<?, ?>) org.fuin.porelo.contracts.base.Json.parse(out.toString());
         assertThat(List.<Object>copyOf((List<?>) report.get("findings")))
                 .contains(
                         java.util.Map.of(
@@ -567,7 +576,7 @@ class DoctorCommandTest {
         doctor.setContext(
                 new PoreloContext(
                                 runner,
-                                new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
+                                new PoreloPaths(home(dir), dir.resolve("bin")),
                                 arguments -> 0)
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN));
         final java.util.function.Function<
@@ -692,7 +701,7 @@ class DoctorCommandTest {
                 new PoreloContext(
                                 runner,
                                 new PoreloPaths(
-                                        XdgPaths.of(name -> null, dir),
+                                        home(dir),
                                         dir.resolve("bin"),
                                         dir.resolve("libexec-hooks"),
                                         dir.resolve("agents")),
@@ -717,6 +726,7 @@ class DoctorCommandTest {
                         name ->
                                 switch (name) {
                                     case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
                                     default -> null;
                                 },
                         dir);
@@ -751,6 +761,7 @@ class DoctorCommandTest {
                         name ->
                                 switch (name) {
                                     case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
                                     default -> null;
                                 },
                         dir);
@@ -795,6 +806,7 @@ class DoctorCommandTest {
                         name ->
                                 switch (name) {
                                     case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
                                     default -> null;
                                 },
                         dir);
@@ -837,6 +849,7 @@ class DoctorCommandTest {
                         name ->
                                 switch (name) {
                                     case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
                                     default -> null;
                                 },
                         dir);
@@ -895,6 +908,7 @@ class DoctorCommandTest {
                         name ->
                                 switch (name) {
                                     case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
                                     default -> null;
                                 },
                         dir);
@@ -947,6 +961,7 @@ class DoctorCommandTest {
                         name ->
                                 switch (name) {
                                     case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
                                     default -> null;
                                 },
                         dir);
@@ -1021,6 +1036,7 @@ class DoctorCommandTest {
                         name ->
                                 switch (name) {
                                     case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
                                     default -> null;
                                 },
                         dir);
@@ -1078,6 +1094,7 @@ class DoctorCommandTest {
                         name ->
                                 switch (name) {
                                     case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
                                     default -> null;
                                 },
                         dir);
@@ -1138,7 +1155,7 @@ class DoctorCommandTest {
         // in front of it. Degraded rather than missing: the machine runs tasks.
         final FakeCommandRunner runner =
                 new TransportTestRunner().answering("RootlessNetworkCmd", "slirp4netns\n");
-        final XdgPaths xdg = XdgPaths.of(name -> null, dir);
+        final XdgPaths xdg = home(dir);
         final DoctorCommand doctor = new DoctorCommand();
         doctor.setContext(
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
@@ -1306,7 +1323,7 @@ class DoctorCommandTest {
                         "#!/bin/sh\n"
                                 + "cat <<'EOF'\n"
                                 + "{\"adapter\":\"future\",\"services\":[{\"name\":\"agent\","
-                                + "\"contract\":\"Agent\",\"version\":99,\"functions\":[\"definition\"],\"credentialKinds\":[\"api-key\"]}]}\n"
+                                + "\"contract\":\"Agent\",\"version\":\"99.0\",\"functions\":[\"definition\"],\"credentialKinds\":[\"api-key\"]}]}\n"
                                 + "EOF\n");
 
         final String report =

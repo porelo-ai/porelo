@@ -82,7 +82,7 @@ class SessionIdsTest {
                         ".example/projects",
                         ".jsonl");
         assertThat(definition.sessionIds()).isEqualTo(expected);
-        assertThat(AgentDefinitionJson.read(AgentDefinitionJson.write(definition)).sessionIds())
+        assertThat(DefinitionDocuments.read(DefinitionDocuments.write(definition)).sessionIds())
                 .isEqualTo(expected);
     }
 
@@ -263,7 +263,7 @@ class SessionIdsTest {
         assertThat(ids.ofFile(run))
                 .as("a file is not read by the run's record once it has its own")
                 .isNull();
-        assertThat(AgentDefinitionJson.read(AgentDefinitionJson.write(definition)).sessionIds())
+        assertThat(DefinitionDocuments.read(DefinitionDocuments.write(definition)).sessionIds())
                 .as("what 'describe' and the socket carry comes back the same")
                 .isEqualTo(ids);
     }

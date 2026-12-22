@@ -209,7 +209,8 @@ class RawForgeAnswersTest {
             assertThatThrownBy(() -> reachable(Map.of("repositories", List.of(row))))
                     .as(row.toString())
                     .isInstanceOf(BuildReaderException.class)
-                    .hasStackTraceContaining("repository page that is none")
+                    .hasMessageMatching(
+                            "(?s).*(repository page that is none|not what the contract says).*")
                     .satisfies(
                             ex ->
                                     assertThat(String.valueOf(ex.getMessage()))
@@ -292,7 +293,7 @@ class RawForgeAnswersTest {
     }
 
     @Test
-    void anAddedKeyAnswerWithoutAnIdIsMalformedNeverTheIdNull() throws IOException {
+    void anAddedKeyAnswerWithoutAnIdIsAnUnknownOutcomeNeverTheIdNull() throws IOException {
         try (InstalledAdminWriter writer =
                 admin(
                         Map.of(
@@ -302,7 +303,13 @@ class RawForgeAnswersTest {
                             () ->
                                     writer.addDeployKey(
                                             TOKEN, REPOSITORY, "t", "ssh-ed25519 AAAA", true))
-                    .isInstanceOf(BuildReaderException.class);
+                    .isInstanceOfSatisfying(
+                            ForgeAdminRefused.class,
+                            refused ->
+                                    assertThat(refused.reason())
+                                            .isEqualTo(
+                                                    ForgeAdminRefused.Reason
+                                                            .WRITE_OUTCOME_UNKNOWN));
         }
     }
 
@@ -314,14 +321,14 @@ class RawForgeAnswersTest {
                         List.of(
                                 Map.of(
                                         "error",
-                                        "org.example.Failed",
+                                        "Broken",
                                         "parameters",
                                         Map.of("why", "denied for " + SECRET))),
                         DirectoryProtocol.MEMBERSHIP,
                         List.of(
                                 Map.of(
                                         "error",
-                                        "org.fuin.porelo.Directory2.NoSuchOrganization",
+                                        "NoSuchOrganization",
                                         "parameters",
                                         Map.of("said", SECRET))));
         try (InstalledDirectoryReader reader = directory(answers)) {

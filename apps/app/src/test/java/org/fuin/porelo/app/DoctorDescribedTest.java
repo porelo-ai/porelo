@@ -11,11 +11,15 @@ import java.util.Map;
 import java.util.function.Function;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.daemon.taskcontrol.DescribeAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlRoutes;
+import org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlServer;
+import org.fuin.porelo.contracts.http.Allowed;
+import org.fuin.porelo.contracts.http.Guard;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.testing.TestDaemon;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
@@ -117,19 +121,18 @@ class DoctorDescribedTest {
     @Test
     void theDaemonIsAskedForDescribeAtItsSocket() throws Exception {
         final Path socket = dir.resolve("d.sock");
-        try (VarlinkServer server = new VarlinkServer(socket, "org.fuin.porelo.Tasks1")) {
-            server.method(
-                    "Describe",
-                    Allowed.OWNER,
-                    (caller, parameters, replies) ->
-                            replies.last(
-                                    Map.of(
-                                            "functions",
-                                            List.of("TaskControl"),
-                                            "protections",
-                                            List.of("gate"))));
-            Thread.ofVirtual().start(server);
-
+        final TaskControlServer daemon =
+                TestDaemon.answering(
+                        TaskControlServer.class,
+                        Map.of(
+                                "describe",
+                                (call, answers) ->
+                                        new DescribeAnswer(
+                                                List.of("TaskControl"), List.of("gate"))));
+        try (TestDaemon served =
+                TestDaemon.serving(
+                        socket,
+                        TaskControlRoutes.of(daemon, call -> Allowed.OWNER, Guard.none()))) {
             assertThat(MachineReadiness.describedAt(socket))
                     .isEqualTo(
                             new MachineReadiness.Described(
@@ -140,16 +143,10 @@ class DoctorDescribedTest {
     @Test
     void aDaemonWithoutDescribeFailsLoudAsAnyOtherError() throws Exception {
         final Path socket = dir.resolve("d.sock");
-        try (VarlinkServer server = new VarlinkServer(socket, "org.fuin.porelo.Tasks1")) {
-            server.method(
-                    "Process",
-                    Allowed.OWNER,
-                    (caller, parameters, replies) -> replies.last(Map.of()));
-            Thread.ofVirtual().start(server);
-
+        try (TestDaemon served = TestDaemon.serving(socket)) {
             assertThatThrownBy(() -> MachineReadiness.describedAt(socket))
                     .isInstanceOf(IllegalStateException.class)
-                    .hasMessageContaining("org.varlink.service.MethodNotFound")
+                    .hasMessageContaining("MethodNotFound")
                     .hasMessageNotContaining("older");
         }
     }

@@ -35,8 +35,8 @@ import org.junit.jupiter.api.io.TempDir;
 class CheckoutApprovalTest {
 
     /** The account's owner who brings the work back. */
-    private static final org.fuin.porelo.wire.varlink.Caller.Owner OWNER =
-            new org.fuin.porelo.wire.varlink.Caller.Owner("person");
+    private static final org.fuin.porelo.contracts.http.Caller.Owner OWNER =
+            new org.fuin.porelo.contracts.http.Caller.Owner("person");
 
     @TempDir Path dir;
 
@@ -109,7 +109,7 @@ class CheckoutApprovalTest {
         assertThat(git(checkout, "rev-parse", "porelo/writer")).isEqualTo(work);
         assertThat(
                         java.nio.file.Files.readAllLines(context.paths().eventLog()).stream()
-                                .map(org.fuin.porelo.wire.Json::parse)
+                                .map(org.fuin.porelo.contracts.base.Json::parse)
                                 .filter(line -> line instanceof java.util.Map<?, ?>)
                                 .map(line -> (java.util.Map<?, ?>) line)
                                 .filter(line -> "approved".equals(line.get("kind")))

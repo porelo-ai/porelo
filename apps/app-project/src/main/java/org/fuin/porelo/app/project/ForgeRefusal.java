@@ -1,7 +1,5 @@
 package org.fuin.porelo.app.project;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
 import org.fuin.porelo.app.model.MissingCredential;
 import org.jspecify.annotations.Nullable;
 
@@ -58,21 +56,5 @@ public record ForgeRefusal(
         public String wire() {
             return wire;
         }
-    }
-
-    /**
-     * Returns the refusal as the wire has it.
-     *
-     * @return Its fields.
-     */
-    public Map<String, Object> asMap() {
-        final Map<String, Object> map = new LinkedHashMap<>();
-        map.put("instance", instance);
-        map.put("reason", reason.wire());
-        map.put("detail", detail);
-        if (missing != null) {
-            map.put("missing", missing.asMap());
-        }
-        return map;
     }
 }

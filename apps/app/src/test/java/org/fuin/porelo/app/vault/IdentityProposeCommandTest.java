@@ -63,7 +63,7 @@ class IdentityProposeCommandTest {
 
             private Map<?, ?> map(final String path) {
                 return reply(path)
-                        .map(text -> (Map<?, ?>) org.fuin.porelo.wire.Json.parse(text))
+                        .map(text -> (Map<?, ?>) org.fuin.porelo.contracts.base.Json.parse(text))
                         .orElse(null);
             }
 
@@ -106,7 +106,7 @@ class IdentityProposeCommandTest {
                 return reply("/api/v1/users/" + login + "/ssh_signing_keys")
                         .map(
                                 text ->
-                                        ((List<?>) org.fuin.porelo.wire.Json.parse(text))
+                                        ((List<?>) org.fuin.porelo.contracts.base.Json.parse(text))
                                                 .stream()
                                                         .map(
                                                                 row ->
@@ -193,7 +193,7 @@ class IdentityProposeCommandTest {
     private void signing(String... holders) {
         replies.put(
                 "/api/v1/users/alice/ssh_signing_keys",
-                org.fuin.porelo.wire.Json.write(
+                org.fuin.porelo.contracts.base.Json.write(
                         java.util.Arrays.stream(holders)
                                 .map(holder -> Map.of("key", registry.key(holder)))
                                 .toList()));

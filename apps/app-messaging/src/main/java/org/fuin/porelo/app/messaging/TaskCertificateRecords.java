@@ -9,10 +9,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.SshCertificate;
 import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**

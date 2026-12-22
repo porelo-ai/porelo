@@ -347,8 +347,8 @@ public class PoreloSteps {
      * What asks a daemon whether it is there: the socket file outlives the process that made it.
      */
     static final String DAEMON_ASK =
-            "printf '{\"method\":\"org.varlink.service.GetInfo\",\"parameters\":{}}\\0'"
-                    + " | timeout 5 porelo daemon connect 2>/dev/null | grep -q vendor";
+            DaemonCalls.ask(5, "TaskControl/Info", java.util.Map.of())
+                    + " 2>/dev/null | grep -q '\"vendor\"'";
 
     /**
      * Starts the daemon as a transient unit with this scenario's vault and PATH, and waits until it

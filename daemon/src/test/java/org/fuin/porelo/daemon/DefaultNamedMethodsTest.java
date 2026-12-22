@@ -11,11 +11,10 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.OrganizationProjects;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -72,13 +71,13 @@ class DefaultNamedMethodsTest {
     }
 
     private interface Calls {
-        void with(VarlinkClient client) throws Exception;
+        void with(DaemonClient client) throws Exception;
     }
 
     private void serving(final Calls calls) throws Exception {
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 calls.with(client);
             }
         }
@@ -95,8 +94,7 @@ class DefaultNamedMethodsTest {
         serving(
                 client -> {
                     final Map<String, Object> reply =
-                            client.call(
-                                    PoreloDaemon.INTERFACE + ".NamedDefaultRepositories", Map.of());
+                            client.call("NamedDefaultRepositories", Map.of());
 
                     assertThat((List<Object>) reply.get("repositories"))
                             .containsExactly(
@@ -121,9 +119,7 @@ class DefaultNamedMethodsTest {
         serving(
                 client -> {
                     final Map<String, Object> reply =
-                            client.call(
-                                    PoreloDaemon.INTERFACE + ".LeaveDefault",
-                                    Map.of("name", "shop"));
+                            client.call("LeaveDefault", Map.of("name", "shop"));
 
                     assertThat(((Map<?, ?>) reply.get("removed")).get("name")).isEqualTo("shop");
                     assertThat(((Map<?, ?>) reply.get("removed")).get("upstream"))
@@ -141,17 +137,13 @@ class DefaultNamedMethodsTest {
 
         serving(
                 client -> {
-                    final VarlinkException refused =
+                    final ContractException refused =
                             catchThrowableOfType(
-                                    VarlinkException.class,
-                                    () ->
-                                            client.call(
-                                                    PoreloDaemon.INTERFACE + ".LeaveDefault",
-                                                    Map.of("name", "shop")));
+                                    ContractException.class,
+                                    () -> client.call("LeaveDefault", Map.of("name", "shop")));
 
-                    assertThat(refused.getErrorName())
-                            .isEqualTo(PoreloDaemon.INTERFACE + ".DefaultRepositoryInUse");
-                    assertThat(refused.getParameters())
+                    assertThat(refused.error()).isEqualTo("DefaultRepositoryInUse");
+                    assertThat(refused.parameters())
                             .containsEntry("name", "shop")
                             .containsEntry("tasks", List.of("porelo-default-shop"));
                 });
@@ -163,17 +155,15 @@ class DefaultNamedMethodsTest {
     void aRepositoryNotInDefaultIsRefusedByName() throws Exception {
         serving(
                 client -> {
-                    final VarlinkException refused =
+                    final ContractException refused =
                             catchThrowableOfType(
-                                    VarlinkException.class,
+                                    ContractException.class,
                                     () ->
                                             client.call(
-                                                    PoreloDaemon.INTERFACE + ".LeaveDefault",
-                                                    Map.of("name", "storefront")));
+                                                    "LeaveDefault", Map.of("name", "storefront")));
 
-                    assertThat(refused.getErrorName())
-                            .isEqualTo(PoreloDaemon.INTERFACE + ".NoSuchDefaultRepository");
-                    assertThat(refused.getParameters()).containsEntry("name", "storefront");
+                    assertThat(refused.error()).isEqualTo("NoSuchDefaultRepository");
+                    assertThat(refused.parameters()).containsEntry("name", "storefront");
                 });
         assertThat(names()).containsExactly("shop", "notes");
     }

@@ -10,11 +10,11 @@ import java.util.Map;
 import org.fuin.porelo.app.base.HostVaultOwner;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.contracts.http.Peer;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -22,7 +22,6 @@ import org.junit.jupiter.api.io.TempDir;
 /** Exercises the authorization boundary on the actual forwarded interface socket. */
 @Timeout(20)
 class HostVaultSocketTest {
-    private static final String API = "org.fuin.porelo.Tasks1.";
 
     @Test
     void aBadBase64KeepReleasesThePreviousUnlockAfterAReplacement(@TempDir Path dir)
@@ -30,24 +29,24 @@ class HostVaultSocketTest {
         final PoreloContext context = context(dir);
         context.vault().write(Map.of(), new byte[32]);
         final Path saved = dir.resolve("saved.bin");
-        try (VarlinkServer server = PoreloDaemon.serving(context, context.paths().daemonSocket())) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, context.paths().daemonSocket())) {
             final Thread serving = Thread.ofPlatform().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 context.hostVault().keep(new byte[32]);
                 Files.move(context.vault().path(), saved);
                 context.vault().write(Map.of(), new byte[32]);
                 assertThatThrownBy(
                                 () ->
                                         client.call(
-                                                API + "KeepHostVaultShare",
+                                                "KeepHostVaultShare",
                                                 Map.of(
                                                         "vault",
                                                         context.vault().path().toString(),
                                                         "share",
                                                         "not base64!")))
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
-                                ex -> assertThat(ex.getErrorName()).isEqualTo(API + "Failed"));
+                                ContractException.class,
+                                ex -> assertThat(ex.error()).isEqualTo("Failed"));
                 Files.move(
                         saved,
                         context.vault().path(),
@@ -68,24 +67,22 @@ class HostVaultSocketTest {
         makeDeviceVault(context);
         addLegacyHostSlot(context.vault());
         final byte[] before = Files.readAllBytes(context.vault().path());
-        try (VarlinkServer server = PoreloDaemon.serving(context, context.paths().daemonSocket())) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, context.paths().daemonSocket())) {
             final Thread serving = Thread.ofPlatform().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 try {
                     assertThatThrownBy(
                                     () ->
                                             client.call(
-                                                    API + "UnlockWithShare",
+                                                    "UnlockWithShare",
                                                     Map.of(
                                                             "share",
                                                             Base64.getEncoder()
                                                                     .encodeToString(sshShare()))))
                             .as("an SSH share cannot be cached as a device unlock")
                             .isInstanceOfSatisfying(
-                                    VarlinkException.class,
-                                    ex ->
-                                            assertThat(ex.getErrorName())
-                                                    .isEqualTo(API + "NotAHostVault"));
+                                    ContractException.class,
+                                    ex -> assertThat(ex.error()).isEqualTo("NotAHostVault"));
                     assertThat(org.fuin.porelo.app.base.VaultShare.held(context.paths())).isEmpty();
                     assertThat(Files.readAllBytes(context.vault().path())).isEqualTo(before);
                 } finally {
@@ -124,7 +121,8 @@ class HostVaultSocketTest {
                 };
         final PoreloContext context = base.withHostVault(access);
         for (var slot : context.vault().slots()) {
-            assertThat(WireRows.slotAsMap(slot, context)).containsEntry("self", false);
+            assertThat(ContractCalls.document(VaultRows.keyslot(slot, context)))
+                    .containsEntry("self", false);
         }
     }
 
@@ -148,13 +146,13 @@ class HostVaultSocketTest {
         try {
             org.fuin.porelo.app.base.VaultShare.keep(
                     context.paths(), new byte[32], java.time.Duration.ofMinutes(1));
-            try (VarlinkServer server =
+            try (DaemonSocket server =
                     PoreloDaemon.serving(context, context.paths().daemonSocket())) {
                 final Thread serving = Thread.ofPlatform().start(server);
-                try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+                try (DaemonClient client = new DaemonClient(server.socket())) {
                     final var answer =
                             client.call(
-                                    API + method,
+                                    method,
                                     Map.of(
                                             "id",
                                             "absent-slot",
@@ -208,7 +206,7 @@ class HostVaultSocketTest {
         final byte[] share = new byte[32];
         context.vault().write(Map.of(), share);
         final Path saved = dir.resolve("saved.bin");
-        try (VarlinkServer server = PoreloDaemon.serving(context, context.paths().daemonSocket())) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, context.paths().daemonSocket())) {
             final Thread serving = Thread.ofPlatform().start(server);
             try {
                 context.hostVault().keep(share);
@@ -247,13 +245,13 @@ class HostVaultSocketTest {
                 .revoke(org.fuin.porelo.vault.VaultFile.Opener.share(new byte[32]), "passphrase");
         if (kind.equals("mixed")) addLegacyHostSlot(context.vault());
         final byte[] before = Files.readAllBytes(context.vault().path());
-        try (VarlinkServer server = PoreloDaemon.serving(context, context.paths().daemonSocket())) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, context.paths().daemonSocket())) {
             final Thread serving = Thread.ofPlatform().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 assertThatThrownBy(
                                 () ->
                                         client.call(
-                                                API + "KeepHostVaultShare",
+                                                "KeepHostVaultShare",
                                                 Map.of(
                                                         "vault",
                                                         context.vault().path().toString(),
@@ -261,10 +259,8 @@ class HostVaultSocketTest {
                                                         Base64.getEncoder()
                                                                 .encodeToString(new byte[32]))))
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
-                                ex ->
-                                        assertThat(ex.getErrorName())
-                                                .isEqualTo(API + "NotAHostVault"));
+                                ContractException.class,
+                                ex -> assertThat(ex.error()).isEqualTo("NotAHostVault"));
                 assertThatThrownBy(() -> context.hostVault().keep(new byte[32]))
                         .isInstanceOf(org.fuin.porelo.vault.NotAHostVaultException.class);
                 final var cli =
@@ -276,7 +272,7 @@ class HostVaultSocketTest {
                 final var out = new java.io.StringWriter();
                 cli.setOut(new java.io.PrintWriter(out));
                 assertThat(cli.execute("vault", "unlock", "--share-stdin", "--json")).isEqualTo(65);
-                assertThat(org.fuin.porelo.wire.Json.parse(out.toString()))
+                assertThat(org.fuin.porelo.contracts.base.Json.parse(out.toString()))
                         .isEqualTo(Map.of("vault", "not-a-host-vault"));
                 assertThat(Files.readAllBytes(context.vault().path())).isEqualTo(before);
             } finally {
@@ -329,11 +325,11 @@ class HostVaultSocketTest {
         final byte[] share = new byte[32];
         java.util.Arrays.fill(share, (byte) 21);
         clientContext.vault().write(Map.of(), share);
-        try (VarlinkServer server =
+        try (DaemonSocket server =
                 PoreloDaemon.serving(
                         clientContext,
                         clientContext.paths().daemonSocket(),
-                        client -> new VarlinkServer.Peer(1000, 123, true))) {
+                        client -> new Peer(1000, 123, true))) {
             final Thread serving = Thread.ofPlatform().start(server);
             try {
                 clientContext.hostVault().keep(share);
@@ -387,7 +383,11 @@ class HostVaultSocketTest {
                         return false;
                     }
                 };
-        assertThat(WireRows.slotAsMap(base.vault().slots().getFirst(), base.withHostVault(access)))
+        assertThat(
+                        ContractCalls.document(
+                                VaultRows.keyslot(
+                                        base.vault().slots().getFirst(),
+                                        base.withHostVault(access))))
                 .as("the slot reports the atomically held share")
                 .containsEntry("self", true);
     }
@@ -396,23 +396,21 @@ class HostVaultSocketTest {
     void everyProcessOfTheAccountCanReadTheShare(@TempDir Path dir) throws Exception {
         final PoreloContext context = context(dir);
         context.vault().write(Map.of(), new byte[32]);
-        try (VarlinkServer server =
+        try (DaemonSocket server =
                 PoreloDaemon.serving(
-                        context,
-                        dir.resolve("daemon.sock"),
-                        client -> new VarlinkServer.Peer(1000, 123, true))) {
+                        context, dir.resolve("daemon.sock"), client -> new Peer(1000, 123, true))) {
             final Thread serving = Thread.ofPlatform().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 final var scope =
                         Map.<String, Object>of("vault", context.vault().path().toString());
                 client.call(
-                        API + "KeepHostVaultShare",
+                        "KeepHostVaultShare",
                         Map.of(
                                 "vault",
                                 scope.get("vault"),
                                 "share",
                                 Base64.getEncoder().encodeToString(new byte[32])));
-                assertThat(client.call(API + "ReadHostVaultShare", scope))
+                assertThat(client.call("ReadHostVaultShare", scope))
                         .as("the account uid authorizes a local or SSH process")
                         .containsKey("share");
             } finally {
@@ -440,17 +438,17 @@ class HostVaultSocketTest {
         final PoreloContext context = context(dir);
         context.vault().write(Map.of(), new byte[32]);
         final byte[] before = Files.readAllBytes(context.vault().path());
-        try (VarlinkServer server =
+        try (DaemonSocket server =
                 PoreloDaemon.serving(
                         context,
                         dir.resolve("daemon.sock"),
-                        client -> new VarlinkServer.Peer(2000, 123, false))) {
+                        client -> new Peer(2000, 123, false))) {
             final Thread serving = Thread.ofPlatform().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 assertThatThrownBy(
                                 () ->
                                         client.call(
-                                                API + method,
+                                                method,
                                                 Map.of(
                                                         "vault",
                                                         context.vault().path().toString(),
@@ -466,7 +464,7 @@ class HostVaultSocketTest {
                                                         "force",
                                                         true)))
                         .as("another uid cannot read or mutate via %s", method)
-                        .isInstanceOfAny(java.io.IOException.class, VarlinkException.class);
+                        .isInstanceOfAny(java.io.IOException.class, ContractException.class);
                 assertThat(Files.readAllBytes(context.vault().path()))
                         .as("a refused caller changes no slots or entries")
                         .isEqualTo(before);
@@ -487,11 +485,11 @@ class HostVaultSocketTest {
         final byte[] before = Files.readAllBytes(context.vault().path());
         final byte[] wrong = new byte[32];
         java.util.Arrays.fill(wrong, (byte) 71);
-        try (VarlinkServer server =
+        try (DaemonSocket server =
                 PoreloDaemon.serving(
                         context,
                         context.paths().daemonSocket(),
-                        client -> new VarlinkServer.Peer(1000, 123, true))) {
+                        client -> new Peer(1000, 123, true))) {
             final Thread serving = Thread.ofPlatform().start(server);
             try {
                 final var cli =
@@ -504,7 +502,7 @@ class HostVaultSocketTest {
                 assertThat(cli.execute("vault", "unlock", "--share-stdin", "--json"))
                         .as("a daemon rejection remains an other-key outcome")
                         .isEqualTo(77);
-                assertThat(org.fuin.porelo.wire.Json.parse(out.toString()))
+                assertThat(org.fuin.porelo.contracts.base.Json.parse(out.toString()))
                         .as("scripts receive a stable outcome")
                         .isEqualTo(Map.of("vault", "other-key"));
                 assertThat(Files.readAllBytes(context.vault().path()))
@@ -527,18 +525,15 @@ class HostVaultSocketTest {
         new org.fuin.porelo.vault.VaultFile(other).write(Map.of(), new byte[32]);
         final Path alias = dir.resolve("alias.bin");
         Files.createSymbolicLink(alias, context.vault().path());
-        try (VarlinkServer server =
+        try (DaemonSocket server =
                 PoreloDaemon.serving(
-                        context,
-                        dir.resolve("daemon.sock"),
-                        client -> new VarlinkServer.Peer(1000, 123, true))) {
+                        context, dir.resolve("daemon.sock"), client -> new Peer(1000, 123, true))) {
             final Thread serving = Thread.ofPlatform().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 final Map<String, Object> own = Map.of("vault", alias.toString());
                 final String encoded = Base64.getEncoder().encodeToString(share);
                 client.call(
-                        API + "KeepHostVaultShare",
-                        Map.of("vault", alias.toString(), "share", encoded));
+                        "KeepHostVaultShare", Map.of("vault", alias.toString(), "share", encoded));
                 for (String method :
                         new String[] {
                             "KeepHostVaultShare",
@@ -550,7 +545,7 @@ class HostVaultSocketTest {
                     assertThatThrownBy(
                                     () ->
                                             client.call(
-                                                    API + method,
+                                                    method,
                                                     Map.of(
                                                             "vault",
                                                             other.toString(),
@@ -559,32 +554,29 @@ class HostVaultSocketTest {
                                                             "force",
                                                             true)))
                             .as("%s must check its vault argument", method)
-                            .isInstanceOf(VarlinkException.class);
-                    assertThat(client.call(API + "HostVaultShare", own))
+                            .isInstanceOf(ContractException.class);
+                    assertThat(client.call("HostVaultShare", own))
                             .as("refusing %s leaves the owner open", method)
                             .containsEntry("open", true);
                 }
-                assertThat(client.call(API + "HostVaultShare", Map.of("vault", other.toString())))
+                assertThat(client.call("HostVaultShare", Map.of("vault", other.toString())))
                         .as("another vault never sees this owner's state")
                         .containsEntry("open", false);
-                assertThat(
-                                client.call(
-                                        API + "ForgetHostVaultShare",
-                                        Map.of("vault", other.toString())))
+                assertThat(client.call("ForgetHostVaultShare", Map.of("vault", other.toString())))
                         .as("another vault cannot forget this share")
                         .containsEntry("wasHeld", false);
                 Files.move(
                         other,
                         context.vault().path(),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                assertThat(client.call(API + "HostVaultShare", own))
+                assertThat(client.call("HostVaultShare", own))
                         .as("replacing the file changes its wrapped-key identity")
                         .containsEntry("open", false);
-                assertThatThrownBy(() -> client.call(API + "ReadHostVaultShare", own))
+                assertThatThrownBy(() -> client.call("ReadHostVaultShare", own))
                         .as("the earlier share cannot be released for a replacement vault")
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
-                                ex -> assertThat(ex.getParameters()).doesNotContainKey("share"));
+                                ContractException.class,
+                                ex -> assertThat(ex.parameters()).doesNotContainKey("share"));
             } finally {
                 server.close();
                 serving.join();
@@ -596,19 +588,19 @@ class HostVaultSocketTest {
     void theProductionPeerReaderAcceptsTheCurrentUid(@TempDir Path dir) throws Exception {
         final PoreloContext context = context(dir);
         context.vault().write(Map.of(), new byte[32]);
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("daemon.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("daemon.sock"))) {
             final Thread serving = Thread.ofPlatform().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 final var scope =
                         Map.<String, Object>of("vault", context.vault().path().toString());
                 client.call(
-                        API + "KeepHostVaultShare",
+                        "KeepHostVaultShare",
                         Map.of(
                                 "vault",
                                 scope.get("vault"),
                                 "share",
                                 Base64.getEncoder().encodeToString(new byte[32])));
-                assertThat(client.call(API + "ReadHostVaultShare", scope))
+                assertThat(client.call("ReadHostVaultShare", scope))
                         .as("SO_PEERCRED recognizes this account")
                         .containsKey("share");
             } finally {

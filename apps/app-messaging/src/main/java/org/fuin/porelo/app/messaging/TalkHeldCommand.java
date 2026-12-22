@@ -64,7 +64,7 @@ public class TalkHeldCommand implements Callable<Integer>, PoreloFactory.Context
         final List<MessageRead.Held> listed = new MessageRead().list(mailbox);
         if (json) {
             out.println(
-                    org.fuin.porelo.wire.Json.write(
+                    org.fuin.porelo.contracts.base.Json.write(
                             listed.stream().map(TalkHeldCommand::entry).toList()));
             out.flush();
             return 0;

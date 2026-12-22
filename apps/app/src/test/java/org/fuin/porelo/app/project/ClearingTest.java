@@ -1012,12 +1012,12 @@ class ClearingTest {
         Files.createDirectories(kept.resolve("chats/uc"));
         Files.writeString(
                 kept.resolve("chats/uc/plan-1.json"),
-                org.fuin.porelo.wire.Json.write(java.util.Map.of("room", room)));
+                org.fuin.porelo.contracts.base.Json.write(java.util.Map.of("room", room)));
         if (closed.length > 0) {
             Files.createDirectories(kept.resolve("retired"));
             Files.writeString(
                     kept.resolve("retired/uc.json"),
-                    org.fuin.porelo.wire.Json.write(java.util.List.of(closed)));
+                    org.fuin.porelo.contracts.base.Json.write(java.util.List.of(closed)));
         }
         return context;
     }

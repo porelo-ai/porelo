@@ -315,7 +315,7 @@ class IdentityShowCommandTest {
         final String card = registry.card("alice", "alice-new", "alice");
         Files.writeString(
                 ops.resolve("rot-20261031-1.json"),
-                org.fuin.porelo.wire.Json.write(
+                org.fuin.porelo.contracts.base.Json.write(
                         Map.of(
                                 "id",
                                 "rot-20261031-1",
@@ -333,7 +333,7 @@ class IdentityShowCommandTest {
                                 false)));
         Files.writeString(
                 ops.resolve("lost-20261030-1.json"),
-                org.fuin.porelo.wire.Json.write(
+                org.fuin.porelo.contracts.base.Json.write(
                         Map.of(
                                 "id",
                                 "lost-20261030-1",

@@ -1,8 +1,6 @@
 package org.fuin.porelo.ecosystem.api;
 
-import java.util.LinkedHashMap;
 import java.util.Locale;
-import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
@@ -64,15 +62,6 @@ public record Offer(
         public String wire() {
             return name().toLowerCase(Locale.ROOT);
         }
-
-        static Kind of(final String wire) {
-            for (final Kind each : values()) {
-                if (each.wire().equals(wire)) {
-                    return each;
-                }
-            }
-            throw new IllegalArgumentException("no kind " + wire);
-        }
     }
 
     /** Whose files name an address. */
@@ -123,46 +112,5 @@ public record Offer(
                     "offer '" + id + "' is a header: it names a header and no login");
         }
         Wire.checkPlace("offer '" + id + "'", file, line, origin == Origin.MACHINE);
-    }
-
-    /**
-     * Returns it as it goes on the wire.
-     *
-     * @return Its fields.
-     */
-    Map<String, Object> asMap() {
-        final Map<String, Object> map = new LinkedHashMap<>();
-        map.put("id", id);
-        map.put("address", address);
-        map.put("addressFrom", addressFrom.name());
-        map.put("kind", kind.wire());
-        map.put("login", login);
-        map.put("header", header);
-        map.put("file", file);
-        map.put("line", Integer.valueOf(line));
-        map.put("origin", origin.name());
-        map.put("typed", typed);
-        return map;
-    }
-
-    /**
-     * Reads one off the wire.
-     *
-     * @param map Its fields.
-     * @return It.
-     * @throws IllegalArgumentException When they do not make one.
-     */
-    static Offer of(final Map<?, ?> map) {
-        return new Offer(
-                Wire.required(map, "id"),
-                Wire.required(map, "address"),
-                Named.valueOf(Wire.required(map, "addressFrom")),
-                Kind.of(Wire.required(map, "kind")),
-                Wire.text(map, "login"),
-                Wire.text(map, "header"),
-                Wire.text(map, "file"),
-                Wire.integer(map, "line"),
-                Origin.valueOf(Wire.required(map, "origin")),
-                Wire.bool(map, "typed"));
     }
 }

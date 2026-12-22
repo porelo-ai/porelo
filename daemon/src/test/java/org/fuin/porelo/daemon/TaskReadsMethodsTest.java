@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -36,10 +36,12 @@ class TaskReadsMethodsTest {
             assertThatThrownBy(() -> StartCalls.asked(Map.of("readLanded", given)))
                     .as("%s", given)
                     .isInstanceOfSatisfying(
-                            VarlinkException.class,
+                            ContractException.class,
                             refused ->
-                                    assertThat(refused.getParameters())
-                                            .isEqualTo(Map.of("parameter", "readLanded")))
+                                    assertThat(
+                                                    String.valueOf(
+                                                            refused.parameters().get("parameter")))
+                                            .startsWith("readLanded"))
                     .hasMessageContaining("InvalidParameter");
         }
     }

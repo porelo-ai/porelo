@@ -2,17 +2,19 @@ package org.fuin.porelo.build.api;
 
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.contracts.adapter.build.BuildAnswer;
+import org.fuin.porelo.contracts.adapter.build.BuildClient;
+import org.fuin.porelo.contracts.adapter.build.BuildRequest;
+import org.fuin.porelo.contracts.adapter.build.HeadRequest;
+import org.fuin.porelo.contracts.base.Contract;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
-import org.fuin.porelo.wire.adapter.ServiceContract;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Porelo's side of {@link BuildProtocol#INTERFACE}: one reader executable, started, handshaken, and
- * asked.
+ * Porelo's side of {@link BuildProtocol}: one reader executable, started, handshaken, and asked.
  *
  * <p>A reader that will not start, speaks another protocol version, or reads another forge than the
  * one asked for is refused here, with its own name in the message, before anything is asked of it.
@@ -65,7 +67,7 @@ public final class InstalledBuildReader extends InstalledService {
         return limits.machines(END_WAIT);
     }
 
-    private static final String SERVICE = ForgeContracts.BUILD.name();
+    private static final String SERVICE = ForgeContracts.BUILD.service();
 
     /**
      * Returns the reader of a forge, from the first of the directories that holds one.
@@ -165,7 +167,7 @@ public final class InstalledBuildReader extends InstalledService {
             final AdapterDirectory catalog,
             final Path socket,
             final LimitFactors limits,
-            final List<ServiceContract> known) {
+            final List<Contract> known) {
         super(SERVICE, forge, catalog, socket, limits, known);
     }
 
@@ -188,12 +190,19 @@ public final class InstalledBuildReader extends InstalledService {
      * @throws BuildReaderException When the reader failed.
      */
     public String head(final Target target, final String branch) {
-        final Map<String, Object> parameters = parameters(target);
-        parameters.put("branch", branch);
-        final Object commit =
-                call(ForgeContracts.BUILD.wireName("Head"), parameters, target.token(), false)
-                        .get("commit");
-        return commit == null ? "" : String.valueOf(commit);
+        return asked(
+                        target.token(),
+                        false,
+                        http ->
+                                new BuildClient(http)
+                                        .head(
+                                                new HeadRequest(
+                                                        target.upstream(),
+                                                        target.api(),
+                                                        target.token(),
+                                                        branch),
+                                                callLimits()))
+                .commit();
     }
 
     /**
@@ -208,47 +217,47 @@ public final class InstalledBuildReader extends InstalledService {
      *     build.
      */
     public Build build(final Target target, final String commit, final Build.Logs logs) {
-        final Map<String, Object> parameters = parameters(target);
-        parameters.put("commit", commit);
         // A call to an optional function the adapter does not serve is not made: without read-log
         // the build is asked for with no logs.
-        final Build.Logs asked =
-                serves(ForgeContracts.BUILD.functionNamed("read-log")) ? logs : Build.Logs.NONE;
-        parameters.put("logs", asked.wire());
+        final Build.Logs served =
+                serves(ForgeContracts.BUILD.function("read-log").name()) ? logs : Build.Logs.NONE;
+        final BuildAnswer answer =
+                asked(
+                        target.token(),
+                        false,
+                        http ->
+                                new BuildClient(http)
+                                        .build(
+                                                new BuildRequest(
+                                                        target.upstream(),
+                                                        target.api(),
+                                                        target.token(),
+                                                        commit,
+                                                        served.wire()),
+                                                callLimits()));
+        final Build answered;
         try {
-            final Build answered =
-                    Build.of(
-                            call(
-                                    ForgeContracts.BUILD.wireName("Build"),
-                                    parameters,
-                                    target.token(),
-                                    false));
-            if (asked == logs || logs == Build.Logs.NONE) {
-                return answered;
-            }
-            // Asked for logs and answered without: said in the verdict's detail, naming both.
-            final String said =
-                    "the adapter "
-                            + description().adapter()
-                            + " does not serve read-log, so the logs asked for were not read";
-            return new Build(
-                    answered.verdict(),
-                    answered.jobs(),
-                    answered.detail().isEmpty() ? said : answered.detail() + "; " + said,
-                    answered.runs());
+            answered = ForgeMapper.build(answer);
         } catch (IllegalArgumentException ex) {
+            // Not chained: what was refused may hold the adapter's text unscrubbed.
             throw new BuildReaderException(
-                    executable() + " answered something that is not a build: " + ex.getMessage(),
-                    ex);
+                    executable()
+                            + " answered something that is not a build: "
+                            + AdapterText.shown(ex.getMessage(), target.token()));
         }
-    }
-
-    private static Map<String, Object> parameters(final Target target) {
-        final Map<String, Object> parameters = new LinkedHashMap<>();
-        parameters.put("upstream", target.upstream());
-        parameters.put("api", target.api());
-        parameters.put("token", target.token());
-        return parameters;
+        if (served == logs) {
+            return answered;
+        }
+        // Asked for logs and answered without: said in the verdict's detail, naming both.
+        final String said =
+                "the adapter "
+                        + description().adapter()
+                        + " does not serve read-log, so the logs asked for were not read";
+        return new Build(
+                answered.verdict(),
+                answered.jobs(),
+                answered.detail().isEmpty() ? said : answered.detail() + "; " + said,
+                answered.runs());
     }
 
     /**
@@ -289,13 +298,21 @@ public final class InstalledBuildReader extends InstalledService {
                 retryAfter(said));
     }
 
+    /**
+     * Returns when asking again can succeed, as a refusal says it.
+     *
+     * @param said The refusal's members.
+     * @return Seconds; 0 when it does not say.
+     * @throws BuildReaderException When it says something that is no whole number.
+     */
     static long retryAfter(final Map<String, ?> said) {
         final Object given = said.get("retryAfter");
         if (given == null) {
             return 0;
         }
-        return org.fuin.porelo.wire.varlink.VarlinkNumbers.whole(given)
-                .orElseThrow(
-                        () -> new BuildReaderException("retryAfter is a whole number of seconds"));
+        if (!(given instanceof Long seconds)) {
+            throw new BuildReaderException("retryAfter is a whole number of seconds");
+        }
+        return seconds;
     }
 }

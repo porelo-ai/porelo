@@ -186,7 +186,7 @@ class ScannerImportsTest {
         assertThat(Files.exists(marker)).isTrue();
         Files.delete(marker);
         final String report =
-                org.fuin.porelo.wire.Json.write(
+                org.fuin.porelo.contracts.base.Json.write(
                         java.util.Map.of(
                                 "version",
                                 "2.1.0",

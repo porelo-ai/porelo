@@ -14,9 +14,9 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.task.TaskRunRecords;
 import org.fuin.porelo.app.taskstate.TaskReports;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.Json;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

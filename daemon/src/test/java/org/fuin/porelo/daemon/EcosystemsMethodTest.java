@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.Ecosystem;
@@ -18,10 +19,8 @@ import org.fuin.porelo.ecosystem.api.File;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.api.Repository;
 import org.fuin.porelo.ecosystem.api.Unplaced;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -121,13 +120,13 @@ class EcosystemsMethodTest {
     }
 
     private interface Calls {
-        void with(VarlinkClient client) throws Exception;
+        void with(DaemonClient client) throws Exception;
     }
 
     private void serving(final Calls calls) throws Exception {
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 calls.with(client);
             }
         }
@@ -137,7 +136,7 @@ class EcosystemsMethodTest {
     void listsTheInstalledPluginsWithTheirServices() throws Exception {
         serving(
                 client -> {
-                    final var reply = client.call(PoreloDaemon.INTERFACE + ".Ecosystems", Map.of());
+                    final var reply = client.call("Ecosystems", Map.of());
                     assertThat((List<?>) reply.get("ecosystems"))
                             .as("the plugin by name, with its own and its contract's version")
                             .singleElement()
@@ -155,7 +154,7 @@ class EcosystemsMethodTest {
                                                     "contract",
                                                     "Ecosystem",
                                                     "version",
-                                                    Long.valueOf(4),
+                                                    Long.valueOf(5),
                                                     "functions",
                                                     List.of("detect", "configure"),
                                                     "credentialKinds",
@@ -170,9 +169,7 @@ class EcosystemsMethodTest {
         serving(
                 client -> {
                     final var reply =
-                            client.call(
-                                    PoreloDaemon.INTERFACE + ".Ecosystems",
-                                    Map.of("checkout", checkout.toString()));
+                            client.call("Ecosystems", Map.of("checkout", checkout.toString()));
                     assertThat((List<?>) reply.get("placing"))
                             .as("the plugin, asked about the checkout itself")
                             .singleElement()
@@ -208,16 +205,14 @@ class EcosystemsMethodTest {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".Ecosystems",
+                                                        "Ecosystems",
                                                         Map.of("checkout", "work/shop")))
                                 .as("a daemon's own directory is never the person's")
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         refused ->
-                                                assertThat(refused.getErrorName())
-                                                        .isEqualTo(
-                                                                PoreloDaemon.INTERFACE
-                                                                        + ".FirstStartRefused")));
+                                                assertThat(refused.error())
+                                                        .isEqualTo("FirstStartRefused")));
     }
 
     @Test
@@ -227,17 +222,15 @@ class EcosystemsMethodTest {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".Ecosystems",
+                                                        "Ecosystems",
                                                         Map.of("checkout", "/work\u0000shop")))
                                 .as("a name no file system takes is no checkout, never a failure")
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         refused -> {
-                                            assertThat(refused.getErrorName())
-                                                    .isEqualTo(
-                                                            PoreloDaemon.INTERFACE
-                                                                    + ".FirstStartRefused");
-                                            assertThat(refused.getParameters())
+                                            assertThat(refused.error())
+                                                    .isEqualTo("FirstStartRefused");
+                                            assertThat(refused.parameters())
                                                     .containsEntry("reason", "NOT_A_CHECKOUT");
                                         }));
     }
@@ -265,21 +258,15 @@ class EcosystemsMethodTest {
         Files.writeString(plugins, "no directory");
         serving(
                 client ->
-                        assertThatThrownBy(
-                                        () ->
-                                                client.call(
-                                                        PoreloDaemon.INTERFACE + ".Ecosystems",
-                                                        Map.of()))
+                        assertThatThrownBy(() -> client.call("Ecosystems", Map.of()))
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         refused -> {
-                                            assertThat(refused.getErrorName())
-                                                    .isEqualTo(
-                                                            PoreloDaemon.INTERFACE
-                                                                    + ".EcosystemsNotListed");
+                                            assertThat(refused.error())
+                                                    .isEqualTo("EcosystemsNotListed");
                                             assertThat(
                                                             String.valueOf(
-                                                                    refused.getParameters()
+                                                                    refused.parameters()
                                                                             .get("detail")))
                                                     .as(
                                                             "a path from the account never steers"

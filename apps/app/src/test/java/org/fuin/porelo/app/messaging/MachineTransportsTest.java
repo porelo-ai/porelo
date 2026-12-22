@@ -68,7 +68,7 @@ class MachineTransportsTest {
         if (!project.isEmpty()) {
             entries.put(
                     VaultNames.TRANSPORT_PREFIX + "room/project/p/plan-1",
-                    VaultEntry.of(org.fuin.porelo.wire.Json.write(project)));
+                    VaultEntry.of(org.fuin.porelo.contracts.base.Json.write(project)));
         }
         return entries;
     }
@@ -383,7 +383,8 @@ class MachineTransportsTest {
         final Path members =
                 Files.createDirectories(
                         context.paths().xdg().state().resolve("transport/room/members/p"));
-        Files.writeString(members.resolve("plan-1.json"), org.fuin.porelo.wire.Json.write(people));
+        Files.writeString(
+                members.resolve("plan-1.json"), org.fuin.porelo.contracts.base.Json.write(people));
     }
 
     // Harm guarded: a project lock or revoked key must stop room invitations and incoming words.
@@ -904,7 +905,7 @@ class MachineTransportsTest {
                                 try {
                                     final Map<?, ?> message =
                                             (Map<?, ?>)
-                                                    org.fuin.porelo.wire.Json.parse(
+                                                    org.fuin.porelo.contracts.base.Json.parse(
                                                             Files.readString(each));
                                     return ((Map<?, ?>) message.get("metadata")).get("from");
                                 } catch (IOException ex) {
@@ -925,7 +926,7 @@ class MachineTransportsTest {
                         .state()
                         .resolve("transport/room/" + folder + "/p/plan-1.json");
         return Files.isRegularFile(file)
-                ? (Map<?, ?>) org.fuin.porelo.wire.Json.parse(Files.readString(file))
+                ? (Map<?, ?>) org.fuin.porelo.contracts.base.Json.parse(Files.readString(file))
                 : Map.of();
     }
 

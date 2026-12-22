@@ -1,13 +1,13 @@
 package org.fuin.porelo.agent.api;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.OptionalLong;
 import java.util.regex.Pattern;
-import org.fuin.porelo.wire.varlink.VarlinkNumbers;
+import org.fuin.porelo.contracts.adapter.agent.Usage;
+import org.fuin.porelo.contracts.base.Fault;
+import org.fuin.porelo.contracts.base.Reading;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -205,133 +205,40 @@ public record AnswerUsage(
     }
 
     /**
-     * Returns the record as the wire's {@code Usage}; a member that is {@code null} is left out.
+     * Returns the usage as the contract's {@code Usage}; a member that is {@code null} is left out.
      *
-     * @return The members, in the IDL's order.
+     * @return The members, in the contract's order.
      */
     public Map<String, Object> asMap() {
         final Map<String, Object> map = new LinkedHashMap<>();
-        map.put("format", format);
-        put(map, "modelAsked", modelAsked);
-        put(map, "modelAnswered", modelAnswered);
-        put(map, "input", input);
-        put(map, "cacheRead", cacheRead);
-        put(map, "cacheWrite", cacheWrite);
-        put(map, "output", output);
-        put(map, "reasoning", reasoning);
-        map.put("reported", reported);
-        map.put("tools", tools);
-        map.put("reportedCost", reportedCost);
-        put(map, "finishReason", finishReason);
-        map.put("complete", Boolean.valueOf(complete));
-        map.put("error", Boolean.valueOf(error));
-        put(map, "limitReached", limitReached);
-        put(map, "limitResets", limitResets);
+        for (final Map.Entry<String, @Nullable Object> each :
+                AgentRecords.usage(this).toDocument().entrySet()) {
+            final Object value = each.getValue();
+            if (value != null) {
+                map.put(each.getKey(), value);
+            }
+        }
         return map;
     }
 
-    private static void put(Map<String, Object> map, String key, @Nullable Object value) {
-        if (value != null) {
-            map.put(key, value);
-        }
-    }
-
     /**
-     * Reads the wire's {@code Usage}.
+     * Reads the contract's {@code Usage}.
      *
      * @param said The members as they crossed the wire.
-     * @return The record.
+     * @return The usage.
      * @throws IllegalArgumentException When a member is missing, of another type or out of shape.
      */
     public static AnswerUsage fromMap(Map<?, ?> said) {
-        final List<String> reported = new ArrayList<>();
-        for (final Object kind : list(said, "reported")) {
-            reported.add(text(kind, "reported"));
+        final Reading<Usage> read = Usage.read(said);
+        if (!read.faults().isEmpty()) {
+            final Fault first = read.faults().getFirst();
+            throw new IllegalArgumentException(
+                    "The usage's "
+                            + first.place()
+                            + (first.kind() == Fault.Kind.MISSING
+                                    ? " is missing"
+                                    : " has a value of a wrong type"));
         }
-        final Map<String, Long> tools = new LinkedHashMap<>();
-        for (final Map.Entry<?, ?> tool : object(said, "tools").entrySet()) {
-            final OptionalLong count = VarlinkNumbers.whole(tool.getValue());
-            if (count.isEmpty()) {
-                throw new IllegalArgumentException("A tool's call count is a whole number");
-            }
-            tools.put(text(tool.getKey(), "tools"), Long.valueOf(count.getAsLong()));
-        }
-        final Map<String, String> costs = new LinkedHashMap<>();
-        for (final Map.Entry<?, ?> cost : object(said, "reportedCost").entrySet()) {
-            costs.put(text(cost.getKey(), "reportedCost"), text(cost.getValue(), "reportedCost"));
-        }
-        return new AnswerUsage(
-                text(said.get("format"), "format"),
-                optionalText(said, "modelAsked"),
-                optionalText(said, "modelAnswered"),
-                optionalCount(said, "input"),
-                optionalCount(said, "cacheRead"),
-                optionalCount(said, "cacheWrite"),
-                optionalCount(said, "output"),
-                optionalCount(said, "reasoning"),
-                reported,
-                tools,
-                costs,
-                optionalText(said, "finishReason"),
-                flag(said, "complete"),
-                flag(said, "error"),
-                optionalFlag(said, "limitReached"),
-                optionalText(said, "limitResets"));
-    }
-
-    private static @Nullable Boolean optionalFlag(Map<?, ?> said, String member) {
-        final Object value = said.get(member);
-        if (value == null) {
-            return null;
-        }
-        if (value instanceof Boolean flag) {
-            return flag;
-        }
-        throw new IllegalArgumentException("The usage's " + member + " is true or false");
-    }
-
-    private static String text(@Nullable Object value, String member) {
-        if (value instanceof String text) {
-            return text;
-        }
-        throw new IllegalArgumentException("The usage's " + member + " is text");
-    }
-
-    private static @Nullable String optionalText(Map<?, ?> said, String member) {
-        final Object value = said.get(member);
-        return value == null ? null : text(value, member);
-    }
-
-    private static @Nullable Long optionalCount(Map<?, ?> said, String member) {
-        final Object value = said.get(member);
-        if (value == null) {
-            return null;
-        }
-        final OptionalLong count = VarlinkNumbers.whole(value);
-        if (count.isEmpty()) {
-            throw new IllegalArgumentException("The usage's " + member + " is a whole number");
-        }
-        return Long.valueOf(count.getAsLong());
-    }
-
-    private static boolean flag(Map<?, ?> said, String member) {
-        if (said.get(member) instanceof Boolean value) {
-            return value;
-        }
-        throw new IllegalArgumentException("The usage's " + member + " is true or false");
-    }
-
-    private static List<?> list(Map<?, ?> said, String member) {
-        if (said.get(member) instanceof List<?> value) {
-            return value;
-        }
-        throw new IllegalArgumentException("The usage's " + member + " is a list");
-    }
-
-    private static Map<?, ?> object(Map<?, ?> said, String member) {
-        if (said.get(member) instanceof Map<?, ?> value) {
-            return value;
-        }
-        throw new IllegalArgumentException("The usage's " + member + " is an object");
+        return AgentRecords.usage(read.orThrow());
     }
 }

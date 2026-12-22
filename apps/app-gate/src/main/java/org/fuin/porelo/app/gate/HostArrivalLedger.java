@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.model.HostCentral;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.RootOwnedFile;
 
 /** Reads the host's published repository arrivals without a privileged command. */
@@ -66,7 +66,9 @@ public final class HostArrivalLedger {
                 entries.add(row);
             }
             return Map.of("state", "read", "entries", List.copyOf(entries));
-        } catch (IOException | IllegalArgumentException | org.fuin.porelo.wire.JsonException ex) {
+        } catch (IOException
+                | IllegalArgumentException
+                | org.fuin.porelo.contracts.base.JsonException ex) {
             return unavailable("host-answer-refused");
         }
     }

@@ -126,11 +126,15 @@ public class CommitVerifyCommand implements Callable<Integer>, PoreloFactory.Con
                             input,
                             verdict -> {
                                 if (jsonLines)
-                                    out.println(org.fuin.porelo.wire.Json.write(verdict.answer()));
+                                    out.println(
+                                            org.fuin.porelo.contracts.base.Json.write(
+                                                    verdict.answer()));
                                 else if (json) {
                                     if (!first[0]) out.print(',');
                                     first[0] = false;
-                                    out.print(org.fuin.porelo.wire.Json.write(verdict.answer()));
+                                    out.print(
+                                            org.fuin.porelo.contracts.base.Json.write(
+                                                    verdict.answer()));
                                 }
                                 if (jsonLines || json) out.flush();
                                 if (!verdict.accepted()
@@ -161,7 +165,7 @@ public class CommitVerifyCommand implements Callable<Integer>, PoreloFactory.Con
         err.flush();
         if (jsonLines) {
             out.println(
-                    org.fuin.porelo.wire.Json.write(
+                    org.fuin.porelo.contracts.base.Json.write(
                             java.util.Map.of(
                                     "checked_at",
                                     answer.checkedAt().toString(),
@@ -174,11 +178,13 @@ public class CommitVerifyCommand implements Callable<Integer>, PoreloFactory.Con
         } else if (json) {
             out.println(
                     "],\"checked_at\":"
-                            + org.fuin.porelo.wire.Json.write(answer.checkedAt().toString())
+                            + org.fuin.porelo.contracts.base.Json.write(
+                                    answer.checkedAt().toString())
                             + ",\"accepted\":"
                             + answer.successful()
                             + ",\"reason\":"
-                            + org.fuin.porelo.wire.Json.write(HostArrivals.text(answer.reason()))
+                            + org.fuin.porelo.contracts.base.Json.write(
+                                    HostArrivals.text(answer.reason()))
                             + "}");
         } else {
             out.println(

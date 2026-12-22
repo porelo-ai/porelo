@@ -1,7 +1,5 @@
 package org.fuin.porelo.agent.api;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -23,43 +21,4 @@ public record AgentEnd(boolean finished, String error, String source, @Nullable 
 
     /** The error was the agent's own. */
     public static final String AGENT = "agent";
-
-    /**
-     * Returns it as it crosses the wire.
-     *
-     * @return The fields; the status only when there is one.
-     */
-    public Map<String, Object> asMap() {
-        final Map<String, Object> map = new LinkedHashMap<>();
-        map.put("finished", finished);
-        map.put("error", error);
-        map.put("source", source);
-        if (status != null) {
-            map.put("status", status);
-        }
-        return map;
-    }
-
-    /**
-     * Reads it as it crossed the wire.
-     *
-     * @param map The fields.
-     * @return The end, or {@code null} when the map holds none or a status that is no whole number.
-     */
-    public static @Nullable AgentEnd of(Map<?, ?> map) {
-        if (!(map.get("finished") instanceof Boolean finished)) {
-            return null;
-        }
-        final Object given = map.get("status");
-        final java.util.OptionalInt status =
-                org.fuin.porelo.wire.varlink.VarlinkNumbers.wholeInt(given);
-        if (given != null && status.isEmpty()) {
-            return null;
-        }
-        return new AgentEnd(
-                finished,
-                map.get("error") instanceof String error ? error : "",
-                map.get("source") instanceof String source ? source : AGENT,
-                status.isPresent() ? Integer.valueOf(status.getAsInt()) : null);
-    }
 }

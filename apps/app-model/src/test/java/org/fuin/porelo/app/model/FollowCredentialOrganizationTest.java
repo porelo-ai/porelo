@@ -98,7 +98,8 @@ class FollowCredentialOrganizationTest {
         Files.createDirectories(declarations.getParent());
         Files.writeString(
                 declarations,
-                org.fuin.porelo.wire.Json.write(Map.of("credentials", List.of(declared.asMap())))
+                org.fuin.porelo.contracts.base.Json.write(
+                                Map.of("credentials", List.of(declared.asMap())))
                         + "\n");
         return machine;
     }

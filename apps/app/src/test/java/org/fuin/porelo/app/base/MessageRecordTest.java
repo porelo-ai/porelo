@@ -32,8 +32,8 @@ class MessageRecordTest {
                     + "\"previous\":\"3ec6372b9dbf868ed83e379fa23ad961b688672f82006b36c57c2c687a7d6eae\","
                     + "\"hash\":\"5d30f23842bc8c0ef2e139de0dc3577d7b6f7d24682328753c5d93af95e7707d\"}\n";
 
-    private static final org.fuin.porelo.wire.varlink.Caller.Owner PERSON =
-            new org.fuin.porelo.wire.varlink.Caller.Owner("person");
+    private static final org.fuin.porelo.contracts.http.Caller.Owner PERSON =
+            new org.fuin.porelo.contracts.http.Caller.Owner("person");
 
     private static Path file(final Mailbox mailbox) {
         return mailbox.record().resolve(MessageRecord.FILE);
@@ -42,7 +42,8 @@ class MessageRecordTest {
     private static java.util.Map<?, ?> line(final Mailbox mailbox, final int number)
             throws IOException {
         return (java.util.Map<?, ?>)
-                org.fuin.porelo.wire.Json.parse(Files.readAllLines(file(mailbox)).get(number - 1));
+                org.fuin.porelo.contracts.base.Json.parse(
+                        Files.readAllLines(file(mailbox)).get(number - 1));
     }
 
     @Test

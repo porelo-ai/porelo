@@ -13,12 +13,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import org.fuin.porelo.agent.api.AgentCallFailed;
 import org.fuin.porelo.agent.api.AgentEnd;
 import org.fuin.porelo.agent.api.Waiting;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.runtime.container.ContainerRuntime;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -45,8 +45,7 @@ public final class AgentEnding {
     /**
      * How much of a log's end is read for its last lines. An agent's end line can carry every
      * message of its run, tool output included, so 64 KiB cut it and the end was never read; each
-     * line goes to the agent in one varlink message of at most 4 MiB, which leaves room for its
-     * escaping.
+     * line goes to the agent in one answer of at most 4 MiB, which leaves room for its escaping.
      */
     static final int TAIL = 2 * 1024 * 1024;
 
@@ -279,10 +278,10 @@ public final class AgentEnding {
                 if (ended != null) {
                     return ended;
                 }
-            } catch (VarlinkException ex) {
+            } catch (AgentCallFailed ex) {
                 // The agent answered that it failed on this line, so it can still read the others.
                 // No error name means no answer: the connection is gone, and so is every other try.
-                if (ex.getErrorName() == null) {
+                if (ex.errorName() == null) {
                     throw ex;
                 }
             }

@@ -3,10 +3,14 @@ package org.fuin.porelo.agent.api;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
+import org.fuin.porelo.contracts.adapter.agent.AgentClient;
+import org.fuin.porelo.contracts.adapter.agent.EndedRequest;
+import org.fuin.porelo.contracts.adapter.agent.FormatRequest;
+import org.fuin.porelo.contracts.http.HttpClient;
+import org.fuin.porelo.wire.adapter.AdapterHttp;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -15,6 +19,8 @@ import org.junit.jupiter.api.io.TempDir;
  * is its run's end.
  */
 class AgentServerLinesTest {
+
+    private static final Duration LONG = Duration.ofSeconds(10);
 
     private static final Agent AGENT =
             new TestAgent() {
@@ -49,24 +55,25 @@ class AgentServerLinesTest {
         // small console.
         try (AgentServer server = new AgentServer(AGENT, dir.resolve("agent.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(dir.resolve("agent.sock"))) {
-                final Map<String, Object> formatted =
-                        client.call(
-                                AgentProtocol.FORMAT,
-                                Map.of("lines", List.of("a tool call", "# noise", "done")));
-                assertThat(formatted.get("lines"))
+            try (HttpClient http = AdapterHttp.client(dir.resolve("agent.sock"), LONG)) {
+                final AgentClient client = new AgentClient(http);
+                assertThat(
+                                client.format(
+                                                new FormatRequest(
+                                                        List.of("a tool call", "# noise", "done")),
+                                                AdapterHttp.within(LONG))
+                                        .lines())
                         .isEqualTo(Arrays.asList("A TOOL CALL", null, "DONE"));
 
                 assertThat(
-                                AgentEnd.of(
-                                        (Map<?, ?>)
-                                                client.call(
-                                                                AgentProtocol.ENDED,
-                                                                Map.of("line", "END"))
-                                                        .get("ended")))
+                                AgentRecords.ended(
+                                        client.ended(
+                                                new EndedRequest("END"), AdapterHttp.within(LONG))))
                         .isEqualTo(new AgentEnd(false, "402 more credits", AgentEnd.PROVIDER, 402));
-                assertThat(client.call(AgentProtocol.ENDED, Map.of("line", "working")))
-                        .doesNotContainKey("ended");
+                assertThat(
+                                client.ended(new EndedRequest("working"), AdapterHttp.within(LONG))
+                                        .ended())
+                        .isNull();
             }
         }
     }

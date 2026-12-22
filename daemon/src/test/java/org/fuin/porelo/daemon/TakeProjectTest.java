@@ -5,12 +5,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.task.TakingRefusals;
+import org.fuin.porelo.contracts.daemon.projects.TakeProjectAnswer;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
@@ -59,7 +59,7 @@ class TakeProjectTest {
         final OrganizationProjects projects = carrying(context, dir);
         final Path records = context.paths().projects().organizationProjects();
 
-        final Map<String, Object> answer =
+        final TakeProjectAnswer answer =
                 ProjectMethods.taken(
                         context,
                         "foo",
@@ -77,7 +77,7 @@ class TakeProjectTest {
                         });
 
         assertThat(takes).hasValue(1);
-        assertThat(answer)
+        assertThat(answer.toDocument())
                 .containsEntry("reason", "")
                 .containsEntry("words", "")
                 .containsEntry("file", records.resolve("foo.git/project.yml").toString());
@@ -87,7 +87,7 @@ class TakeProjectTest {
     void aRefusedTakeSaysWhy(@TempDir final Path dir) throws IOException {
         final PoreloContext context = context(dir);
 
-        final Map<String, Object> answer =
+        final TakeProjectAnswer answer =
                 ProjectMethods.taken(
                         context,
                         "foo",
@@ -96,7 +96,7 @@ class TakeProjectTest {
                             throw TakingRefusals.refusal("cannot-say", "not reached");
                         });
 
-        assertThat(answer)
+        assertThat(answer.toDocument())
                 .containsEntry("file", "")
                 .containsEntry("reason", "cannot-say")
                 .containsEntry("words", "not reached");
@@ -109,10 +109,12 @@ class TakeProjectTest {
         Files.createDirectories(written.getParent());
         Files.writeString(written, "project:\n  name: foo\n");
 
-        final Map<String, Object> answer =
+        final TakeProjectAnswer answer =
                 ProjectMethods.taken(context, "foo", carrying(context, dir), (machine, name) -> {});
 
-        assertThat(answer).containsEntry("file", "").containsEntry("reason", "cannot-say");
+        assertThat(answer.toDocument())
+                .containsEntry("file", "")
+                .containsEntry("reason", "cannot-say");
     }
 
     @Test
@@ -120,13 +122,15 @@ class TakeProjectTest {
         final PoreloContext context = context(dir);
 
         for (final String name : new String[] {"other", "../foo", ""}) {
-            final Map<String, Object> answer =
+            final TakeProjectAnswer answer =
                     ProjectMethods.taken(
                             context,
                             name,
                             carrying(context, dir),
                             (machine, taken) -> takes.incrementAndGet());
-            assertThat(answer).containsEntry("file", "").containsEntry("reason", "not-carried");
+            assertThat(answer.toDocument())
+                    .containsEntry("file", "")
+                    .containsEntry("reason", "not-carried");
         }
         assertThat(takes).hasValue(0);
     }

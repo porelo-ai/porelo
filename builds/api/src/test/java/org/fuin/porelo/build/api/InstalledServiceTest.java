@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +20,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
@@ -26,6 +28,11 @@ import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.fuin.porelo.build.api.FakeLedgerAdapter.Members;
+import org.fuin.porelo.build.api.FakeLedgerAdapter.Operation;
+import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.contracts.http.HttpClient;
+import org.fuin.porelo.contracts.http.Limits;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
@@ -101,16 +108,34 @@ class InstalledServiceTest {
                 final @Nullable String implementation,
                 final AdapterDirectory catalog,
                 final Path socket) {
-            super("ledger", implementation, catalog, socket, LimitFactors.DEFAULT);
+            this(implementation, catalog, socket, LimitFactors.DEFAULT);
+        }
+
+        Ledger(
+                final @Nullable String implementation,
+                final AdapterDirectory catalog,
+                final Path socket,
+                final LimitFactors limits) {
+            super("ledger", implementation, catalog, socket, limits);
+        }
+
+        private static Map<String, Object> parameters(
+                final String api, final @Nullable String token) {
+            final Map<String, Object> parameters = new LinkedHashMap<>();
+            parameters.put("api", api);
+            if (token != null) {
+                parameters.put("token", token);
+            }
+            return parameters;
         }
 
         Map<String, Object> tally(final @Nullable String token) {
             requireServes("tally");
-            return call("org.fuin.porelo.Ledger1.Tally", parameters(API, token), token, false);
+            return callOnce(this::asked, Operation.TALLY, parameters(API, token), token, false);
         }
 
         Map<String, Object> leak(final String token) {
-            return call("org.fuin.porelo.Ledger1.Leak", parameters(API, token), token, false);
+            return callOnce(this::asked, Operation.LEAK, parameters(API, token), token, false);
         }
 
         List<Map<String, Object>> count(
@@ -133,11 +158,13 @@ class InstalledServiceTest {
             parameters.put("pause", pause);
             parameters.put("replies", replies);
             return callMore(
-                    "org.fuin.porelo.Ledger1." + method,
+                    this::asked,
+                    Operation.named(method),
                     parameters,
                     token,
                     write,
                     eachReply,
+                    null,
                     mostReplies);
         }
 
@@ -149,11 +176,13 @@ class InstalledServiceTest {
             parameters.put("pause", 0);
             parameters.put("replies", 3);
             return callMore(
-                    "org.fuin.porelo.Ledger1." + method,
+                    this::asked,
+                    Operation.named(method),
                     parameters,
                     token,
                     false,
                     Duration.ofSeconds(10),
+                    null,
                     3);
         }
 
@@ -174,11 +203,11 @@ class InstalledServiceTest {
             parameters.put("times", times);
             parameters.put("lines", lines);
             parameters.put("end", end);
-            return call("org.fuin.porelo.Ledger1.Echo", parameters, token, false);
+            return callOnce(this::asked, Operation.ECHO, parameters, token, false);
         }
 
         Map<String, Object> hold(final String tag, final String gate, final Path journal) {
-            return call("org.fuin.porelo.Ledger1.Hold", held(tag, gate, journal), null, false);
+            return callOnce(this::asked, Operation.HOLD, held(tag, gate, journal), null, false);
         }
 
         List<Map<String, Object>> holdMore(
@@ -188,11 +217,13 @@ class InstalledServiceTest {
                 final boolean write,
                 final Duration eachReply) {
             return callMore(
-                    "org.fuin.porelo.Ledger1.Hold",
+                    this::asked,
+                    Operation.HOLD,
                     held(tag, gate, journal),
                     null,
                     write,
                     eachReply,
+                    null,
                     1);
         }
 
@@ -203,6 +234,10 @@ class InstalledServiceTest {
             parameters.put("gate", gate);
             parameters.put("journal", journal.toString());
             return parameters;
+        }
+
+        <T> T ask(final @Nullable String token, final boolean write, final Question<T> question) {
+            return asked(token, write, question);
         }
 
         Line open() {
@@ -219,8 +254,72 @@ class InstalledServiceTest {
                 final String errorName,
                 final Map<String, Object> said,
                 final @Nullable String token) {
-            return null;
+            return "Refused".equals(errorName)
+                    ? new IllegalArgumentException("refused " + said)
+                    : null;
         }
+    }
+
+    /** A connection a question is asked on: the service's own, or a line's. */
+    @FunctionalInterface
+    private interface Asking {
+
+        <T> T asked(@Nullable String token, boolean write, InstalledService.Question<T> question);
+    }
+
+    /** Asks a call answered once, as a generated client does. */
+    private static Map<String, Object> callOnce(
+            final Asking on,
+            final Operation operation,
+            final Map<String, Object> parameters,
+            final @Nullable String token,
+            final boolean write) {
+        return on.asked(
+                token,
+                write,
+                http ->
+                        http.call(
+                                        operation,
+                                        new Members(parameters),
+                                        Members::read,
+                                        new Limits(
+                                                null,
+                                                Duration.ofSeconds(330),
+                                                null,
+                                                InstalledService.LARGEST_ANSWER))
+                                .value()
+                                .members());
+    }
+
+    /** Asks a call answered as a stream, as a generated client does. */
+    private static List<Map<String, Object>> callMore(
+            final Asking on,
+            final Operation operation,
+            final Map<String, Object> parameters,
+            final @Nullable String token,
+            final boolean write,
+            final Duration eachReply,
+            final @Nullable Duration total,
+            final int mostReplies) {
+        return on.asked(
+                token,
+                write,
+                http -> {
+                    final List<Map<String, Object>> replies = new ArrayList<>();
+                    final HttpClient.Answered<Members> last =
+                            http.stream(
+                                    operation,
+                                    new Members(parameters),
+                                    Members::read,
+                                    new Limits(
+                                            eachReply,
+                                            total,
+                                            (long) mostReplies,
+                                            InstalledService.LARGEST_ANSWER),
+                                    each -> replies.add(each.value().members()));
+                    replies.add(last.value().members());
+                    return replies;
+                });
     }
 
     @Test
@@ -368,7 +467,7 @@ class InstalledServiceTest {
             assertThatThrownBy(() -> ledger.count("Count", null, 5_000, Duration.ofMillis(500)))
                     .as("the second reply comes later than each reply may take")
                     .isInstanceOf(BuildReaderException.class)
-                    .hasMessageContaining("did not answer within 0.5 seconds");
+                    .hasMessageContaining("did not answer in time");
             assertThat(ledger.count("Count", null, 0, Duration.ofSeconds(10)))
                     .as("the next question gets its own whole answer")
                     .hasSize(3);
@@ -419,10 +518,9 @@ class InstalledServiceTest {
                     .satisfies(
                             ex ->
                                     assertThat(String.valueOf(ex.getMessage()))
-                                            .as("names the adapter, the method and the bound")
+                                            .as("names the adapter and what was wrong")
                                             .contains(AdapterDirectory.EXECUTABLE)
-                                            .contains("org.fuin.porelo.Ledger1.Count")
-                                            .contains("more than 3 replies")
+                                            .contains("answered more often than is taken")
                                             .doesNotContain(TOKEN));
             assertThat(ledger.count("Count", null, false, 0, 3, Duration.ofSeconds(10), 3))
                     .as("the rest of the refused stream is not read as the next answer")
@@ -469,17 +567,83 @@ class InstalledServiceTest {
         }
     }
 
-    // Harm: a caller that asks for no reply at all has every call refused after it was sent.
+    // Harm: a token reaches a service that says it takes none, sent before anybody checked.
     @Test
-    void callMoreRefusesABoundBelowOneBeforeAnythingIsSent() throws IOException {
+    void aTokenOfAKindTheServiceDoesNotTakeIsRefusedBeforeTheQuestionRuns() throws IOException {
+        install("alpha", "", "1");
+        final AtomicInteger ran = new AtomicInteger();
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"));
+                InstalledService.Line line = ledger.open()) {
+            for (final Asking on : List.<Asking>of(ledger::ask, line::asked)) {
+                assertThatThrownBy(() -> on.asked(TOKEN, true, http -> ran.incrementAndGet()))
+                        .isInstanceOfSatisfying(
+                                AdapterRefused.class,
+                                refused ->
+                                        assertThat(refused.reason())
+                                                .isEqualTo(
+                                                        AdapterRefused.Reason
+                                                                .CREDENTIAL_KIND_REFUSED));
+            }
+            assertThat(ran).as("no question ran").hasValue(0);
+        }
+    }
+
+    // Harm: a write whose answer nobody could read is made again, or its rest is read as the
+    // answer of the next question.
+    @Test
+    void aQuestionThatBreaksOffDropsItsConnectionAndIsUnknownForAWrite() throws IOException {
         install("alpha", "token", "1");
-        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"));
+                InstalledService.Line line = ledger.open()) {
+            final List<HttpClient> connections = new ArrayList<>();
             assertThatThrownBy(
                             () ->
-                                    ledger.count(
-                                            "Count", null, false, 0, 3, Duration.ofSeconds(10), 0))
-                    .as("no reply at all is taken")
-                    .isInstanceOf(IllegalArgumentException.class);
+                                    line.asked(
+                                            TOKEN,
+                                            false,
+                                            http -> {
+                                                connections.add(http);
+                                                throw new IllegalArgumentException("not " + TOKEN);
+                                            }))
+                    .isInstanceOf(BuildReaderException.class)
+                    .hasMessageContaining("[token]")
+                    .hasMessageNotContaining(TOKEN)
+                    .hasNoCause();
+            assertThatThrownBy(
+                            () ->
+                                    line.asked(
+                                            TOKEN,
+                                            true,
+                                            http -> {
+                                                connections.add(http);
+                                                throw new IllegalArgumentException("not " + TOKEN);
+                                            }))
+                    .isExactlyInstanceOf(ledger.outcomeUnknown().getClass())
+                    .hasNoCause();
+            for (int n = 0; n < 2; n++) {
+                assertThatThrownBy(
+                                () ->
+                                        line.asked(
+                                                null,
+                                                true,
+                                                http -> {
+                                                    connections.add(http);
+                                                    throw new ContractException(
+                                                            "Refused", 403, Map.of());
+                                                }))
+                        .as("an error of the contract")
+                        .isInstanceOf(IllegalArgumentException.class)
+                        .hasMessage("refused {}");
+            }
+            assertThat(connections.get(1))
+                    .as("a new one after a break")
+                    .isNotSameAs(connections.get(0));
+            assertThat(connections.get(2))
+                    .as("a new one after a break")
+                    .isNotSameAs(connections.get(1));
+            assertThat(connections.get(3))
+                    .as("the same one after an error of the contract")
+                    .isSameAs(connections.get(2));
         }
     }
 
@@ -780,7 +944,7 @@ class InstalledServiceTest {
                     .isInstanceOf(ExecutionException.class)
                     .cause()
                     .isInstanceOf(BuildReaderException.class)
-                    .hasMessageContaining("did not answer within 2 seconds");
+                    .hasMessageContaining("did not answer in time");
             assertThat(write.get(60, TimeUnit.SECONDS))
                     .as("the write is sent and answered, never Unknown")
                     .singleElement()
@@ -836,17 +1000,18 @@ class InstalledServiceTest {
             assertThatThrownBy(() -> count(two, 5_000, 3, Duration.ofMillis(500), null, 3))
                     .as("a reply that does not come in time")
                     .isInstanceOf(BuildReaderException.class)
-                    .hasMessageContaining("did not answer within 0.5 seconds");
+                    .hasMessageContaining("did not answer in time");
             assertThat(hold(two, "after a time-out", "", journal, false)).hasSize(1);
             assertThatThrownBy(() -> count(two, 0, 5, Duration.ofSeconds(10), null, 3))
                     .as("more replies than are taken")
                     .isInstanceOf(BuildReaderException.class)
-                    .hasMessageContaining("more than 3 replies");
+                    .hasMessageContaining("answered more often than is taken");
             assertThat(hold(two, "after too many", "", journal, false)).hasSize(1);
             assertThatThrownBy(
                             () ->
-                                    two.call(
-                                            "org.fuin.porelo.Ledger1.Flood",
+                                    callOnce(
+                                            two::asked,
+                                            Operation.FLOOD,
                                             Map.of("api", API),
                                             null,
                                             true))
@@ -923,6 +1088,35 @@ class InstalledServiceTest {
         }
     }
 
+    // Harm: an adapter that answers nothing any more is reported as one whose answer is broken.
+    @Test
+    void anAdapterThatIsStartedAgainAndNeverReadyGaveNoAnswer() throws Exception {
+        install("alpha", "token", "1");
+        final Path journal = directory.resolve("journal");
+        try (Ledger ledger =
+                        new Ledger(
+                                null,
+                                catalog(),
+                                directory.resolve("s.sock"),
+                                LimitFactors.parse("machines=0.5"));
+                InstalledService.Line line = ledger.open()) {
+            hold(line, "before", "", journal, false);
+            Files.writeString(
+                    directory.resolve("adapters/alpha").resolve(AdapterDirectory.EXECUTABLE),
+                    "#!/bin/sh\nexec sleep 600\n");
+            final ProcessHandle process =
+                    ProcessHandle.of(Long.parseLong(pids(journal).iterator().next())).orElseThrow();
+            process.destroyForcibly();
+            process.onExit().get(60, TimeUnit.SECONDS);
+
+            assertThatThrownBy(() -> hold(line, "after", "", journal, false))
+                    .hasMessageContaining("did not answer within")
+                    .isInstanceOfSatisfying(
+                            BuildReaderException.class,
+                            ex -> assertThat(ex.unanswered()).as("no answer came").isTrue());
+        }
+    }
+
     // Harm: an adapter that keeps sending replies holds its caller without end.
     @Test
     void aStreamWhoseRepliesKeepComingEndsAtItsTotalLimit() throws Exception {
@@ -940,15 +1134,13 @@ class InstalledServiceTest {
                                             Duration.ofSeconds(1),
                                             600))
                     .isInstanceOf(BuildReaderException.class)
-                    .hasMessageContaining("did not answer within 1 seconds");
+                    .hasMessageContaining("did not answer in time");
             assertThat(Duration.ofNanos(System.nanoTime() - since))
                     .as("long before the 60 seconds the stream would take")
                     .isLessThan(Duration.ofSeconds(30));
             assertThat(count(one, 0, 3, Duration.ofSeconds(10), Duration.ofSeconds(60), 3))
                     .as("within its limit the stream is whole")
                     .hasSize(3);
-            assertThatThrownBy(() -> count(one, 0, 3, Duration.ofSeconds(10), Duration.ZERO, 3))
-                    .isInstanceOf(IllegalArgumentException.class);
         }
     }
 
@@ -965,8 +1157,9 @@ class InstalledServiceTest {
             final Map<String, Object> parameters = Ledger.held("held", gate.toString(), journal);
             assertThatThrownBy(
                             () ->
-                                    two.callMore(
-                                            "org.fuin.porelo.Ledger1.Hold",
+                                    callMore(
+                                            two::asked,
+                                            Operation.HOLD,
                                             parameters,
                                             "marker-broken-off",
                                             false,
@@ -977,8 +1170,9 @@ class InstalledServiceTest {
             final FutureTask<Map<String, Object>> held =
                     asking(
                             () ->
-                                    one.call(
-                                            "org.fuin.porelo.Ledger1.Hold",
+                                    callOnce(
+                                            one::asked,
+                                            Operation.HOLD,
                                             Ledger.held("under way", gate.toString(), journal),
                                             "marker-under-way",
                                             false));
@@ -1006,8 +1200,9 @@ class InstalledServiceTest {
                 final String token = "marker-b%02d".formatted(n);
                 assertThatThrownBy(
                                 () ->
-                                        one.callMore(
-                                                "org.fuin.porelo.Ledger1.Count",
+                                        callMore(
+                                                one::asked,
+                                                Operation.COUNT,
                                                 Map.of("api", API, "pause", 0, "replies", 3),
                                                 token,
                                                 false,
@@ -1135,8 +1330,7 @@ class InstalledServiceTest {
             final String gate,
             final Path journal,
             final boolean write) {
-        return line.call(
-                "org.fuin.porelo.Ledger1.Hold", Ledger.held(tag, gate, journal), null, write);
+        return callOnce(line::asked, Operation.HOLD, Ledger.held(tag, gate, journal), null, write);
     }
 
     private static List<Map<String, Object>> count(
@@ -1146,8 +1340,9 @@ class InstalledServiceTest {
             final Duration eachReply,
             final @Nullable Duration total,
             final int mostReplies) {
-        return line.callMore(
-                "org.fuin.porelo.Ledger1.Count",
+        return callMore(
+                line::asked,
+                Operation.COUNT,
                 Map.of("api", API, "pause", pause, "replies", replies),
                 null,
                 false,
@@ -1238,40 +1433,19 @@ class InstalledServiceTest {
         assertThat(Modifier.isAbstract(InstalledService.class.getModifiers())).isTrue();
         assertThat(
                         Modifier.isProtected(
-                                InstalledService.class
-                                        .getDeclaredMethod(
-                                                "callMore",
-                                                String.class,
-                                                Map.class,
-                                                String.class,
-                                                boolean.class,
-                                                Duration.class,
-                                                int.class)
-                                        .getModifiers()))
-                .as(
-                        "a subclass streams through its started adapter; no caller passes a token past its hold")
-                .isTrue();
-        assertThat(
-                        Modifier.isProtected(
                                 InstalledService.class.getDeclaredMethod("line").getModifiers()))
                 .as("a subclass opens the lines")
                 .isTrue();
         assertThat(Modifier.isPublic(InstalledService.Line.class.getModifiers())).isTrue();
         assertThat(
                         InstalledService.Line.class.getMethod(
-                                "call", String.class, Map.class, String.class, boolean.class))
-                .isNotNull();
-        assertThat(
-                        InstalledService.Line.class.getMethod(
-                                "callMore",
-                                String.class,
-                                Map.class,
+                                "asked",
                                 String.class,
                                 boolean.class,
-                                Duration.class,
-                                Duration.class,
-                                int.class))
+                                InstalledService.Question.class))
+                .as("another repository puts its own generated client on a line")
                 .isNotNull();
+        assertThat(Modifier.isPublic(InstalledService.Question.class.getModifiers())).isTrue();
         assertThat(Modifier.isPublic(AdapterText.class.getModifiers())).isTrue();
         assertThat(
                         Modifier.isPublic(
@@ -1291,7 +1465,7 @@ class InstalledServiceTest {
                 file,
                 "#!/bin/sh\ncat <<'EOF'\n"
                         + "{\"adapter\":\"sieve\",\"services\":[{\"name\":\"filter\",\"contract\":\"Filter\","
-                        + "\"version\":1,\"functions\":[\"mailbox\",\"inbound\"],\"credentialKinds\":[]}]}\n"
+                        + "\"version\":\"1.0\",\"functions\":[\"mailbox\",\"inbound\"],\"credentialKinds\":[]}]}\n"
                         + "EOF\n");
         Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
 

@@ -329,10 +329,11 @@ class TaskStopSurvivorsTest {
                 final java.util.Map<?, ?> fields =
                         (java.util.Map<?, ?>)
                                 java.util.Objects.requireNonNull(
-                                        org.fuin.porelo.wire.Json.parse(Files.readString(sidecar)));
+                                        org.fuin.porelo.contracts.base.Json.parse(
+                                                Files.readString(sidecar)));
                 final java.util.Map<Object, Object> older = new java.util.LinkedHashMap<>(fields);
                 older.remove("limits");
-                Files.writeString(sidecar, org.fuin.porelo.wire.Json.write(older));
+                Files.writeString(sidecar, org.fuin.porelo.contracts.base.Json.write(older));
             }
         }
         runner.initially("running");

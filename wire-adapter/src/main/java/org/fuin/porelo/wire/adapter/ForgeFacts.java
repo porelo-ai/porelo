@@ -1,6 +1,5 @@
 package org.fuin.porelo.wire.adapter;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -302,140 +301,10 @@ public record ForgeFacts(
         return false;
     }
 
-    private static AdapterRefused malformed(
-            final String adapter, final String member, final String what) {
+    /** Refuses a member of the facts. */
+    static AdapterRefused malformed(final String adapter, final String member, final String what) {
         return new AdapterRefused(
                 AdapterRefused.Reason.DESCRIBE_MALFORMED,
                 "The adapter " + adapter + " gives " + member + " that " + what);
-    }
-
-    /**
-     * Returns the facts as the describe carries them: only the members declared.
-     *
-     * @return The members to add to the describe's answer.
-     */
-    Map<String, Object> asMap() {
-        final Map<String, Object> answer = new LinkedHashMap<>();
-        if (!ciPaths.isEmpty()) {
-            answer.put("ciPaths", ciPaths);
-        }
-        if (!apiAliases.isEmpty()) {
-            final List<Object> list = new ArrayList<>();
-            for (final ApiAlias alias : apiAliases) {
-                list.add(Map.of("web", alias.web(), "api", alias.api()));
-            }
-            answer.put("apiAliases", list);
-        }
-        if (revocationHints != null) {
-            final Map<String, Object> hints = new LinkedHashMap<>();
-            if (!revocationHints.byClientPrefix().isEmpty()) {
-                hints.put("byClientPrefix", revocationHints.byClientPrefix());
-            }
-            if (revocationHints.fallback() != null) {
-                hints.put("default", revocationHints.fallback());
-            }
-            answer.put("revocationHints", hints);
-        }
-        if (keySettingsPage != null) {
-            answer.put("keySettingsPage", keySettingsPage);
-        }
-        if (!knownHosts.isEmpty()) {
-            final List<Object> list = new ArrayList<>();
-            for (final KnownHost known : knownHosts) {
-                list.add(Map.of("host", known.host(), "label", known.label()));
-            }
-            answer.put("knownHosts", list);
-        }
-        return answer;
-    }
-
-    /**
-     * Reads the facts of a describe answer; a member left out or null declares nothing, a misshapen
-     * one is refused.
-     *
-     * @param answer The describe answer's members.
-     * @param adapter The adapter's name, for the refusal.
-     * @return The facts, checked for shape.
-     * @throws AdapterRefused {@link AdapterRefused.Reason#DESCRIBE_MALFORMED}.
-     */
-    static ForgeFacts parse(final Map<?, ?> answer, final String adapter) {
-        final List<String> ciPaths = new ArrayList<>();
-        for (final Object each : optionalList(answer, "ciPaths", adapter)) {
-            ciPaths.add(requireText(each, "ciPaths", adapter));
-        }
-        final List<ApiAlias> aliases = new ArrayList<>();
-        for (final Object each : optionalList(answer, "apiAliases", adapter)) {
-            final Map<?, ?> alias = requireMap(each, "apiAliases", adapter);
-            aliases.add(
-                    new ApiAlias(
-                            requireText(alias.get("web"), "apiAliases", adapter),
-                            requireText(alias.get("api"), "apiAliases", adapter)));
-        }
-        RevocationHints hints = null;
-        final Object rawHints = answer.get("revocationHints");
-        if (rawHints != null) {
-            final Map<?, ?> given = requireMap(rawHints, "revocationHints", adapter);
-            final Map<String, String> byPrefix = new LinkedHashMap<>();
-            final Object rawPrefixes = given.get("byClientPrefix");
-            if (rawPrefixes != null) {
-                for (final Map.Entry<?, ?> entry :
-                        requireMap(rawPrefixes, "revocationHints", adapter).entrySet()) {
-                    byPrefix.put(
-                            requireText(entry.getKey(), "revocationHints", adapter),
-                            requireText(entry.getValue(), "revocationHints", adapter));
-                }
-            }
-            final Object fallback = given.get("default");
-            hints =
-                    new RevocationHints(
-                            byPrefix,
-                            fallback == null
-                                    ? null
-                                    : requireText(fallback, "revocationHints", adapter));
-        }
-        final Object page = answer.get("keySettingsPage");
-        final List<KnownHost> known = new ArrayList<>();
-        for (final Object each : optionalList(answer, "knownHosts", adapter)) {
-            final Map<?, ?> host = requireMap(each, "knownHosts", adapter);
-            known.add(
-                    new KnownHost(
-                            requireText(host.get("host"), "knownHosts", adapter),
-                            requireText(host.get("label"), "knownHosts", adapter)));
-        }
-        return new ForgeFacts(
-                        ciPaths,
-                        aliases,
-                        hints,
-                        page == null ? null : requireText(page, "keySettingsPage", adapter),
-                        known)
-                .checked(adapter);
-    }
-
-    private static List<?> optionalList(
-            final Map<?, ?> answer, final String member, final String adapter) {
-        final Object value = answer.get(member);
-        if (value == null) {
-            return List.of();
-        }
-        if (!(value instanceof List<?> list)) {
-            throw malformed(adapter, member, "is no list");
-        }
-        return list;
-    }
-
-    private static Map<?, ?> requireMap(
-            final @Nullable Object value, final String member, final String adapter) {
-        if (!(value instanceof Map<?, ?> map)) {
-            throw malformed(adapter, member, "holds an entry that is no object");
-        }
-        return map;
-    }
-
-    private static String requireText(
-            final @Nullable Object value, final String member, final String adapter) {
-        if (!(value instanceof String text)) {
-            throw malformed(adapter, member, "holds a value that is no text");
-        }
-        return text;
     }
 }

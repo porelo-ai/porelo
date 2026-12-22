@@ -76,7 +76,7 @@ class HostUnlockCommandTest {
         assertThat(exit)
                 .as("only a yes on the terminal permits reset")
                 .isEqualTo(consent.equals("yes") ? 0 : 77);
-        assertThat(org.fuin.porelo.wire.Json.parse(output.toString()))
+        assertThat(org.fuin.porelo.contracts.base.Json.parse(output.toString()))
                 .as("JSON preserves the other-key status")
                 .isEqualTo(java.util.Map.of("vault", consent.equals("yes") ? "open" : "other-key"));
         final var ssh =
@@ -114,7 +114,7 @@ class HostUnlockCommandTest {
                                 code,
                                 command.arguments().contains("clear")
                                         ? cleared()
-                                        : org.fuin.porelo.wire.Json.write(
+                                        : org.fuin.porelo.contracts.base.Json.write(
                                                         java.util.Map.of(
                                                                 "vault",
                                                                 code == 66
@@ -192,7 +192,7 @@ class HostUnlockCommandTest {
     }
 
     private static String cleared() {
-        return org.fuin.porelo.wire.Json.write(
+        return org.fuin.porelo.contracts.base.Json.write(
                         VaultClearCommand.asJson(
                                 new Clearing.Result(
                                         List.of(

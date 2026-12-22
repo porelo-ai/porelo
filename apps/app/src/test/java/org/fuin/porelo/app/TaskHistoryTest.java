@@ -79,10 +79,10 @@ class TaskHistoryTest {
         final java.util.Map<String, Object> sidecar =
                 new java.util.LinkedHashMap<>(
                         (java.util.Map<String, Object>)
-                                org.fuin.porelo.wire.Json.parseExact(
+                                org.fuin.porelo.contracts.base.Json.parseExact(
                                         java.nio.file.Files.readString(older)));
         sidecar.remove("limits");
-        java.nio.file.Files.writeString(older, org.fuin.porelo.wire.Json.write(sidecar));
+        java.nio.file.Files.writeString(older, org.fuin.porelo.contracts.base.Json.write(sidecar));
 
         assertThat(TaskHistory.find(context.paths(), "web", "b"))
                 .as("another task of the account is still found")

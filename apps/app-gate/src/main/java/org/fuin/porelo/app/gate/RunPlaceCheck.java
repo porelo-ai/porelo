@@ -24,7 +24,6 @@ import org.fuin.porelo.gate.review.PlaceUnreadable;
 import org.fuin.porelo.gate.review.PullRequestRef;
 import org.fuin.porelo.gate.review.ReviewNeed;
 import org.fuin.porelo.gate.review.TaskParts;
-import org.fuin.porelo.wire.varlink.TasksContract;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -36,7 +35,7 @@ import org.jspecify.annotations.Nullable;
 public final class RunPlaceCheck {
 
     /** The name a parameter of the wrong shape is refused by. */
-    public static final String INVALID_PARAMETER = "org.varlink.service.InvalidParameter";
+    public static final String INVALID_PARAMETER = "InvalidParameter";
 
     private final PoreloContext context;
 
@@ -150,7 +149,7 @@ public final class RunPlaceCheck {
     /**
      * A start refused, by the name its contract gives the refusal.
      *
-     * @param error The refusal's full name, such as {@code org.fuin.porelo.Tasks1.UnknownForge}.
+     * @param error The refusal's name, such as {@code UnknownForge}.
      * @param fields Its fields, as the contract names them.
      * @param typed Whether what was asked has the wrong shape, rather than being unavailable here.
      * @param said What a person is told.
@@ -162,15 +161,6 @@ public final class RunPlaceCheck {
             Objects.requireNonNull(error, "error");
             fields = Map.copyOf(fields);
             Objects.requireNonNull(said, "said");
-        }
-
-        /**
-         * Returns the refusal's own name, without its interface.
-         *
-         * @return Such as {@code UnknownForge}.
-         */
-        public String name() {
-            return error.substring(error.lastIndexOf('.') + 1);
         }
 
         /**
@@ -194,7 +184,7 @@ public final class RunPlaceCheck {
          */
         public static Refusal unavailable(
                 final String name, final Map<String, Object> fields, final String said) {
-            return new Refusal(TasksContract.INTERFACE + "." + name, fields, false, said);
+            return new Refusal(name, fields, false, said);
         }
     }
 
@@ -475,10 +465,7 @@ public final class RunPlaceCheck {
         fields.put("rule", broken.rule());
         fields.put("detail", broken.detail());
         return new Refusal(
-                TasksContract.INTERFACE + ".StartRuleBroken",
-                fields,
-                true,
-                broken.rule() + " (" + broken.detail() + ")");
+                "StartRuleBroken", fields, true, broken.rule() + " (" + broken.detail() + ")");
     }
 
     /**
@@ -527,7 +514,7 @@ public final class RunPlaceCheck {
                     .normalize()
                     .equals(ref.url().normalize());
         } catch (Refused refused) {
-            if (!"NoPullRequest".equals(refused.refusal().name())) {
+            if (!"NoPullRequest".equals(refused.refusal().error())) {
                 throw refused;
             }
             final @Nullable TaskParts kept = recorded.get();

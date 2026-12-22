@@ -221,7 +221,8 @@ public final class OrgAccess {
                         || Files.size(receipt) > 16384) {
                     return KEPT;
                 }
-                final Object parsed = org.fuin.porelo.wire.Json.parse(Files.readString(receipt));
+                final Object parsed =
+                        org.fuin.porelo.contracts.base.Json.parse(Files.readString(receipt));
                 if (parsed instanceof Map<?, ?> held
                         && repository.equals(held.get("repository"))
                         && (checkedAt == null ? "" : checkedAt.toString()).equals(held.get("after"))

@@ -6,7 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.model.HostPullRequestReader;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.contracts.base.WireRecord;
+import org.fuin.porelo.contracts.http.Answers;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.junit.jupiter.api.Test;
 
 class PullRequestMethodsTest {
@@ -124,7 +126,20 @@ class PullRequestMethodsTest {
         assertThat(reads.get()).as("two rounds").isEqualTo(2);
         assertThat(replies.events.get(0))
                 .as("the refusal crosses the wire")
-                .containsEntry("refused", List.of(refusal.asMap()));
+                .containsEntry(
+                        "refused",
+                        List.of(
+                                Map.of(
+                                        "repository",
+                                        "demo",
+                                        "reason",
+                                        "forge",
+                                        "status",
+                                        503L,
+                                        "path",
+                                        "/api/v1/repos/demo/demo/pulls",
+                                        "message",
+                                        "the forge failed")));
         assertThat(replies.events.get(1))
                 .as("a round with no refusal sends none")
                 .doesNotContainKey("refused");
@@ -166,13 +181,15 @@ class PullRequestMethodsTest {
         final var takes = new java.util.concurrent.atomic.AtomicInteger();
         assertThat(
                         GateMethods.pullRequestReply(
-                                takes::incrementAndGet,
-                                () -> {
-                                    assertThat(takes.get()).isEqualTo(1);
-                                    return new HostPullRequestReader.Round(List.of(), List.of());
-                                },
-                                new PullRequestPages(java.time.Instant::now),
-                                "demo"))
+                                        takes::incrementAndGet,
+                                        () -> {
+                                            assertThat(takes.get()).isEqualTo(1);
+                                            return new HostPullRequestReader.Round(
+                                                    List.of(), List.of());
+                                        },
+                                        new PullRequestPages(java.time.Instant::now),
+                                        "demo")
+                                .toDocument())
                 .containsEntry("pullRequests", List.of());
         assertThat(takes.get()).isEqualTo(1);
     }
@@ -238,16 +255,14 @@ class PullRequestMethodsTest {
                                         "demo");
                         })
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         error -> {
-                            assertThat(error.getErrorName())
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".HostPullRequestsRefused");
-                            assertThat(error.getParameters()).containsEntry("reason", "cannot-say");
+                            assertThat(error.error()).isEqualTo("HostPullRequestsRefused");
+                            assertThat(error.parameters()).containsEntry("reason", "cannot-say");
                         });
     }
 
-    private static final class Captured
-            implements org.fuin.porelo.wire.varlink.VarlinkServer.Replies {
+    private static final class Captured implements Answers<WireRecord> {
         private final boolean streaming;
         private final int limit;
         private final java.util.List<Map<String, Object>> events = new java.util.ArrayList<>();
@@ -259,14 +274,14 @@ class PullRequestMethodsTest {
         }
 
         @Override
-        public void more(Map<String, Object> reply) {
-            events.add(reply);
+        public void more(WireRecord reply) {
+            events.add(reply.toDocument());
         }
 
         @Override
-        public void last(Map<String, Object> reply) {
+        public void last(WireRecord reply) {
             last = true;
-            events.add(reply);
+            events.add(reply.toDocument());
         }
 
         @Override
@@ -300,12 +315,12 @@ class PullRequestMethodsTest {
                                                     need, "host-forge-example-person");
                                         }))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         error -> {
-                            assertThat(error.getErrorName())
+                            assertThat(error.error())
                                     .as("a typed missing-token error")
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".MissingHostForgeToken");
-                            assertThat(error.getParameters())
+                                    .isEqualTo("MissingHostForgeToken");
+                            assertThat(error.parameters())
                                     .as("the need, the credential found and the available command")
                                     .isEqualTo(
                                             Map.of(

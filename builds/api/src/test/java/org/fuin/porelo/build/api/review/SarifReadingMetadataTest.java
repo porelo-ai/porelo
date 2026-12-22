@@ -59,7 +59,7 @@ class SarifReadingMetadataTest {
                         "review-profile-3.schema.json")) {
             assertThat(metadata)
                     .as("the resource %s in %s", schema, METADATA)
-                    .contains("\"org/fuin/porelo/build/api/review/" + schema + "\"");
+                    .contains("\"porelo-contracts/json-schema/review/" + schema + "\"");
         }
     }
 }

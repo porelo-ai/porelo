@@ -10,6 +10,7 @@ import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.contracts.daemon.taskcontrol.WatchAnswer;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
@@ -54,8 +55,9 @@ class AfterRestartRowsTest {
                 kept, "{\"boot\": \"66666666-7777-8888-9999-000000000000\", \"initStart\": 1}");
 
         final Map<String, Object> answer =
-                TaskLifecycleMethods.list(
-                        context, new TaskInventory(TaskInventory.Parts.of(context)));
+                ContractCalls.document(
+                        TaskLifecycleMethods.list(
+                                context, new TaskInventory(TaskInventory.Parts.of(context))));
 
         assertThat(rows(answer))
                 .filteredOn(row -> INTERRUPTED.equals(row.get("name")))
@@ -76,10 +78,8 @@ class AfterRestartRowsTest {
     void watchOnceSaysItToo() throws IOException {
         final PoreloContext context = context();
         interrupted(context);
-        final List<Map<String, Object>> sent = new java.util.ArrayList<>();
 
-        TaskLifecycleMethods.handleWatch(
-                context, new TaskInventory(TaskInventory.Parts.of(context)), replies(sent, false));
+        final List<Map<String, Object>> sent = watched(context, false);
 
         assertThat(sent).hasSize(1);
         assertThat(rows(sent.getFirst()))
@@ -92,10 +92,8 @@ class AfterRestartRowsTest {
     void watchStreamingSaysItInItsFirstAnswer() throws IOException {
         final PoreloContext context = context();
         interrupted(context);
-        final List<Map<String, Object>> sent = new java.util.ArrayList<>();
 
-        TaskLifecycleMethods.handleWatch(
-                context, new TaskInventory(TaskInventory.Parts.of(context)), replies(sent, true));
+        final List<Map<String, Object>> sent = watched(context, true);
 
         assertThat(sent).isNotEmpty();
         assertThat(rows(sent.getFirst()))
@@ -104,30 +102,20 @@ class AfterRestartRowsTest {
                 .satisfies(row -> assertThat(row).containsEntry("afterRestart", "HELD"));
     }
 
-    /** Where the answers go; a streaming caller goes away after its first answer. */
-    private static org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies(
-            final List<Map<String, Object>> sent, final boolean streaming) {
-        return new org.fuin.porelo.wire.varlink.VarlinkServer.Replies() {
-            @Override
-            public void more(final Map<String, Object> reply) {
-                sent.add(reply);
-            }
-
-            @Override
-            public void last(final Map<String, Object> reply) {
-                sent.add(reply);
-            }
-
-            @Override
-            public boolean streaming() {
-                return streaming;
-            }
-
-            @Override
-            public boolean open() {
-                return sent.isEmpty();
-            }
-        };
+    /** What is answered; a streaming caller goes away after its first answer. */
+    private static List<Map<String, Object>> watched(
+            final PoreloContext context, final boolean streaming) throws IOException {
+        final ContractCalls.Sent<WatchAnswer> sent =
+                new ContractCalls.Sent<>(streaming) {
+                    @Override
+                    public void more(final WatchAnswer answer) {
+                        super.more(answer);
+                        open = false;
+                    }
+                };
+        TaskLifecycleMethods.watch(
+                context, new TaskInventory(TaskInventory.Parts.of(context)), sent);
+        return sent.documents();
     }
 
     private void interrupted(final PoreloContext context) throws IOException {

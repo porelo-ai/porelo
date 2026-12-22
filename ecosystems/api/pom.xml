@@ -38,20 +38,40 @@
 
         <!-- compile -->
 
-        <!-- Json, the varlink client and server, and the describe types. Both halves of the plugin
+        <!-- Json, the HTTP client and server, the generated contract and the describe types. Both halves of the plugin
              protocol live here, so Porelo and every plugin agree on the wire by construction. -->
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-base</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-http</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-adapter</artifactId>
+        </dependency>
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-wire</artifactId>
         </dependency>
-        <dependency>
-            <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-wire-varlink</artifactId>
-        </dependency>
+
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-wire-adapter</artifactId>
+        </dependency>
+
+        <!-- test -->
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-http-stand-in</artifactId>
+            <scope>test</scope>
         </dependency>
 
     </dependencies>
@@ -61,9 +81,6 @@
         <!-- The module's own license, in the jar, beside the classes it covers. -->
 
         <resources>
-            <resource>
-                <directory>src/main/resources</directory>
-            </resource>
             <resource>
                 <directory>${project.basedir}</directory>
                 <targetPath>META-INF</targetPath>

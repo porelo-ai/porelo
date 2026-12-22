@@ -17,14 +17,14 @@ Feature: A draft project file is checked against this machine before a person co
             # Porelo hands every transport its limits line before the verb.
             printf '%s\n' '#!/bin/sh' \
                 '[ "$1" = --limits ] && shift 2' \
-                "[ \"\$1\" = describe ] && { echo '{\"adapter\":\"$scheme\",\"services\":[{\"name\":\"transport\",\"contract\":\"Transport\",\"version\":1,\"functions\":[\"send\",\"setup\",\"settings\"],\"credentialKinds\":[\"token\"]}],\"scheme\":\"$scheme\",\"lifecycle\":[\"setup\",\"settings\"]}'; exit 0; }" \
+                "[ \"\$1\" = describe ] && { echo '{\"adapter\":\"$scheme\",\"services\":[{\"name\":\"transport\",\"contract\":\"Transport\",\"version\":\"1.0\",\"functions\":[\"send\",\"setup\",\"settings\"],\"credentialKinds\":[\"token\"]}],\"scheme\":\"$scheme\",\"lifecycle\":[\"setup\",\"settings\"]}'; exit 0; }" \
                 '[ "$1" = settings ] || exit 64' \
                 'if grep -q "\"maybe\"" ; then echo "{\"refused\":[\"tls_verify is on or off\"],\"warnings\":[]}";' \
                 'else echo "{\"refused\":[],\"warnings\":[\"tls_verify off is for development only\"]}"; fi' > "$adapter"
             chmod +x "$adapter"
             check() {
-                python3 -c 'import json,sys; print(json.dumps({"method":"org.fuin.porelo.Tasks1.CheckProjectFile","parameters":{"text":sys.stdin.read()}}), end="\0")' \
-                    | timeout 60 porelo daemon connect | tr '\0' '\n' | head -1
+                python3 -c 'import json,sys; print(json.dumps({"text":sys.stdin.read()}))' \
+                    | ask_daemon 60 Projects/CheckProjectFile @-
             }
             draft() {
                 printf '%s\n' 'project:' '  name: "drafted"' '  security_class: "guarded"' 'image:' '  from: "ubuntu:24.04"' \

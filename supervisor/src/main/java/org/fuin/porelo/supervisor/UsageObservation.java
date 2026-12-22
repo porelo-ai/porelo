@@ -7,8 +7,8 @@ import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /** Lossy, bounded observation keeps parsing and disk latency off the answer's path. */

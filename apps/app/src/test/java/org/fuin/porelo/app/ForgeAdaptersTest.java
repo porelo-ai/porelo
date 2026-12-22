@@ -72,7 +72,7 @@ class ForgeAdaptersTest {
     @Test
     void anAdapterThatServesAServicePoreloDoesNotKnowIsListedWithItsService() throws IOException {
         final String describe =
-                org.fuin.porelo.wire.Json.write(
+                org.fuin.porelo.contracts.base.Json.write(
                         org.fuin.porelo.wire.adapter.AdapterDescription.of(
                                         "forge-b",
                                         List.of(),
@@ -104,7 +104,7 @@ class ForgeAdaptersTest {
     @Test
     void anAdapterThatServesNeitherReviewNorBuildIsListedWithItsServices() throws IOException {
         final String describe =
-                org.fuin.porelo.wire.Json.write(
+                org.fuin.porelo.contracts.base.Json.write(
                         org.fuin.porelo.wire.adapter.AdapterDescription.of(
                                         "people",
                                         List.of(),
@@ -163,7 +163,7 @@ class ForgeAdaptersTest {
     }
 
     private static String unknownOnly() {
-        return org.fuin.porelo.wire.Json.write(
+        return org.fuin.porelo.contracts.base.Json.write(
                 org.fuin.porelo.wire.adapter.AdapterDescription.of(
                                 "forge-b",
                                 List.of(),

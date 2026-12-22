@@ -165,10 +165,10 @@ class AgentEndingTest {
                 Files.writeString(
                         dir.resolve("task.log"),
                         "{\"type\":\"start\"}\n"
-                                + org.fuin.porelo.wire.Json.write(
+                                + org.fuin.porelo.contracts.base.Json.write(
                                         java.util.Map.of("type", "result", "result", "earlier"))
                                 + "\n"
-                                + org.fuin.porelo.wire.Json.write(
+                                + org.fuin.porelo.contracts.base.Json.write(
                                         java.util.Map.of("type", "result", "result", said))
                                 + "\n{\"type\":\"agent_end\"}\n");
         Files.setLastModifiedTime(log, FileTime.from(NOW.minusSeconds(120)));
@@ -296,9 +296,8 @@ class AgentEndingTest {
                         AgentEnding.lastEnd(
                                 line -> {
                                     if (line.equals("garbled")) {
-                                        throw new org.fuin.porelo.wire.varlink.VarlinkException(
-                                                "org.fuin.porelo.Agent7.Failed",
-                                                java.util.Map.of());
+                                        throw new org.fuin.porelo.agent.api.AgentCallFailed(
+                                                "Failed", "it broke");
                                     }
                                     return end;
                                 },
@@ -317,11 +316,11 @@ class AgentEndingTest {
                                 AgentEnding.lastEnd(
                                         line -> {
                                             asked.incrementAndGet();
-                                            throw new org.fuin.porelo.wire.varlink.VarlinkException(
+                                            throw new org.fuin.porelo.agent.api.AgentCallFailed(
                                                     "connection lost");
                                         },
                                         java.util.List.of("one", "two", "three")))
-                .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class);
+                .isInstanceOf(org.fuin.porelo.agent.api.AgentCallFailed.class);
         assertThat(asked).as("stopped at the first line").hasValue(1);
     }
 

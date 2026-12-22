@@ -67,14 +67,14 @@ class FirstStartEcosystemsTest {
     private static String described(final String name, final int version) {
         return "{\"adapter\":\""
                 + name
-                + "\",\"services\":[{\"name\":\"build-tool\",\"contract\":\"Ecosystem\",\"version\":"
+                + "\",\"services\":[{\"name\":\"build-tool\",\"contract\":\"Ecosystem\",\"version\":\""
                 + version
-                + ",\"functions\":[\"detect\",\"configure\",\"resolve\"],"
+                + ".0\",\"functions\":[\"detect\",\"configure\",\"resolve\"],"
                 + "\"credentialKinds\":[\"basic\",\"header\"]}]}";
     }
 
     private Path plugin(final String name) throws IOException {
-        return plugin(name, described(name, 4));
+        return plugin(name, described(name, 5));
     }
 
     /** Answers by the plugin's name, recording where each was asked. */
@@ -111,7 +111,7 @@ class FirstStartEcosystemsTest {
     @Test
     void listsEveryInstalledPluginWithItsServiceVersionAndWhyOneIsRefused() throws Exception {
         final Path maven = plugin("maven");
-        final Path old = plugin("old", described("old", 3));
+        final Path old = plugin("old", described("old", 4));
 
         final FirstStart.Ecosystems answer = firstStart().ecosystems(null);
 
@@ -128,7 +128,7 @@ class FirstStartEcosystemsTest {
                                                 .orElseThrow()
                                                 .version())
                 .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple("maven", maven, 4),
+                        org.assertj.core.groups.Tuple.tuple("maven", maven, 5),
                         org.assertj.core.groups.Tuple.tuple("old", old, null));
         assertThat(answer.plugins().getLast().refusal()).as("why it is not used").isNotNull();
         assertThat(answer.placing()).as("no checkout, nothing asked").isNull();

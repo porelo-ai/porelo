@@ -446,7 +446,7 @@ public final class Reach {
                                 + TaskGiven.MOST
                                 + " bytes of UTF-8 text under a name with no directory part, and all"
                                 + " of them as JSON under "
-                                + org.fuin.porelo.wire.varlink.VarlinkConnection.MAX_MESSAGE
+                                + org.fuin.porelo.app.kernel.AnswerSize.MOST
                                 + " bytes, checked before anything is made. The host writes them"
                                 + " owner-only, outside every other task mount, and mounts the files"
                                 + " alone read only at `"

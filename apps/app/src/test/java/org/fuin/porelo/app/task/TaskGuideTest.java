@@ -243,7 +243,7 @@ class TaskGuideTest {
         final int body = text.lastIndexOf("-d '") + 4;
         final String call = text.substring(body, text.indexOf("'\n```", body));
         assertThat(call).as("one single-quoted word").doesNotContain("'");
-        assertThat(org.fuin.porelo.wire.Json.parse(call))
+        assertThat(org.fuin.porelo.contracts.base.Json.parse(call))
                 .as("a call of Report naming this task")
                 .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
                 .containsEntry("method", "tools/call")

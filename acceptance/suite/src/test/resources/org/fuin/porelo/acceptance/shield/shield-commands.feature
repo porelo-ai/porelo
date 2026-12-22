@@ -42,4 +42,4 @@ Feature: The shield commands
     Scenario: subscribing to a watcher that is not there says where it looked
         When a script runs "porelo shield subscribe --socket /tmp/porelo-acceptance-no-watcher.sock --count 1"
         Then it exits non-zero
-        And its output contains "cannot connect to /tmp/porelo-acceptance-no-watcher.sock"
+        And its output contains "nothing answers at /tmp/porelo-acceptance-no-watcher.sock"

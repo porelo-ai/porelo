@@ -10,11 +10,10 @@ import java.util.stream.Stream;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.vault.HostGatherRefusal;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -33,7 +32,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  */
 class GateForgeRequestsPinTest {
 
-    private static final String INVALID = "org.varlink.service.InvalidParameter";
+    private static final String INVALID = "InvalidParameter";
 
     private static final Map<String, Object> NEED =
             Map.of(
@@ -56,8 +55,7 @@ class GateForgeRequestsPinTest {
                 client -> {
                     final Outcome selection =
                             outcome(client, "PushToCentral", Map.of("project", "Not A Name"));
-                    assertThat(selection.error())
-                            .isEqualTo(PoreloDaemon.INTERFACE + ".HostPushRefused");
+                    assertThat(selection.error()).isEqualTo("HostPushRefused");
                     assertThat(selection.fields())
                             .containsOnlyKeys("reason", "code", "repository", "pushed", "upToDate")
                             .containsEntry("reason", "selection")
@@ -86,10 +84,10 @@ class GateForgeRequestsPinTest {
                     malformed.put(
                             Map.of("project", "uc", "repositories", "backend"), "repositories");
                     malformed.put(
-                            Map.of("project", "uc", "repositories", List.of(5)), "repositories");
+                            Map.of("project", "uc", "repositories", List.of(5)), "repositories[0]");
                     malformed.put(
                             Map.of("project", "uc", "repositories", List.of("backend", 5)),
-                            "repositories");
+                            "repositories[1]");
                     malformed.put(
                             Map.of("project", "uc", "repositories", Map.of("a", "b")),
                             "repositories");
@@ -127,7 +125,7 @@ class GateForgeRequestsPinTest {
                                             Map.of("project", "uc", "reading", reading, "from", 1)))
                             .isEqualTo(
                                     new Outcome(
-                                            PoreloDaemon.INTERFACE + ".PullRequestsReadingGone",
+                                            "PullRequestsReadingGone",
                                             Map.of("project", "uc", "reading", reading)));
                     assertThat(
                                     outcome(
@@ -261,7 +259,7 @@ class GateForgeRequestsPinTest {
                                 "forge",
                                 "central.example",
                                 "status",
-                                401)),
+                                401L)),
                 Arguments.of(
                         "every selected main is up to date",
                         refusal(
@@ -332,7 +330,7 @@ class GateForgeRequestsPinTest {
                                 "reason",
                                 "settings",
                                 "code",
-                                69,
+                                69L,
                                 "repository",
                                 "",
                                 "pushed",
@@ -347,7 +345,7 @@ class GateForgeRequestsPinTest {
                                 "reason",
                                 "unexpected",
                                 "code",
-                                70,
+                                70L,
                                 "repository",
                                 "",
                                 "pushed",
@@ -375,15 +373,15 @@ class GateForgeRequestsPinTest {
                         },
                         replies);
                 throw new AssertionError(what + " was answered, not refused");
-            } catch (VarlinkException ex) {
-                outcome = new Outcome(ex.getErrorName(), ex.getParameters());
+            } catch (ContractException ex) {
+                outcome = new Outcome(ex.error(), ex.parameters());
             } catch (java.io.IOException ex) {
                 throw new java.io.UncheckedIOException(ex);
             }
 
             assertThat(outcome)
                     .as(what + (streaming ? ", streamed" : ", not streamed"))
-                    .isEqualTo(new Outcome(PoreloDaemon.INTERFACE + "." + error, fields));
+                    .isEqualTo(new Outcome(error, fields));
             assertThat(replies.events).as("nothing answered before the refusal").isEmpty();
         }
     }
@@ -434,27 +432,23 @@ class GateForgeRequestsPinTest {
     private record Outcome(@Nullable String error, Map<String, Object> fields) {}
 
     private static Outcome outcome(
-            final VarlinkClient client, final String method, final Map<String, Object> fields) {
+            final DaemonClient client, final String method, final Map<String, Object> fields) {
         try {
             return new Outcome(
-                    null,
-                    client.call(
-                            PoreloDaemon.INTERFACE + "." + method,
-                            fields,
-                            java.time.Duration.ofMinutes(1)));
-        } catch (VarlinkException ex) {
-            return new Outcome(ex.getErrorName(), new LinkedHashMap<>(ex.getParameters()));
+                    null, client.answer(method, fields, java.time.Duration.ofMinutes(1)));
+        } catch (ContractException ex) {
+            return new Outcome(ex.error(), new LinkedHashMap<>(ex.parameters()));
         }
     }
 
     private interface Calls {
-        void with(VarlinkClient client) throws Exception;
+        void with(DaemonClient client) throws Exception;
     }
 
     private void serving(final Calls calls) throws Exception {
-        try (VarlinkServer server = PoreloDaemon.serving(context(), dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context(), dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 calls.with(client);
             }
         }

@@ -20,10 +20,10 @@ import org.fuin.porelo.app.messaging.MessageRelease;
 import org.fuin.porelo.app.messaging.Moderation;
 import org.fuin.porelo.app.messaging.ReviewReplies;
 import org.fuin.porelo.app.messaging.ReviewerComments;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
-import org.fuin.porelo.wire.Json;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -34,8 +34,8 @@ import org.junit.jupiter.api.io.TempDir;
 class ReadingTaskDispatchTest {
 
     /** The account's owner, who decides about a held message. */
-    private static final org.fuin.porelo.wire.varlink.Caller.Owner PERSON =
-            new org.fuin.porelo.wire.varlink.Caller.Owner("person");
+    private static final org.fuin.porelo.contracts.http.Caller.Owner PERSON =
+            new org.fuin.porelo.contracts.http.Caller.Owner("person");
 
     private static final String CONTAINER = "porelo-p-t";
 

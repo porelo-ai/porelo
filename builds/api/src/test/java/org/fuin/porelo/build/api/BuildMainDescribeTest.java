@@ -8,7 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.junit.jupiter.api.Test;
 
@@ -72,7 +72,7 @@ class BuildMainDescribeTest {
         assertThat(out.toString(StandardCharsets.UTF_8)).isEmpty();
         assertThat(err.toString(StandardCharsets.UTF_8))
                 .contains("fake")
-                .contains("Build 2.0; this Porelo serves Build 3.0");
+                .contains("Build 2.0; this Porelo serves Build 4.0");
     }
 
     private static Map<String, Object> castMap(final Object value) {

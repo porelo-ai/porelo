@@ -9,7 +9,7 @@ import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.model.TaskTarget;
 import org.fuin.porelo.app.taskstate.TaskReports;
 import org.fuin.porelo.app.taskstate.TaskResult;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;

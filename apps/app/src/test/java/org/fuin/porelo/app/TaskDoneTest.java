@@ -234,7 +234,7 @@ class TaskDoneTest {
         final var cli = PoreloCli.commandLine(context);
         cli.setOut(new PrintWriter(out));
         assertThat(cli.execute("task", "status", TASK, "--json")).isZero();
-        assertThat((java.util.Map<?, ?>) org.fuin.porelo.wire.Json.parse(out.toString()))
+        assertThat((java.util.Map<?, ?>) org.fuin.porelo.contracts.base.Json.parse(out.toString()))
                 .extracting(map -> map.get("state"))
                 .isEqualTo("done");
         out.getBuffer().setLength(0);

@@ -9,7 +9,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -150,27 +150,23 @@ class ReviewStepGuardsTest {
 
     @Test
     void aResultIsAskedOfTheTaskTakingItsNewestFileAndOnlyItsHandedContentIsRead() {
-        assertThat(Json.parse(TaskPartsSteps.resultRequest("analysed", "analyst")))
+        assertThat(TaskPartsSteps.resultRequest("analysed", "analyst"))
                 .as("the daemon's Result of the task, taking its newest file first")
-                .isEqualTo(
-                        Json.parse(
-                                "{\"method\":\"org.fuin.porelo.Tasks1.Result\",\"parameters\":"
-                                        + "{\"task\":\"porelo-analysed_analyst\",\"now\":true}}"));
+                .isEqualTo(Map.of("task", "porelo-analysed_analyst", "now", true));
         assertThat(
                         TaskPartsSteps.resultContent(
-                                "{\"parameters\":{\"name\":\"analysis.md\",\"state\":\"handed\","
-                                        + "\"bytes\":13,\"content\":\"first result\\n\"}}\n"))
+                                "{\"name\":\"analysis.md\",\"state\":\"handed\","
+                                        + "\"bytes\":13,\"content\":\"first result\\n\"}\n"))
                 .as("the content of a handed file")
                 .isEqualTo("first result\n");
         assertThat(
                         TaskPartsSteps.resultContent(
-                                "{\"parameters\":{\"name\":\"analysis.md\",\"state\":\"missing\","
-                                        + "\"bytes\":0}}\n"))
+                                "{\"name\":\"analysis.md\",\"state\":\"missing\",\"bytes\":0}\n"))
                 .as("a file not yet taken")
                 .isNull();
         assertThat(
                         TaskPartsSteps.resultContent(
-                                "{\"error\":\"org.fuin.porelo.Tasks1.NoSuchTask\"}"))
+                                "{\"error\":\"NoSuchTask\",\"parameters\":{\"task\":\"gone\"}}"))
                 .as("an error")
                 .isNull();
         assertThat(TaskPartsSteps.resultContent("porelo: the daemon is not running"))

@@ -25,12 +25,11 @@ import picocli.CommandLine.Spec;
  *
  * <p>This is the other shape of remote access. With {@code ssh -L} a client forwards a local socket
  * file to the remote one and then opens it; with {@code ssh host porelo daemon connect} it speaks
- * varlink straight down the ssh session. No socket file is created on the client, nothing has to be
+ * HTTP straight down the ssh session. No socket file is created on the client, nothing has to be
  * torn down, and the connection lives exactly as long as the ssh command does.
  *
- * <p><strong>Bytes, not lines.</strong> Varlink frames are NUL-separated JSON and a stream may be
- * answered in many replies over a long time; anything that buffered by line, or waited for a
- * newline, would hold a reply until the next one arrived.
+ * <p><strong>Bytes, not lines.</strong> A stream may be answered in many events over a long time;
+ * anything that buffered would hold an event until the next one arrived.
  */
 @Command(
         name = "connect",
@@ -64,7 +63,7 @@ public class DaemonConnectCommand implements Callable<Integer>, PoreloFactory.Co
 
         if (!Files.exists(path)) {
             // Said on standard error, which ssh keeps separate from the stream: a client parsing
-            // varlink must not be handed prose on the channel it is decoding.
+            // answers must not be handed prose on the channel it is decoding.
             err.println("porelo: no daemon socket at " + path + "; start porelod on this machine");
             err.flush();
             return 69;

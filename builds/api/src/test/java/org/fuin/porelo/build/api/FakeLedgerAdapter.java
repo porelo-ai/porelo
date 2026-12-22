@@ -6,14 +6,22 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import org.fuin.porelo.contracts.base.Contract;
+import org.fuin.porelo.contracts.base.Function;
+import org.fuin.porelo.contracts.base.Reading;
+import org.fuin.porelo.contracts.base.WireRecord;
+import org.fuin.porelo.contracts.http.Allowed;
+import org.fuin.porelo.contracts.http.Answers;
+import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.contracts.http.ContractOperation;
+import org.fuin.porelo.contracts.http.ContractRoutes;
+import org.fuin.porelo.contracts.http.Guard;
+import org.fuin.porelo.contracts.http.OperationRoutes;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
-import org.fuin.porelo.wire.adapter.ServiceContract;
-import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.VarlinkConnection;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 
 /**
  * An adapter the tests start as an executable that offers one service Porelo does not know, {@code
@@ -21,14 +29,14 @@ import org.fuin.porelo.wire.varlink.VarlinkServer;
  * of its service from {@value #KINDS} (empty for none), its version from {@value #VERSION}.
  *
  * <p>{@code Tally} answers whether it was lent a token; {@code Leak} fails with the lent token in
- * its text, given at the top level or inside {@code access}; {@code Count} answers with {@code
- * more}: {@code n} from 1 to {@code replies}, waiting {@code pause} milliseconds before each reply
- * after the first; {@code Echo} writes {@code lines} lines to its standard error before it answers,
- * each {@code pad} times {@code x} and {@code times} times {@code text}, the last without its line
- * end when {@code end} is false; {@code Hold} writes {@code <pid> received <tag>} to the file
- * {@code journal}, waits until the file {@code gate} exists (at once when {@code gate} is empty),
- * writes {@code <pid> answered <tag>} and answers its {@code tag}; {@code Flood} answers with more
- * than one message may hold.
+ * its text, given at the top level or inside {@code access}; {@code Count} answers as a stream:
+ * {@code n} from 1 to {@code replies}, waiting {@code pause} milliseconds before each reply after
+ * the first; {@code Echo} writes {@code lines} lines to its standard error before it answers, each
+ * {@code pad} times {@code x} and {@code times} times {@code text}, the last without its line end
+ * when {@code end} is false; {@code Hold} writes {@code <pid> received <tag>} to the file {@code
+ * journal}, waits until the file {@code gate} exists (at once when {@code gate} is empty), writes
+ * {@code <pid> answered <tag>} and answers its {@code tag}; {@code Flood} answers with more than
+ * one message may hold.
  */
 public final class FakeLedgerAdapter implements BuildReader {
 
@@ -42,147 +50,192 @@ public final class FakeLedgerAdapter implements BuildReader {
     static final String VERSION = "FAKE_LEDGER_VERSION";
 
     /** The ledger contract at version 1. */
-    static final ServiceContract LEDGER =
-            new ServiceContract(
+    static final Contract LEDGER =
+            new Contract(
                     "ledger",
                     "Ledger",
                     1,
+                    0,
                     List.of(
-                            ServiceContract.Function.mandatory("tally", "Tally"),
-                            ServiceContract.Function.optional("leak", "Leak")));
+                            new Function(
+                                    "tally",
+                                    true,
+                                    0,
+                                    List.of("Tally", "Count", "Echo", "Hold", "Flood")),
+                            new Function("leak", false, 0, List.of("Leak"))));
 
-    private static final String IDL =
-            "interface org.fuin.porelo.Ledger1\n"
-                    + "method Tally(api: string, token: ?string) -> (lent: bool)\n"
-                    + "method Leak(api: string, token: ?string, access: ?(token: ?string)) -> ()\n"
-                    + "method Count(api: string, token: ?string, pause: int, replies: int)"
-                    + " -> (n: int)\n"
-                    + "method Echo(api: string, token: ?string, text: string, pad: int, times: int,"
-                    + " lines: int, end: bool) -> ()\n"
-                    + "method Hold(api: string, token: ?string, tag: string, gate: string,"
-                    + " journal: string) -> (tag: string)\n"
-                    + "method Flood(api: string) -> (text: string)\n"
-                    + "error Broken(detail: string)\n";
+    /** The calls of the ledger contract, as a generated enum names them. */
+    enum Operation implements ContractOperation {
+        TALLY("Tally", "tally", false),
+        LEAK("Leak", "leak", true),
+        COUNT("Count", "", true),
+        ECHO("Echo", "", false),
+        HOLD("Hold", "", true),
+        FLOOD("Flood", "", false);
 
-    /** The service as an adapter's kit would register it. */
+        private final String call;
+
+        private final String function;
+
+        private final boolean streams;
+
+        Operation(final String call, final String function, final boolean streams) {
+            this.call = call;
+            this.function = function;
+            this.streams = streams;
+        }
+
+        /** Returns the call of a name. */
+        static Operation named(final String call) {
+            return valueOf(call.toUpperCase(java.util.Locale.ROOT));
+        }
+
+        @Override
+        public String contract() {
+            return "Ledger";
+        }
+
+        @Override
+        public String call() {
+            return call;
+        }
+
+        @Override
+        public String function() {
+            return function;
+        }
+
+        @Override
+        public boolean streams() {
+            return streams;
+        }
+
+        @Override
+        public Set<String> members() {
+            return Set.of();
+        }
+    }
+
+    /** A request or an answer of the ledger contract, its members as they stand. */
+    record Members(Map<String, Object> members) implements WireRecord {
+
+        static Reading<Members> read(final Object document) {
+            final Map<String, Object> members = new LinkedHashMap<>();
+            ((Map<?, ?>) document).forEach((name, value) -> members.put((String) name, value));
+            return new Reading<>(new Members(members), List.of(), List.of(), List.of());
+        }
+
+        @Override
+        public Map<String, Object> toDocument() {
+            return members;
+        }
+
+        private long number(final String name) {
+            return ((Number) members.get(name)).longValue();
+        }
+
+        private String text(final String name) {
+            return String.valueOf(members.get(name));
+        }
+    }
+
+    /** The service as an adapter's kit would hand it over. */
     static final ExtraService SERVICE =
             new ExtraService() {
                 @Override
-                public ServiceContract contract() {
+                public Contract contract() {
                     return LEDGER;
                 }
 
                 @Override
-                public String idl() {
-                    return IDL;
-                }
-
-                @Override
-                public void register(
-                        final VarlinkServer server, final AdapterDescription description) {
-                    server.method(
-                            LEDGER.varlinkInterface(),
-                            "Tally",
-                            Allowed.OWNER,
-                            (caller, parameters, replies) -> {
-                                BuildServer.serving(description, LEDGER, "tally");
-                                replies.last(Map.of("lent", parameters.get("token") != null));
-                            });
-                    server.method(
-                            LEDGER.varlinkInterface(),
-                            "Leak",
-                            Allowed.OWNER,
-                            (caller, parameters, replies) -> {
-                                BuildServer.serving(description, LEDGER, "leak");
-                                final Object token =
-                                        parameters.get("access") instanceof Map<?, ?> access
-                                                ? access.get("token")
-                                                : parameters.get("token");
-                                throw new VarlinkException(
-                                        LEDGER.method("Broken"), Map.of("detail", "said " + token));
-                            });
-                    server.method(
-                            LEDGER.varlinkInterface(),
-                            "Count",
-                            Allowed.OWNER,
-                            (caller, parameters, replies) -> {
-                                final long pause = ((Number) parameters.get("pause")).longValue();
-                                final int last = ((Number) parameters.get("replies")).intValue();
-                                if (last == 1) {
-                                    replies.last(Map.of("n", 1));
-                                    return;
-                                }
-                                replies.more(Map.of("n", 1));
-                                for (int n = 2; n <= last; n++) {
-                                    try {
-                                        Thread.sleep(pause);
-                                    } catch (InterruptedException ex) {
-                                        Thread.currentThread().interrupt();
-                                        return;
-                                    }
-                                    if (n < last) {
-                                        replies.more(Map.of("n", n));
-                                    } else {
-                                        replies.last(Map.of("n", n));
-                                    }
-                                }
-                            });
-                    server.method(
-                            LEDGER.varlinkInterface(),
-                            "Echo",
-                            Allowed.OWNER,
-                            (caller, parameters, replies) -> {
-                                final String line =
-                                        "x".repeat(((Number) parameters.get("pad")).intValue())
-                                                + String.valueOf(parameters.get("text"))
-                                                        .repeat(
-                                                                ((Number) parameters.get("times"))
-                                                                        .intValue());
-                                final int lines = ((Number) parameters.get("lines")).intValue();
-                                for (int n = 1; n <= lines; n++) {
-                                    System.err.print(line);
-                                    if (n < lines || Boolean.TRUE.equals(parameters.get("end"))) {
-                                        System.err.println();
-                                    }
-                                }
-                                System.err.flush();
-                                replies.last(Map.of());
-                            });
-                    server.method(
-                            LEDGER.varlinkInterface(),
-                            "Hold",
-                            Allowed.OWNER,
-                            (caller, parameters, replies) -> {
-                                final String tag = String.valueOf(parameters.get("tag"));
-                                final String gate = String.valueOf(parameters.get("gate"));
-                                final Path journal =
-                                        Path.of(String.valueOf(parameters.get("journal")));
-                                journal(journal, "received " + tag);
-                                final long until = System.nanoTime() + 60_000_000_000L;
-                                while (!gate.isEmpty()
-                                        && !Files.exists(Path.of(gate))
-                                        && System.nanoTime() < until) {
-                                    try {
-                                        Thread.sleep(20);
-                                    } catch (InterruptedException ex) {
-                                        Thread.currentThread().interrupt();
-                                        return;
-                                    }
-                                }
-                                journal(journal, "answered " + tag);
-                                replies.last(Map.of("tag", tag));
-                            });
-                    server.method(
-                            LEDGER.varlinkInterface(),
-                            "Flood",
-                            Allowed.OWNER,
-                            (caller, parameters, replies) ->
-                                    replies.last(
-                                            Map.of(
-                                                    "text",
-                                                    "x".repeat(VarlinkConnection.MAX_MESSAGE))));
+                public ContractRoutes routes(final AdapterDescription description) {
+                    return OperationRoutes.of(
+                            LEDGER,
+                            Operation.class,
+                            operation -> Allowed.OWNER,
+                            Guard.none(),
+                            operation ->
+                                    OperationRoutes.Binding.of(
+                                            Members::read,
+                                            (call, answers) ->
+                                                    answer(
+                                                            operation,
+                                                            call.as(Members.class).request(),
+                                                            answers)));
                 }
             };
+
+    private static void answer(
+            final Operation operation,
+            final Members asked,
+            final Answers<? super WireRecord> answers)
+            throws IOException {
+        switch (operation) {
+            case TALLY ->
+                    answers.last(new Members(Map.of("lent", asked.members().get("token") != null)));
+            case LEAK -> {
+                final Object token =
+                        asked.members().get("access") instanceof Map<?, ?> access
+                                ? access.get("token")
+                                : asked.members().get("token");
+                throw new ContractException("Broken", 500, Map.of("detail", "said " + token));
+            }
+            case COUNT -> {
+                final long last = asked.number("replies");
+                for (long n = 1; n < last; n++) {
+                    answers.more(new Members(Map.of("n", n)));
+                    if (!slept(asked.number("pause"))) {
+                        return;
+                    }
+                }
+                answers.last(new Members(Map.of("n", last)));
+            }
+            case ECHO -> {
+                final String line =
+                        "x".repeat((int) asked.number("pad"))
+                                + asked.text("text").repeat((int) asked.number("times"));
+                final long lines = asked.number("lines");
+                for (long n = 1; n <= lines; n++) {
+                    System.err.print(line);
+                    if (n < lines || Boolean.TRUE.equals(asked.members().get("end"))) {
+                        System.err.println();
+                    }
+                }
+                System.err.flush();
+                answers.last(new Members(Map.of()));
+            }
+            case HOLD -> {
+                final String tag = asked.text("tag");
+                final String gate = asked.text("gate");
+                final Path journal = Path.of(asked.text("journal"));
+                journal(journal, "received " + tag);
+                final long until = System.nanoTime() + 60_000_000_000L;
+                while (!gate.isEmpty()
+                        && !Files.exists(Path.of(gate))
+                        && System.nanoTime() < until) {
+                    if (!slept(20)) {
+                        return;
+                    }
+                }
+                journal(journal, "answered " + tag);
+                answers.last(new Members(Map.of("tag", tag)));
+            }
+            case FLOOD ->
+                    answers.last(
+                            new Members(
+                                    Map.of("text", "x".repeat(InstalledService.LARGEST_ANSWER))));
+        }
+    }
+
+    private static boolean slept(final long millis) {
+        try {
+            Thread.sleep(millis);
+            return true;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
 
     /** Writes one line, headed by this process's id, to the end of a journal. */
     private static synchronized void journal(final Path journal, final String line) {

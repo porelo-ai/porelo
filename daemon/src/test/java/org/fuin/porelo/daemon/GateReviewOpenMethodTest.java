@@ -10,6 +10,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.gate.ReviewOpen;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.gate.review.Body;
 import org.fuin.porelo.gate.review.LineAnchor;
 import org.fuin.porelo.gate.review.Origin;
@@ -20,9 +21,7 @@ import org.fuin.porelo.gate.review.PushEnds;
 import org.fuin.porelo.gate.review.ReviewComment;
 import org.fuin.porelo.gate.review.ReviewComments;
 import org.fuin.porelo.gate.review.Side;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.testing.DaemonClient;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,9 +48,9 @@ class GateReviewOpenMethodTest {
 
     private PushEnds ends;
 
-    private @Nullable VarlinkServer server;
+    private @Nullable TestServer server;
 
-    private @Nullable VarlinkClient client;
+    private @Nullable DaemonClient client;
 
     @BeforeEach
     void serving() throws Exception {
@@ -62,9 +61,7 @@ class GateReviewOpenMethodTest {
         ends = new PushEnds(dir.resolve("review"));
         ends.keep(
                 CONTAINER, PushEnd.waiting("shop-2", HEAD, Instant.parse("2026-11-25T08:00:00Z")));
-        server = new VarlinkServer(dir.resolve("o.sock"), PoreloDaemon.INTERFACE);
-        GateMethods.registerReviewOpen(
-                server,
+        final ReviewOpen open =
                 new ReviewOpen(
                         new ReviewOpen.Parts(
                                 (project, repository, name) -> {
@@ -93,9 +90,13 @@ class GateReviewOpenMethodTest {
                                 (project, task) -> {
                                     throw new ReviewOpen.Refused(
                                             "NoPullRequest", Map.of("branch", "porelo/" + task));
-                                })));
+                                }));
+        server =
+                TestServer.of(
+                        dir.resolve("o.sock"),
+                        contracts -> GateMethods.add(contracts, GateParts.open(dir, open)));
         Thread.ofVirtual().start(server);
-        client = new VarlinkClient(server.socketPath());
+        client = new DaemonClient(server.socket());
     }
 
     @AfterEach
@@ -106,10 +107,6 @@ class GateReviewOpenMethodTest {
         if (server != null) {
             server.close();
         }
-    }
-
-    private static String method(final String name) {
-        return PoreloDaemon.INTERFACE + "." + name;
     }
 
     private static Map<String, Object> asked(final Object place, final Object... more) {
@@ -139,8 +136,7 @@ class GateReviewOpenMethodTest {
                                 null)
                         .thread();
 
-        final Map<String, Object> answer =
-                client.call(method("ReviewOpen"), asked(gatePush("shop-2")));
+        final Map<String, Object> answer = client.call("ReviewOpen", asked(gatePush("shop-2")));
 
         assertThat(answer)
                 .as("the answer")
@@ -165,7 +161,7 @@ class GateReviewOpenMethodTest {
                                         "owner account",
                                         "lastAt",
                                         "2026-11-25T09:30:00Z")));
-        assertThat(client.call(method("ReviewOpen"), asked(gatePush("shop-2"))))
+        assertThat(client.call("ReviewOpen", asked(gatePush("shop-2"))))
                 .as("asked again with nothing changed")
                 .isEqualTo(answer);
     }
@@ -183,7 +179,7 @@ class GateReviewOpenMethodTest {
                         Instant.parse("2026-11-25T11:00:00Z")));
 
         final Map<String, Object> answer =
-                client.call(method("ReviewOpen"), asked(gatePush("shop-2"), "task", "caller-1"));
+                client.call("ReviewOpen", asked(gatePush("shop-2"), "task", "caller-1"));
 
         assertThat(answer)
                 .as("the decision and what went")
@@ -195,15 +191,13 @@ class GateReviewOpenMethodTest {
 
     @Test
     void aPlaceThatCannotBeReadIsPlaceUnreadableWithItsReason() {
-        assertThatThrownBy(() -> client.call(method("ReviewOpen"), asked(gatePush("cart-1"))))
+        assertThatThrownBy(() -> client.call("ReviewOpen", asked(gatePush("cart-1"))))
                 .as("no such push")
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
-                                    .as("the error")
-                                    .isEqualTo(method("PlaceUnreadable"));
-                            assertThat(ex.getParameters())
+                            assertThat(ex.error()).as("the error").isEqualTo("PlaceUnreadable");
+                            assertThat(ex.parameters())
                                     .as("its fields")
                                     .containsEntry("reason", "NoSuchPush")
                                     .containsKey("detail");
@@ -211,7 +205,7 @@ class GateReviewOpenMethodTest {
         assertThatThrownBy(
                         () ->
                                 client.call(
-                                        method("ReviewOpen"),
+                                        "ReviewOpen",
                                         asked(
                                                 Map.of(
                                                         "pullRequest",
@@ -220,12 +214,10 @@ class GateReviewOpenMethodTest {
                                                 "shop-2")))
                 .as("a pull request at a host this machine knows no forge of")
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
-                                    .as("the error")
-                                    .isEqualTo(method("UnknownForge"));
-                            assertThat(ex.getParameters())
+                            assertThat(ex.error()).as("the error").isEqualTo("UnknownForge");
+                            assertThat(ex.parameters())
                                     .as("the host named")
                                     .isEqualTo(Map.of("host", "forge.example.org"));
                         });
@@ -238,15 +230,13 @@ class GateReviewOpenMethodTest {
         java.nio.file.Files.writeString(end, "{\"cut");
 
         for (final String name : List.of("shop-2", "broken")) {
-            assertThatThrownBy(() -> client.call(method("ReviewOpen"), asked(gatePush(name))))
+            assertThatThrownBy(() -> client.call("ReviewOpen", asked(gatePush(name))))
                     .as("%s: the ends or the gate cannot be read", name)
                     .isInstanceOfSatisfying(
-                            VarlinkException.class,
+                            ContractException.class,
                             ex -> {
-                                assertThat(ex.getErrorName())
-                                        .as("the error")
-                                        .isEqualTo(method("PlaceUnreadable"));
-                                assertThat(ex.getParameters())
+                                assertThat(ex.error()).as("the error").isEqualTo("PlaceUnreadable");
+                                assertThat(ex.parameters())
                                         .as("its reason and a detail")
                                         .containsEntry("reason", "Unreachable")
                                         .containsKey("detail");
@@ -271,16 +261,14 @@ class GateReviewOpenMethodTest {
         assertThatThrownBy(
                         () ->
                                 client.call(
-                                        method("ReviewOpen"),
+                                        "ReviewOpen",
                                         asked(Map.of("ownPullRequest", true), "task", "shop-2")))
                 .as("no pull request is open from the task's branch")
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
-                                    .as("the error")
-                                    .isEqualTo(method("NoPullRequest"));
-                            assertThat(ex.getParameters())
+                            assertThat(ex.error()).as("the error").isEqualTo("NoPullRequest");
+                            assertThat(ex.parameters())
                                     .as("the branch")
                                     .containsEntry("branch", "porelo/shop-2");
                         });
@@ -299,10 +287,11 @@ class GateReviewOpenMethodTest {
 
     private Outcome outcome(final Map<String, Object> call) {
         try {
-            return new Outcome(null, client.call(method("ReviewOpen"), call));
-        } catch (VarlinkException ex) {
-            return new Outcome(
-                    ex.getErrorName(), new java.util.LinkedHashMap<>(ex.getParameters()));
+            return new Outcome(null, client.call("ReviewOpen", call));
+        } catch (org.fuin.porelo.contracts.http.CallFailedException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        } catch (ContractException ex) {
+            return new Outcome(ex.error(), new java.util.LinkedHashMap<>(ex.parameters()));
         }
     }
 
@@ -357,15 +346,13 @@ class GateReviewOpenMethodTest {
     }
 
     private void invalid(final Map<String, Object> call, final String parameter) {
-        assertThatThrownBy(() -> client.call(method("ReviewOpen"), call))
+        assertThatThrownBy(() -> client.call("ReviewOpen", call))
                 .as("%s refused", call)
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
-                                    .as("the error")
-                                    .isEqualTo("org.varlink.service.InvalidParameter");
-                            assertThat(ex.getParameters())
+                            assertThat(ex.error()).as("the error").isEqualTo("InvalidParameter");
+                            assertThat(ex.parameters())
                                     .as("the parameter")
                                     .containsEntry("parameter", parameter);
                         });

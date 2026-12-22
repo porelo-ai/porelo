@@ -14,6 +14,7 @@ import java.util.UUID;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.gate.CommentIntake;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.gate.review.Body;
 import org.fuin.porelo.gate.review.CommentCheck;
@@ -35,10 +36,8 @@ import org.fuin.porelo.gate.review.ReviewThread;
 import org.fuin.porelo.gate.review.ReviewWriter;
 import org.fuin.porelo.gate.review.Side;
 import org.fuin.porelo.gate.review.ThreadState;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -68,8 +67,8 @@ class GateCommentMethodsTest {
     private final Store store = new Store();
     private final Writer writer = new Writer();
     private final Counts counts = new Counts(store);
-    private @Nullable VarlinkServer server;
-    private @Nullable VarlinkClient client;
+    private @Nullable TestServer server;
+    private @Nullable DaemonClient client;
 
     /** Answers a fixed refusal or none, and records what it was asked. */
     static final class Check implements CommentCheck {
@@ -228,15 +227,17 @@ class GateCommentMethodsTest {
         };
     }
 
-    private VarlinkClient serving(final CommentIntake.Parts parts) throws Exception {
-        server = new VarlinkServer(dir.resolve("c.sock"), PoreloDaemon.INTERFACE);
-        GateMethods.registerComments(server, parts);
+    private DaemonClient serving(final CommentIntake.Parts parts) throws Exception {
+        server =
+                TestServer.of(
+                        dir.resolve("c.sock"),
+                        contracts -> GateMethods.add(contracts, GateParts.comments(dir, parts)));
         Thread.ofVirtual().start(server);
-        client = new VarlinkClient(server.socketPath());
+        client = new DaemonClient(server.socket());
         return client;
     }
 
-    private VarlinkClient serving() throws Exception {
+    private DaemonClient serving() throws Exception {
         return serving(new CommentIntake.Parts(pushes(), check, store, writer, counts, NO_TASK));
     }
 
@@ -278,25 +279,20 @@ class GateCommentMethodsTest {
         return call;
     }
 
-    private static String method(final String name) {
-        return PoreloDaemon.INTERFACE + "." + name;
-    }
-
     private static void refusedAs(
             final org.assertj.core.api.ThrowableAssert.ThrowingCallable call, final String error) {
         assertThatThrownBy(call)
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        ex -> assertThat(ex.getErrorName()).isEqualTo(method(error)));
+                        ContractException.class, ex -> assertThat(ex.error()).isEqualTo(error));
     }
 
     @Test
     void aCommentIsKeptAsTheOwnerAccountsAndReadBackThroughTheWriter() throws Exception {
         // The interface and the plugin read what was written only through Comments.
-        final VarlinkClient client = serving();
+        final DaemonClient client = serving();
 
         final Map<String, Object> answer =
-                client.call(method("Comment"), comment(SHOP, "replacement", "orders.sort();"));
+                client.call("Comment", comment(SHOP, "replacement", "orders.sort();"));
 
         assertThat(store.kept)
                 .singleElement()
@@ -320,7 +316,7 @@ class GateCommentMethodsTest {
                                                 assertThat(item.suggestion()).isNotNull();
                                             });
                         });
-        final Map<String, Object> page = client.call(method("Comments"), named(SHOP));
+        final Map<String, Object> page = client.call("Comments", named(SHOP));
         assertThat(page).containsEntry("sarif", writer.page.sarif()).doesNotContainKey("cursor");
         assertThat(writer.push).isEqualTo(SHOP);
         assertThat(writer.threads).isEqualTo(store.threads(SHOP));
@@ -329,12 +325,12 @@ class GateCommentMethodsTest {
 
     @Test
     void aReplyJoinsItsThread() throws Exception {
-        final VarlinkClient client = serving();
-        final String thread = (String) client.call(method("Comment"), comment(SHOP)).get("thread");
+        final DaemonClient client = serving();
+        final String thread = (String) client.call("Comment", comment(SHOP)).get("thread");
 
         final Map<String, Object> answer =
                 client.call(
-                        method("Reply"),
+                        "Reply",
                         named(SHOP, "commit", SHOP.head(), "thread", thread, "text", "Done."));
 
         assertThat(answer).containsEntry("thread", thread);
@@ -346,33 +342,28 @@ class GateCommentMethodsTest {
     @Test
     void aRetryWithTheSameIdAnswersTheSameCommentAndAnotherCommentUnderItIsIdReused()
             throws Exception {
-        final VarlinkClient client = serving();
+        final DaemonClient client = serving();
 
-        final Map<String, Object> first =
-                client.call(method("Comment"), comment(SHOP, "id", "r-1"));
-        final Map<String, Object> again =
-                client.call(method("Comment"), comment(SHOP, "id", "r-1"));
+        final Map<String, Object> first = client.call("Comment", comment(SHOP, "id", "r-1"));
+        final Map<String, Object> again = client.call("Comment", comment(SHOP, "id", "r-1"));
 
         assertThat(again).isEqualTo(first);
         assertThat(store.kept).hasSize(1);
         refusedAs(
-                () -> client.call(method("Comment"), comment(SHOP, "id", "r-1", "text", "Other.")),
+                () -> client.call("Comment", comment(SHOP, "id", "r-1", "text", "Other.")),
                 "IdReused");
     }
 
     @Test
     void aCommentOnACommitThePushMovedPastIsMovedSinceReviewAndNothingIsAsked() throws Exception {
-        final VarlinkClient client = serving();
+        final DaemonClient client = serving();
 
-        assertThatThrownBy(
-                        () ->
-                                client.call(
-                                        method("Comment"), comment(SHOP, "commit", "f".repeat(40))))
+        assertThatThrownBy(() -> client.call("Comment", comment(SHOP, "commit", "f".repeat(40))))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName()).isEqualTo(method("MovedSinceReview"));
-                            assertThat(ex.getParameters())
+                            assertThat(ex.error()).isEqualTo("MovedSinceReview");
+                            assertThat(ex.parameters())
                                     .containsEntry("reviewed", "f".repeat(40))
                                     .containsEntry("now", SHOP.head());
                         });
@@ -382,14 +373,12 @@ class GateCommentMethodsTest {
 
     @Test
     void aPushThatDoesNotWaitIsNoSuchPushForEveryMethod() throws Exception {
-        final VarlinkClient client = serving();
+        final DaemonClient client = serving();
         final Push gone = new Push("uc", "shop", "gone", "a".repeat(40), null, "c".repeat(64));
 
-        refusedAs(() -> client.call(method("Comment"), comment(gone)), "NoSuchPush");
-        refusedAs(() -> client.call(method("Comments"), named(gone)), "NoSuchPush");
-        refusedAs(
-                () -> client.call(method("ResolveThread"), named(gone, "thread", "t")),
-                "NoSuchPush");
+        refusedAs(() -> client.call("Comment", comment(gone)), "NoSuchPush");
+        refusedAs(() -> client.call("Comments", named(gone)), "NoSuchPush");
+        refusedAs(() -> client.call("ResolveThread", named(gone, "thread", "t")), "NoSuchPush");
         assertThat(store.kept).isEmpty();
     }
 
@@ -398,20 +387,19 @@ class GateCommentMethodsTest {
     void eachRefusalOfTheCheckIsAnsweredByItsContractNameAndKeepsNothing(final ReviewError error)
             throws Exception {
         // A client tells a refusal by its name; one renamed or lost reads as an internal error.
-        final VarlinkClient client = serving();
+        final DaemonClient client = serving();
         check.answer = new ReviewRefusal(error, "text: 65536");
 
-        assertThatThrownBy(() -> client.call(method("Comment"), comment(SHOP)))
+        assertThatThrownBy(() -> client.call("Comment", comment(SHOP)))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName()).isEqualTo(method(error.wireName()));
+                            assertThat(ex.error()).isEqualTo(error.wireName());
                             if (error == ReviewError.TEXT_REFUSED) {
-                                assertThat(ex.getParameters()).containsEntry("rule", "text: 65536");
+                                assertThat(ex.parameters()).containsEntry("rule", "text: 65536");
                             }
                             if (error == ReviewError.TOO_LARGE) {
-                                assertThat(ex.getParameters())
-                                        .containsEntry("limit", "text: 65536");
+                                assertThat(ex.parameters()).containsEntry("limit", "text: 65536");
                             }
                         });
         assertThat(store.kept).isEmpty();
@@ -419,41 +407,36 @@ class GateCommentMethodsTest {
 
     @Test
     void eachShapeTheRecordsRefuseIsAnsweredByItsContractNameBeforeAnyCheck() throws Exception {
-        final VarlinkClient client = serving();
+        final DaemonClient client = serving();
 
         refusedAs(
-                () ->
-                        client.call(
-                                method("Comment"),
-                                comment(SHOP, "side", "old", "replacement", "x")),
+                () -> client.call("Comment", comment(SHOP, "side", "old", "replacement", "x")),
                 "OldSideFix");
-        refusedAs(
-                () -> client.call(method("Comment"), comment(SHOP, "side", "left")),
-                "AnchorOutsideBlob");
+        refusedAs(() -> client.call("Comment", comment(SHOP, "side", "left")), "AnchorOutsideBlob");
         final Map<String, Object> zero = comment(SHOP);
         zero.put("startLine", 0);
-        refusedAs(() -> client.call(method("Comment"), zero), "AnchorOutsideBlob");
+        refusedAs(() -> client.call("Comment", zero), "AnchorOutsideBlob");
         final Map<String, Object> backwards = comment(SHOP);
         backwards.put("endLine", 2);
-        refusedAs(() -> client.call(method("Comment"), backwards), "AnchorOutsideBlob");
-        assertThatThrownBy(() -> client.call(method("Comment"), comment(SHOP, "path", " ")))
+        refusedAs(() -> client.call("Comment", backwards), "AnchorOutsideBlob");
+        assertThatThrownBy(() -> client.call("Comment", comment(SHOP, "path", " ")))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName()).isEqualTo(method("TextRefused"));
-                            assertThat(ex.getParameters()).containsEntry("rule", "path: empty");
+                            assertThat(ex.error()).isEqualTo("TextRefused");
+                            assertThat(ex.parameters()).containsEntry("rule", "path: empty");
                         });
-        assertThatThrownBy(() -> client.call(method("Comment"), comment(SHOP, "text", "")))
+        assertThatThrownBy(() -> client.call("Comment", comment(SHOP, "text", "")))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName()).isEqualTo(method("TextRefused"));
-                            assertThat(ex.getParameters()).containsEntry("rule", "empty");
+                            assertThat(ex.error()).isEqualTo("TextRefused");
+                            assertThat(ex.parameters()).containsEntry("rule", "empty");
                         });
         refusedAs(
                 () ->
                         client.call(
-                                method("Reply"),
+                                "Reply",
                                 named(SHOP, "commit", SHOP.head(), "thread", " ", "text", "Hi.")),
                 "NoSuchThread");
         assertThat(check.asked).isEmpty();
@@ -462,14 +445,13 @@ class GateCommentMethodsTest {
 
     @Test
     void aReplyInAThreadOfAnotherPushIsNoSuchThread() throws Exception {
-        final VarlinkClient client = serving();
-        final String foreign =
-                (String) client.call(method("Comment"), comment(OTHER)).get("thread");
+        final DaemonClient client = serving();
+        final String foreign = (String) client.call("Comment", comment(OTHER)).get("thread");
 
         refusedAs(
                 () ->
                         client.call(
-                                method("Reply"),
+                                "Reply",
                                 named(
                                         SHOP,
                                         "commit",
@@ -485,35 +467,30 @@ class GateCommentMethodsTest {
     @Test
     void theCursorGoesToTheWriterAndTheNextComesBackAndARefusedOneIsCursorRefused()
             throws Exception {
-        final VarlinkClient client = serving();
+        final DaemonClient client = serving();
         writer.page = new ReviewWriter.Page("{\"runs\":[]}", "next-2");
 
-        assertThat(client.call(method("Comments"), named(SHOP, "cursor", "next-1")))
+        assertThat(client.call("Comments", named(SHOP, "cursor", "next-1")))
                 .containsEntry("sarif", "{\"runs\":[]}")
                 .containsEntry("cursor", "next-2");
         assertThat(writer.cursor).isEqualTo("next-1");
 
         writer.refusal = new ReviewRefusal(ReviewError.CURSOR_REFUSED, null);
-        refusedAs(
-                () -> client.call(method("Comments"), named(SHOP, "cursor", "forged")),
-                "CursorRefused");
+        refusedAs(() -> client.call("Comments", named(SHOP, "cursor", "forged")), "CursorRefused");
     }
 
     @Test
     void resolvingChangesOnlyTheThreadsStateAndReopenOpensIt() throws Exception {
         // A resolve that kept or approved anything would turn a click into a decision.
-        final VarlinkClient client = serving();
-        final String thread = (String) client.call(method("Comment"), comment(SHOP)).get("thread");
+        final DaemonClient client = serving();
+        final String thread = (String) client.call("Comment", comment(SHOP)).get("thread");
         final int kept = store.kept.size();
 
-        assertThat(client.call(method("ResolveThread"), named(SHOP, "thread", thread)))
+        assertThat(client.call("ResolveThread", named(SHOP, "thread", thread)))
                 .containsEntry("thread", thread)
                 .containsEntry("state", "resolved");
         assertThat(store.states).containsEntry(thread, ThreadState.RESOLVED);
-        assertThat(
-                        client.call(
-                                method("ResolveThread"),
-                                named(SHOP, "thread", thread, "reopen", true)))
+        assertThat(client.call("ResolveThread", named(SHOP, "thread", thread, "reopen", true)))
                 .containsEntry("state", "open");
         assertThat(store.kept).hasSize(kept);
         assertThat(check.asked).hasSize(1);
@@ -521,13 +498,11 @@ class GateCommentMethodsTest {
 
     @Test
     void resolvingAThreadOfAnotherPushIsNoSuchThread() throws Exception {
-        final VarlinkClient client = serving();
-        final String foreign =
-                (String) client.call(method("Comment"), comment(OTHER)).get("thread");
+        final DaemonClient client = serving();
+        final String foreign = (String) client.call("Comment", comment(OTHER)).get("thread");
 
         refusedAs(
-                () -> client.call(method("ResolveThread"), named(SHOP, "thread", foreign)),
-                "NoSuchThread");
+                () -> client.call("ResolveThread", named(SHOP, "thread", foreign)), "NoSuchThread");
         assertThat(store.states).containsEntry(foreign, ThreadState.OPEN);
     }
 
@@ -543,7 +518,7 @@ class GateCommentMethodsTest {
                         new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
                         arguments -> 0);
         final CommentIntake.Parts machine = CommentIntake.Parts.of(context);
-        final VarlinkClient client =
+        final DaemonClient client =
                 serving(
                         new CommentIntake.Parts(
                                 pushes(),
@@ -553,17 +528,14 @@ class GateCommentMethodsTest {
                                 machine.counts(),
                                 NO_TASK));
 
-        final String thread = (String) client.call(method("Comment"), comment(SHOP)).get("thread");
+        final String thread = (String) client.call("Comment", comment(SHOP)).get("thread");
 
         assertThat(
                         count(
-                                client.call(
-                                        method("ReviewSummary"),
-                                        named(SHOP, "commit", SHOP.head())),
+                                client.call("ReviewSummary", named(SHOP, "commit", SHOP.head())),
                                 "openThreads"))
                 .isEqualTo(1);
-        assertThat((String) client.call(method("Comments"), named(SHOP)).get("sarif"))
-                .contains(thread);
+        assertThat((String) client.call("Comments", named(SHOP)).get("sarif")).contains(thread);
         final java.nio.file.Path journals = context.paths().gate().reviewComments();
         assertThat(journals).isDirectory();
         assertThat(java.nio.file.Files.getPosixFilePermissions(journals))
@@ -571,9 +543,7 @@ class GateCommentMethodsTest {
         // Another push sees none of it.
         assertThat(
                         count(
-                                client.call(
-                                        method("ReviewSummary"),
-                                        named(OTHER, "commit", OTHER.head())),
+                                client.call("ReviewSummary", named(OTHER, "commit", OTHER.head())),
                                 "openThreads"))
                 .isZero();
     }
@@ -582,15 +552,15 @@ class GateCommentMethodsTest {
     void aMovedSinceReviewFromTheCheckNamesTheCommitTheCallWasCheckedAgainst() throws Exception {
         // The commit the call matched is the one reviewed; where the push went the check did not
         // say, and a reviewed commit shown as the new head would send the person to review it.
-        final VarlinkClient client = serving();
+        final DaemonClient client = serving();
         check.answer = new ReviewRefusal(ReviewError.MOVED_SINCE_REVIEW, null);
 
-        assertThatThrownBy(() -> client.call(method("Comment"), comment(SHOP)))
+        assertThatThrownBy(() -> client.call("Comment", comment(SHOP)))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName()).isEqualTo(method("MovedSinceReview"));
-                            assertThat(ex.getParameters())
+                            assertThat(ex.error()).isEqualTo("MovedSinceReview");
+                            assertThat(ex.parameters())
                                     .containsEntry("name", SHOP.name())
                                     .containsEntry("reviewed", SHOP.head())
                                     .containsEntry("now", "");
@@ -602,18 +572,18 @@ class GateCommentMethodsTest {
     void anOptionalTextOfAnotherTypeIsInvalidParameterAndNothingIsAskedOrKept() throws Exception {
         // Read as absent, a numeric id would keep a second thread on retry, and a replacement
         // given as an object would drop the fix the caller proposed.
-        final VarlinkClient client = serving();
+        final DaemonClient client = serving();
         final Map<String, Object> replacement = comment(SHOP);
         replacement.put("replacement", 5);
         final Map<String, Object> commentId = comment(SHOP);
         commentId.put("id", true);
 
-        invalid(() -> client.call(method("Comment"), replacement), "replacement");
-        invalid(() -> client.call(method("Comment"), commentId), "id");
+        invalid(() -> client.call("Comment", replacement), "replacement");
+        invalid(() -> client.call("Comment", commentId), "id");
         invalid(
                 () ->
                         client.call(
-                                method("Reply"),
+                                "Reply",
                                 named(
                                         SHOP,
                                         "commit",
@@ -625,7 +595,7 @@ class GateCommentMethodsTest {
                                         "id",
                                         Map.of("x", 1))),
                 "id");
-        invalid(() -> client.call(method("Comments"), named(SHOP, "cursor", 7)), "cursor");
+        invalid(() -> client.call("Comments", named(SHOP, "cursor", 7)), "cursor");
         assertThat(check.asked).isEmpty();
         assertThat(store.kept).isEmpty();
         assertThat(writer.push).isNull();
@@ -634,10 +604,10 @@ class GateCommentMethodsTest {
     @Test
     void anEmptyIdIsNoIdSoEachCallKeepsItsOwnComment() throws Exception {
         // id is ?string: "" names no retry, as an empty optional text does in every method.
-        final VarlinkClient client = serving();
+        final DaemonClient client = serving();
 
-        client.call(method("Comment"), comment(SHOP, "id", ""));
-        client.call(method("Comment"), comment(SHOP, "id", "", "text", "Other."));
+        client.call("Comment", comment(SHOP, "id", ""));
+        client.call("Comment", comment(SHOP, "id", "", "text", "Other."));
 
         assertThat(store.kept).hasSize(2);
     }
@@ -647,11 +617,10 @@ class GateCommentMethodsTest {
             final String parameter) {
         assertThatThrownBy(call)
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
-                                    .isEqualTo("org.varlink.service.InvalidParameter");
-                            assertThat(ex.getParameters()).containsEntry("parameter", parameter);
+                            assertThat(ex.error()).isEqualTo("InvalidParameter");
+                            assertThat(ex.parameters()).containsEntry("parameter", parameter);
                         });
     }
 
@@ -659,11 +628,13 @@ class GateCommentMethodsTest {
     private record Outcome(@Nullable String error, Map<String, Object> fields) {}
 
     private static Outcome outcome(
-            final VarlinkClient client, final String method, final Map<String, Object> fields) {
+            final DaemonClient client, final String method, final Map<String, Object> fields) {
         try {
-            return new Outcome(null, client.call(method(method), fields));
-        } catch (VarlinkException ex) {
-            return new Outcome(ex.getErrorName(), new LinkedHashMap<>(ex.getParameters()));
+            return new Outcome(null, client.call(method, fields));
+        } catch (org.fuin.porelo.contracts.http.CallFailedException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        } catch (ContractException ex) {
+            return new Outcome(ex.error(), new LinkedHashMap<>(ex.parameters()));
         }
     }
 
@@ -682,8 +653,8 @@ class GateCommentMethodsTest {
     // on an empty value the caller never sent.
     @Test
     void aRequiredFieldOfAnotherTypeOrLeftOutIsRefusedByNameInEveryMethod() throws Exception {
-        final VarlinkClient client = serving();
-        final String thread = (String) client.call(method("Comment"), comment(SHOP)).get("thread");
+        final DaemonClient client = serving();
+        final String thread = (String) client.call("Comment", comment(SHOP)).get("thread");
         final int kept = store.kept.size();
         final Map<String, Map<String, Object>> calls = new LinkedHashMap<>();
         calls.put("Comment", comment(SHOP));
@@ -714,14 +685,14 @@ class GateCommentMethodsTest {
         }
         // A well-typed empty value is judged by the method, as before.
         assertThat(outcome(client, "Comment", with(commented, "text", "")))
-                .isEqualTo(new Outcome(method("TextRefused"), Map.of("rule", "empty")));
+                .isEqualTo(new Outcome("TextRefused", Map.of("rule", "empty")));
         assertThat(outcome(client, "Comment", with(commented, "path", "")))
-                .isEqualTo(new Outcome(method("TextRefused"), Map.of("rule", "path: empty")));
+                .isEqualTo(new Outcome("TextRefused", Map.of("rule", "path: empty")));
         assertThat(outcome(client, "Comment", with(commented, "side", "")))
-                .isEqualTo(new Outcome(method("AnchorOutsideBlob"), Map.of()));
+                .isEqualTo(new Outcome("AnchorOutsideBlob", Map.of()));
         assertThat(outcome(client, "Comment", with(commented, "repository", "")))
-                .isEqualTo(new Outcome(method("NoSuchPush"), Map.of()));
-        client.call(method("Reply"), with(calls.get("Reply"), "text", ""));
+                .isEqualTo(new Outcome("NoSuchPush", Map.of()));
+        client.call("Reply", with(calls.get("Reply"), "text", ""));
         assertThat(store.kept.getLast().item())
                 .as("a reply's empty text is handed on, for the check to judge")
                 .isEqualTo(new ReviewReply(thread, new Body("")));
@@ -731,7 +702,7 @@ class GateCommentMethodsTest {
     // which pushes wait from a call it sent wrong; or its order changes which field is named.
     @Test
     void aMalformedOptionalFieldIsRefusedBeforeThePushIsLookedUpInItsOrder() throws Exception {
-        final VarlinkClient client = serving();
+        final DaemonClient client = serving();
         final Push gone = new Push("uc", "shop", "gone", "a".repeat(40), null, "c".repeat(64));
 
         assertThat(outcome(client, "Comment", with(comment(gone), "replacement", 5)))
@@ -762,15 +733,12 @@ class GateCommentMethodsTest {
     // Harm: an optional field sent empty or of another type changes what the method does.
     @Test
     void anEmptyCursorIsNoneAndAReopenOfFalseResolvesAndOfAnotherTypeIsRefused() throws Exception {
-        final VarlinkClient client = serving();
-        final String thread = (String) client.call(method("Comment"), comment(SHOP)).get("thread");
+        final DaemonClient client = serving();
+        final String thread = (String) client.call("Comment", comment(SHOP)).get("thread");
 
-        client.call(method("Comments"), named(SHOP, "cursor", ""));
+        client.call("Comments", named(SHOP, "cursor", ""));
         assertThat(writer.cursor).as("an empty cursor is the first page").isNull();
-        assertThat(
-                        client.call(
-                                method("ResolveThread"),
-                                named(SHOP, "thread", thread, "reopen", false)))
+        assertThat(client.call("ResolveThread", named(SHOP, "thread", thread, "reopen", false)))
                 .containsEntry("state", "resolved");
         for (final Object reopen : List.of("true", 1)) {
             assertThat(
@@ -781,7 +749,7 @@ class GateCommentMethodsTest {
                     .as("reopen " + reopen)
                     .isEqualTo(new Outcome(INVALID, Map.of("parameter", "reopen")));
         }
-        assertThat(client.call(method("Comment"), comment(SHOP, "replacement", "")))
+        assertThat(client.call("Comment", comment(SHOP, "replacement", "")))
                 .as("an empty replacement proposes taking the lines out")
                 .containsKey("guid");
         assertThat(store.kept.getLast().item())
@@ -789,7 +757,7 @@ class GateCommentMethodsTest {
                         ReviewComment.class, item -> assertThat(item.suggestion()).isNotNull());
     }
 
-    private static final String INVALID = "org.varlink.service.InvalidParameter";
+    private static final String INVALID = "InvalidParameter";
 
     private static int count(final Map<String, Object> answer, final String field) {
         return ((Number) answer.get(field)).intValue();
@@ -799,11 +767,10 @@ class GateCommentMethodsTest {
     void aSummaryCountsOnlyTheThreadsStillOpenAndPassesEachRunsWordOn() throws Exception {
         // Whoever decides the push reads these numbers; an answered thread counted as open would
         // hold a push back, an open one left out would let it pass unread.
-        final VarlinkClient client = serving();
-        client.call(method("Comment"), comment(SHOP));
-        final String answered =
-                (String) client.call(method("Comment"), comment(SHOP)).get("thread");
-        client.call(method("ResolveThread"), named(SHOP, "thread", answered));
+        final DaemonClient client = serving();
+        client.call("Comment", comment(SHOP));
+        final String answered = (String) client.call("Comment", comment(SHOP)).get("thread");
+        client.call("ResolveThread", named(SHOP, "thread", answered));
         counts.openFindings = 2;
         counts.runs =
                 List.of(
@@ -811,7 +778,7 @@ class GateCommentMethodsTest {
                         new ReviewCounts.Run("tests", Completeness.COMPLETE, 0));
 
         final Map<String, Object> answer =
-                client.call(method("ReviewSummary"), named(SHOP, "commit", SHOP.head()));
+                client.call("ReviewSummary", named(SHOP, "commit", SHOP.head()));
 
         assertThat(count(answer, "openThreads")).isEqualTo(1);
         assertThat(count(answer, "openFindings")).isEqualTo(2);
@@ -842,10 +809,10 @@ class GateCommentMethodsTest {
     @Test
     void aSummaryOfAPushNobodyCommentedOnAnswersNoRunAndNothingOpen() throws Exception {
         // No run reviewed it: a made-up one would read as a review that happened.
-        final VarlinkClient client = serving();
+        final DaemonClient client = serving();
 
         final Map<String, Object> answer =
-                client.call(method("ReviewSummary"), named(SHOP, "commit", SHOP.head()));
+                client.call("ReviewSummary", named(SHOP, "commit", SHOP.head()));
 
         assertThat(count(answer, "openThreads")).isZero();
         assertThat(count(answer, "openFindings")).isZero();
@@ -857,18 +824,15 @@ class GateCommentMethodsTest {
     @Test
     void aSummaryOfACommitThePushMovedPastIsMovedSinceReviewAndCountsNothing() throws Exception {
         // Counts of another commit would be read as the reviewed one's.
-        final VarlinkClient client = serving();
+        final DaemonClient client = serving();
 
         assertThatThrownBy(
-                        () ->
-                                client.call(
-                                        method("ReviewSummary"),
-                                        named(SHOP, "commit", "f".repeat(40))))
+                        () -> client.call("ReviewSummary", named(SHOP, "commit", "f".repeat(40))))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName()).isEqualTo(method("MovedSinceReview"));
-                            assertThat(ex.getParameters())
+                            assertThat(ex.error()).isEqualTo("MovedSinceReview");
+                            assertThat(ex.parameters())
                                     .containsEntry("reviewed", "f".repeat(40))
                                     .containsEntry("now", SHOP.head());
                         });
@@ -877,11 +841,11 @@ class GateCommentMethodsTest {
 
     @Test
     void aSummaryOfAPushThatDoesNotWaitIsNoSuchPush() throws Exception {
-        final VarlinkClient client = serving();
+        final DaemonClient client = serving();
         final Push gone = new Push("uc", "shop", "gone", "a".repeat(40), null, "c".repeat(64));
 
         refusedAs(
-                () -> client.call(method("ReviewSummary"), named(gone, "commit", gone.head())),
+                () -> client.call("ReviewSummary", named(gone, "commit", gone.head())),
                 "NoSuchPush");
         assertThat(counts.asked).isEmpty();
     }

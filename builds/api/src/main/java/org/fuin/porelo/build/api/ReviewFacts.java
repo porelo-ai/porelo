@@ -1,9 +1,7 @@
 package org.fuin.porelo.build.api;
 
 import java.time.Instant;
-import java.util.LinkedHashMap;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
@@ -68,25 +66,6 @@ public record ReviewFacts(
                         "the account's login is blank, past 256 characters or not plain");
             }
         }
-
-        Map<String, Object> asMap() {
-            final Map<String, Object> map = new LinkedHashMap<>();
-            map.put("id", id);
-            map.put("login", login);
-            return map;
-        }
-
-        static @Nullable Account of(final @Nullable Object value) {
-            if (value == null) {
-                return null;
-            }
-            if (!(value instanceof Map<?, ?> map)
-                    || !(map.get("id") instanceof String id)
-                    || !(map.get("login") instanceof String login)) {
-                throw new IllegalArgumentException("the account is no object of id and login");
-            }
-            return new Account(id, login);
-        }
     }
 
     /** Where a pull request stands at its forge. */
@@ -105,15 +84,6 @@ public record ReviewFacts(
          */
         public String wire() {
             return name().toLowerCase(Locale.ROOT);
-        }
-
-        static State of(final String wire) {
-            for (final State state : values()) {
-                if (state.wire().equals(wire)) {
-                    return state;
-                }
-            }
-            throw new IllegalArgumentException("no pull request state is open, merged or closed");
         }
     }
 
@@ -154,73 +124,5 @@ public record ReviewFacts(
         if (mergedHead != null && !AdapterText.isBranch(mergedHead)) {
             throw new IllegalArgumentException("the merged branch is no branch name git accepts");
         }
-    }
-
-    /** The answer on the wire. */
-    Map<String, Object> asMap() {
-        final Map<String, Object> map = new LinkedHashMap<>();
-        map.put("repository", repository);
-        map.put("head", head);
-        map.put("base", base);
-        map.put("mergeBase", mergeBase);
-        map.put("state", state.wire());
-        map.put("approved", Boolean.valueOf(approved));
-        if (mergeCommit != null) {
-            map.put("mergeCommit", mergeCommit);
-        }
-        if (mergedHead != null) {
-            map.put("mergedHead", mergedHead);
-        }
-        if (decidedAt != null) {
-            map.put("decidedAt", decidedAt.toString());
-        }
-        if (account != null) {
-            map.put("account", account.asMap());
-        }
-        opening.putInto(map);
-        return map;
-    }
-
-    /**
-     * Reads an answer on the wire.
-     *
-     * @param map The answer.
-     * @return The facts.
-     * @throws IllegalArgumentException When the answer is not a pull request's facts.
-     */
-    public static ReviewFacts of(final Map<String, Object> map) {
-        if (!(map.get("approved") instanceof Boolean approved)) {
-            throw new IllegalArgumentException("approved is not a boolean");
-        }
-        return new ReviewFacts(
-                text(map, "repository"),
-                text(map, "head"),
-                text(map, "base"),
-                text(map, "mergeBase"),
-                State.of(text(map, "state")),
-                approved.booleanValue(),
-                optional(map, "mergeCommit"),
-                optional(map, "mergedHead"),
-                PullRequestOpening.time(optional(map, "decidedAt"), "decidedAt"),
-                Account.of(map.get("account")),
-                PullRequestOpening.of(map));
-    }
-
-    private static String text(final Map<String, Object> map, final String name) {
-        if (!(map.get(name) instanceof String value)) {
-            throw new IllegalArgumentException(name + " is not a string");
-        }
-        return value;
-    }
-
-    private static @Nullable String optional(final Map<String, Object> map, final String name) {
-        final Object value = map.get(name);
-        if (value == null) {
-            return null;
-        }
-        if (!(value instanceof String text)) {
-            throw new IllegalArgumentException(name + " is not a string");
-        }
-        return text;
     }
 }

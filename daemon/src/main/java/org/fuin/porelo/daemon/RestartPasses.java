@@ -3,7 +3,6 @@ package org.fuin.porelo.daemon;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -11,9 +10,15 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.app.task.ErrorSaid;
 import org.fuin.porelo.app.task.RestartReturns;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.app.task.StartAsked;
+import org.fuin.porelo.contracts.daemon.common.VaultLocked;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartsHeld;
+import org.fuin.porelo.contracts.http.Answers;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -44,10 +49,7 @@ final class RestartPasses {
          * @param begun Called once the task's agent's run has begun.
          * @throws IOException If a reply cannot be sent.
          */
-        void call(
-                org.fuin.porelo.app.task.StartRequest request,
-                VarlinkServer.Replies replies,
-                Runnable begun)
+        void call(StartRequest request, Answers<? super StartAnswer> replies, Runnable begun)
                 throws IOException;
     }
 
@@ -154,7 +156,7 @@ final class RestartPasses {
                         () ->
                                 outcome.complete(
                                         answered(
-                                                org.fuin.porelo.app.task.StartRequest.bringingBack(
+                                                StartAsked.bringingBack(
                                                         project, repository, shortName),
                                                 () ->
                                                         outcome.complete(
@@ -171,20 +173,19 @@ final class RestartPasses {
     }
 
     /** What one start came to when it ended, read from what it answered. */
-    private RestartReturns.Outcome answered(
-            final org.fuin.porelo.app.task.StartRequest request, final Runnable begun) {
-        final List<Map<String, Object>> sent = new ArrayList<>();
-        final VarlinkServer.Replies replies =
-                new VarlinkServer.Replies() {
+    private RestartReturns.Outcome answered(final StartRequest request, final Runnable begun) {
+        final List<StartAnswer> sent = new ArrayList<>();
+        final Answers<StartAnswer> replies =
+                new Answers<>() {
                     /** {@inheritDoc} */
                     @Override
-                    public void more(final Map<String, Object> reply) {
+                    public void more(final StartAnswer reply) {
                         sent.add(reply);
                     }
 
                     /** {@inheritDoc} */
                     @Override
-                    public void last(final Map<String, Object> reply) {
+                    public void last(final StartAnswer reply) {
                         sent.add(reply);
                     }
 
@@ -202,50 +203,49 @@ final class RestartPasses {
                 };
         try {
             start.call(request, replies, begun);
-        } catch (VarlinkException ex) {
-            final String error = String.valueOf(ex.getErrorName());
-            if (error.endsWith(".VaultLocked")) {
-                return RestartReturns.Outcome.later(VAULT_LOCKED);
-            }
-            if (error.endsWith(".StartsHeld")) {
-                return RestartReturns.Outcome.later(HELD);
-            }
-            return new RestartReturns.Outcome(false, String.valueOf(ex.getMessage()));
+        } catch (VaultLocked ex) {
+            return RestartReturns.Outcome.later(VAULT_LOCKED);
+        } catch (StartsHeld ex) {
+            return RestartReturns.Outcome.later(HELD);
+        } catch (ContractException ex) {
+            return new RestartReturns.Outcome(false, ErrorSaid.of(ex));
         } catch (IOException | RuntimeException ex) {
             return new RestartReturns.Outcome(false, "its start failed: " + ex.getMessage());
         }
         if (sent.isEmpty()) {
             return new RestartReturns.Outcome(false, "its start answered nothing");
         }
-        final Map<String, Object> last = sent.getLast();
-        final boolean ended = last.get("exitCode") instanceof Number code && code.intValue() == 0;
-        if (ended && "RUNNING".equals(last.get("action"))) {
+        final StartAnswer last = sent.getLast();
+        final Long code = last.exitCode();
+        final boolean ended = code != null && code == 0;
+        if (ended && "RUNNING".equals(last.action())) {
             // Up already, brought back by somebody else's start.
             return new RestartReturns.Outcome(true, "");
         }
         if (ended) {
             return new RestartReturns.Outcome(false, "its start ran no agent");
         }
-        if ("vault_locked".equals(last.get("reason"))) {
+        if ("vault_locked".equals(last.reason())) {
             return RestartReturns.Outcome.later(VAULT_LOCKED);
         }
-        if ("starts_held".equals(last.get("reason"))) {
+        if ("starts_held".equals(last.reason())) {
             return RestartReturns.Outcome.later(HELD);
         }
         return new RestartReturns.Outcome(false, why(last));
     }
 
-    private static String why(final Map<String, Object> answer) {
-        if (answer.get("output") instanceof List<?> output) {
+    private static String why(final StartAnswer answer) {
+        final List<String> output = answer.output();
+        if (output != null) {
             for (int at = output.size() - 1; at >= 0; at--) {
-                final String line = String.valueOf(output.get(at));
+                final String line = output.get(at);
                 if (line.startsWith("porelo: ")) {
                     return line.substring("porelo: ".length());
                 }
             }
         }
         return "its start ended with "
-                + answer.get("exitCode")
-                + (answer.get("reason") instanceof String reason ? " (" + reason + ")" : "");
+                + answer.exitCode()
+                + (answer.reason() == null ? "" : " (" + answer.reason() + ")");
     }
 }

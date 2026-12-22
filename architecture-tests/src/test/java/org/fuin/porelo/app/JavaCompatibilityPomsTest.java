@@ -25,15 +25,7 @@ class JavaCompatibilityPomsTest {
     private static final String MANAGED = "/project/build/pluginManagement/plugins/" + PLUGIN;
 
     @ParameterizedTest
-    @ValueSource(
-            strings = {
-                "wire",
-                "wire-varlink",
-                "wire-adapter",
-                "agents/api",
-                "builds/api",
-                "ecosystems/api"
-            })
+    @ValueSource(strings = {"wire", "wire-adapter", "agents/api", "builds/api", "ecosystems/api"})
     void publishedContractsActivateTheManagedComparison(final String module) throws Exception {
         assertThat(value(module + "/pom.xml", "count(/project/build/plugins/" + PLUGIN + ")"))
                 .as("%s runs the managed comparison without a profile", module)
@@ -44,7 +36,7 @@ class JavaCompatibilityPomsTest {
                                 "/project/build/plugins/" + PLUGIN + "/configuration/skip"))
                 .as("%s does not disable comparison", module)
                 .isEmpty();
-        if (List.of("wire", "wire-varlink", "agents/api", "builds/api").contains(module)) {
+        if (List.of("wire", "agents/api", "builds/api").contains(module)) {
             assertThat(
                             value(
                                     module + "/pom.xml",
@@ -119,21 +111,6 @@ class JavaCompatibilityPomsTest {
                         "breakBuildOnSourceIncompatibleModifications")) {
             assertThat(value("pom.xml", parameter + flag)).as(flag).isEqualTo("false");
         }
-    }
-
-    @Test
-    void theVarlinkTransportIsComparedWithItsClassesInTheWireRelease() throws Exception {
-        final String configuration = "/project/build/plugins/" + PLUGIN + "/configuration";
-        assertThat(
-                        value(
-                                "wire-varlink/pom.xml",
-                                configuration + "/oldVersion/dependency/artifactId"))
-                .isEqualTo("porelo-wire");
-        assertThat(
-                        value(
-                                "wire-varlink/pom.xml",
-                                "count(" + configuration + "/parameter/includes/include)"))
-                .isEqualTo("3");
     }
 
     @Test

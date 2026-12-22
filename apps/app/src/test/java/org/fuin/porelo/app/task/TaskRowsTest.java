@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.model.AgentWaiting;
 import org.fuin.porelo.app.model.TaskInventory;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.junit.jupiter.api.Test;
 
 /**

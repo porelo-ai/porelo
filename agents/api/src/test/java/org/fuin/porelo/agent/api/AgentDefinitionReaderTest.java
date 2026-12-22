@@ -463,7 +463,7 @@ class AgentDefinitionReaderTest {
 
         assertThat(definition.ready()).isEqualTo(new ReadyMarker("at work", 45));
         // And through the description the kit reads, unchanged.
-        assertThat(AgentDefinitionJson.read(AgentDefinitionJson.write(definition)).ready())
+        assertThat(DefinitionDocuments.read(DefinitionDocuments.write(definition)).ready())
                 .isEqualTo(new ReadyMarker("at work", 45));
     }
 
@@ -586,7 +586,7 @@ class AgentDefinitionReaderTest {
         assertThat(grant.clientIdFor("ghe.example.com")).isEqualTo("Ov23-for-enterprise");
         assertThat(grant.owner()).isEqualTo("another tool's app, as its source says");
         assertThat(agent.grantFor("openrouter")).isNull();
-        assertThat(AgentDefinitionJson.read(AgentDefinitionJson.write(agent)).grants())
+        assertThat(DefinitionDocuments.read(DefinitionDocuments.write(agent)).grants())
                 .as("the same after the interface's JSON")
                 .isEqualTo(agent.grants());
     }
@@ -645,13 +645,13 @@ class AgentDefinitionReaderTest {
                 .as("absent adds_path defaults to false")
                 .isFalse();
         assertThat(
-                        AgentDefinitionJson.read(AgentDefinitionJson.write(addsItself))
+                        DefinitionDocuments.read(DefinitionDocuments.write(addsItself))
                                 .provider()
                                 .addsPath())
                 .as("addsPath survives the wire's JSON")
                 .isTrue();
         assertThat(
-                        AgentDefinitionJson.read(AgentDefinitionJson.write(takesPath))
+                        DefinitionDocuments.read(DefinitionDocuments.write(takesPath))
                                 .provider()
                                 .addsPath())
                 .as("false addsPath survives the wire's JSON")
@@ -727,7 +727,7 @@ class AgentDefinitionReaderTest {
                                   knows: [example]
                                 """);
         final java.util.Map<String, Object> invalid =
-                new java.util.LinkedHashMap<>(AgentDefinitionJson.write(definition));
+                new java.util.LinkedHashMap<>(DefinitionDocuments.write(definition));
         @SuppressWarnings("unchecked")
         final java.util.Map<String, Object> provider =
                 new java.util.LinkedHashMap<>(
@@ -735,7 +735,7 @@ class AgentDefinitionReaderTest {
         provider.put("default", "elsewhere");
         invalid.put("provider", provider);
 
-        assertThatThrownBy(() -> AgentDefinitionJson.read(invalid))
+        assertThatThrownBy(() -> DefinitionDocuments.read(invalid))
                 .as("an installed agent cannot bypass the definition's default check through JSON")
                 .isInstanceOf(AgentException.class)
                 .hasMessageContaining("provider.default")
@@ -779,8 +779,8 @@ class AgentDefinitionReaderTest {
                 """);
 
         assertThat(definition.provider().knows()).containsExactly("anthropic", "openai");
-        assertThat(AgentDefinitionJson.read(AgentDefinitionJson.write(definition)))
-                .as("provider.knows survives AgentDefinitionJson both ways")
+        assertThat(DefinitionDocuments.read(DefinitionDocuments.write(definition)))
+                .as("provider.knows survives the wire both ways")
                 .isEqualTo(definition);
     }
 
@@ -844,12 +844,10 @@ class AgentDefinitionReaderTest {
                         java.util.Map.of(
                                 "cloud-code", new AgentProvider.Dialect("CLOUDCODE_URL", true)));
         final AgentDefinition roundTripped =
-                AgentDefinitionJson.read(AgentDefinitionJson.write(definition));
-        assertThat(roundTripped)
-                .as("the whole definition survives AgentDefinitionJson")
-                .isEqualTo(definition);
+                DefinitionDocuments.read(DefinitionDocuments.write(definition));
+        assertThat(roundTripped).as("the whole definition survives the wire").isEqualTo(definition);
         assertThat(roundTripped.provider().dialects())
-                .as("provider.dialects survives AgentDefinitionJson both ways")
+                .as("provider.dialects survives the wire both ways")
                 .containsExactlyEntriesOf(
                         java.util.Map.of(
                                 "cloud-code", new AgentProvider.Dialect("CLOUDCODE_URL", true)));

@@ -1,8 +1,6 @@
 package org.fuin.porelo.app.vault;
 
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.GitCredentialNames;
@@ -53,6 +51,33 @@ public final class CredentialNeeds {
         }
     }
 
+    /**
+     * What a need finds; the record holds no secret.
+     *
+     * @param outcome Whether it would work, or why not.
+     * @param record The record that answers it, or {@code null} for none.
+     * @param instance The instance it is asked of, or {@code null} where none is known.
+     * @param collidesWith The records that answer it equally.
+     * @param storeCommand What to type for the value, empty for nothing.
+     * @param storeStdin What that expects on standard input, in words.
+     * @param detail One sentence for a person.
+     */
+    public record Answer(
+            String outcome,
+            @Nullable Credential record,
+            @Nullable Instance instance,
+            List<String> collidesWith,
+            List<String> storeCommand,
+            String storeStdin,
+            String detail) {
+
+        /** Copies the lists. */
+        public Answer {
+            collidesWith = List.copyOf(collidesWith);
+            storeCommand = List.copyOf(storeCommand);
+        }
+    }
+
     private final PoreloContext context;
 
     /**
@@ -65,16 +90,13 @@ public final class CredentialNeeds {
     }
 
     /**
-     * Answers a need in the daemon's {@code CredentialCheck} shape: the credential of the need's
-     * instance that answers it, by holder, function, account and kind, and whether it would work.
+     * Answers a need: the credential of the need's instance that answers it, by holder, function,
+     * account and kind, and whether it would work.
      *
      * @param need What is needed.
-     * @return The answer's members; the record holds no secret.
+     * @return What was found.
      */
-    public Map<String, Object> check(final Need need) {
-        final Map<String, Object> answer = new LinkedHashMap<>();
-        answer.put("collidesWith", List.of());
-        answer.put("storeStdin", "");
+    public Answer check(final Need need) {
         final NeedCredentials needs = new NeedCredentials(context);
         final String address = need.address();
         final Credential.Instance instance = need.instance();
@@ -82,12 +104,14 @@ public final class CredentialNeeds {
         final Set<String> kinds;
         if (address != null) {
             if (GitCredentialNames.kindOf(address) == GitCredentialNames.Kind.NONE) {
-                return refused(answer, "NOT_NEEDED", "nothing authenticates to a local path");
+                return refused(
+                        null, List.of(), "NOT_NEEDED", "nothing authenticates to a local path");
             }
             try {
                 final CredentialNeed git = needs.gitNeed(address, need.function());
                 if (git == null) {
-                    return refused(answer, "INSTANCE_UNKNOWN", "no instance covers " + address);
+                    return refused(
+                            null, List.of(), "INSTANCE_UNKNOWN", "no instance covers " + address);
                 }
                 stated =
                         new CredentialNeed(
@@ -99,7 +123,8 @@ public final class CredentialNeeds {
                                 need.kind());
             } catch (CredentialRefusal ex) {
                 return refused(
-                        answer,
+                        null,
+                        List.of(),
                         "INSTANCE_AMBIGUOUS".equals(ex.outcome())
                                 ? ex.outcome()
                                 : "INSTANCE_UNKNOWN",
@@ -119,7 +144,6 @@ public final class CredentialNeeds {
         } else {
             throw new IllegalStateException("a need names an instance or an address");
         }
-        answer.put("instance", stated.instance().asMap());
         final Credential found;
         try {
             found =
@@ -128,28 +152,30 @@ public final class CredentialNeeds {
                             : new NeedCredentials(context).answerKinds(stated, kinds);
         } catch (CredentialRefusal ex) {
             final String outcome = "KIND_UNSAID".equals(ex.outcome()) ? "COLLIDES" : ex.outcome();
-            answer.put(
-                    "collidesWith",
-                    ex.collidesWith() == null ? List.of() : List.of(ex.collidesWith()));
-            return refused(answer, outcome, String.valueOf(ex.getMessage()));
+            final String other = ex.collidesWith();
+            return refused(
+                    stated.instance(),
+                    other == null ? List.of() : List.of(other),
+                    outcome,
+                    String.valueOf(ex.getMessage()));
         }
         final CredentialDeclarations.Check check =
                 new CredentialDeclarations(context).wouldDeclare(found);
-        answer.put("outcome", check.outcome().name());
-        if (check.credential() != null) {
-            answer.put("record", new CredentialDeclarations(context).asMap(check.credential()));
-        }
-        answer.put("storeCommand", check.storeArguments());
-        answer.put("storeStdin", check.storeStdin());
-        answer.put("detail", check.detail());
-        return answer;
+        return new Answer(
+                check.outcome().name(),
+                check.credential(),
+                stated.instance(),
+                List.of(),
+                check.storeArguments(),
+                check.storeStdin(),
+                check.detail());
     }
 
-    private static Map<String, Object> refused(
-            final Map<String, Object> answer, final String outcome, final String detail) {
-        answer.put("outcome", outcome);
-        answer.put("storeCommand", List.of());
-        answer.put("detail", detail);
-        return answer;
+    private static Answer refused(
+            final @Nullable Instance instance,
+            final List<String> collidesWith,
+            final String outcome,
+            final String detail) {
+        return new Answer(outcome, null, instance, collidesWith, List.of(), "", detail);
     }
 }

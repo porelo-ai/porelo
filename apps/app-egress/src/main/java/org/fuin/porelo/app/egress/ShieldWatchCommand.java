@@ -44,10 +44,10 @@ import picocli.CommandLine.Spec;
  * <p>An allow is added to the live nftables set, so the agent's next attempt succeeds. Reloading
  * the ruleset instead would drop conntrack state and kill every connection it already had open.
  *
- * <p>The two halves talk varlink over a unix socket rather than a pipe. A pipe has exactly one
- * reader, and these events are interesting to more than one thing: the prompt, a terminal watching
- * along, later a GUI. {@code Subscribe} exists for those, and it is why the transport is a protocol
- * rather than a stream of lines.
+ * <p>The two halves talk HTTP over a Unix socket rather than a pipe. A pipe has exactly one reader,
+ * and these events are interesting to more than one thing: the prompt, a terminal watching along,
+ * later a GUI. {@code Subscribe} exists for those, and it is why the transport is a protocol rather
+ * than a stream of lines.
  */
 @Command(
         name = "watch",
@@ -570,7 +570,7 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
     private @Nullable Verdict handle(
             ClearanceHub hub, ClearanceService service, String line, PrintWriter err) {
         try {
-            if (!(org.fuin.porelo.wire.Json.parseExact(line)
+            if (!(org.fuin.porelo.contracts.base.Json.parseExact(line)
                     instanceof java.util.Map<?, ?> event)) {
                 return null;
             }
@@ -578,9 +578,7 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
             final String protocol = String.valueOf(event.get("protocol"));
             final int port;
             try {
-                port =
-                        org.fuin.porelo.wire.varlink.VarlinkNumbers.wholeIntOr(
-                                event.get("port"), "port", 0);
+                port = org.fuin.porelo.wire.WholeNumbers.wholeIntOr(event.get("port"), "port", 0);
             } catch (IllegalArgumentException ex) {
                 // Said, and left unanswered: the shield denies what nobody allowed.
                 err.println("porelo: a shield event is refused: " + ex.getMessage());
@@ -1104,7 +1102,7 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
                                 + decision.source()
                                 + ")";
                 // Named only when a caller gave the answer; what nobody answered names nobody.
-                final org.fuin.porelo.wire.varlink.Caller by = decision.by();
+                final org.fuin.porelo.contracts.http.Caller by = decision.by();
                 if (by == null) {
                     EventLog.record(
                             context,

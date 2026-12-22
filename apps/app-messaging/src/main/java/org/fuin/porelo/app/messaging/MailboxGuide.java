@@ -9,8 +9,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.mailbox.Mailbox;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.project.Mail;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**

@@ -3,8 +3,8 @@ package org.fuin.porelo.app.task;
 import java.util.Objects;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.model.RunPlace;
+import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.gate.GateException;
-import org.fuin.porelo.wire.varlink.Caller;
 import org.jspecify.annotations.Nullable;
 
 /**

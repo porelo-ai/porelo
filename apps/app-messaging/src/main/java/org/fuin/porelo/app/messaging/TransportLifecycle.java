@@ -24,11 +24,18 @@ import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.app.taskstate.TaskReservations;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.base.Reading;
+import org.fuin.porelo.contracts.messaging.transport.ClearAnswer;
+import org.fuin.porelo.contracts.messaging.transport.EnrollAnswer;
+import org.fuin.porelo.contracts.messaging.transport.Member;
+import org.fuin.porelo.contracts.messaging.transport.MembersAnswer;
+import org.fuin.porelo.contracts.messaging.transport.SettingsAnswer;
+import org.fuin.porelo.contracts.messaging.transport.SetupAnswer;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
 import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -171,6 +178,7 @@ public final class TransportLifecycle {
             this(conversation, reaches, "", true, "", "");
         }
 
+        /** Reads what the roster kept of it, which is Porelo's own file. */
         private static Conversation of(Map<?, ?> said) {
             return new Conversation(
                     text(said.get("conversation")),
@@ -181,6 +189,17 @@ public final class TransportLifecycle {
                     !Boolean.FALSE.equals(said.get("admitted")),
                     text(said.get("address")),
                     text(said.get("room")));
+        }
+
+        private static Conversation of(SetupAnswer said) {
+            final List<String> hosts = said.reaches();
+            return new Conversation(
+                    text(said.conversation()),
+                    hosts == null ? List.of() : hosts,
+                    text(said.login()),
+                    !Boolean.FALSE.equals(said.admitted()),
+                    text(said.address()),
+                    text(said.room()));
         }
 
         private static String text(@org.jspecify.annotations.Nullable Object value) {
@@ -541,14 +560,13 @@ public final class TransportLifecycle {
                 offline
                         ? execution.offlineSetup(scheme, settings, given, verb)
                         : execution.run(scheme, settings, given, verb);
-        final Conversation found = Conversation.of(said);
         if (offline) {
             // What it says it reaches is checked here, after every setup, not only before a task
             // enrolls: a setup through the daemon or a join is checked nowhere else. Before
-            // anything
-            // is kept: the project's secrets in the vault would start polling a server elsewhere.
+            // anything is kept: the project's secrets in the vault would start polling a server
+            // elsewhere.
             final List<String> away =
-                    found.reaches().stream()
+                    offlineReaches(scheme, said).stream()
                             .filter(reach -> !TaskConversations.onThisMachine(reach))
                             .toList();
             if (!away.isEmpty()) {
@@ -561,17 +579,40 @@ public final class TransportLifecycle {
                         77);
             }
         }
-        if (said.get("account") instanceof Map<?, ?> account && !account.isEmpty()) {
+        // Kept from the raw answer before it is read: refused for another member, an account the
+        // transport just made would be lost.
+        if (said.get(TransportRun.ACCOUNT) instanceof Map<?, ?> account && !account.isEmpty()) {
             execution.keep(scheme, accountScope, account);
         }
-        if (said.get("secrets") instanceof Map<?, ?> secrets && !secrets.isEmpty()) {
+        if (said.get(TransportRun.SECRETS) instanceof Map<?, ?> secrets && !secrets.isEmpty()) {
             execution.keep(scheme, chat.scope(), secrets);
         }
+        final Reading<SetupAnswer> reading = SetupAnswer.read(said);
+        final SetupAnswer answer = reading.value();
+        if (answer == null) {
+            endedSince(scheme, chat);
+            throw new Refused(AnswerMembers.wrong(scheme, "setup", reading), 76);
+        }
+        final Conversation found = Conversation.of(answer);
         // Kept even when this machine is not admitted yet: the account the transport registered is
         // in the vault by now, and the name a person needs to let it in is in what is remembered.
         roster.remember(scheme, chat, found, ownLogin());
         endedSince(scheme, chat);
         return found;
+    }
+
+    /** What an offline project's setup says it reaches, judged before the rest of its answer. */
+    private static List<String> offlineReaches(String scheme, Map<?, ?> said) throws Refused {
+        final Reading<SetupAnswer> reading = SetupAnswer.read(AnswerMembers.only(said, "reaches"));
+        final SetupAnswer answer = reading.value();
+        if (answer == null) {
+            throw new Refused(
+                    "an offline project's messages never leave this machine, and "
+                            + AnswerMembers.wrong(scheme, "setup", reading),
+                    77);
+        }
+        final List<String> reaches = answer.reaches();
+        return reaches == null ? List.of() : reaches;
     }
 
     /**
@@ -970,12 +1011,18 @@ public final class TransportLifecycle {
             TransportRoster.whole(enrolledFile, Json.write(enrolledAs));
         }
         // After the record: secrets no record names would be found by no retire.
-        if (said.get("secrets") instanceof Map<?, ?> secrets && !secrets.isEmpty()) {
+        if (said.get(TransportRun.SECRETS) instanceof Map<?, ?> secrets && !secrets.isEmpty()) {
             execution.keep(scheme, "task/" + task, secrets);
+        }
+        // Read last, so that a retire finds the name and the secrets of an account this refuses.
+        final Reading<EnrollAnswer> reading = EnrollAnswer.read(said);
+        final EnrollAnswer answer = reading.value();
+        if (answer == null) {
+            throw new Refused(AnswerMembers.wrong(scheme, "enroll", reading), 76);
         }
         final Path leavesFile = roster.leavesFile(scheme, chat);
         final Map<String, String> leaving = new LinkedHashMap<>(TransportRoster.names(leavesFile));
-        final boolean leavesNow = Boolean.TRUE.equals(said.get("leaves"));
+        final boolean leavesNow = Boolean.TRUE.equals(answer.leaves());
         if (leavesNow != "true".equals(leaving.get(task))) {
             Directories.create(leavesFile.getParent());
             if (leavesNow) {
@@ -990,7 +1037,8 @@ public final class TransportLifecycle {
             held.put(task, shown);
             TransportRoster.whole(shownFile, Json.write(held));
         }
-        if (said.get("address") instanceof String address && !address.isBlank()) {
+        final String address = answer.address();
+        if (address != null && !address.isBlank()) {
             // How the task is named in the conversation - not a secret - so what is sent to it can
             // be asked about: 'receipt --by' takes it. Under the lock: two tasks of a project
             // started at once each wrote the file as it read it, and one task's address was lost.
@@ -1656,11 +1704,14 @@ public final class TransportLifecycle {
     private RoomMembers judgedMembers(
             Map<?, ?> said, Chat chat, boolean takesLogin, Map<String, String> enrolledAs)
             throws Refused {
-        if (!(said.get("members") instanceof List<?> listed)) {
-            throw badMembers("members must be a list");
+        final Reading<MembersAnswer> reading = MembersAnswer.read(said);
+        final MembersAnswer answer = reading.value();
+        if (answer == null) {
+            throw badMembers(AnswerMembers.unread(reading));
         }
-        final String room =
-                said.containsKey("room") ? memberText(said, "room", ROOM_ID_LENGTH, true) : "";
+        final List<Member> listed = answer.members();
+        final String named = answer.room();
+        final String room = named == null ? "" : memberText(named, "room", ROOM_ID_LENGTH, true);
         if (room.isEmpty() && !listed.isEmpty()) {
             throw badMembers("room is absent for a nonempty members list");
         }
@@ -1669,14 +1720,11 @@ public final class TransportLifecycle {
         final java.util.Set<String> tasks = new java.util.HashSet<>();
         final String ownLogin = takesLogin ? login() : "";
         java.util.@Nullable Set<String> containers = null;
-        for (final Object each : listed) {
-            if (!(each instanceof Map<?, ?> row)) {
-                throw badMembers("member must be an object");
-            }
-            final String id = memberText(row, "id", ROOM_ID_LENGTH, false);
-            final String shown = memberText(row, "shown", SHOWN_LENGTH, true);
-            final String state = memberText(row, "state", 6, false);
-            final String kind = memberText(row, "kind", 6, false);
+        for (final Member row : listed) {
+            final String id = memberText(row.id(), "id", ROOM_ID_LENGTH, false);
+            final String shown = memberText(row.shown(), "shown", SHOWN_LENGTH, true);
+            final String state = memberText(row.state(), "state", 6, false);
+            final String kind = memberText(row.kind(), "kind", 6, false);
             if (!java.util.Set.of("join", "invite").contains(state)) {
                 throw badMembers("state must be join or invite");
             }
@@ -1687,16 +1735,16 @@ public final class TransportLifecycle {
                 throw badMembers("duplicate member id");
             }
             if (!"task".equals(kind)) {
-                if (row.containsKey("task")) {
+                if (row.task() != null) {
                     throw badMembers("task is allowed only on kind task");
                 }
                 members.add(new RoomMembers.Member(id, shown, state, kind, null));
                 continue;
             }
-            final String named = memberText(row, "task", ContainerName.MAX_LENGTH, false);
-            final String task = enrolledAs.getOrDefault(named, named);
+            final String enrolled = memberText(row.task(), "task", ContainerName.MAX_LENGTH, false);
+            final String task = enrolledAs.getOrDefault(enrolled, enrolled);
             if (takesLogin) {
-                final String owner = memberText(row, LOGIN, 32, false);
+                final String owner = memberText(row.login(), LOGIN, 32, false);
                 if (!LOGIN_NAME.matcher(owner).matches()) {
                     throw badMembers("login is not a login name");
                 }
@@ -1724,9 +1772,9 @@ public final class TransportLifecycle {
         return new RoomMembers(room, members);
     }
 
-    private static String memberText(Map<?, ?> row, String field, int longest, boolean empty)
-            throws Refused {
-        if (!(row.get(field) instanceof String text)
+    private static String memberText(
+            @Nullable String text, String field, int longest, boolean empty) throws Refused {
+        if (text == null
                 || text.length() > longest
                 || !empty && text.isBlank()
                 || text.codePoints().anyMatch(Character::isISOControl)) {
@@ -1867,15 +1915,15 @@ public final class TransportLifecycle {
         final Path adapter =
                 java.util.Objects.requireNonNull(
                         transports.find(scheme), "a transport that answered is installed");
-        final List<String> refused = TransportSettingsCheck.strings(said.get("refused"));
-        if (!refused.isEmpty()) {
+        final SettingsAnswer answer = TransportSettingsCheck.answer(scheme, said);
+        if (!TransportSettingsCheck.refused(answer).isEmpty()) {
             // Settings it refuses name no instance to lend at or register at, whatever else it
             // said.
-            return checks.settings(scheme, said, Map.of(), null);
+            return checks.settings(scheme, answer, Map.of(), null);
         }
-        final String person = TransportSettingsCheck.personInstance(scheme, said.get("person"));
-        final Map<String, String> lent = lentInstances(scheme, adapter, said.get("lent"));
-        return checks.settings(scheme, said, lent, person);
+        final String person = TransportSettingsCheck.personInstance(scheme, answer.person());
+        final Map<String, String> lent = lentInstances(scheme, adapter, answer.lent());
+        return checks.settings(scheme, answer, lent, person);
     }
 
     /** A conversation's feature held for one request; closing it lets the feature go. */
@@ -2061,8 +2109,22 @@ public final class TransportLifecycle {
                 account
                         ? execution.accountClear(scheme, settings, given, project)
                         : execution.run(scheme, settings, given, "clear", "--project", project);
-        if (said.get("removed") instanceof List<?> listed) {
-            listed.forEach(each -> removed.add(String.valueOf(each)));
+        final Reading<ClearAnswer> reading = ClearAnswer.read(said);
+        final ClearAnswer answer = reading.value();
+        if (answer == null) {
+            // Never refused: the transport has cleared, and a refusal would keep the account and
+            // the secrets of a conversation that is gone.
+            removed.add(
+                    "the "
+                            + scheme
+                            + " transport's "
+                            + AnswerMembers.unread(reading)
+                            + " cannot be read");
+            return;
+        }
+        final List<String> listed = answer.removed();
+        if (listed != null) {
+            removed.addAll(listed);
         }
     }
 
@@ -2123,7 +2185,8 @@ public final class TransportLifecycle {
         if (said == null) {
             return "account";
         }
-        final List<String> refused = TransportSettingsCheck.strings(said.get("refused"));
+        final SettingsAnswer answer = TransportSettingsCheck.answer(scheme, said);
+        final List<String> refused = TransportSettingsCheck.refused(answer);
         if (!refused.isEmpty()) {
             throw new Refused(
                     "the "
@@ -2133,14 +2196,14 @@ public final class TransportLifecycle {
                             + String.join("; ", refused),
                     70);
         }
-        final String name = TransportSettingsCheck.accountName(scheme, said);
+        final String name = TransportSettingsCheck.accountName(scheme, answer);
         return name == null ? "account" : "account/" + name;
     }
 
-    private Map<String, String> lentInstances(String scheme, Path adapter, @Nullable Object said)
-            throws Refused {
-        if (said == null || !(said instanceof Map<?, ?>)) {
-            return checks.lentInstances(scheme, said, Set.of());
+    private Map<String, String> lentInstances(
+            String scheme, Path adapter, @Nullable Map<String, String> said) throws Refused {
+        if (said == null) {
+            return Map.of();
         }
         return checks.lentInstances(scheme, said, execution.description(adapter).lent().keySet());
     }

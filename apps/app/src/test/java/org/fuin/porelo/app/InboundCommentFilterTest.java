@@ -18,11 +18,11 @@ import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.messaging.InboundCommentFilter;
 import org.fuin.porelo.app.messaging.InboundFilter;
 import org.fuin.porelo.app.messaging.MessageFiltering;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
-import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -160,6 +160,58 @@ class InboundCommentFilterTest {
 
         assertThat(unnamed).as("no answer").contains(InboundFilter.UNNAMED_RULE);
         assertThat(hostile).as("a rule that cannot be shown").contains(InboundFilter.UNNAMED_RULE);
+    }
+
+    // Harm: a rule shown from an answer that cannot be read whole says more than is known.
+    @Test
+    void aRefusalWhoseAnswerCannotBeReadStaysARefusalNamingTheMember() throws IOException {
+        final Optional<String> rule =
+                filter(
+                                filterThat(
+                                        "rejected",
+                                        Map.of(
+                                                "decision",
+                                                "rejected",
+                                                "decidingRule",
+                                                "PROFILE/UNKNOWN_FIELD",
+                                                "findings",
+                                                "a-text")))
+                        .refuse("forge.example", PAGE);
+
+        assertThat(rule)
+                .as("withheld, the member named in place of the answer's other rule")
+                .contains("filter: unreadable answer: findings");
+    }
+
+    // Harm: the two good documents that are no verdict would be told as a broken filter.
+    @Test
+    void neitherTheFiltersRefusalOfAFileNorPorelosOwnAnswerIsAnUnreadableAnswer()
+            throws IOException {
+        final Map<String, Object> unprocessable =
+                Map.of(
+                        "decision",
+                        "rejected",
+                        "rejectionKind",
+                        "unprocessable",
+                        "reason",
+                        "no JSON",
+                        "sourceSizeBytes",
+                        12);
+        final Map<String, Object> own =
+                Map.of(
+                        "verdict",
+                        "refused",
+                        "reason",
+                        "peer unknown",
+                        "tool",
+                        Map.of("name", "porelo"));
+
+        assertThat(filter(filterThat("rejected", unprocessable)).refuse("forge.example", PAGE))
+                .as("the filter's refusal of a file")
+                .contains(InboundFilter.UNNAMED_RULE);
+        assertThat(filter(filterThat("rejected", own)).refuse("forge.example", PAGE))
+                .as("Porelo's own answer")
+                .contains(InboundFilter.UNNAMED_RULE);
     }
 
     @Test

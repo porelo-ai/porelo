@@ -30,8 +30,8 @@ import org.fuin.porelo.gate.review.ThreadResolve;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The held items as the contract's {@code HeldItem} shows them, and their pages: one shape for the
- * daemon's {@code HeldItems} and {@code porelo gate held --json}, so the two cannot differ.
+ * The held items as {@code porelo gate held} prints them, by the names of the contract's {@code
+ * HeldItem}, and the pages the daemon's {@code HeldItems} answers them in.
  */
 public final class HeldItemRows {
 
@@ -47,10 +47,10 @@ public final class HeldItemRows {
     /**
      * One page of held items.
      *
-     * @param items The page's items, each as {@link #row} gives it.
+     * @param items The page's items, oldest first.
      * @param next The next page's cursor, or null on the last page.
      */
-    public record Page(List<Map<String, Object>> items, @Nullable String next) {
+    public record Page(List<Held> items, @Nullable String next) {
 
         /** Keeps the items as given, unchangeable. */
         public Page {
@@ -74,13 +74,9 @@ public final class HeldItemRows {
         final List<String> ids = undecided.stream().map(Held::id).toList();
         final int start = cursor == null ? 0 : start(task, ids, cursor);
         final int end = Math.min(start + PAGE, undecided.size());
-        final List<Map<String, Object>> items = new ArrayList<>();
-        for (final Held held : undecided.subList(start, end)) {
-            items.add(row(held));
-        }
         final String next =
                 end < undecided.size() ? end + "." + digest(task, ids.subList(0, end)) : null;
-        return new Page(items, next);
+        return new Page(undecided.subList(start, end), next);
     }
 
     /**
@@ -222,7 +218,7 @@ public final class HeldItemRows {
      * @param held The item.
      * @return The place's name, or the task as "task NAME".
      */
-    static String destination(final Held held) {
+    public static String destination(final Held held) {
         return held.direction() == Direction.OUTGOING ? held.place() : "task " + held.task();
     }
 

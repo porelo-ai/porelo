@@ -31,9 +31,9 @@ This page is for writing a reader for a forge Porelo does not read yet.
 
 ## What it is built on
 
-Build against `porelo-build-api` on Central and, beside it, `porelo-wire` (`Json`), `porelo-wire-adapter` (the
-describe types) and `porelo-wire-varlink` (the varlink transport, which the other two bring along), with nothing else
-of Porelo's. A reader
+Build against `porelo-build-api` on Central and, beside it, `porelo-wire` (the time factors) and
+`porelo-wire-adapter` (the describe types), with nothing else of Porelo's. The generated contracts and their HTTP
+transport, `porelo-contracts-adapter` and `porelo-contracts-http`, come along with them. A reader
 implements `BuildReader`, and its main method is one line:
 
 ```java
@@ -55,23 +55,25 @@ public static void main(String[] arguments) {
   port of the one host it names, `<port>` right after the host, chosen before a form for any host and standing
   alike with one for a single port of that host, so two such adapters are refused by name; such a form covers no
   ssh address, and one with both covers nothing). The types are `AdapterDescription` and
-  `ServiceContract` in `porelo-wire-adapter`; `ForgeContracts` names the review and build contracts.
-- `BuildMain` answers `describe` with that describe as JSON, and `serve <socket>` with the varlink interface
-  `org.fuin.porelo.Adapter1` (its `Describe`) beside each service it names: `org.fuin.porelo.Build3` and, for an
-  adapter that also implements `ReviewReader`, `org.fuin.porelo.Review2`. A describe Porelo would refuse is refused
-  by `BuildMain` too, before it serves.
+  `ForgeFacts` in `porelo-wire-adapter`; `ForgeContracts` names the review and build contracts.
+- `BuildMain` answers `describe` with that describe as JSON, and `serve <socket>` with HTTP on that socket: the
+  contract `Adapter` (its `Describe`) beside each service the describe names, `Build` 4.0 and, for an adapter that
+  also implements `ReviewReader`, `Review` 3.0. A call is a `POST` to `/<contract>/<call>`, such as `/Build/Head`,
+  and is answered to the socket's owner alone. A describe Porelo would refuse is refused by `BuildMain` too, before
+  it serves.
 - Porelo starts an adapter as `--limits <line> serve <socket>`, passing its [time factors](limits.md). `BuildMain`
   takes `--limits` before the mode, so an adapter built on a `BuildMain` that does not accept it fails at start.
 - **Refused by name before any call:** a service lacking a mandatory function (`AdapterLacksFunction`), naming a
   contract or major Porelo does not speak (`AdapterVersionUnknown`), naming Porelo's major at a higher minor than
   Porelo serves (`AdapterTooNew`, with both versions), or naming a function its contract does not know at the minor
-  it describes (`AdapterFunctionUnknown`); an adapter that serves no `Adapter1`, describes another adapter than the
+  it describes (`AdapterFunctionUnknown`); an adapter that answers no `Describe`, describes another adapter than the
   one named, or offers no service the caller needs. A service of the same major at a minor at most Porelo's is
-  accepted, and a describe without a minor is minor 0. Porelo lends every call a token, so a build
+  accepted. A version is one text, the major and the minor such as `4.0`; one given as a whole number is of the
+  older form and refused with the contract and both versions. Porelo lends every call a token, so a build
   or review service that takes no credential of kind `token` is refused when it starts (`CredentialKindRefused`),
   before any token is read or sent. Text an adapter gives (its name, a service, contract, function or credential
   kind: 1 to 64 of letters, digits, `.`, `_`, `-`; a git address of at most 256 characters without whitespace or
-  control characters) and a version that is no whole number within an int are refused as a malformed describe
+  control characters) and a version that is no major and minor are refused as a malformed describe
   (`AdapterDescribeMalformed`), without echoing what was given.
 - **Forge facts:** a describe may also declare, statically, what only its forge knows, and Porelo shows and uses
   exactly that and nothing it knows of a forge itself. `ciPaths` lists where a repository holds CI definitions (an
@@ -112,11 +114,11 @@ public static void main(String[] arguments) {
 
 ## Answering a pull request's review
 
-The same executable can serve the review service over `org.fuin.porelo.Review2` on the same socket. An adapter
-that also implements `ReviewReader` and names `review` in its describe serves it beside `Build3` through the same
-`BuildMain`; one that does not serves `Build3` alone.
+The same executable can serve the review service, contract `Review`, on the same socket. An adapter that also
+implements `ReviewReader` and names `review` in its describe serves it beside `Build` through the same `BuildMain`;
+one that does not serves `Build` alone.
 
-The contract is `org.fuin.porelo.Review2.varlink` in `porelo-build-api`:
+The contract is `ForgeContracts.REVIEW`, generated in porelo-contracts. `ReviewReader` has a method for each call:
 
 - **`pullRequest(access, url)`**: a pull request's facts — the head repository, the reviewed head, the base, the
   merge base, its state, whether the forge shows it approved at the head, the merge commit and target branch
@@ -204,8 +206,8 @@ adapter's fault:
   field `NotInProfile` names at most 128 characters, and the branch a pull request merged onto a name git accepts;
   none holds a control character. A parameter answered as `null` is absent.
 - **Messages:** Adapter text reaches a message with the lent token replaced by `[token]` and cut to 512 characters.
-- **Broken answers:** A frame that is no varlink answer, or a broken connection, ends the adapter and the next
-  call restarts it. During a post or resolve, either becomes `WriteOutcomeUnknown`; a post refused before sending
+- **Broken answers:** An answer that is not what the contract says, or a broken connection, ends the adapter and the
+  next call restarts it. During a post or resolve, either becomes `WriteOutcomeUnknown`; a post refused before sending
   (a submission over 1 MiB, or an adapter that will not start again) is safe to send again.
 
 ## Serving a service Porelo does not know
@@ -256,7 +258,7 @@ extra one.
   - Each log is the job's **plain text**, its last 64 KiB. A reader whose forge sends an archive or splits a job
     into per-step files unpacks and joins the steps in order (one header line each) before taking the end.
   - Limits: at most 50 jobs and 2 MiB of logs in all. Past 32 logs of 64 KiB, each keeps an equal share of its end
-    so the answer fits one varlink message.
+    so the answer stays within the 4 MiB one answer may have.
 
 ## When the forge will not answer
 

@@ -16,11 +16,10 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -51,21 +50,18 @@ class FileFailureAnswersTest {
                 .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
-    private static VarlinkException failed(
+    private static ContractException failed(
             final Path dir,
             final PoreloContext context,
             final String method,
             final Map<String, Object> parameters)
             throws IOException {
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
-                final VarlinkException[] thrown = new VarlinkException[1];
-                assertThatThrownBy(
-                                () ->
-                                        client.call(
-                                                PoreloDaemon.INTERFACE + "." + method, parameters))
-                        .isInstanceOfSatisfying(VarlinkException.class, ex -> thrown[0] = ex);
+            try (DaemonClient client = new DaemonClient(server.socket())) {
+                final ContractException[] thrown = new ContractException[1];
+                assertThatThrownBy(() -> client.call(method, parameters))
+                        .isInstanceOfSatisfying(ContractException.class, ex -> thrown[0] = ex);
                 return thrown[0];
             }
         }
@@ -79,10 +75,10 @@ class FileFailureAnswersTest {
         Files.createDirectories(dir.resolve("state/porelo"));
         Files.writeString(context.paths().xdg().state().resolve("archives"), "not a directory");
 
-        final VarlinkException ex = failed(dir, context, "LogArchive", Map.of("task", TASK));
+        final ContractException ex = failed(dir, context, "LogArchive", Map.of("task", TASK));
 
-        assertThat(ex.getErrorName()).isEqualTo(PoreloDaemon.INTERFACE + ".Failed");
-        assertThat(String.valueOf(ex.getParameters().get("message")))
+        assertThat(ex.error()).isEqualTo("Failed");
+        assertThat(String.valueOf(ex.parameters().get("message")))
                 .as("what failed, for which task, and the kind of error")
                 .contains("uc-work", "file already exists")
                 .doesNotContain("/");
@@ -98,10 +94,10 @@ class FileFailureAnswersTest {
         Files.writeString(record, "{}\n");
         Files.setPosixFilePermissions(record, PosixFilePermissions.fromString("---------"));
 
-        final VarlinkException ex = failed(dir, context, "HandIns", Map.of("task", TASK));
+        final ContractException ex = failed(dir, context, "HandIns", Map.of("task", TASK));
 
-        assertThat(ex.getErrorName()).isEqualTo(PoreloDaemon.INTERFACE + ".Failed");
-        assertThat(String.valueOf(ex.getParameters().get("message")))
+        assertThat(ex.error()).isEqualTo("Failed");
+        assertThat(String.valueOf(ex.parameters().get("message")))
                 .as("what failed, for which task, and the kind of error")
                 .contains("uc-work", "access denied")
                 .doesNotContain("/");

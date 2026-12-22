@@ -144,7 +144,7 @@ class PullRequestToGoOnInTest {
         assertThatThrownBy(() -> read("backend", ADDRESS))
                 .isInstanceOfSatisfying(
                         RunPlaceCheck.Refused.class,
-                        refused -> assertThat(refused.refusal().name()).isEqualTo(error));
+                        refused -> assertThat(refused.refusal().error()).isEqualTo(error));
     }
 
     @Test

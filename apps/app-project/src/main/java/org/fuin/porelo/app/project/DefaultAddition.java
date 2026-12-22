@@ -112,32 +112,34 @@ public final class DefaultAddition {
     /**
      * Adds the repository, or finds the entry already there, and takes over what is kept.
      *
-     * @param request What was asked.
+     * @param upstream The repository's address, which git takes as an argument.
+     * @param name The name it gets in 'default', or {@code null} to name it after its address.
+     * @param named An absolute path in the checkout whose kept subtree addresses are taken over, or
+     *     {@code null}.
      * @return The entry.
      * @throws DefaultProject.Refused As {@link DefaultProject#add(String, String, String)} says.
      * @throws Subtrees.NoSuchCheckout When the path is in no checkout; nothing is added then.
      * @throws NotThatCheckout When it is a checkout of another repository; nothing is added then.
      * @throws SubtreeSources.Unusable When the record of kept addresses cannot be read or written.
      */
-    public DefaultProject.Entry add(final AddToDefaultRequest request)
+    public DefaultProject.Entry add(
+            final String upstream, final @Nullable String name, final @Nullable Path named)
             throws DefaultProject.Refused, Subtrees.NoSuchCheckout, NotThatCheckout {
-        final Path named = request.place();
         if (named == null) {
-            return parts.project().add(request.upstream(), request.name(), "");
+            return parts.project().add(upstream, name, "");
         }
         final Path checkout = parts.topLevel().apply(named);
         if (checkout == null) {
             throw new Subtrees.NoSuchCheckout(named, named + " is in no git checkout");
         }
         final String origin = parts.origin().apply(checkout);
-        if (!RepositoryAddress.same(checkout.toString(), request.upstream())
-                && !RepositoryAddress.same(origin, request.upstream())) {
+        if (!RepositoryAddress.same(checkout.toString(), upstream)
+                && !RepositoryAddress.same(origin, upstream)) {
             throw new NotThatCheckout(checkout, origin);
         }
         // Before the entry is made: a record that does not read stops the call with nothing added.
         parts.sources().all(checkout);
-        final DefaultProject.Entry entry =
-                parts.project().add(request.upstream(), request.name(), "");
+        final DefaultProject.Entry entry = parts.project().add(upstream, name, "");
         parts.sources().takeOver(checkout, parts.place().apply(entry));
         return entry;
     }

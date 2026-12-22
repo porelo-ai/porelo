@@ -84,7 +84,7 @@ class StartStepsTest {
                 #!/bin/sh
                 if [ "$1" = --limits ]; then shift 2; fi
                 case "$1" in
-                  describe) echo '{"adapter":"'"$(basename "$(dirname "$0")")"'","services":[{"name":"transport","contract":"Transport","version":1,"functions":["send","poll","receipt","read","setup","enroll","retire","join","part","members","clear","settings","admit","dismiss"],"credentialKinds":["token"]}],"scheme":"room","conversations":true,"lifecycle":["setup","enroll"],"waitsOn":"the room homeserver"}';;
+                  describe) echo '{"adapter":"'"$(basename "$(dirname "$0")")"'","services":[{"name":"transport","contract":"Transport","version":"1.0","functions":["send","poll","receipt","read","setup","enroll","retire","join","part","members","clear","settings","admit","dismiss"],"credentialKinds":["token"]}],"scheme":"room","conversations":true,"lifecycle":["setup","enroll"],"waitsOn":"the room homeserver"}';;
                   setup) touch '%s'; sleep 1; printf 'first line\n\033[31mhomeserver refused\033[0m\n' >&2; exit 75;;
                 esac
                 """
@@ -201,7 +201,7 @@ class StartStepsTest {
                                         .exists();
                                 try {
                                     assertThat(
-                                                    org.fuin.porelo.wire.Json.parse(
+                                                    org.fuin.porelo.contracts.base.Json.parse(
                                                             Files.readString(phase)))
                                             .as(
                                                     "the atomic phase record must contain the complete transition")

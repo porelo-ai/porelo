@@ -33,6 +33,7 @@ import org.fuin.porelo.app.model.ProjectMembers;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.app.taskstate.TaskReservations;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.SigningKey;
 import org.fuin.porelo.vault.SshCertificate;
@@ -40,7 +41,6 @@ import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultException;
 import org.fuin.porelo.vault.VaultFile;
 import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**

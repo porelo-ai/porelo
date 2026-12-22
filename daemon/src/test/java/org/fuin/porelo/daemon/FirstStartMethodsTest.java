@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.ecosystem.api.Detection;
@@ -18,10 +19,8 @@ import org.fuin.porelo.ecosystem.api.EcosystemMain;
 import org.fuin.porelo.ecosystem.api.File;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.api.Repository;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -170,28 +169,26 @@ class FirstStartMethodsTest {
     }
 
     private interface Calls {
-        void with(VarlinkClient client) throws Exception;
+        void with(DaemonClient client) throws Exception;
     }
 
     private void serving(final Calls calls) throws Exception {
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 calls.with(client);
             }
         }
     }
 
-    private Map<String, Object> firstStart(final VarlinkClient client) throws Exception {
-        return client.call(
-                PoreloDaemon.INTERFACE + ".FirstStart", Map.of("checkout", checkout.toString()));
+    private Map<String, Object> firstStart(final DaemonClient client) throws Exception {
+        return client.call("FirstStart", Map.of("checkout", checkout.toString()));
     }
 
-    private Map<String, Object> confirm(final VarlinkClient client, final String hash)
+    private Map<String, Object> confirm(final DaemonClient client, final String hash)
             throws Exception {
         return client.call(
-                PoreloDaemon.INTERFACE + ".ConfirmFirstStart",
-                Map.of("checkout", checkout.toString(), "hash", hash));
+                "ConfirmFirstStart", Map.of("checkout", checkout.toString(), "hash", hash));
     }
 
     @Test
@@ -262,7 +259,7 @@ class FirstStartMethodsTest {
                     final Map<String, Object> proxy = Map.of("HTTPS_PROXY", PROXY);
                     final var asked =
                             client.call(
-                                    PoreloDaemon.INTERFACE + ".FirstStart",
+                                    "FirstStart",
                                     Map.of("checkout", checkout.toString(), "proxy", proxy));
                     assertThat(asked.get("found"))
                             .as("the fetched line is shown whole, looked up through the proxy")
@@ -276,7 +273,7 @@ class FirstStartMethodsTest {
                             .doesNotContain("not-a-real-one");
 
                     client.call(
-                            PoreloDaemon.INTERFACE + ".ConfirmFirstStart",
+                            "ConfirmFirstStart",
                             Map.of(
                                     "checkout",
                                     checkout.toString(),
@@ -305,13 +302,10 @@ class FirstStartMethodsTest {
 
                     assertThatThrownBy(() -> confirm(client, "feed"))
                             .isInstanceOfSatisfying(
-                                    VarlinkException.class,
+                                    ContractException.class,
                                     ex -> {
-                                        assertThat(ex.getErrorName())
-                                                .isEqualTo(
-                                                        PoreloDaemon.INTERFACE
-                                                                + ".FirstStartRefused");
-                                        assertThat(ex.getParameters().get("reason"))
+                                        assertThat(ex.error()).isEqualTo("FirstStartRefused");
+                                        assertThat(ex.parameters().get("reason"))
                                                 .isEqualTo("MOVED_ON");
                                     });
                     assertThat(firstStart(client).get("outcome")).isEqualTo("ASK_UNKNOWN_FILE");
@@ -414,28 +408,12 @@ class FirstStartMethodsTest {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".FirstStart",
+                                                        "FirstStart",
                                                         Map.of("checkout", "work/shop")))
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         ex ->
-                                                assertThat(ex.getParameters().get("reason"))
+                                                assertThat(ex.parameters().get("reason"))
                                                         .isEqualTo("NOT_A_CHECKOUT")));
-    }
-
-    @Test
-    void theContractDescribesBothMethods() {
-        assertThat(PoreloDaemon.description())
-                .contains(
-                        "method FirstStart(checkout: string, proxy: ?[string]string) ->"
-                                + " (outcome: string, found: []Finding,"
-                                + " hosts: []string, marked: []string, file: string, fileName: string,"
-                                + " project: string,"
-                                + " hash: string, notes: []string, refusal: string)",
-                        "method ConfirmFirstStart(checkout: string, hash: string, proxy:"
-                                + " ?[string]string) ->"
-                                + " (project: string)",
-                        "type Finding (",
-                        "error FirstStartRefused(reason: string, detail: string)");
     }
 }

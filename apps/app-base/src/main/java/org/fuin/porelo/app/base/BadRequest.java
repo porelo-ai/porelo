@@ -4,8 +4,8 @@ package org.fuin.porelo.app.base;
  * A request that cannot be read: one of its fields is wrong, and this names which.
  *
  * <p>Thrown by a request record's reading, before the method it is for acts. The daemon answers it
- * with {@code org.varlink.service.InvalidParameter} naming the field, so a caller learns which of
- * its fields to change and nothing else.
+ * with {@code InvalidParameter} naming the field, so a caller learns which of its fields to change
+ * and nothing else.
  */
 public final class BadRequest extends RuntimeException {
 

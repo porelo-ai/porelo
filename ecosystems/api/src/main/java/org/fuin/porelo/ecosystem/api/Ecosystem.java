@@ -10,10 +10,9 @@ import org.fuin.porelo.wire.adapter.FunctionNotSupported;
  * repositories at a time.
  *
  * <p>A plugin in its own repository implements this, and its main method hands it to {@link
- * EcosystemMain#run}; Porelo asks its describe over {@link
- * org.fuin.porelo.wire.adapter.AdapterProtocol#INTERFACE} and its service over {@link
- * EcosystemProtocol#INTERFACE}. It opens a connection in {@link #resolve} alone, never runs the
- * project's code and holds no credential.
+ * EcosystemMain#run}; Porelo asks its describe and its service over HTTP on a socket of the
+ * plugin's own, by the contract {@link EcosystemContracts#BUILD_TOOL}. It opens a connection in
+ * {@link #resolve} alone, never runs the project's code and holds no credential.
  */
 public interface Ecosystem {
 

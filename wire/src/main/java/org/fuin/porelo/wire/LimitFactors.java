@@ -18,10 +18,10 @@ import java.util.regex.Pattern;
  *
  * <p>The limits line, {@code services=1.0,machines=1.0,polling=1.0,retries=1.0}, is how they
  * travel: as {@value #OPTION} to every program {@code porelod} starts, as {@value #ENVIRONMENT} in
- * a task, in a task's sidecar for its hooks, and to a client through Tasks1. In {@code porelo-wire}
- * because every one of those reads it, and none may read it differently; a program in another
- * language keeps to the grammar {@link #parse} states, checked against the cases published beside
- * this class as {@value #CASES}.
+ * a task, in a task's sidecar for its hooks, and to a client through its calls. In {@code
+ * porelo-wire} because every one of those reads it, and none may read it differently; a program in
+ * another language keeps to the grammar {@link #parse} states, checked against the cases published
+ * beside this class as {@value #CASES}.
  *
  * @param services The factor for an answer from outside.
  * @param machines The factor for a program, container or machine at work.
@@ -30,6 +30,11 @@ import java.util.regex.Pattern;
  */
 public record LimitFactors(
         BigDecimal services, BigDecimal machines, BigDecimal polling, BigDecimal retries) {
+
+    /**
+     * How long a call of a Porelo program answered once waits for its answer, before any factor.
+     */
+    public static final Duration CALL = Duration.ofSeconds(30);
 
     /** The option a program started by {@code porelod} takes the line with. */
     public static final String OPTION = "--limits";
@@ -122,6 +127,16 @@ public record LimitFactors(
             }
         }
         return new LimitFactors(services, machines, polling, retries);
+    }
+
+    /**
+     * Returns how long a call answered once waits for its answer, and a connect for its peer,
+     * unless the caller says otherwise.
+     *
+     * @return {@link #CALL} under {@code services}.
+     */
+    public Duration call() {
+        return services(CALL);
     }
 
     /**

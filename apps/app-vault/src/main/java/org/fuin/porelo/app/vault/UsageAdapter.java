@@ -139,7 +139,7 @@ final class UsageAdapter implements AutoCloseable {
                     @Override
                     public boolean readsUsage() {
                         return agent.description()
-                                .service(AgentContracts.AGENT.name())
+                                .service(AgentContracts.AGENT.service())
                                 .orElseThrow()
                                 .functions()
                                 .contains("read-usage");

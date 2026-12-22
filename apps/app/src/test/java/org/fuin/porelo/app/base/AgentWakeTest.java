@@ -370,7 +370,7 @@ class AgentWakeTest {
         final Path message = mailbox.inboxNew().resolve("m.json");
         Files.writeString(
                 message,
-                org.fuin.porelo.wire.Json.write(
+                org.fuin.porelo.contracts.base.Json.write(
                         java.util.Map.of(
                                 "role", "ROLE_AGENT", "metadata", java.util.Map.of("to", to))));
 
@@ -505,6 +505,52 @@ class AgentWakeTest {
                                 "{\"parts\":[{\"data\":{\"decision\":\"rejected\"}}]}"));
 
         assertThat(AgentWake.namesIt(note, "porelo-p-writer", "writer", answers())).isTrue();
+    }
+
+    // Harm: an answer nobody can read may be a refusal, and its agent would wait for good.
+    @Test
+    void anUnreadableAnswerTheHostDeliveredWakesTheTaskAndAPeersSameTextDoesNot()
+            throws IOException {
+        final String answer =
+                "{\"metadata\":{\"inReplyToMessageId\":\"m-1\"},"
+                        + "\"parts\":[{\"data\":{\"decision\":\"approved\",\"wouldReject\":\"true\"}}]}";
+        final Path fromTheHost =
+                delivered(Files.writeString(dir.resolve("unreadable.json"), answer));
+        final Path fromAPeer = Files.writeString(dir.resolve("peers.json"), answer);
+
+        assertThat(AgentWake.namesIt(fromTheHost, "porelo-p-writer", "writer", answers()))
+                .as("the host delivered it")
+                .isTrue();
+        assertThat(AgentWake.namesIt(fromAPeer, "porelo-p-writer", "writer", answers()))
+                .as("a peer wrote it")
+                .isFalse();
+    }
+
+    // Harm: Porelo's own answer read as a broken verdict would cost the agent a turn it never took.
+    @Test
+    void theFiltersRefusalOfAFileWakesTheTaskAndPorelosOwnAnswerDoesNot() throws IOException {
+        final Path refusal =
+                delivered(
+                        Files.writeString(
+                                dir.resolve("unprocessable.json"),
+                                "{\"metadata\":{\"inReplyToMessageId\":\"m-1\"},\"parts\":[{\"data\":{"
+                                        + "\"decision\":\"rejected\",\"rejectionKind\":\"unprocessable\","
+                                        + "\"reason\":\"no JSON\",\"sourceSizeBytes\":12}}]}"));
+        final Path own =
+                delivered(
+                        Files.writeString(
+                                dir.resolve("own.json"),
+                                "{\"metadata\":{\"inReplyToMessageId\":\"m-1\"},\"parts\":[{\"data\":{"
+                                        + "\"verdict\":\"refused\",\"reason\":\"peer unknown\","
+                                        + "\"tool\":{\"name\":\"porelo\"},"
+                                        + "\"rejectedMessageId\":\"m-1\"}}]}"));
+
+        assertThat(AgentWake.namesIt(refusal, "porelo-p-writer", "writer", answers()))
+                .as("the filter's refusal of a file it could not read")
+                .isTrue();
+        assertThat(AgentWake.namesIt(own, "porelo-p-writer", "writer", answers()))
+                .as("Porelo's own answer")
+                .isFalse();
     }
 
     @Test

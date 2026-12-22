@@ -346,7 +346,6 @@ public final class KnownAgents implements AutoCloseable {
     static boolean lasting(final AgentException refusal) {
         final Throwable cause = refusal.getCause();
         return !(cause instanceof java.util.concurrent.TimeoutException
-                || cause instanceof org.fuin.porelo.wire.varlink.VarlinkTimeoutException
                 || cause instanceof IOException);
     }
 
@@ -355,10 +354,11 @@ public final class KnownAgents implements AutoCloseable {
     }
 
     private State scanned(final CompletableFuture<State> shared) {
+        final State next;
         try {
             final State made = scan(state());
             // What a reading that ended while this ran found is newer than what it began from.
-            final State next =
+            next =
                     Objects.requireNonNull(
                             state.accumulateAndGet(
                                     made,
@@ -369,15 +369,24 @@ public final class KnownAgents implements AutoCloseable {
                                                                             current, "always set")
                                                                     .outcomes())),
                             "always set");
-            shared.complete(next);
-            return next;
         } catch (RuntimeException | Error ex) {
+            scanEnded();
             shared.completeExceptionally(ex);
             throw ex;
-        } finally {
-            synchronized (lock) {
-                scanning = null;
-            }
+        }
+        scanEnded();
+        shared.complete(next);
+        return next;
+    }
+
+    /**
+     * Says that no scan runs any more. Said before a scan's end is told: a call that waited for it
+     * and finds a program changed would otherwise join the ended scan again, up to its last round,
+     * and answer what was there before the change.
+     */
+    private void scanEnded() {
+        synchronized (lock) {
+            scanning = null;
         }
     }
 

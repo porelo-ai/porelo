@@ -17,18 +17,17 @@ import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.build.api.PullRequestRow;
 import org.fuin.porelo.build.api.ReviewFacts;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
-import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.RootOwnedFile;
 import org.jspecify.annotations.Nullable;
 
 /** Reads a person's host forge reviews and confirms the end of previously observed reviews. */
 public final class HostPullRequestReader {
-    /** The bound on one daemon reply: one wire message, less room for its envelope. */
-    private static final int MAXIMUM_REPLY =
-            org.fuin.porelo.wire.varlink.VarlinkConnection.MAX_MESSAGE - 64 * 1024;
+    /** The bound on one daemon reply: one answer, less room for its envelope. */
+    private static final int MAXIMUM_REPLY = org.fuin.porelo.app.kernel.AnswerSize.MOST - 64 * 1024;
 
     private final PoreloContext context;
     private final Path conf;
@@ -50,7 +49,7 @@ public final class HostPullRequestReader {
             @org.jspecify.annotations.Nullable Integer status,
             @org.jspecify.annotations.Nullable String path,
             String message) {
-        /** The fields sent over Tasks1. */
+        /** The fields sent to porelod. */
         public Map<String, Object> asMap() {
             final Map<String, Object> fields = new LinkedHashMap<>();
             fields.put("repository", repository);
@@ -77,7 +76,7 @@ public final class HostPullRequestReader {
             trailers = List.copyOf(trailers);
         }
 
-        /** The fields sent over Tasks1. */
+        /** The fields sent to porelod. */
         public Map<String, Object> asMap() {
             return Map.of(
                     "repository",
@@ -119,7 +118,7 @@ public final class HostPullRequestReader {
         }
 
         /**
-         * A watch's snapshot as one Tasks1 reply, refused when it does not fit one message;
+         * A watch's snapshot as one answer of the daemon, refused when it does not fit one;
          * PullRequests pages a reading instead.
          */
         public Map<String, Object> asMap() {

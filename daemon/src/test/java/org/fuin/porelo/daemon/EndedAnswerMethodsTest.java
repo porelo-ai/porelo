@@ -16,9 +16,9 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.AgentEnding;
 import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.Sidecar;
 import org.fuin.porelo.wire.TaskMode;
 import org.fuin.porelo.wire.TaskProfile;
@@ -94,11 +94,14 @@ class EndedAnswerMethodsTest {
         final Map<?, ?> task =
                 (Map<?, ?>)
                         ((List<?>)
-                                        TaskLifecycleMethods.list(
-                                                        new TaskInventory(
-                                                                TaskInventory.Parts.of(context),
-                                                                null,
-                                                                ending))
+                                        ContractCalls.document(
+                                                        TaskLifecycleMethods.list(
+                                                                context,
+                                                                new TaskInventory(
+                                                                        TaskInventory.Parts.of(
+                                                                                context),
+                                                                        null,
+                                                                        ending)))
                                                 .get("tasks"))
                                 .getFirst();
 
@@ -106,5 +109,13 @@ class EndedAnswerMethodsTest {
         final Map<?, ?> ended = (Map<?, ?>) task.get("agentEnded");
         assertThat(ended.get("answer")).isEqualTo("Fixed it.\nOutcome: done");
         assertThat(ended.get("answerCut")).isEqualTo(false);
+
+        // Harm: a value of a task's row that the contract lacks is silently never told.
+        final Map<String, Object> rows =
+                TaskLifecycleMethods.listed(
+                        context, new TaskInventory(TaskInventory.Parts.of(context), null, ending));
+        assertThat(org.fuin.porelo.contracts.daemon.taskcontrol.ListAnswer.read(rows).unknown())
+                .as("members of a row the contract lacks")
+                .isEmpty();
     }
 }

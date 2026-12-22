@@ -4,13 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.StringReader;
 import java.nio.file.Path;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.AgentDefinitionReader;
 import org.fuin.porelo.agent.api.Finding;
 import org.fuin.porelo.app.agents.AgentChoice;
+import org.fuin.porelo.contracts.daemon.taskcontrol.Agent;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -34,14 +34,25 @@ class AgentEntryTest {
         return AgentDefinitionReader.read(new StringReader(yaml), "test.yaml");
     }
 
+    /** An entry as it is answered, with nothing found and no service. */
+    private static Map<String, Object> said(final Agent.Builder entry) {
+        return entry.services(List.of())
+                .found("CANNOT_SAY")
+                .foundProvider("")
+                .foundPaths(List.of())
+                .build()
+                .toDocument();
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"paste-code", "device-code", "loopback"})
     void answersTheFlowItsDefinitionNames(String flow) {
-        final var entry =
-                AgentMethods.entry(
-                        "example",
-                        read(MINIMAL + "login:\n  flow: " + flow + "\n"),
-                        Path.of("/usr/libexec/porelo/agents/example"));
+        final Map<String, Object> entry =
+                said(
+                        AgentMethods.entry(
+                                "example",
+                                read(MINIMAL + "login:\n  flow: " + flow + "\n"),
+                                Path.of("/usr/libexec/porelo/agents/example")));
 
         assertThat(entry)
                 .as(
@@ -51,9 +62,12 @@ class AgentEntryTest {
 
     @Test
     void leavesTheFlowOutWhenTheDefinitionNamesNone() {
-        final var entry =
-                AgentMethods.entry(
-                        "example", read(MINIMAL), Path.of("/usr/libexec/porelo/agents/example"));
+        final Map<String, Object> entry =
+                said(
+                        AgentMethods.entry(
+                                "example",
+                                read(MINIMAL),
+                                Path.of("/usr/libexec/porelo/agents/example")));
 
         assertThat(entry)
                 .as("an undeclared flow is absent, never a guess")
@@ -63,20 +77,24 @@ class AgentEntryTest {
     }
 
     private static Map<String, Object> foundEntry(final boolean throughVault) {
-        final Map<String, Object> entry = new LinkedHashMap<>();
-        AgentMethods.found(
-                entry,
-                new AgentChoice.Found(
-                        "example",
-                        Finding.SignedIn.SIGNED_IN,
-                        false,
-                        "alpha",
-                        null,
-                        null,
-                        List.of(),
-                        null,
-                        throughVault));
-        return entry;
+        return AgentMethods.found(
+                        AgentMethods.entry(
+                                        "example",
+                                        read(MINIMAL),
+                                        Path.of("/usr/libexec/porelo/agents/example"))
+                                .services(List.of()),
+                        new AgentChoice.Found(
+                                "example",
+                                Finding.SignedIn.SIGNED_IN,
+                                false,
+                                "alpha",
+                                null,
+                                null,
+                                List.of(),
+                                null,
+                                throughVault))
+                .build()
+                .toDocument();
     }
 
     @Test
@@ -109,17 +127,19 @@ class AgentEntryTest {
                         + "  values: [low, medium, high]\n";
 
         assertThat(
-                        AgentMethods.entry(
-                                "example",
-                                read(declared),
-                                Path.of("/usr/libexec/porelo/agents/example")))
+                        said(
+                                AgentMethods.entry(
+                                        "example",
+                                        read(declared),
+                                        Path.of("/usr/libexec/porelo/agents/example"))))
                 .as("a window offers the agent's efforts as Start takes them")
                 .containsEntry("efforts", List.of("low", "medium", "high"));
         assertThat(
-                        AgentMethods.entry(
-                                "example",
-                                read(MINIMAL),
-                                Path.of("/usr/libexec/porelo/agents/example")))
+                        said(
+                                AgentMethods.entry(
+                                        "example",
+                                        read(MINIMAL),
+                                        Path.of("/usr/libexec/porelo/agents/example"))))
                 .as("an agent that declares none takes none")
                 .containsEntry("efforts", List.of());
     }
@@ -129,17 +149,19 @@ class AgentEntryTest {
         final String declared = MINIMAL + "  model_flag: \"--model\"\n";
 
         assertThat(
-                        AgentMethods.entry(
-                                "example",
-                                read(declared),
-                                Path.of("/usr/libexec/porelo/agents/example")))
+                        said(
+                                AgentMethods.entry(
+                                        "example",
+                                        read(declared),
+                                        Path.of("/usr/libexec/porelo/agents/example"))))
                 .as("a client orders a model only for an agent that takes one")
                 .containsEntry("modelFlag", "--model");
         assertThat(
-                        AgentMethods.entry(
-                                "example",
-                                read(MINIMAL),
-                                Path.of("/usr/libexec/porelo/agents/example")))
+                        said(
+                                AgentMethods.entry(
+                                        "example",
+                                        read(MINIMAL),
+                                        Path.of("/usr/libexec/porelo/agents/example"))))
                 .as("an agent without a model flag takes no model")
                 .doesNotContainKey("modelFlag");
     }

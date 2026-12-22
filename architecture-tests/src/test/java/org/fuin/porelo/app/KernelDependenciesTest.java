@@ -92,8 +92,6 @@ class KernelDependenciesTest {
                     // Environment selection and numeric limit values, beside wire's file writers.
                     "org.fuin.porelo.wire.ChosenEnvironment",
                     "org.fuin.porelo.wire.LimitFactors",
-                    // Starts Java threads, without opening files, sockets or external processes.
-                    "org.fuin.porelo.wire.varlink.ServingThreads",
                     // Credential data and validation, beside VaultFile and process-based helpers.
                     "org.fuin.porelo.vault.VaultEntry",
                     // Reads and resolves set declarations; no firewall or file mutation.

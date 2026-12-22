@@ -1,34 +1,65 @@
 package org.fuin.porelo.daemon;
 
-import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
 import static org.fuin.porelo.daemon.PoreloDaemon.sleep;
+import static org.fuin.porelo.daemon.TaskRequestMapper.on;
 import static org.fuin.porelo.daemon.TaskStartMethods.ended;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.function.Consumer;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.app.task.RestartReturns;
+import org.fuin.porelo.app.task.ShownPicture;
+import org.fuin.porelo.app.task.ShownSvg;
+import org.fuin.porelo.app.task.StartsHolds;
 import org.fuin.porelo.app.task.TaskControl;
-import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.app.task.TaskShown;
+import org.fuin.porelo.app.task.UsageStanding;
+import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.app.taskstate.TaskReservations;
+import org.fuin.porelo.app.taskstate.TaskResult;
+import org.fuin.porelo.contracts.daemon.common.Failed;
+import org.fuin.porelo.contracts.daemon.common.FileNameRefused;
+import org.fuin.porelo.contracts.daemon.common.NoSuchTask;
+import org.fuin.porelo.contracts.daemon.common.NotAPicture;
+import org.fuin.porelo.contracts.daemon.common.NotAllowed;
+import org.fuin.porelo.contracts.daemon.common.NotItsOwn;
+import org.fuin.porelo.contracts.daemon.common.PictureTooLarge;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ListAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.NoResultNamed;
+import org.fuin.porelo.contracts.daemon.taskcontrol.Operation;
+import org.fuin.porelo.contracts.daemon.taskcontrol.RemoveAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.RemoveRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ResultAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ShowAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ShowRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StopAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.WatchAnswer;
+import org.fuin.porelo.contracts.http.Answers;
+import org.fuin.porelo.contracts.http.Call;
+import org.fuin.porelo.contracts.http.Caller;
+import org.fuin.porelo.core.project.Limits;
+import org.fuin.porelo.core.project.ProjectException;
+import org.fuin.porelo.runtime.ContainerException;
+import org.fuin.porelo.runtime.container.FileRead;
+import org.fuin.porelo.wire.Directories;
 
 /**
- * Registers and answers the methods of the task core that read and end a task: its list and watch,
- * the picture it shows, its result, its stop and removal, and what the daemon offers and protects a
- * task with.
+ * Answers the calls of the task core that read and end a task: its list and watch, the picture it
+ * shows, its result, its stop and removal, and what the daemon offers and protects a task with.
  */
 final class TaskLifecycleMethods {
 
     private TaskLifecycleMethods() {}
-
-    static Map<String, Object> list(final TaskInventory inventory) {
-        final List<TaskInventory.Task> found = inventory.tasks();
-        return Map.of(
-                "tasks", inventory.rows(found, TaskLifecycleMethods::logged),
-                "unrecognized", inventory.unrecognized(found));
-    }
 
     /**
      * Answers {@code List}: the tasks, and what keeps the account's unattended starts back.
@@ -37,9 +68,14 @@ final class TaskLifecycleMethods {
      * @param inventory The tasks.
      * @return The answer.
      */
-    static Map<String, Object> list(final PoreloContext context, final TaskInventory inventory) {
+    static ListAnswer list(final PoreloContext context, final TaskInventory inventory) {
+        return TaskAnswers.written(ListAnswer.read(listed(context, inventory)));
+    }
+
+    /** The document List and an unstreamed Watch answer, as 'porelo task list' prints its rows. */
+    static Map<String, Object> listed(final PoreloContext context, final TaskInventory inventory) {
         final List<TaskInventory.Task> found = inventory.tasks();
-        final Map<String, Object> answer = new java.util.LinkedHashMap<>();
+        final Map<String, Object> answer = new LinkedHashMap<>();
         answer.put(
                 "tasks",
                 afterRestart(context, found, inventory.rows(found, TaskLifecycleMethods::logged)));
@@ -61,7 +97,7 @@ final class TaskLifecycleMethods {
             final PoreloContext context,
             final List<TaskInventory.Task> found,
             final List<Map<String, Object>> rows) {
-        return new org.fuin.porelo.app.task.RestartReturns(context).afterRestart(found, rows);
+        return new RestartReturns(context).afterRestart(found, rows);
     }
 
     /**
@@ -77,19 +113,14 @@ final class TaskLifecycleMethods {
     static void held(
             final PoreloContext context,
             final Map<String, Object> answer,
-            final java.util.function.Consumer<String> skipped) {
-        final org.fuin.porelo.app.task.StartsHolds holds =
-                new org.fuin.porelo.app.task.StartsHolds(context);
-        answer.put(
-                "startsHeld",
-                holds.holds().stream()
-                        .map(org.fuin.porelo.app.task.StartsHolds.Hold::asMap)
-                        .toList());
+            final Consumer<String> skipped) {
+        final StartsHolds holds = new StartsHolds(context);
+        answer.put("startsHeld", holds.holds().stream().map(StartsHolds.Hold::asMap).toList());
         final String at = holds.restartedAt();
         if (at != null) {
             answer.put("restartedAt", at);
         }
-        org.fuin.porelo.app.task.UsageStanding.put(context, answer, skipped);
+        UsageStanding.put(context, answer, skipped);
     }
 
     /** Writes a line to the daemon's log. */
@@ -103,73 +134,55 @@ final class TaskLifecycleMethods {
      * taken as the agent's user through no link, kept only when its bytes are a picture Porelo
      * keeps and within its project's bounds.
      */
-    static Map<String, Object> show(
-            final PoreloContext context,
-            final org.fuin.porelo.app.task.ShowRequest request,
-            final org.fuin.porelo.wire.varlink.Caller caller)
-            throws java.io.IOException {
+    private static ShowAnswer kept(
+            final PoreloContext context, final ShowRequest request, final Caller caller)
+            throws IOException {
         final String task = request.task();
         // For itself alone, as Report: a picture under another's name is put before its person.
-        if (!(caller instanceof org.fuin.porelo.wire.varlink.Caller.Task own)
+        if (!(caller instanceof Caller.Task own)
                 || !task.equals(own.task())
-                || !(new org.fuin.porelo.app.taskstate.TaskIdentities(context).lookup(task, null)
-                        instanceof org.fuin.porelo.app.taskstate.TaskIdentities.Found found)) {
-            throw new VarlinkException(
-                    INTERFACE + ".NotItsOwn", Map.of("task", task, "parent", ""));
+                || !(new TaskIdentities(context).lookup(task, null)
+                        instanceof TaskIdentities.Found found)) {
+            throw new NotItsOwn(task, "");
         }
         final String given = request.path();
-        final org.fuin.porelo.app.task.ShownPicture.WorkspacePath place =
-                org.fuin.porelo.app.task.ShownPicture.workspacePath(given);
+        final ShownPicture.WorkspacePath place = ShownPicture.workspacePath(given);
         final String path = place.path();
-        final String name = org.fuin.porelo.app.task.ShownPicture.displayName(given);
+        final String name = ShownPicture.displayName(given);
         if (path == null) {
-            throw new VarlinkException(
-                    INTERFACE + ".FileNameRefused",
-                    Map.of("name", name, "reason", java.util.Objects.requireNonNull(place.why())));
+            throw new FileNameRefused(name, Objects.requireNonNull(place.why()));
         }
         final String project = found.identity().project();
         // Read at each call, as the reports' bound is: a bound the person lowered holds at once.
-        final org.fuin.porelo.core.project.Limits limits;
+        final Limits limits;
         try {
-            limits =
-                    context.projectReader()
-                            .read(org.fuin.porelo.app.model.ProjectSource.require(context, project))
-                            .limits();
-        } catch (org.fuin.porelo.core.project.ProjectException ex) {
+            limits = context.projectReader().read(ProjectSource.require(context, project)).limits();
+        } catch (ProjectException ex) {
             // Without the reason: it names where the file lies and the machine's other projects.
-            throw new VarlinkException(
-                    INTERFACE + ".NotAllowed",
-                    Map.of(
-                            "message",
-                            "the file of project '"
-                                    + project
-                                    + "' cannot be read, so it allows no picture"));
+            throw new NotAllowed(
+                    "the file of project '"
+                            + project
+                            + "' cannot be read, so it allows no picture");
         }
         if (limits.shown() < 1) {
-            throw new VarlinkException(
-                    INTERFACE + ".NotAllowed",
-                    Map.of(
-                            "message",
-                            "project '"
-                                    + project
-                                    + "' lets a task show no pictures: limits.shown is 0, the"
-                                    + " default"));
+            throw new NotAllowed(
+                    "project '"
+                            + project
+                            + "' lets a task show no pictures: limits.shown is 0, the"
+                            + " default");
         }
         final byte[] taken = taken(context, task, path, limits.shownBytes(), name);
-        final org.fuin.porelo.app.task.ShownPicture.Read seen =
-                org.fuin.porelo.app.task.ShownPicture.read(taken);
+        final ShownPicture.Read seen = ShownPicture.read(taken);
         final byte[] bytes;
-        final org.fuin.porelo.app.task.ShownPicture.Read read;
+        final ShownPicture.Read read;
         if ("svg".equals(seen.kind())) {
             // Only the SVG written anew from the allowlist is kept, numbered and handed on.
-            final org.fuin.porelo.app.task.ShownSvg.Outcome outcome =
-                    org.fuin.porelo.app.task.ShownSvg.clean(taken, limits.shownBytes());
-            if (outcome instanceof org.fuin.porelo.app.task.ShownSvg.TooLarge) {
-                throw new VarlinkException(
-                        INTERFACE + ".PictureTooLarge", Map.of("limit", limits.shownBytes()));
+            final ShownSvg.Outcome outcome = ShownSvg.clean(taken, limits.shownBytes());
+            if (outcome instanceof ShownSvg.TooLarge) {
+                throw new PictureTooLarge(limits.shownBytes());
             }
-            if (!(outcome instanceof org.fuin.porelo.app.task.ShownSvg.Cleaned cleaned)) {
-                throw new VarlinkException(INTERFACE + ".NotAPicture", Map.of("kind", "svg"));
+            if (!(outcome instanceof ShownSvg.Cleaned cleaned)) {
+                throw new NotAPicture("svg");
             }
             bytes = cleaned.bytes();
             read = cleaned.read();
@@ -177,35 +190,30 @@ final class TaskLifecycleMethods {
             bytes = taken;
             read = seen;
         } else {
-            throw new VarlinkException(INTERFACE + ".NotAPicture", Map.of("kind", seen.kind()));
+            throw new NotAPicture(seen.kind());
         }
         // Checked here, outside the lock: a picture refused is never taken for a task gone.
-        final org.fuin.porelo.app.task.TaskShown.Checked picture;
+        final TaskShown.Checked picture;
         try {
-            picture = org.fuin.porelo.app.task.TaskShown.check(read, bytes);
+            picture = TaskShown.check(read, bytes);
         } catch (IllegalArgumentException notKept) {
-            throw new VarlinkException(INTERFACE + ".NotAPicture", Map.of("kind", read.kind()));
+            throw new NotAPicture(read.kind());
         }
         final String incarnation = found.identity().recordedId();
         // Under the lock a removal takes, and only for the container the check found.
         final Object kept =
-                new org.fuin.porelo.app.taskstate.TaskReservations(context)
+                new TaskReservations(context)
                         .locked(
                                 () -> {
-                                    if (!(new org.fuin.porelo.app.taskstate.TaskIdentities(context)
-                                                            .lookup(task, null)
-                                                    instanceof
-                                                    org.fuin.porelo.app.taskstate.TaskIdentities
-                                                                    .Found
-                                                            now)
+                                    if (!(new TaskIdentities(context).lookup(task, null)
+                                                    instanceof TaskIdentities.Found now)
                                             || !now.identity().recordedId().equals(incarnation)
-                                            || !org.fuin.porelo.app.taskstate.TaskReservations
-                                                    .matches(context.paths(), now.identity())) {
+                                            || !TaskReservations.matches(
+                                                    context.paths(), now.identity())) {
                                         return Boolean.FALSE;
                                     }
                                     try {
-                                        return new org.fuin.porelo.app.task.TaskShown(
-                                                        context.paths())
+                                        return new TaskShown(context.paths())
                                                 .keep(
                                                         task,
                                                         now.identity().recordedId(),
@@ -218,11 +226,11 @@ final class TaskLifecycleMethods {
                                         return Boolean.FALSE;
                                     }
                                 });
-        if (kept instanceof org.fuin.porelo.app.task.TaskShown.Draft draft) {
-            return Map.of("number", draft.number());
+        if (kept instanceof TaskShown.Draft draft) {
+            return ShowAnswer.builder().number(draft.number()).build();
         }
         // Removed, or its name started again, since the check: the socket's task is gone.
-        throw new VarlinkException(INTERFACE + ".NotItsOwn", Map.of("task", task, "parent", ""));
+        throw new NotItsOwn(task, "");
     }
 
     /** Reads the file out of the task's container, at most one byte past the bound. */
@@ -232,58 +240,46 @@ final class TaskLifecycleMethods {
             final String path,
             final long bound,
             final String name)
-            throws java.io.IOException {
-        final java.nio.file.Path directory = context.paths().tasks().workRecords();
-        org.fuin.porelo.wire.Directories.create(directory);
-        java.nio.file.Files.setPosixFilePermissions(
-                directory, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
-        final java.nio.file.Path copy =
-                java.nio.file.Files.createTempFile(
+            throws IOException {
+        final Path directory = context.paths().tasks().workRecords();
+        Directories.create(directory);
+        Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("rwx------"));
+        final Path copy =
+                Files.createTempFile(
                         directory,
                         ".shown-",
                         ".part",
-                        java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
-                                java.nio.file.attribute.PosixFilePermissions.fromString(
-                                        "rw-------")));
+                        PosixFilePermissions.asFileAttribute(
+                                PosixFilePermissions.fromString("rw-------")));
         try {
-            final org.fuin.porelo.runtime.container.FileRead read;
+            final FileRead read;
             try {
                 read = context.files().read(task, path, bound + 1, copy);
-            } catch (org.fuin.porelo.runtime.ContainerException ex) {
-                throw new java.io.IOException("the file could not be read in the task", ex);
+            } catch (ContainerException ex) {
+                throw new IOException("the file could not be read in the task", ex);
             }
             switch (read.outcome()) {
                 case READ -> {}
-                case MISSING ->
-                        throw new VarlinkException(
-                                INTERFACE + ".FileNameRefused",
-                                Map.of("name", name, "reason", "there is no such file"));
-                case LINKED ->
-                        throw new VarlinkException(
-                                INTERFACE + ".FileNameRefused",
-                                Map.of("name", name, "reason", "a link is on its way"));
-                case NOT_A_FILE ->
-                        throw new VarlinkException(
-                                INTERFACE + ".FileNameRefused",
-                                Map.of("name", name, "reason", "it is not a regular file"));
+                case MISSING -> throw new FileNameRefused(name, "there is no such file");
+                case LINKED -> throw new FileNameRefused(name, "a link is on its way");
+                case NOT_A_FILE -> throw new FileNameRefused(name, "it is not a regular file");
                 case FAILED ->
-                        throw new java.io.IOException(
+                        throw new IOException(
                                 "the file could not be read in the task (exit "
                                         + read.exitCode()
                                         + ")");
             }
-            if (java.nio.file.Files.size(copy) > bound) {
-                throw new VarlinkException(INTERFACE + ".PictureTooLarge", Map.of("limit", bound));
+            if (Files.size(copy) > bound) {
+                throw new PictureTooLarge(bound);
             }
-            return java.nio.file.Files.readAllBytes(copy);
+            return Files.readAllBytes(copy);
         } finally {
-            java.nio.file.Files.deleteIfExists(copy);
+            Files.deleteIfExists(copy);
         }
     }
 
     /** Answers the file a task handed back, or why there is none; from the host's files alone. */
-    static Map<String, Object> result(final PoreloContext context, final String task)
-            throws java.io.IOException {
+    static ResultAnswer result(final PoreloContext context, final String task) throws IOException {
         return result(context, task, false);
     }
 
@@ -291,128 +287,106 @@ final class TaskLifecycleMethods {
      * Answers the file a task handed back, or why there is none; with {@code now}, takes the newest
      * file from the task's box first, while it runs or after it ended.
      */
-    static Map<String, Object> result(
-            final PoreloContext context, final String task, final boolean now)
-            throws java.io.IOException {
+    static ResultAnswer result(final PoreloContext context, final String task, final boolean now)
+            throws IOException {
         // A task's name and nothing else: one with a directory part would read beside the results.
-        if (!org.fuin.porelo.app.taskstate.TaskResult.named(task)) {
-            throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
+        if (!TaskResult.named(task)) {
+            throw new NoSuchTask(task);
         }
-        final org.fuin.porelo.app.taskstate.TaskResult results =
-                new org.fuin.porelo.app.taskstate.TaskResult(context.paths());
-        final org.fuin.porelo.app.taskstate.TaskResult.Answer answer =
-                now ? results.takeNow(task) : results.answer(task);
+        final TaskResult results = new TaskResult(context.paths());
+        final TaskResult.Answer answer = now ? results.takeNow(task) : results.answer(task);
         if (answer != null) {
-            return answer.asMap();
+            return ResultAnswer.builder()
+                    .name(answer.taken().name())
+                    .state(answer.taken().state().wire())
+                    .bytes(answer.taken().bytes())
+                    .content(answer.content())
+                    .takenAt(answer.takenAt())
+                    .found(answer.found() == null ? null : answer.found().wire())
+                    .build();
         }
-        if (new org.fuin.porelo.app.taskstate.TaskIdentities(context).lookup(task, null)
-                instanceof org.fuin.porelo.app.taskstate.TaskIdentities.Found) {
-            throw new VarlinkException(INTERFACE + ".NoResultNamed", Map.of("task", task));
+        if (new TaskIdentities(context).lookup(task, null) instanceof TaskIdentities.Found) {
+            throw new NoResultNamed(task);
         }
-        throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
+        throw new NoSuchTask(task);
     }
 
-    /** Answers {@code Show}. */
-    static void handleShow(
-            PoreloContext context,
-            org.fuin.porelo.app.task.ShowRequest request,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies,
-            org.fuin.porelo.wire.varlink.Caller caller)
-            throws java.io.IOException {
-
+    /**
+     * Answers {@code Show}.
+     *
+     * @param context The machine.
+     * @param call The call.
+     * @return The kept picture's number.
+     */
+    static ShowAnswer show(final PoreloContext context, final Call<ShowRequest> call) {
+        TaskCallChecks.onlyKnown(call, Operation.SHOW);
+        final ShowRequest request = call.request();
         try {
-            replies.last(show(context, request, caller));
-        } catch (java.io.IOException ex) {
+            return kept(context, request, call.caller());
+        } catch (final IOException ex) {
             // Answered, so the task knows its picture was not kept.
-            throw new VarlinkException(
-                    INTERFACE + ".Failed",
-                    Map.of(
-                            "message",
-                            FileFailure.said(
-                                    "the picture of task " + request.task() + " cannot be kept",
-                                    ex)));
+            throw new Failed(
+                    FileFailure.said(
+                            "the picture of task " + request.task() + " cannot be kept", ex));
         }
     }
 
     /** Answers {@code Stop}. */
-    static void handleStop(
-            TaskControl control,
-            ReviewParts reviews,
-            org.fuin.porelo.app.task.TaskRequest request,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
-            throws java.io.IOException {
-
+    static StopAnswer stop(
+            final TaskControl control, final ReviewParts reviews, final String task) {
         // Stops and keeps. What used to be Stop(purge:) is Remove, because one verb
         // that destroys depending on a flag is one people press without reading.
-        final TaskControl.Stopped result = control.stop(request.task());
-        ended(reviews, request.task(), result);
-        final Map<String, Object> answer = new LinkedHashMap<>();
-        answer.put("outcome", result.outcome().name());
-        answer.put("helpers", result.helpers());
-        answer.put("surviving", result.surviving());
-        answer.put("detail", result.detail() == null ? "" : result.detail());
-        replies.last(answer);
+        final TaskControl.Stopped result = control.stop(task);
+        ended(reviews, task, result);
+        return StopAnswer.builder()
+                .outcome(result.outcome().name())
+                .helpers(result.helpers())
+                .surviving(result.surviving())
+                .detail(result.detail() == null ? "" : result.detail())
+                .build();
     }
 
     /** Answers {@code Remove}. */
-    static void handleRemove(
-            TaskControl control,
-            ReviewParts reviews,
-            org.fuin.porelo.app.task.RemoveRequest request,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
-            throws java.io.IOException {
-
+    static RemoveAnswer remove(
+            final TaskControl control, final ReviewParts reviews, final RemoveRequest request) {
         final TaskControl.Stopped result =
-                control.remove(request.task(), request.rescued(), request.forced());
+                control.remove(request.task(), on(request.rescue()), on(request.force()));
         ended(reviews, request.task(), result);
-        replies.last(removeAnswer(result));
+        return removeAnswer(result);
     }
 
     /**
      * Returns the answer of {@code Remove} for what the removal did.
      *
      * @param result What the removal did.
-     * @return The answer's fields.
+     * @return The answer.
      */
-    static Map<String, Object> removeAnswer(final TaskControl.Stopped result) {
-        final Map<String, Object> answer = new LinkedHashMap<>();
-        answer.put("outcome", result.outcome().name());
-        answer.put("work", result.work() == null ? "" : result.work());
-        answer.put("rescuedRef", result.rescuedRef() == null ? "" : result.rescuedRef());
-        answer.put("removed", result.removed());
-        answer.put("detail", result.detail() == null ? "" : result.detail());
-        // Left out where the runtime could not count them: absent is unknown, never zero.
-        final Long discarded = result.discarded();
-        if (discarded != null) {
-            answer.put("discarded", discarded);
-        }
-        return answer;
+    static RemoveAnswer removeAnswer(final TaskControl.Stopped result) {
+        return RemoveAnswer.builder()
+                .outcome(result.outcome().name())
+                .work(result.work() == null ? "" : result.work())
+                .rescuedRef(result.rescuedRef() == null ? "" : result.rescuedRef())
+                .removed(result.removed())
+                .detail(result.detail() == null ? "" : result.detail())
+                // Left out where the runtime could not count them: absent is unknown, never zero.
+                .discarded(result.discarded())
+                .build();
     }
 
     /** Answers {@code Watch}. */
-    static void handleWatch(
-            PoreloContext context,
-            TaskInventory inventory,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
-            throws java.io.IOException {
-
-        if (!replies.streaming()) {
-            // Asked without 'more', which is a client wanting the state once. Answering
-            // with the list rather than an error means one method serves both, and a
+    static void watch(
+            final PoreloContext context,
+            final TaskInventory inventory,
+            final Answers<? super WatchAnswer> answers)
+            throws IOException {
+        if (!answers.streaming()) {
+            // Asked once, which is a client wanting the state now: one call serves both, and a
             // client that cannot stream is not locked out of the data.
-            final List<TaskInventory.Task> found = inventory.tasks();
-            final Map<String, Object> once = new java.util.LinkedHashMap<>();
-            once.put(
-                    "tasks",
-                    afterRestart(
-                            context, found, inventory.rows(found, TaskLifecycleMethods::logged)));
-            once.put("unrecognized", inventory.unrecognized(found));
-            held(context, once, TaskLifecycleMethods::logged);
-            replies.last(once);
+            answers.last(TaskAnswers.written(WatchAnswer.read(listed(context, inventory))));
             return;
         }
         List<String> previous = null;
-        while (replies.open()) {
+        while (answers.open()) {
             final List<TaskInventory.Task> tasks = inventory.tasks();
             // Only on change - and "change" cannot include the age. The runtime's state
             // is a phrase carrying one: 'Up 3 seconds' becomes 'Up 4 seconds' a second
@@ -422,13 +396,13 @@ final class TaskLifecycleMethods {
             final List<String> unrecognized = inventory.unrecognized(tasks);
             // Told the log only with a reply sent, so a journal that stays unreadable
             // is named once per answer, not once a poll.
-            final List<String> unreadable = new java.util.ArrayList<>();
+            final List<String> unreadable = new ArrayList<>();
             final List<Map<String, Object>> rows =
                     afterRestart(context, tasks, inventory.rows(tasks, unreadable::add));
             final List<String> settled =
-                    new java.util.ArrayList<>(rows.stream().map(WireRows::withoutAge).toList());
+                    new ArrayList<>(rows.stream().map(WireRows::withoutAge).toList());
             settled.addAll(unrecognized);
-            final Map<String, Object> answer = new java.util.LinkedHashMap<>();
+            final Map<String, Object> answer = new LinkedHashMap<>();
             answer.put("tasks", rows);
             answer.put("unrecognized", unrecognized);
             // A hold set or lifted is a change; the host's last start moves with the clock only.
@@ -438,87 +412,11 @@ final class TaskLifecycleMethods {
             settled.add(String.valueOf(answer.get("usageReached")));
             settled.add(String.valueOf(answer.get("deputy")));
             if (!settled.equals(previous)) {
-                replies.more(answer);
+                answers.more(TaskAnswers.written(WatchAnswer.read(answer)));
                 unreadable.forEach(TaskLifecycleMethods::logged);
                 previous = settled;
             }
             sleep(PoreloDaemon.watchInterval(context.limits()));
         }
-    }
-
-    /** Registers this part's methods. */
-    static void register(
-            VarlinkServer server,
-            PoreloContext context,
-            TaskInventory inventory,
-            TaskControl control,
-            ReviewParts reviews) {
-        register(server, context, inventory, control, reviews, Offers.Kept.of(context));
-    }
-
-    /**
-     * Registers this part's methods, {@code Describe} answering from the readings given.
-     *
-     * @param server Where.
-     * @param context The machine.
-     * @param inventory The tasks.
-     * @param control The task control.
-     * @param reviews The review's parts.
-     * @param kept This server's readings of the probes.
-     */
-    static void register(
-            VarlinkServer server,
-            PoreloContext context,
-            TaskInventory inventory,
-            TaskControl control,
-            ReviewParts reviews,
-            Offers.Kept kept) {
-        // The same question 'porelo task list' asks, answered by the same code. A second
-        // implementation is how the two come to disagree about what is running.
-        TypedMethods.register(
-                server,
-                TaskRequests.LIST,
-                Allowed.OWNER_OR_TASK,
-                (caller, request, replies) -> replies.last(list(context, inventory)));
-
-        TypedMethods.register(
-                server,
-                TaskRequests.SHOW,
-                Allowed.OWNER_OR_TASK,
-                (caller, request, replies) -> handleShow(context, request, replies, caller));
-
-        TypedMethods.register(
-                server,
-                TaskRequests.RESULT,
-                Allowed.OWNER,
-                (caller, request, replies) ->
-                        replies.last(result(context, request.task(), request.takeFirst())));
-
-        TypedMethods.register(
-                server,
-                TaskRequests.STOP,
-                Allowed.OWNER_OR_TASK,
-                (caller, request, replies) -> handleStop(control, reviews, request, replies));
-
-        TypedMethods.register(
-                server,
-                TaskRequests.REMOVE,
-                Allowed.OWNER,
-                (caller, request, replies) -> handleRemove(control, reviews, request, replies));
-
-        TypedMethods.register(
-                server,
-                TaskRequests.WATCH,
-                Allowed.OWNER_OR_TASK,
-                (caller, request, replies) -> handleWatch(context, inventory, replies));
-
-        // What this server answers is read when asked: every function registers on it before a
-        // call can come. The probes' reading is this server's, kept as the contract says.
-        TypedMethods.register(
-                server,
-                TaskRequests.DESCRIBE,
-                Allowed.OWNER,
-                (caller, request, replies) ->
-                        replies.last(Offers.answer(server.methodNames(), context, kept)));
     }
 }

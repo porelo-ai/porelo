@@ -13,7 +13,7 @@ import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.InstalledAdminWriter;
 import org.fuin.porelo.build.api.InstalledReviewReader;
 import org.fuin.porelo.build.stub.StubReader;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.LimitFactors;
 
 /**

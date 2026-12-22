@@ -19,6 +19,8 @@ import org.fuin.porelo.app.messaging.TransportLifecycle.Refused;
 import org.fuin.porelo.app.messaging.TransportSettingsCheck.SettingsCheck;
 import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.app.model.StartStep;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.messaging.transport.SetupAnswer;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialException;
 import org.fuin.porelo.core.credential.CredentialNeed;
@@ -28,7 +30,6 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /** Runs lifecycle verbs and keeps their secrets out of what is said. */
@@ -41,6 +42,18 @@ final class TransportRun {
     @FunctionalInterface
     interface Settings {
         @Nullable SettingsCheck read(String scheme, Map<String, Object> settings) throws Refused;
+    }
+
+    /** Where an answer holds secrets to keep, named by the record that reads it afterwards. */
+    static final String SECRETS = member(SetupAnswer.builder().secrets(Map.of()));
+
+    /** Where an answer holds the account the transport made. */
+    static final String ACCOUNT = member(SetupAnswer.builder().account(Map.of()));
+
+    private static final String SAID_LOGIN = member(SetupAnswer.builder().login(""));
+
+    private static String member(final SetupAnswer.Builder only) {
+        return only.build().toDocument().keySet().iterator().next();
     }
 
     TransportRun(
@@ -247,7 +260,7 @@ final class TransportRun {
             return said;
         }
         final Map<Object, Object> kept = new LinkedHashMap<>(said);
-        for (final String key : List.of("secrets", "account")) {
+        for (final String key : List.of(SECRETS, ACCOUNT)) {
             if (said.get(key) instanceof Map<?, ?> held) {
                 final Map<Object, Object> rest = new LinkedHashMap<>(held);
                 rest.entrySet()
@@ -508,7 +521,7 @@ final class TransportRun {
         final Map<String, String> found = new LinkedHashMap<>();
         try {
             if (Json.parse(stdout) instanceof Map<?, ?> said) {
-                for (final String key : List.of("secrets", "account", "login")) {
+                for (final String key : List.of(SECRETS, ACCOUNT, SAID_LOGIN)) {
                     if (said.get(key) instanceof Map<?, ?> held) {
                         held.forEach(
                                 (name, value) -> {

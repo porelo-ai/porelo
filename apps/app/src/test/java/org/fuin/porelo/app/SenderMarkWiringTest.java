@@ -45,8 +45,8 @@ import org.junit.jupiter.api.io.TempDir;
 class SenderMarkWiringTest {
 
     /** The account's owner, who decides about a held message. */
-    private static final org.fuin.porelo.wire.varlink.Caller.Owner PERSON =
-            new org.fuin.porelo.wire.varlink.Caller.Owner("person");
+    private static final org.fuin.porelo.contracts.http.Caller.Owner PERSON =
+            new org.fuin.porelo.contracts.http.Caller.Owner("person");
 
     /** A pass told that no task here reads another task's work. */
     private static MessagePass atOwnWork(

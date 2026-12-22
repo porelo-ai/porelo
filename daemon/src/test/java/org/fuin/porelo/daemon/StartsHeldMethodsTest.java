@@ -5,17 +5,18 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.task.StartsHolds;
+import org.fuin.porelo.contracts.daemon.taskcare.LiftStartsHoldRequest;
+import org.fuin.porelo.contracts.http.Call;
+import org.fuin.porelo.contracts.http.Caller;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -24,34 +25,26 @@ class StartsHeldMethodsTest {
 
     @TempDir Path dir;
 
-    private final List<Map<String, Object>> sent = new ArrayList<>();
-
-    private final VarlinkServer.Replies replies =
-            new VarlinkServer.Replies() {
-                /** {@inheritDoc} */
-                @Override
-                public void more(final Map<String, Object> reply) {
-                    sent.add(reply);
-                }
-
-                /** {@inheritDoc} */
-                @Override
-                public void last(final Map<String, Object> reply) {
-                    sent.add(reply);
-                }
-
-                /** {@inheritDoc} */
-                @Override
-                public boolean streaming() {
-                    return false;
-                }
-
-                /** {@inheritDoc} */
-                @Override
-                public boolean open() {
-                    return true;
-                }
-            };
+    /** Lifts a hold and does what the lift left to do after its answer. */
+    private static Map<String, Object> lift(
+            final PoreloContext context,
+            final String kind,
+            final String id,
+            final Caller caller,
+            final Runnable afterLift) {
+        final Call<LiftStartsHoldRequest> call =
+                ContractCalls.call(
+                        caller, LiftStartsHoldRequest::read, Map.of("kind", kind, "id", id));
+        final Map<String, Object> answer =
+                ContractCalls.document(
+                        new TaskCareMethods(
+                                        context,
+                                        new org.fuin.porelo.app.task.TaskControl(context),
+                                        afterLift)
+                                .liftStartsHold(call));
+        ContractCalls.answered(call);
+        return answer;
+    }
 
     @Test
     void listNamesTheHoldAndTheHostsStartAndALiftEndsIt() throws Exception {
@@ -62,8 +55,9 @@ class StartsHeldMethodsTest {
                 kept, "{\"boot\": \"66666666-7777-8888-9999-000000000000\", \"initStart\": 1}");
 
         final Map<String, Object> held =
-                TaskLifecycleMethods.list(
-                        context, new TaskInventory(TaskInventory.Parts.of(context)));
+                ContractCalls.document(
+                        TaskLifecycleMethods.list(
+                                context, new TaskInventory(TaskInventory.Parts.of(context))));
 
         assertThat(held).containsKey("restartedAt");
         assertThat(held.get("startsHeld"))
@@ -77,27 +71,23 @@ class StartsHeldMethodsTest {
                 String.valueOf(
                         ((Map<?, ?>) ((List<?>) held.get("startsHeld")).getFirst()).get("id"));
 
-        assertThatThrownBy(
-                        () ->
-                                TaskCareMethods.handleLiftStartsHold(
-                                        context, "restart", "old", replies, Callers.PERSON))
+        assertThatThrownBy(() -> lift(context, "restart", "old", Callers.PERSON, () -> {}))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> assertThat(ex.getMessage()).contains("NotHeld"));
-        assertThatThrownBy(
-                        () ->
-                                TaskCareMethods.handleLiftStartsHold(
-                                        context, "other", id, replies, Callers.PERSON))
+        assertThatThrownBy(() -> lift(context, "other", id, Callers.PERSON, () -> {}))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> assertThat(ex.getMessage()).contains("NotLiftable"));
 
-        TaskCareMethods.handleLiftStartsHold(context, "restart", id, replies, Callers.PERSON);
+        final Map<String, Object> lifted = lift(context, "restart", id, Callers.PERSON, () -> {});
 
-        assertThat(sent).containsExactly(Map.of("listed", List.of()));
+        assertThat(lifted).isEqualTo(Map.of("listed", List.of()));
         assertThat(
-                        TaskLifecycleMethods.list(
-                                        context, new TaskInventory(TaskInventory.Parts.of(context)))
+                        ContractCalls.document(
+                                        TaskLifecycleMethods.list(
+                                                context,
+                                                new TaskInventory(TaskInventory.Parts.of(context))))
                                 .get("startsHeld"))
                 .as("an empty list is none")
                 .isEqualTo(List.of());
@@ -112,15 +102,15 @@ class StartsHeldMethodsTest {
         final java.util.concurrent.atomic.AtomicBoolean broughtBack =
                 new java.util.concurrent.atomic.AtomicBoolean();
 
-        TaskCareMethods.handleLiftStartsHold(
-                context,
-                StartsHolds.EMERGENCY,
-                hold.id(),
-                replies,
-                Callers.PERSON,
-                () -> broughtBack.set(true));
+        final Map<String, Object> lifted =
+                lift(
+                        context,
+                        StartsHolds.EMERGENCY,
+                        hold.id(),
+                        Callers.PERSON,
+                        () -> broughtBack.set(true));
 
-        assertThat(sent).containsExactly(Map.of("listed", List.of()));
+        assertThat(lifted).isEqualTo(Map.of("listed", List.of()));
         assertThat(broughtBack).as("nothing the stop stopped is started again").isFalse();
         assertThat(new StartsHolds(context).emergency()).isNull();
     }
@@ -131,16 +121,15 @@ class StartsHeldMethodsTest {
 
         assertThatThrownBy(
                         () ->
-                                TaskCareMethods.handleLiftStartsHold(
+                                lift(
                                         context,
                                         "restart",
                                         "any",
-                                        replies,
-                                        Callers.task("porelo-uc-work")))
+                                        Callers.task("porelo-uc-work"),
+                                        () -> {}))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> assertThat(ex.getMessage()).contains("NotAllowed"));
-        assertThat(sent).isEmpty();
     }
 
     @Test

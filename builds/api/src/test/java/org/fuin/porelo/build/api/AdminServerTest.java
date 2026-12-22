@@ -10,11 +10,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -29,12 +26,7 @@ class AdminServerTest {
 
     @Test
     void anAdapterThatServesAdministrationServesExactlyTheMethodsItsDescriptionDeclares() {
-        final Set<String> declared =
-                Pattern.compile("(?m)^method (\\w+)\\(")
-                        .matcher(BuildServer.idl(AdminProtocol.INTERFACE))
-                        .results()
-                        .map(match -> AdminProtocol.INTERFACE + "." + match.group(1))
-                        .collect(Collectors.toSet());
+        final Set<String> declared = ServedCalls.declared(ForgeContracts.ADMIN);
         assertThat(declared)
                 .as("the administration contract writes deploy keys and repositories alone")
                 .containsExactlyInAnyOrder(
@@ -42,13 +34,9 @@ class AdminServerTest {
                         AdminProtocol.ADD_DEPLOY_KEY,
                         AdminProtocol.REMOVE_DEPLOY_KEY,
                         AdminProtocol.CREATE_REPOSITORY);
-        try (BuildServer server = new BuildServer(new Admin(ALL), directory.resolve("a.sock"))) {
-            assertThat(
-                            server.methodNames().stream()
-                                    .filter(name -> name.startsWith(AdminProtocol.INTERFACE + ".")))
-                    .as("registered administration methods match the published description")
-                    .containsExactlyInAnyOrderElementsOf(declared);
-        }
+        assertThat(ServedCalls.of(new Admin(ALL), ForgeContracts.ADMIN))
+                .as("registered administration methods match the published description")
+                .containsExactlyInAnyOrderElementsOf(declared);
     }
 
     @Test
@@ -56,7 +44,7 @@ class AdminServerTest {
         final Admin writer = new Admin(ALL);
         try (BuildServer server = new BuildServer(writer, directory.resolve("a.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
                 assertThat(
                                 client.call(
                                         AdminProtocol.DEPLOY_KEYS,
@@ -96,9 +84,9 @@ class AdminServerTest {
                 assertThatThrownBy(() -> client.call(AdminProtocol.CREATE_REPOSITORY, without))
                         .as("private is required, so a repository is never made public by default")
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 refused ->
-                                        assertThat(refused.getParameters())
+                                        assertThat(refused.parameters())
                                                 .containsEntry("parameter", "private"));
             }
         }
@@ -117,7 +105,7 @@ class AdminServerTest {
         final Admin writer = new Admin(Set.of("repository-create"));
         try (BuildServer server = new BuildServer(writer, directory.resolve("a.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
                 for (final Map.Entry<String, Map<String, Object>> call :
                         Map.of(
                                         AdminProtocol.DEPLOY_KEYS,
@@ -130,11 +118,10 @@ class AdminServerTest {
                     assertThatThrownBy(() -> client.call(call.getKey(), call.getValue()))
                             .as(call.getKey())
                             .isInstanceOfSatisfying(
-                                    VarlinkException.class,
+                                    ContractException.class,
                                     refused -> {
-                                        assertThat(refused.getErrorName())
-                                                .isEqualTo(AdminProtocol.NOT_SUPPORTED);
-                                        assertThat(refused.getParameters())
+                                        assertThat(refused.error()).isEqualTo("NotSupported");
+                                        assertThat(refused.parameters())
                                                 .containsEntry("function", "deploy-keys");
                                     });
                 }
@@ -151,7 +138,7 @@ class AdminServerTest {
             throws IOException {
         try (BuildServer server = new BuildServer(new Admin(ALL), directory.resolve("a.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
                 for (final ForgeAdminRefused.Reason reason : ForgeAdminRefused.Reason.values()) {
                     assertThatThrownBy(
                                     () ->
@@ -160,11 +147,9 @@ class AdminServerTest {
                                                     add("refuse-" + reason.name(), KEY)))
                             .as(reason.name())
                             .isInstanceOfSatisfying(
-                                    VarlinkException.class,
+                                    ContractException.class,
                                     refused -> {
-                                        assertThat(refused.getErrorName())
-                                                .isEqualTo(
-                                                        "org.fuin.porelo.Admin1." + reason.wire());
+                                        assertThat(refused.error()).isEqualTo(reason.wire());
                                         assertThat(DirectoryServerTest.said(refused))
                                                 .as("no key and no token in the error")
                                                 .isEqualTo(
@@ -185,11 +170,10 @@ class AdminServerTest {
                     assertThatThrownBy(() -> client.call(write.getKey(), write.getValue()))
                             .as(write.getKey())
                             .isInstanceOfSatisfying(
-                                    VarlinkException.class,
+                                    ContractException.class,
                                     refused ->
-                                            assertThat(refused.getErrorName())
-                                                    .isEqualTo(
-                                                            "org.fuin.porelo.Admin1.WriteOutcomeUnknown"));
+                                            assertThat(refused.error())
+                                                    .isEqualTo("WriteOutcomeUnknown"));
                 }
             }
         }

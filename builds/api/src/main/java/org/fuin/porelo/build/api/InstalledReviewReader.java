@@ -6,19 +6,40 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.fuin.porelo.contracts.adapter.review.AccountAnswer;
+import org.fuin.porelo.contracts.adapter.review.AccountRequest;
+import org.fuin.porelo.contracts.adapter.review.ApproveRequest;
+import org.fuin.porelo.contracts.adapter.review.CloseRequest;
+import org.fuin.porelo.contracts.adapter.review.CommentsAnswer;
+import org.fuin.porelo.contracts.adapter.review.CommentsRequest;
+import org.fuin.porelo.contracts.adapter.review.ForkAnswer;
+import org.fuin.porelo.contracts.adapter.review.ForkRequest;
+import org.fuin.porelo.contracts.adapter.review.MergeRequest;
+import org.fuin.porelo.contracts.adapter.review.OpenPullRequestAnswer;
+import org.fuin.porelo.contracts.adapter.review.OpenPullRequestRequest;
+import org.fuin.porelo.contracts.adapter.review.Operation;
+import org.fuin.porelo.contracts.adapter.review.PostRequest;
+import org.fuin.porelo.contracts.adapter.review.PullRequestAnswer;
+import org.fuin.porelo.contracts.adapter.review.PullRequestOfRequest;
+import org.fuin.porelo.contracts.adapter.review.PullRequestRequest;
+import org.fuin.porelo.contracts.adapter.review.PullRequestsAnswer;
+import org.fuin.porelo.contracts.adapter.review.PullRequestsRequest;
+import org.fuin.porelo.contracts.adapter.review.ResolveRequest;
+import org.fuin.porelo.contracts.adapter.review.ReviewClient;
+import org.fuin.porelo.contracts.adapter.review.SignInAnswer;
+import org.fuin.porelo.contracts.adapter.review.SignInRequest;
+import org.fuin.porelo.contracts.base.Contract;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
-import org.fuin.porelo.wire.adapter.ServiceContract;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Porelo's side of {@link ReviewProtocol#INTERFACE}: one installed forge adapter, found in the
- * catalog by the service it offers, started on an owner-only socket, handshaken, and asked.
+ * Porelo's side of {@link ReviewProtocol}: one installed forge adapter, found in the catalog by the
+ * service it offers, started on an owner-only socket, handshaken, and asked.
  *
  * <p>An adapter that will not start, serves no review, speaks another review version, or reads
  * another forge than the one asked for is refused here, with its own name in the message, before
@@ -33,7 +54,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class InstalledReviewReader extends InstalledService {
 
-    private static final String SERVICE = ForgeContracts.REVIEW.name();
+    private static final String SERVICE = ForgeContracts.REVIEW.service();
 
     private final Lending lending;
 
@@ -122,7 +143,7 @@ public final class InstalledReviewReader extends InstalledService {
             final AdapterDirectory catalog,
             final Path socket,
             final LimitFactors limits,
-            final List<ServiceContract> known,
+            final List<Contract> known,
             final Lending lending) {
         Objects.requireNonNull(lending);
         super(SERVICE, forge, catalog, socket, limits, known);
@@ -133,14 +154,21 @@ public final class InstalledReviewReader extends InstalledService {
      * Asks whose account the lent token belongs to; an omitted account function is never called.
      */
     public ReviewAccount account(final ForgeAccess access) {
-        final String method = requireCall(ForgeContracts.REVIEW, "Account");
-        final Map<String, Object> answer = read(access, method, parameters(access));
+        requireCall(ForgeContracts.REVIEW, Operation.ACCOUNT);
+        final AccountAnswer answer =
+                lent(
+                        access,
+                        null,
+                        false,
+                        http ->
+                                new ReviewClient(http)
+                                        .account(
+                                                new AccountRequest(access.api(), access.token()),
+                                                callLimits()));
         try {
-            return new ReviewAccount(
-                    String.valueOf(answer.getOrDefault("id", "")),
-                    String.valueOf(answer.getOrDefault("login", "")));
+            return new ReviewAccount(answer.id(), answer.login());
         } catch (IllegalArgumentException ex) {
-            throw new BuildReaderException(executable() + " answered no account", ex);
+            throw new BuildReaderException(executable() + " answered no account");
         }
     }
 
@@ -156,15 +184,16 @@ public final class InstalledReviewReader extends InstalledService {
      * @throws BuildReaderException When the adapter failed, or answered something that is no grant.
      */
     public SignInGrant signIn(final String api, final @Nullable String clientId) {
-        final String method = requireCall(ForgeContracts.REVIEW, "SignIn");
-        final Map<String, Object> parameters = new LinkedHashMap<>();
-        parameters.put("api", api);
-        if (clientId != null) {
-            parameters.put("clientId", clientId);
-        }
-        final Map<String, Object> answer = call(method, parameters, null, false);
+        requireCall(ForgeContracts.REVIEW, Operation.SIGN_IN);
+        final SignInAnswer answer =
+                asked(
+                        null,
+                        false,
+                        http ->
+                                new ReviewClient(http)
+                                        .signIn(new SignInRequest(api, clientId), callLimits()));
         try {
-            return SignInGrant.of(answer);
+            return ForgeMapper.grant(answer);
         } catch (IllegalArgumentException ex) {
             throw new BuildReaderException(
                     executable()
@@ -199,27 +228,31 @@ public final class InstalledReviewReader extends InstalledService {
             final @Nullable String from,
             final @Nullable String body) {
         writable(body, "body");
-        final String method = requireCall(ForgeContracts.REVIEW, "OpenPullRequest");
-        final Map<String, Object> parameters = parameters(access);
-        parameters.put("upstream", upstream);
-        parameters.put("branch", branch);
-        if (title != null) {
-            parameters.put("title", title);
-        }
-        if (from != null) {
-            parameters.put("from", from);
-        }
-        if (body != null) {
-            parameters.put("body", body);
-        }
-        final Map<String, Object> answer = read(access, method, parameters);
+        requireCall(ForgeContracts.REVIEW, Operation.OPEN_PULL_REQUEST);
+        final OpenPullRequestAnswer answer =
+                lent(
+                        access,
+                        web(access, upstream),
+                        false,
+                        http ->
+                                new ReviewClient(http)
+                                        .openPullRequest(
+                                                new OpenPullRequestRequest(
+                                                        access.api(),
+                                                        access.token(),
+                                                        upstream,
+                                                        branch,
+                                                        title,
+                                                        from,
+                                                        body),
+                                                callLimits()));
         try {
-            return new PullRequest(
-                    String.valueOf(answer.getOrDefault("url", "")),
-                    Boolean.TRUE.equals(answer.get("opened")));
+            return new PullRequest(answer.url(), answer.opened());
         } catch (IllegalArgumentException ex) {
             throw new BuildReaderException(
-                    executable() + " answered a pull request " + ex.getMessage(), ex);
+                    executable()
+                            + " answered a pull request "
+                            + AdapterText.shown(ex.getMessage(), access.token()));
         }
     }
 
@@ -239,11 +272,16 @@ public final class InstalledReviewReader extends InstalledService {
      */
     public void approve(final ForgeAccess access, final String url, final String head) {
         bound(access, url);
-        final String method = requireCall(ForgeContracts.REVIEW, "Approve");
-        final Map<String, Object> parameters = parameters(access);
-        parameters.put("url", url);
-        parameters.put("head", head);
-        written(access, method, parameters);
+        requireCall(ForgeContracts.REVIEW, Operation.APPROVE);
+        lent(
+                access,
+                url,
+                true,
+                http ->
+                        new ReviewClient(http)
+                                .approve(
+                                        new ApproveRequest(access.api(), access.token(), url, head),
+                                        callLimits()));
     }
 
     /**
@@ -263,20 +301,26 @@ public final class InstalledReviewReader extends InstalledService {
      */
     public String merge(final ForgeAccess access, final String url, final String head) {
         bound(access, url);
-        final String method = requireCall(ForgeContracts.REVIEW, "Merge");
-        final Map<String, Object> parameters = parameters(access);
-        parameters.put("url", url);
-        parameters.put("head", head);
-        if (!(written(access, method, parameters).get("mergeCommit") instanceof String commit)
-                || !commit.matches("[0-9a-f]{40}|[0-9a-f]{64}")) {
+        requireCall(ForgeContracts.REVIEW, Operation.MERGE);
+        final String commit =
+                lent(
+                                access,
+                                url,
+                                true,
+                                http ->
+                                        new ReviewClient(http)
+                                                .merge(
+                                                        new MergeRequest(
+                                                                access.api(),
+                                                                access.token(),
+                                                                url,
+                                                                head),
+                                                        callLimits()))
+                        .mergeCommit();
+        if (!commit.matches("[0-9a-f]{40}|[0-9a-f]{64}")) {
             throw new BuildReaderException(executable() + " answered a merge without its commit");
         }
         return commit;
-    }
-
-    private Map<String, Object> written(
-            final ForgeAccess access, final String method, final Map<String, Object> parameters) {
-        return lent(access, method, parameters, true);
     }
 
     /**
@@ -303,12 +347,19 @@ public final class InstalledReviewReader extends InstalledService {
      */
     public ReviewFacts pullRequest(final ForgeAccess access, final String url) {
         bound(access, url);
-        final Map<String, Object> parameters = parameters(access);
-        parameters.put("url", url);
-        final Map<String, Object> answer =
-                read(access, ForgeContracts.REVIEW.wireName("PullRequest"), parameters);
+        final PullRequestAnswer answer =
+                lent(
+                        access,
+                        url,
+                        false,
+                        http ->
+                                new ReviewClient(http)
+                                        .pullRequest(
+                                                new PullRequestRequest(
+                                                        access.api(), access.token(), url),
+                                                callLimits()));
         try {
-            final ReviewFacts facts = ReviewFacts.of(answer);
+            final ReviewFacts facts = ForgeMapper.facts(answer);
             if (!ReviewAddress.isAt(facts.repository(), access.api())) {
                 throw new IllegalArgumentException(
                         "the repository lies at another scheme or port than the instance");
@@ -350,27 +401,30 @@ public final class InstalledReviewReader extends InstalledService {
                     "the upstream lies on another host than the instance, or over plain http at"
                             + " another scheme or port");
         }
-        final Map<String, Object> parameters = parameters(access);
-        parameters.put("upstream", upstream);
-        parameters.put("branch", branch);
-        if (from != null) {
-            parameters.put("from", from);
-        }
-        final Object url =
-                read(access, ForgeContracts.REVIEW.wireName("PullRequestOf"), parameters)
-                        .get("url");
-        if (url == null) {
-            return null;
-        }
-        if (!(url instanceof String address)
-                || !ReviewAddress.isPullRequest(address)
-                || !ReviewAddress.isAt(address, access.api())) {
+        final String url =
+                lent(
+                                access,
+                                web(access, upstream),
+                                false,
+                                http ->
+                                        new ReviewClient(http)
+                                                .pullRequestOf(
+                                                        new PullRequestOfRequest(
+                                                                access.api(),
+                                                                access.token(),
+                                                                upstream,
+                                                                branch,
+                                                                from),
+                                                        callLimits()))
+                        .url();
+        if (url != null
+                && (!ReviewAddress.isPullRequest(url) || !ReviewAddress.isAt(url, access.api()))) {
             throw new BuildReaderException(
                     executable()
                             + " answered a pull request's address that is none: "
                             + AdapterText.shown(url, access.token()));
         }
-        return address;
+        return url;
     }
 
     /**
@@ -390,22 +444,19 @@ public final class InstalledReviewReader extends InstalledService {
     public ConversationPage comments(
             final ForgeAccess access, final String url, final @Nullable String cursor) {
         bound(access, url);
-        final Map<String, Object> parameters = parameters(access);
-        parameters.put("url", url);
-        if (cursor != null) {
-            parameters.put("cursor", cursor);
-        }
-        final Map<String, Object> answer =
-                read(access, ForgeContracts.REVIEW.wireName("Comments"), parameters);
-        if (!(answer.get("document") instanceof String document)) {
-            throw new BuildReaderException(executable() + " answered a page without a document");
-        }
-        final Object next = answer.get("cursor");
-        if (next != null && !(next instanceof String)) {
-            throw new BuildReaderException(executable() + " answered a cursor that is not text");
-        }
+        final CommentsAnswer answer =
+                lent(
+                        access,
+                        url,
+                        false,
+                        http ->
+                                new ReviewClient(http)
+                                        .comments(
+                                                new CommentsRequest(
+                                                        access.api(), access.token(), url, cursor),
+                                                callLimits()));
         try {
-            return ConversationPage.of(document, (String) next);
+            return ConversationPage.of(answer.document(), answer.cursor());
         } catch (IllegalArgumentException ex) {
             throw new BuildReaderException(
                     executable()
@@ -444,15 +495,25 @@ public final class InstalledReviewReader extends InstalledService {
                             + " bytes, not "
                             + document.length);
         }
-        requireServes(ForgeContracts.REVIEW.functionNamed(opens ? "thread-open" : "comment"));
-        final Map<String, Object> parameters = parameters(access);
-        parameters.put("url", url);
-        parameters.put("document", utf8(document));
-        parameters.put("opens", Boolean.valueOf(opens));
-        final Map<String, Object> answer =
-                written(access, ForgeContracts.REVIEW.wireName("Post"), parameters);
-        if (!(answer.get("thread") instanceof String thread)
-                || !thread.matches("[0-9]{1," + AdapterText.MOST_ID + "}")) {
+        requireServes(ForgeContracts.REVIEW.function(opens ? "thread-open" : "comment").name());
+        final String text = utf8(document);
+        final String thread =
+                lent(
+                                access,
+                                url,
+                                true,
+                                http ->
+                                        new ReviewClient(http)
+                                                .post(
+                                                        new PostRequest(
+                                                                access.api(),
+                                                                access.token(),
+                                                                url,
+                                                                text,
+                                                                opens),
+                                                        callLimits()))
+                        .thread();
+        if (!thread.matches("[0-9]{1," + AdapterText.MOST_ID + "}")) {
             throw new BuildReaderException(
                     executable() + " answered a post without a thread's decimal id");
         }
@@ -477,11 +538,17 @@ public final class InstalledReviewReader extends InstalledService {
         if (!thread.matches("[0-9]{1," + AdapterText.MOST_ID + "}")) {
             throw new IllegalArgumentException("a thread's id is 1 to 64 digits");
         }
-        final String method = requireCall(ForgeContracts.REVIEW, "Resolve");
-        final Map<String, Object> parameters = parameters(access);
-        parameters.put("url", url);
-        parameters.put("thread", thread);
-        written(access, method, parameters);
+        requireCall(ForgeContracts.REVIEW, Operation.RESOLVE);
+        lent(
+                access,
+                url,
+                true,
+                http ->
+                        new ReviewClient(http)
+                                .resolve(
+                                        new ResolveRequest(
+                                                access.api(), access.token(), url, thread),
+                                        callLimits()));
     }
 
     /**
@@ -507,37 +574,39 @@ public final class InstalledReviewReader extends InstalledService {
             final ReviewFacts.State state,
             final @Nullable String author,
             final @Nullable String cursor) {
-        final String method = requireCall(ForgeContracts.REVIEW, "PullRequests");
+        requireCall(ForgeContracts.REVIEW, Operation.PULL_REQUESTS);
         if (access.api().regionMatches(true, 0, "http:", 0, 5)
                 && AdapterText.loopbackOrigin(access.api()) == null) {
             throw new IllegalArgumentException(
                     "a plain http instance is asked only on this machine's loopback, with a port");
         }
-        final Map<String, Object> parameters = parameters(access);
-        parameters.put("upstream", upstream);
-        parameters.put("state", state.wire());
-        if (author != null) {
-            parameters.put("author", author);
-        }
-        if (cursor != null) {
-            parameters.put("cursor", cursor);
-        }
-        final Map<String, Object> answer = read(access, method, parameters);
+        final PullRequestsAnswer answer =
+                lent(
+                        access,
+                        web(access, upstream),
+                        false,
+                        http ->
+                                new ReviewClient(http)
+                                        .pullRequests(
+                                                new PullRequestsRequest(
+                                                        access.api(),
+                                                        access.token(),
+                                                        upstream,
+                                                        ForgeMapper.state(state),
+                                                        author,
+                                                        cursor),
+                                                callLimits()));
         try {
-            if (!(answer.get("pullRequests") instanceof List<?> listed)) {
-                throw new IllegalArgumentException("pullRequests is not a list");
-            }
             final List<PullRequestRow> rows = new ArrayList<>();
-            for (final Object each : listed) {
+            for (final org.fuin.porelo.contracts.adapter.review.PullRequestRow each :
+                    answer.pullRequests()) {
                 rows.add(row(each, access.api()));
             }
-            final Object next = answer.get("cursor");
-            if (next != null
-                    && (!(next instanceof String text)
-                            || !AdapterText.isPlain(text, AdapterText.MOST_CURSOR))) {
+            final String next = answer.cursor();
+            if (next != null && !AdapterText.isPlain(next, AdapterText.MOST_CURSOR)) {
                 throw new IllegalArgumentException("the cursor is no plain text of its bound");
             }
-            return new PullRequestPage(rows, (String) next);
+            return new PullRequestPage(rows, next);
         } catch (IllegalArgumentException ex) {
             throw new BuildReaderException(
                     executable()
@@ -546,32 +615,18 @@ public final class InstalledReviewReader extends InstalledService {
         }
     }
 
-    private static PullRequestRow row(final @Nullable Object value, final String api) {
-        if (!(value instanceof Map<?, ?> map)
-                || !(map.get("url") instanceof String url)
-                || !(map.get("number") instanceof Number number)
-                || !(map.get("title") instanceof String title)
-                || !(map.get("head") instanceof String head)
-                || !(map.get("state") instanceof String state)) {
-            throw new IllegalArgumentException(
-                    "a row is no object of url, number, title, head and state");
-        }
-        if (!AdapterText.isPullRequest(url, api)) {
+    private static PullRequestRow row(
+            final org.fuin.porelo.contracts.adapter.review.PullRequestRow row, final String api) {
+        if (!AdapterText.isPullRequest(row.url(), api)) {
             throw new IllegalArgumentException("a row's url is no pull request's address");
         }
-        if (number.longValue() <= 0 || number.doubleValue() != number.longValue()) {
+        if (row.number() <= 0) {
             throw new IllegalArgumentException("a row's number is not positive");
         }
-        if (!head.matches("[0-9a-f]{40}|[0-9a-f]{64}")) {
+        if (!row.head().matches("[0-9a-f]{40}|[0-9a-f]{64}")) {
             throw new IllegalArgumentException("a row's head is not a full commit id");
         }
-        return new PullRequestRow(
-                url,
-                number.longValue(),
-                title,
-                head,
-                ReviewFacts.State.of(state),
-                PullRequestOpening.of(map));
+        return ForgeMapper.row(row);
     }
 
     /**
@@ -590,13 +645,17 @@ public final class InstalledReviewReader extends InstalledService {
     public void close(final ForgeAccess access, final String url, final @Nullable String comment) {
         bound(access, url);
         writable(comment, "comment");
-        final String method = requireCall(ForgeContracts.REVIEW, "Close");
-        final Map<String, Object> parameters = parameters(access);
-        parameters.put("url", url);
-        if (comment != null) {
-            parameters.put("comment", comment);
-        }
-        written(access, method, parameters);
+        requireCall(ForgeContracts.REVIEW, Operation.CLOSE);
+        lent(
+                access,
+                url,
+                true,
+                http ->
+                        new ReviewClient(http)
+                                .close(
+                                        new CloseRequest(
+                                                access.api(), access.token(), url, comment),
+                                        callLimits()));
     }
 
     /**
@@ -610,16 +669,22 @@ public final class InstalledReviewReader extends InstalledService {
      * @throws BuildReaderException When the adapter answered no repository's address.
      */
     public ForkedRepository fork(final ForgeAccess access, final String upstream) {
-        final String method = requireCall(ForgeContracts.REVIEW, "Fork");
-        final Map<String, Object> parameters = parameters(access);
-        parameters.put("upstream", upstream);
-        final Map<String, Object> answer = written(access, method, parameters);
-        if (!(answer.get("repository") instanceof String repository)
-                || !AdapterText.isRepository(repository)
-                || !(answer.get("forked") instanceof Boolean forked)) {
+        requireCall(ForgeContracts.REVIEW, Operation.FORK);
+        final ForkAnswer answer =
+                lent(
+                        access,
+                        web(access, upstream),
+                        true,
+                        http ->
+                                new ReviewClient(http)
+                                        .fork(
+                                                new ForkRequest(
+                                                        access.api(), access.token(), upstream),
+                                                callLimits()));
+        if (!AdapterText.isRepository(answer.repository())) {
             throw new BuildReaderException(executable() + " answered a fork without its address");
         }
-        return new ForkedRepository(repository, forked.booleanValue());
+        return new ForkedRepository(answer.repository(), answer.forked());
     }
 
     /**
@@ -653,13 +718,6 @@ public final class InstalledReviewReader extends InstalledService {
         }
     }
 
-    private static Map<String, Object> parameters(final ForgeAccess access) {
-        final Map<String, Object> parameters = new LinkedHashMap<>();
-        parameters.put("api", access.api());
-        parameters.put("token", access.token());
-        return parameters;
-    }
-
     private static String utf8(final byte[] document) {
         try {
             return StandardCharsets.UTF_8
@@ -673,35 +731,35 @@ public final class InstalledReviewReader extends InstalledService {
         }
     }
 
-    private Map<String, Object> read(
-            final ForgeAccess access, final String method, final Map<String, Object> parameters) {
-        return lent(access, method, parameters, false);
+    /**
+     * The repository's own address where the instance is named by none: with an empty API the token
+     * goes to the host the repository lies at.
+     */
+    private static @Nullable String web(final ForgeAccess access, final String upstream) {
+        return access.api().isEmpty() && ReviewAddress.isWeb(upstream) ? upstream : null;
     }
 
-    /** Every token-bearing call passes here, after the method's own argument checks. */
-    private Map<String, Object> lent(
+    /**
+     * Asks a question that lends the token, its destinations held meanwhile. Every one passes here,
+     * after its own checks.
+     *
+     * @param access The instance and the token.
+     * @param destination The address the call names beside the instance, or {@code null}.
+     * @param write Whether the call changes something outside.
+     * @param question The question.
+     */
+    private <T> T lent(
             final ForgeAccess access,
-            final String method,
-            final Map<String, Object> parameters,
-            final boolean write) {
+            final @Nullable String destination,
+            final boolean write,
+            final Question<T> question) {
         lendable(access);
-        final @Nullable String destination;
-        if (parameters.get("url") instanceof String url) {
-            bound(access, url);
-            destination = url;
-        } else if (access.api().isEmpty()
-                && parameters.get("upstream") instanceof String upstream
-                && ReviewAddress.isWeb(upstream)) {
-            destination = upstream;
-        } else {
-            destination = null;
-        }
         try (Lending.Held instance = Objects.requireNonNull(lending.hold(access.api()));
                 Lending.Held named =
                         destination == null
                                 ? () -> {}
                                 : Objects.requireNonNull(lending.hold(destination))) {
-            return call(method, parameters, access.token(), write);
+            return asked(access.token(), write, question);
         }
     }
 

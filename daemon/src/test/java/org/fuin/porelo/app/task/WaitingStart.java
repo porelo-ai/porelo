@@ -2,8 +2,8 @@ package org.fuin.porelo.app.task;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import org.fuin.porelo.contracts.daemon.taskcontrol.CertificateAsk;
 
 /** A start waiting in a set of certificate waits, as a start the person certifies waits. */
 public final class WaitingStart {
@@ -22,11 +22,8 @@ public final class WaitingStart {
         final CertificateWaits.Asker asker =
                 new CertificateWaits.Asker() {
                     @Override
-                    public void ask(final Map<String, Object> reply) {
-                        asked.complete(
-                                String.valueOf(
-                                        ((Map<?, ?>) reply.get(StdinCertifier.REQUEST))
-                                                .get("start")));
+                    public void ask(final CertificateAsk ask) {
+                        asked.complete(ask.start());
                     }
 
                     @Override

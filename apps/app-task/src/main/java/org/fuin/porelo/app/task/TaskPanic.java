@@ -33,21 +33,7 @@ public final class TaskPanic {
      * @param helpers How many helper processes it had.
      * @param surviving Containers and helpers that survived their stop.
      */
-    public record Stopped(String name, long helpers, List<String> surviving) {
-
-        /**
-         * Returns this as plain values, for a caller that has to put it on a wire.
-         *
-         * @return The task.
-         */
-        public Map<String, Object> asMap() {
-            final Map<String, Object> map = new LinkedHashMap<>();
-            map.put("name", name);
-            map.put("helpers", helpers);
-            map.put("surviving", surviving);
-            return map;
-        }
-    }
+    public record Stopped(String name, long helpers, List<String> surviving) {}
 
     /**
      * What a panic did, or would have done.

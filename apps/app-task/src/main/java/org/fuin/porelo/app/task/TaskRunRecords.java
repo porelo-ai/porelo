@@ -24,9 +24,9 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.gate.review.HoldJournal;
 import org.fuin.porelo.gate.review.ReviewHolds;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**

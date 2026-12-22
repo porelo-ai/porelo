@@ -19,6 +19,7 @@ import java.util.Optional;
 import org.fuin.porelo.app.base.ForgeFactsView;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.signing.Revocations;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.organization.IdentitySource;
@@ -29,7 +30,6 @@ import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.RegistryText;
 import org.fuin.porelo.vault.SshAgentClient;
 import org.fuin.porelo.vault.VaultException;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**

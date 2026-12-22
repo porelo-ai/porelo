@@ -370,29 +370,25 @@ class SubtreesTest {
 
     @Test
     void aCallNamesOnePlace() {
-        assertThat(SubtreesRequest.from(Map.of("checkout", "/a")).place().checkout())
-                .isEqualTo(Path.of("/a"));
-        assertThat(
-                        SubtreesRequest.from(Map.of("project", "p", "repository", "r"))
-                                .place()
-                                .project())
-                .isEqualTo("p");
-        for (final Map.Entry<String, Map<String, Object>> wrong :
+        assertThat(named(Map.of("checkout", "/a")).checkout()).isEqualTo(Path.of("/a"));
+        assertThat(named(Map.of("project", "p", "repository", "r")).project()).isEqualTo("p");
+        for (final Map.Entry<String, Map<String, String>> wrong :
                 List.of(
-                        Map.entry("checkout", Map.<String, Object>of()),
-                        Map.entry("checkout", Map.<String, Object>of("checkout", "a")),
-                        Map.entry(
-                                "checkout",
-                                Map.<String, Object>of("checkout", "/a", "project", "p")),
-                        Map.entry("repository", Map.<String, Object>of("project", "p")),
-                        Map.entry("project", Map.<String, Object>of("repository", "r")))) {
+                        Map.entry("checkout", Map.<String, String>of()),
+                        Map.entry("checkout", Map.of("checkout", "a")),
+                        Map.entry("checkout", Map.of("checkout", "/a", "project", "p")),
+                        Map.entry("repository", Map.of("project", "p")),
+                        Map.entry("project", Map.of("repository", "r")))) {
             assertThat(
-                            catchThrowableOfType(
-                                            BadRequest.class,
-                                            () -> SubtreesRequest.from(wrong.getValue()))
+                            catchThrowableOfType(BadRequest.class, () -> named(wrong.getValue()))
                                     .field())
                     .isEqualTo(wrong.getKey());
         }
+    }
+
+    private static SubtreePlace named(final Map<String, String> members) {
+        return SubtreePlace.named(
+                members.get("checkout"), members.get("project"), members.get("repository"));
     }
 
     @Test

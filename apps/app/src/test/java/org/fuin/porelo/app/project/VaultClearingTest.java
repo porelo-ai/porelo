@@ -576,7 +576,7 @@ class VaultClearingTest {
         final org.fuin.porelo.vault.SigningKey site =
                 org.fuin.porelo.vault.SigningKey.generate("site");
         final String value =
-                org.fuin.porelo.wire.Json.write(
+                org.fuin.porelo.contracts.base.Json.write(
                         Map.of(
                                 "host",
                                 "build-1",

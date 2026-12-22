@@ -8,10 +8,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.contracts.adapter.build.BuildAnswer;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -22,22 +20,13 @@ class BuildServerTest {
     @Test
     void servesExactlyTheMethodsThePublishedInterfaceDeclares() {
         // A contract consumer must not call a described method the adapter does not serve.
-        final Set<String> declared =
-                Pattern.compile("(?m)^method (\\w+)\\(")
-                        .matcher(BuildServer.idl(BuildProtocol.INTERFACE))
-                        .results()
-                        .map(match -> BuildProtocol.INTERFACE + "." + match.group(1))
-                        .collect(Collectors.toSet());
+        final Set<String> declared = ServedCalls.declared(ForgeContracts.BUILD);
         assertThat(declared)
                 .as("the published contract declares its two operations and no Describe of its own")
                 .containsExactlyInAnyOrder(BuildProtocol.HEAD, BuildProtocol.BUILD);
-        try (BuildServer server = new BuildServer(new FakeReader(), directory.resolve("r.sock"))) {
-            assertThat(
-                            server.methodNames().stream()
-                                    .filter(name -> name.startsWith(BuildProtocol.INTERFACE + ".")))
-                    .as("registered build methods match the published contract")
-                    .containsExactlyInAnyOrderElementsOf(declared);
-        }
+        assertThat(ServedCalls.of(new FakeReader(), ForgeContracts.BUILD))
+                .as("registered build methods match the published contract")
+                .containsExactlyInAnyOrderElementsOf(declared);
     }
 
     @Test
@@ -45,17 +34,20 @@ class BuildServerTest {
         // Refusing none would force a contract consumer to download unwanted logs.
         try (BuildServer server = new BuildServer(new FakeReader(), directory.resolve("r.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
                 final Build answer =
-                        Build.of(
-                                client.call(
-                                        BuildProtocol.BUILD,
-                                        Map.of(
-                                                "upstream", "git@forge.example:owner/name.git",
-                                                "api", "",
-                                                "token", "test-token",
-                                                "commit", "f".repeat(40),
-                                                "logs", "none")));
+                        ForgeMapper.build(
+                                BuildAnswer.read(
+                                                client.call(
+                                                        BuildProtocol.BUILD,
+                                                        Map.of(
+                                                                "upstream",
+                                                                        "git@forge.example:owner/name.git",
+                                                                "api", "",
+                                                                "token", "test-token",
+                                                                "commit", "f".repeat(40),
+                                                                "logs", "none")))
+                                        .orThrow());
 
                 assertThat(answer)
                         .as("none reaches the adapter and preserves jobs without logs")
@@ -74,7 +66,7 @@ class BuildServerTest {
                 new BuildServer(
                         new InstalledBuildReaderTest.StatusOnly(), directory.resolve("r.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
                 assertThatThrownBy(
                                 () ->
                                         client.call(
@@ -86,11 +78,10 @@ class BuildServerTest {
                                                         "commit", "f".repeat(40),
                                                         "logs", "failure")))
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 refused -> {
-                                    assertThat(refused.getErrorName())
-                                            .isEqualTo("org.fuin.porelo.Build3.NotSupported");
-                                    assertThat(refused.getParameters())
+                                    assertThat(refused.error()).isEqualTo("NotSupported");
+                                    assertThat(refused.parameters())
                                             .containsEntry("function", "read-log");
                                 });
                 assertThat(

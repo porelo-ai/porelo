@@ -15,11 +15,10 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.testing.DaemonClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,9 +32,9 @@ class VerifyCommitSignatureMethodTest {
 
     @TempDir Path dir;
 
-    private VarlinkServer server;
+    private DaemonSocket server;
 
-    private VarlinkClient client;
+    private DaemonClient client;
 
     private Path repository;
 
@@ -57,7 +56,7 @@ class VerifyCommitSignatureMethodTest {
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"));
         Thread.ofVirtual().start(server);
-        client = new VarlinkClient(server.socketPath());
+        client = new DaemonClient(server.socket());
         run(
                 dir,
                 "ssh-keygen",
@@ -114,17 +113,16 @@ class VerifyCommitSignatureMethodTest {
         run(repository, "git", "commit", "-q", "--no-gpg-sign", "-m", "message");
         final byte[] commit = run(repository, "git", "cat-file", "commit", "HEAD");
 
-        final VarlinkException refused =
+        final ContractException refused =
                 catchThrowableOfType(
-                        VarlinkException.class,
+                        ContractException.class,
                         () ->
                                 verify(
                                         Base64.getEncoder().encodeToString(commit),
                                         List.of("person@example.org " + publicKey())));
 
-        assertThat(refused.getErrorName())
-                .isEqualTo(PoreloDaemon.INTERFACE + ".CommitSignatureRefused");
-        assertThat(refused.getParameters()).containsEntry("reason", "unsigned");
+        assertThat(refused.error()).isEqualTo("CommitSignatureRefused");
+        assertThat(refused.parameters()).containsEntry("reason", "unsigned");
     }
 
     @Test
@@ -193,7 +191,7 @@ class VerifyCommitSignatureMethodTest {
         assertThat(invalid(Map.of("commit", commit, "allowedSigners", "x")))
                 .isEqualTo("allowedSigners");
         assertThat(invalid(Map.of("commit", commit, "allowedSigners", List.of(5))))
-                .isEqualTo("allowedSigners");
+                .isEqualTo("allowedSigners[0]");
         assertThat(
                         invalid(
                                 Map.of(
@@ -201,7 +199,7 @@ class VerifyCommitSignatureMethodTest {
                                         commit,
                                         "allowedSigners",
                                         Collections.nCopies(1001, 5))))
-                .isEqualTo("allowedSigners");
+                .isEqualTo("allowedSigners[0]");
     }
 
     @Test
@@ -214,19 +212,16 @@ class VerifyCommitSignatureMethodTest {
         final Map<String, Object> parameters = new HashMap<>();
         parameters.put("commit", commit);
         parameters.put("allowedSigners", signers);
-        return client.call(PoreloDaemon.INTERFACE + ".VerifyCommitSignature", parameters);
+        return client.call("VerifyCommitSignature", parameters);
     }
 
     private String invalid(final Map<String, Object> parameters) {
-        final VarlinkException refused =
+        final ContractException refused =
                 catchThrowableOfType(
-                        VarlinkException.class,
-                        () ->
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".VerifyCommitSignature",
-                                        parameters));
-        assertThat(refused.getErrorName()).isEqualTo("org.varlink.service.InvalidParameter");
-        return (String) refused.getParameters().get("parameter");
+                        ContractException.class,
+                        () -> client.call("VerifyCommitSignature", parameters));
+        assertThat(refused.error()).isEqualTo("InvalidParameter");
+        return (String) refused.parameters().get("parameter");
     }
 
     private String publicKey() throws Exception {

@@ -49,7 +49,7 @@ class FunctionClassesTest {
     private static final Map<String, String> FUNCTIONS = DaemonFunctions.BY_CLASS;
 
     /** The classes named like method classes that serve no function. */
-    private static final Set<String> SERVING_NONE = Set.of("TaskMethods", "TypedMethods");
+    private static final Set<String> SERVING_NONE = Set.of("TaskMethods");
 
     /** The size of the frozen list, lowered with each pair taken off it. */
     private static final int FROZEN_BOUND = 2;

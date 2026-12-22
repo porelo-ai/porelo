@@ -408,7 +408,8 @@ public final class TransportSend {
 
     private static String recipient(final Path message) {
         try {
-            if (org.fuin.porelo.wire.Json.parse(Files.readString(message, StandardCharsets.UTF_8))
+            if (org.fuin.porelo.contracts.base.Json.parse(
+                                    Files.readString(message, StandardCharsets.UTF_8))
                             instanceof java.util.Map<?, ?> document
                     && document.get("metadata") instanceof java.util.Map<?, ?> m
                     && m.get("to") instanceof String to) {
@@ -433,7 +434,8 @@ public final class TransportSend {
     }
 
     static String shown(final String message, final String from) {
-        if (!(org.fuin.porelo.wire.Json.parse(message) instanceof java.util.Map<?, ?> document)) {
+        if (!(org.fuin.porelo.contracts.base.Json.parse(message)
+                instanceof java.util.Map<?, ?> document)) {
             return "";
         }
         final java.util.Map<?, ?> metadata =

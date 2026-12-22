@@ -82,34 +82,29 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
             lines_about_subtrees() {
                 echo "lines about subtrees: $(grep -c -i 'subtree \|subtrees\|not checked' "$base/start.log")"
             }
-            # One varlink call to the daemon, its first reply.
-            ask() {
-                printf '%s\0' "$1" | timeout 120 porelo daemon connect 2>/dev/null | tr '\0' '\n' | head -1
-            }
             # can_start <task>: the outcome, then each source's
             can_start() {
-                ask "{\"method\":\"org.fuin.porelo.Tasks1.CanStart\",\"parameters\":{\"project\":\"default\",\"agent\":\"stub\",\"repository\":\"$repo\",\"task\":\"$1\"}}" \
+                ask_daemon 120 TaskControl/CanStart "{\"project\":\"default\",\"agent\":\"stub\",\"repository\":\"$repo\",\"task\":\"$1\"}" 2>/dev/null \
                     | python3 -I -c '
             import json, sys
             reply = json.load(sys.stdin)
-            answer = reply.get("parameters") or {}
-            print("can start:", reply.get("error") or answer["outcome"])
+            print("can start:", reply.get("error") or reply["outcome"])
             if not reply.get("error"):
-                print("sources checked:", len(answer["sources"]))
-                for s in answer["sources"]:
+                print("sources checked:", len(reply["sources"]))
+                for s in reply["sources"]:
                     print("source", s["directory"] + ":", s["outcome"], "push checked:", s.get("pushChecked"))
             '
             }
             # subtrees: what the daemon answers about the checkout
             subtrees() {
-                ask "{\"method\":\"org.fuin.porelo.Tasks1.Subtrees\",\"parameters\":{\"checkout\":\"$app\"}}" \
+                ask_daemon 120 Projects/Subtrees "{\"checkout\":\"$app\"}" 2>/dev/null \
                     | python3 -I -c '
             import json, os, sys
             reply = json.load(sys.stdin)
             if reply.get("error"):
                 print("subtrees:", reply["error"])
             else:
-                for s in reply["parameters"]["subtrees"]:
+                for s in reply["subtrees"]:
                     print("subtree", s["directory"] + ":", os.path.basename(s.get("address") or "no address"),
                           "from:", s.get("addressFrom"), "branch:", s.get("branch"),
                           "squashed:", s["squashed"], "moved:", s.get("moved"))
@@ -134,6 +129,7 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
             ' "${XDG_STATE_HOME:-$HOME/.local/state}/porelo/task-identities/porelo-default_probe.json"
             }
             SH
+            declare -f ask_daemon >> ~/.porelo-acceptance-subtrees.sh
             """
         And it exits zero
 

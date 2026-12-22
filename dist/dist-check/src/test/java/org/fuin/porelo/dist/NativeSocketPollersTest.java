@@ -82,7 +82,14 @@ class NativeSocketPollersTest {
             silent.bind(UnixDomainSocketAddress.of(state.resolve("clearance.sock")));
             asking.write(
                     ByteBuffer.wrap(
-                            "{\"method\":\"org.fuin.porelo.Tasks1.Prompts\",\"more\":true}\0"
+                            """
+                            POST /Egress/Prompts HTTP/1.1\r
+                            Host: localhost\r
+                            Content-Type: application/json\r
+                            Accept: text/event-stream\r
+                            Content-Length: 2\r
+                            \r
+                            {}"""
                                     .getBytes(StandardCharsets.UTF_8)));
             assertOrdinaryThreadsWatch(process, dir, asking);
         } finally {

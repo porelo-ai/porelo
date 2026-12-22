@@ -46,13 +46,13 @@ and still hides a packaged adapter of the same name, so a broken copy of the acc
 - A broken adapter stays in the discovery answer with its name and refusal reason; the other adapters are still
   checked.
 - Discovery invokes each executable with `describe` and reads a JSON object on standard output with the members of
-  `org.fuin.porelo.Adapter1.Describe`: `adapter`, `services` and optionally `git`.
+  the answer of the contract `Adapter`: `adapter`, `services` and optionally `git`.
 - `adapter` must equal the directory's name, the ecosystem it serves; a mismatch is listed as refused by name.
-- The describe names one service, `build-tool`, contract `Ecosystem`, version 4, the credential kinds `basic` and
+- The describe names one service, `build-tool`, contract `Ecosystem`, version `5.0`, the credential kinds `basic` and
   `header`, and the functions it serves: `detect` and `configure` are mandatory, `resolve`, `offered-credentials` and
   `offered-secret` are optional.
 - Limits: a description has ten seconds to finish and may contain at most 64 KB.
-- Compatibility: an unknown contract, a major other than 4, a minor above Porelo's (`AdapterTooNew`), an unknown
+- Compatibility: an unknown contract, a major other than 5, a minor above Porelo's (`AdapterTooNew`), an unknown
   function or a missing mandatory function is refused by name; an adapter of major 4 at a minor at most Porelo's is
   accepted, and a describe without a minor is minor 0. Porelo never calls `Resolve` of an adapter whose
   describe does not name `resolve`; the proposal then says that the program does not serve the function.
@@ -142,7 +142,7 @@ project reader checks the draft before printing.
 ### Build and wire startup
 
 - Build against `org.fuin.porelo:porelo-ecosystem-api`, `org.fuin.porelo:porelo-wire` and
-  `org.fuin.porelo:porelo-wire-adapter`, which brings `porelo-wire-varlink` along, importing
+  `org.fuin.porelo:porelo-wire-adapter`, which brings the generated contracts along, importing
   `org.fuin.porelo:porelo-bom` for their versions. All of them use Apache-2.0, so an adapter may choose its own
   license.
 - Implement `Ecosystem` and pass it to `EcosystemMain.run` from the executable's main method, which supplies
@@ -151,14 +151,12 @@ project reader checks the draft before printing.
   `EcosystemMain` parses `--limits` before the mode; an adapter built on an `EcosystemMain` that does not accept it
   fails at start.
 - `serve` listens on the named Unix socket, prints `ready <socket>` after listening, and serves
-  `org.fuin.porelo.Ecosystem4`, beside `org.fuin.porelo.Adapter1`. Porelo ends the process when it closes the client.
-- The
-  [published interface](https://github.com/porelo-ai/porelo/blob/main/ecosystems/api/src/main/resources/org/fuin/porelo/ecosystem/api/org.fuin.porelo.Ecosystem4.varlink)
-  is the wire contract, implemented jointly by the API's server and client.
+  the contracts `Ecosystem` and `Adapter` over HTTP/1.1. Porelo ends the process when it closes the client.
+- The contract `Ecosystem` in [porelo-contracts](https://github.com/porelo-ai/porelo-contracts) is the wire contract, implemented jointly by the API's server and client.
 
-### `Describe()`
+### `Describe`
 
-`org.fuin.porelo.Adapter1.Describe()` returns `adapter`, `services` and optionally `git`, shared with every kind of
+`Describe` of the contract `Adapter` returns `adapter`, `services` and optionally `git`, shared with every kind of
 adapter. An implementation states it in `Ecosystem.describe()`, with the constant `EcosystemContracts.BUILD_TOOL`;
 nothing finds the overridden methods by reflection. Both discovery and the running client's handshake check it.
 

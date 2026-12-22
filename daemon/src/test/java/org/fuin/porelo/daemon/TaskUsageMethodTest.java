@@ -8,11 +8,10 @@ import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.task.TaskUsage;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -48,11 +47,10 @@ class TaskUsageMethodTest {
                 {"time":"2026-01-01T22:30:00Z","agent":"test-worker","model_answered":"model-a","input":7,"cache_read":null,"cache_write":null,"output":null,"reasoning":null,"end":"aborted"}
                 """);
         new TaskUsage(context).archive(task);
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
-                final var answer =
-                        client.call(PoreloDaemon.INTERFACE + ".Usage", Map.of("task", task));
+            try (DaemonClient client = new DaemonClient(server.socket())) {
+                final var answer = client.call("Usage", Map.of("task", task));
                 assertThat(answer.get("usage"))
                         .as("the daemon reads retained records through the shared service")
                         .isEqualTo(
@@ -60,15 +58,10 @@ class TaskUsageMethodTest {
                                         Json.write(new TaskUsage(context).read(task).asMap())));
             }
         }
-        assertThat(PoreloDaemon.description())
-                .as("Usage is an additive task method")
-                .contains("method Usage(task: string) -> (usage: Usage)");
-        final var type =
-                java.util.regex.Pattern.compile("(?ms)^type Task \\(\\n(.*?)^\\)")
-                        .matcher(PoreloDaemon.description());
-        assertThat(type.find()).as("the existing Task type is present").isTrue();
-        assertThat(type.group(1))
+        assertThat(org.fuin.porelo.contracts.daemon.taskcontrol.Task.class.getRecordComponents())
                 .as("list and watch never read usage records")
-                .doesNotContain("usage:");
+                .extracting(java.lang.reflect.RecordComponent::getName)
+                .contains("task")
+                .doesNotContain("usage");
     }
 }

@@ -31,10 +31,16 @@ class StubDescribeContractTest {
         assertThat(new StubReader(answers).describe().services())
                 .extracting(Service::name, Service::version, Service::minor)
                 .containsExactly(
-                        tuple("review", ForgeContracts.REVIEW.version(), 0),
-                        tuple("build", ForgeContracts.BUILD.version(), 0),
-                        tuple("directory", ForgeContracts.DIRECTORY.version(), 1),
-                        tuple("admin", ForgeContracts.ADMIN.version(), 0));
+                        tuple(
+                                "review",
+                                ForgeContracts.REVIEW.major(),
+                                ForgeContracts.REVIEW.minor()),
+                        tuple("build", ForgeContracts.BUILD.major(), ForgeContracts.BUILD.minor()),
+                        tuple(
+                                "directory",
+                                ForgeContracts.DIRECTORY.major(),
+                                ForgeContracts.DIRECTORY.minor()),
+                        tuple("admin", ForgeContracts.ADMIN.major(), ForgeContracts.ADMIN.minor()));
         AdapterDescribeContract.check(stub(answers), new StubReader(answers).describe(), directory);
     }
 

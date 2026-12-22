@@ -93,8 +93,8 @@ An `extension.<key>` setting goes under `extensions.<adapter>`. A first start wr
 | Start context | Starting branch |
 |---|---|
 | `porelo task start --from develop` | The named branch. |
-| `fromLanded` of Tasks1 `Start` | [What another task landed](how-it-works-details.md#starting-on-landed-work). |
-| `goesOnIn` of Tasks1 `Start` | [The pull request's head](how-it-works-details.md#going-on-in-a-pull-request). |
+| `fromLanded` of the daemon's `Start` | [What another task landed](how-it-works-details.md#starting-on-landed-work). |
+| `goesOnIn` of the daemon's `Start` | [The pull request's head](how-it-works-details.md#going-on-in-a-pull-request). |
 | Matching checkout | The checkout's branch. |
 | No matching checkout, root-level `base_branch: develop` | That configured branch. |
 | Otherwise | The repository's default branch. |

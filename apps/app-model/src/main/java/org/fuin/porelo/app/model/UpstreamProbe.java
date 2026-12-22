@@ -80,21 +80,7 @@ public final class UpstreamProbe {
      * @param detail Prose for a person: what was tried and what happened.
      * @param fix What to type, or "" when nothing on this machine helps.
      */
-    public record Answer(Cause cause, String detail, String fix) {
-
-        /**
-         * Returns this as plain values, for a wire.
-         *
-         * @return cause, detail and fix.
-         */
-        public Map<String, Object> asMap() {
-            final Map<String, Object> map = new LinkedHashMap<>();
-            map.put("cause", cause.name());
-            map.put("detail", detail);
-            map.put("fix", fix);
-            return map;
-        }
-    }
+    public record Answer(Cause cause, String detail, String fix) {}
 
     /**
      * What a start would find when it reads a repository's upstream.

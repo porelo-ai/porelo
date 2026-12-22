@@ -151,10 +151,11 @@ class TaskWithoutImagesOrHostTest {
         assertThat(context.containers().imageOf(CONTAINER))
                 .as("the task names the image it was made from")
                 .isPresent();
-        assertThat(TaskImageSettings.read(context, CONTAINER))
+        final var settings = TaskImageSettings.read(context, CONTAINER);
+        assertThat(settings.known())
                 .as("no image of its own holds what it was built with")
-                .containsEntry("known", false)
-                .containsEntry("recorded", "");
+                .isFalse();
+        assertThat(settings.recorded()).isEmpty();
     }
 
     @Test

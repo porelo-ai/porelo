@@ -10,8 +10,8 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.kernel.TaskPaths;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.config.XdgPaths;
-import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.Sidecar;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -248,7 +248,7 @@ class TaskBuildsTest {
         Files.writeString(record, Json.write(line) + "\n");
         final Map<String, Object> answer = builds.current(TASK).getFirst().asMap();
         assertThat(answer.get("runs"))
-                .as("bounded trigger and id reach Tasks1")
+                .as("bounded trigger and id reach the answer")
                 .isEqualTo(
                         List.of(
                                 Map.of(

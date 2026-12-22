@@ -25,8 +25,8 @@ import org.jspecify.annotations.Nullable;
  * <p><strong>It never holds the run.</strong> The log is read on one thread and the lines are sent
  * on another, through a bounded queue: a caller that stops reading blocks only the sending thread,
  * and lines that do not fit are counted, not waited for. The log is read in bounded batches, each
- * formatted in parts well below a Varlink message's limit, a line longer than {@link #MOST_LINE} is
- * sent in pieces cut at a code point, and a log that is a link is not read.
+ * formatted in parts well below an answer's limit, a line longer than {@link #MOST_LINE} is sent in
+ * pieces cut at a code point, and a log that is a link is not read.
  *
  * <p><strong>No thread is interrupted.</strong> Either may be in a socket's write, and an
  * interrupted write closes the socket: the agent's, which formats the lines, or the caller's, which
@@ -268,7 +268,7 @@ public final class RunFollower implements AutoCloseable {
 
     /**
      * Splits lines into parts of at most a quarter of {@link #MOST_BATCH} characters, so one format
-     * call stays far below a Varlink message's limit even escaped.
+     * call stays far below an answer's limit even escaped.
      *
      * @param lines The lines.
      * @return The parts, in order.

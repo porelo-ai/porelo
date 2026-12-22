@@ -26,7 +26,7 @@ public record SubtreePlace(
     }
 
     /**
-     * Returns the place a call names, from its fields as its record read them.
+     * Returns the place a call names.
      *
      * @param checkout The checkout, or {@code null}.
      * @param project The project, or {@code null}.
@@ -35,7 +35,7 @@ public record SubtreePlace(
      * @throws BadRequest When not exactly one of the checkout and the project with its repository
      *     is given, or the checkout is no absolute path.
      */
-    static SubtreePlace named(
+    public static SubtreePlace named(
             final @Nullable String checkout,
             final @Nullable String project,
             final @Nullable String repository) {

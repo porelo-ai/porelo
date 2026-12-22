@@ -16,8 +16,8 @@ import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.kernel.HashChain;
 import org.fuin.porelo.app.mailbox.Mailbox;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.Caller;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.http.Caller;
 import org.jspecify.annotations.Nullable;
 
 /**

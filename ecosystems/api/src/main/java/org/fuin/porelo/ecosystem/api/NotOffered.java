@@ -1,8 +1,5 @@
 package org.fuin.porelo.ecosystem.api;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
-
 /**
  * A credential a build tool's settings hold that cannot be offered, and why, so that the person
  * sees what was left out. Never the secret.
@@ -29,24 +26,5 @@ public record NotOffered(String id, String reason, String file, int line, Offer.
             throw new IllegalArgumentException("'" + id + "' is not offered without a reason");
         }
         Wire.checkPlace("'" + id + "'", file, line, origin == Offer.Origin.MACHINE);
-    }
-
-    Map<String, Object> asMap() {
-        final Map<String, Object> map = new LinkedHashMap<>();
-        map.put("id", id);
-        map.put("reason", reason);
-        map.put("file", file);
-        map.put("line", Integer.valueOf(line));
-        map.put("origin", origin.name());
-        return map;
-    }
-
-    static NotOffered of(final Map<?, ?> map) {
-        return new NotOffered(
-                Wire.required(map, "id"),
-                Wire.required(map, "reason"),
-                Wire.text(map, "file"),
-                Wire.integer(map, "line"),
-                Offer.Origin.valueOf(Wire.required(map, "origin")));
     }
 }

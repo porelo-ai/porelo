@@ -283,7 +283,7 @@ class ProcessStartScanTest {
                     Map.entry(
                             "wire-adapter"
                                     + MAIN
-                                    + "org/fuin/porelo/wire/adapter/AdapterDescription.java",
+                                    + "org/fuin/porelo/wire/adapter/AdapterRecords.java",
                             "git is a key of the adapter's description"),
                     Map.entry(
                             "runtime" + MAIN + "org/fuin/porelo/runtime/Containerfile.java",

@@ -7,7 +7,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Objects;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -120,7 +120,7 @@ class ReviewAddressTest {
         final Map<?, ?> schema;
         try (InputStream in =
                 ReviewAddressTest.class.getResourceAsStream(
-                        "/org/fuin/porelo/build/api/review/review-profile-2.schema.json")) {
+                        "/porelo-contracts/json-schema/review/review-profile-2.schema.json")) {
             schema =
                     (Map<?, ?>)
                             Json.parse(

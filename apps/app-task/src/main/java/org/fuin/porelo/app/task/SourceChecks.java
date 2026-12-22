@@ -256,34 +256,6 @@ public final class SourceChecks {
         public String toString() {
             return "Check[" + directory + ", " + outcome + "]";
         }
-
-        /**
-         * Returns the fields of the contract's {@code SourceCheck}, without the host's keys.
-         *
-         * @return The fields; what is not known is left out.
-         */
-        public Map<String, Object> asMap() {
-            final Map<String, Object> fields = new LinkedHashMap<>();
-            fields.put("directory", directory);
-            if (address != null) {
-                fields.put("address", address);
-            }
-            if (branch != null) {
-                fields.put("branch", branch);
-            }
-            fields.put("outcome", outcome.name());
-            if (pushChecked != null) {
-                fields.put("pushChecked", pushChecked);
-            }
-            fields.put("detail", detail);
-            if (missing != null) {
-                fields.put("missing", missing.asMap());
-            }
-            if (host != null) {
-                fields.put("host", host);
-            }
-            return fields;
-        }
     }
 
     private final Parts parts;

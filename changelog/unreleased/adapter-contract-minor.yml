@@ -1,2 +1,2 @@
-title: An adapter of the same contract major at a lower or equal minor is accepted, one at a higher minor is refused as AdapterTooNew naming both versions, and porelo agents --verbose, porelo forge list, porelo ecosystems and porelo doctor show a service's version as major and minor (porelo forge list writes "Review 2.0" where it wrote "Review2")
+title: An adapter of the same contract major at a lower or equal minor is accepted, one at a higher minor is refused as AdapterTooNew naming both versions, and porelo agents --verbose, porelo forge list, porelo ecosystems and porelo doctor show a service's version as major and minor (such as "Review 3.0")
 type: changed

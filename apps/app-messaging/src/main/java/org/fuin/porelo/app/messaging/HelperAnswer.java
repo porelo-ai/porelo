@@ -7,10 +7,10 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.vault.SshSignature;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /** Answers a word meant only for the room's helpers without involving any task or queue. */

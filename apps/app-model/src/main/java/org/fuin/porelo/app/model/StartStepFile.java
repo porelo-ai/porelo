@@ -8,7 +8,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 
 /** Publishes a start's phase whole so inventory readers never see half a transition. */
 final class StartStepFile {

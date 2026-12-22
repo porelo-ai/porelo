@@ -71,11 +71,10 @@ Feature: An agent's usage limit is listed until a normal answer clears it
             }
             trap cleanup EXIT
             trap 'exit 1' HUP INT TERM
-            ask() { printf '%s\0' "$1" | timeout 120 porelo daemon connect 2>/dev/null | tr '\0' '\n' | head -1; }
             cat > "$fixture/reached.py" <<'PY'
             import json, sys
             reply = sys.stdin.read().strip()
-            reached = json.loads(reply).get("parameters", {}).get("usageReached") if reply else None
+            reached = json.loads(reply).get("usageReached") if reply else None
             if reached is None:
                 print("reached: absent")
             elif not reached:
@@ -83,7 +82,7 @@ Feature: An agent's usage limit is listed until a normal answer clears it
             for entry in reached or []:
                 print("reached:", entry.get("agent"), entry.get("provider"), "until", entry.get("until"))
             PY
-            reached() { ask '{"method":"org.fuin.porelo.Tasks1.List","parameters":{}}' | python3 -I "$fixture/reached.py"; }
+            reached() { ask_daemon 120 TaskControl/List 2>/dev/null | python3 -I "$fixture/reached.py"; }
             # Waits up to 30 seconds for List to say what is asked: the broker records at an answer's end.
             settles() {
                 for attempt in $(seq 1 60); do

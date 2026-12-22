@@ -84,7 +84,7 @@ class HostArrivalsTest {
         assertThat(output.toString().lines()).hasSize(3);
         final var summary =
                 (java.util.Map<?, ?>)
-                        org.fuin.porelo.wire.Json.parse(
+                        org.fuin.porelo.contracts.base.Json.parse(
                                 output.toString().lines().toList().getLast());
         assertThat(summary).isNotNull();
         assertThat(summary.get("count")).isEqualTo(2.0);

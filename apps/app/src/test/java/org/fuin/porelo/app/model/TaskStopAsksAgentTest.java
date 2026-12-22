@@ -211,7 +211,7 @@ class TaskStopAsksAgentTest {
                             new StringReader(Files.readString(Path.of(args[0]))), args[0]);
             if ("describe".equals(args[args.length - 1])) {
                 System.out.println(
-                        org.fuin.porelo.wire.Json.write(
+                        org.fuin.porelo.contracts.base.Json.write(
                                 TestAgent.of(definition).describe().asMap()));
                 return;
             }

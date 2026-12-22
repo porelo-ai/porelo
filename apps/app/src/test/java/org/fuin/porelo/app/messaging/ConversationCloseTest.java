@@ -627,7 +627,7 @@ class ConversationCloseTest {
         final PoreloContext context = closedPlan();
 
         final Object answer =
-                org.fuin.porelo.wire.Json.parse(
+                org.fuin.porelo.contracts.base.Json.parse(
                         porelo(context, "vault", "clear", "--yes", "--json"));
 
         assertThat(answer).isInstanceOf(Map.class);
@@ -714,7 +714,7 @@ class ConversationCloseTest {
         if (!Files.exists(file)) {
             return java.util.Set.of();
         }
-        return ((List<?>) org.fuin.porelo.wire.Json.parse(Files.readString(file)))
+        return ((List<?>) org.fuin.porelo.contracts.base.Json.parse(Files.readString(file)))
                 .stream().map(String::valueOf).collect(java.util.stream.Collectors.toSet());
     }
 

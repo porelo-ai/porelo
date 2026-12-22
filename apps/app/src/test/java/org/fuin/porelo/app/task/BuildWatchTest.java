@@ -194,7 +194,7 @@ class BuildWatchTest {
     }
 
     @Test
-    void adapterMetadataReachesTheTasks1BuildAnswer() throws IOException {
+    void adapterMetadataReachesTheDaemonsBuildAnswer() throws IOException {
         // Losing metadata on delivery leaves the daemon unable to distinguish triggers or name
         // failures.
         final BuildWatch watch = watch();

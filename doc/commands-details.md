@@ -709,7 +709,7 @@ when the start ends.
 Typed error replies (`ContainerNameTaken`, `EarlierWorkWaits`, `UpstreamUnreadable`, `SignInNeeded`, `VaultLocked`) carry no `steps`.
 A start that ends without a task, or without bringing back the task it named, says why in its final reply's
 `reason`: one word, such as `wrong_use` (64) or `vault_needed` (77), each with one exit code, which the comment of
-Tasks1 `Start` lists; `organization_refused` comes with the organization's own code. It names the cause, `action`
+the daemon's `Start` lists; `organization_refused` comes with the organization's own code. It names the cause, `action`
 names what an interface may offer, and the typed errors stay. A client shows a word it does not know as it is.
 A start reserves its actual container name before making task files, helpers or secrets. `ContainerNameTaken`
 answers exit 64 on the CLI: choose another task name.
@@ -901,8 +901,8 @@ order, `task` for the short name, `container` for the full container name, and `
 agent's default has null `model` and `modelLabel` and `agent` for `modelFrom`; a missing profile leaves all three
 null.
 
-A task started with `--result` adds `result`, what was taken of its file as `Tasks1.List` says it: `name`,
-`state` and `bytes`, without the content, which `Tasks1.Result` answers. An absent task's answer leaves these fields
+A task started with `--result` adds `result`, what was taken of its file as the daemon's `List` says it: `name`,
+`state` and `bytes`, without the content, which `Result` answers. An absent task's answer leaves these fields
 out, as before.
 
 After those, and after `afterRestart`, `afterRestartWhy`, `endedAt` and `resumedAt`, a task's answer carries every
@@ -984,12 +984,12 @@ joined by commas.
 
 ### Record pagination
 
-`Records` answers however many records and calls there are, each reply one varlink message (4 MiB). When they do
-not fit one, the reply carries `next`, a `RecordsFrom` (`asOf`, `startedAt`, `task`) that the client passes back
-unchanged as `Records(project, since, from)` for the following page, until a reply has no `next`; the pages
+`Records` answers however many records and calls there are, each answer at most 4 MiB. When they do
+not fit one, the answer carries `next`, a `RecordsFrom` (`asOf`, `startedAt`, `task`) that the client passes back
+unchanged as `Records(project, since, from)` for the following page, until an answer has no `next`; the pages
 together give every record once, oldest start first.
 
-A record too large alone for one message comes first in its
+A record too large alone for one answer comes first in its
 page, alone, with its first calls in `toolCalls` and `toolCallsNext`, the position of the next one:
 `RecordCalls(project, task, startedAt, updatedAt, from)`, with the record's own fields and that position, answers
 its following calls and a `next`, until a page has none. The first page pins the reading at `asOf`: later pages
@@ -1105,7 +1105,7 @@ A transport that shows a person a line gets the sending task's mark in front of 
 `[unverified] ...`; the display name stays as it is, and a reader's Porelo judges the message again itself.
 
 An interface starts a task on a host through the daemon the same way, with the agent at the person's computer and never
-forwarded. `Start` with `certify: true` and `more` carries one reply `certify`, naming the key, the one principal, the key id,
+forwarded. `Start` with `certify: true`, asked as a stream, carries one answer `certify`, naming the key, the one principal, the key id,
 the end and the keys that may certify. The interface signs there and answers by `Certify(start, certificate)` on a connection of
 its own, or by `Certify(start, refused)` with its words, and the start checks the certificate as any other.
 
@@ -1210,7 +1210,7 @@ What a task may resolve and reach. See [the firewall](security.md) and [DNS](sec
 | Command | What it does |
 |---|---|
 | `porelo host unlock <host> --host-key SHA256:... --login <account>` | Checks the host's Ed25519 key and sends a locally derived share over SSH to unlock or initialize its vault. `--previous-key FP` changes keys while keeping entries; `--remote-porelo PATH` selects the remote executable (default `porelo`); `--yes` authorizes a reset for another key; `--json` reports the outcome. |
-| `porelo host whoami [--json]` | Run in a host account, over the SSH a tunnel opens first: asks the account's own daemon at `$XDG_RUNTIME_DIR/porelo/porelod.sock` for its version (`GetInfo`, within 5 seconds; a socket file alone proves nothing) and answers `{"login", "uid", "return_socket"}`: the account's login and numeric uid and that socket, where the tunnel returns to. It reads and writes nothing else. Exit 0; 66 with `{"reason": "no-daemon", "words"}` on stdout (with `--json`) and the words on stderr when no daemon answers there. |
+| `porelo host whoami [--json]` | Run in a host account, over the SSH a tunnel opens first: asks the account's own daemon at `$XDG_RUNTIME_DIR/porelo/porelod.sock` for its version (`TaskControl/Info`, within 5 seconds; a socket file alone proves nothing) and answers `{"login", "uid", "return_socket"}`: the account's login and numeric uid and that socket, where the tunnel returns to. It reads and writes nothing else. Exit 0; 66 with `{"reason": "no-daemon", "words"}` on stdout (with `--json`) and the words on stderr when no daemon answers there. |
 | `porelo host follow` | Asks the fixed root service to follow the host's organization now, or joins its current pass, through the checked `sudo -n /usr/sbin/porelo-host org follow-now`. Only an admitted, unlocked, non-pending, unrevoked person may start it. Waits for completion, prints only invocation, completed and exitCode, and preserves the pass's exit status; inability to obtain a result has no completed answer. An older host's unknown verb answers unavailable (69) with an update action. See [hosts](hosts.md#ask-the-host-to-follow-now) for the exact sudo rule and wait bounds. |
 | `porelo host central-state <project> [--json]` | Reads `/etc/porelo-host/organization/central/<project>.json` directly (trusted only as a plain file owned by root and not writable by group or others, under root-owned directories with no symlink) and prints how each repository's copy on this host stands against central. A file that is missing, refused or unparsable answers `cannot-say` with `host-command-failed` or `host-answer-refused`, never `up-to-date`. |
 | `porelo host stop-secrets [--stdin] <need>...` | Fulfills this person's secrets at a host's stop (`vault-new` or `vault`, and with `--stdin` `keys`). At a terminal without `--stdin`, asks each passphrase in place until done or cancelled (exit 75); without a terminal and without `--stdin`, refuses at once with 69. With `--stdin`, reads one base64 secret line per need (`vault-new <b64>`, `vault <b64>`, `key <name> <b64>`) from a pipe (at most 256 lines and 1 MiB), checks every line and decoded key before using any, and asks nothing. |
@@ -1239,7 +1239,7 @@ A missing vault refuses with 69 naming `porelo vault init`; a shut vault exits 7
 
 `porelo host push <project> [<repository>...]`
 
-Also offered by the window through Tasks1 `PushToCentral`, with repository stages, separate pushed/up-to-date results and typed refusals; the daemon never prompts and MCP never offers it. Pushes each approved local `main` to central with a plain `main:main` push, in the person's account. Finds the person's token for pushing at the central by the selected repositories' central addresses, as a git credential is found, and reads it from the person's vault; never asks for a token on stdin.
+Also offered by the window through the daemon's `PushToCentral`, with repository stages, separate pushed/up-to-date results and typed refusals; the daemon never prompts and MCP never offers it. Pushes each approved local `main` to central with a plain `main:main` push, in the person's account. Finds the person's token for pushing at the central by the selected repositories' central addresses, as a git credential is found, and reads it from the person's vault; never asks for a token on stdin.
 
 A missing credential refuses with 69 and names the need and the `porelo credentials declare` command that stores it. Refuses missing entries in readable vaults and non-interactively shut vaults before any program runs. Interactive prompts wait until configuration checks pass and keep the passphrase for this command only. Device-only vaults name device unlock. Argument files are never expanded. Reads the person's private `$XDG_CONFIG_HOME/porelo-host/push/<project>.conf`; omitted repository names select all in configuration order.
 
@@ -1514,18 +1514,18 @@ follow the same rules, including `--signed`.
 
 ### Approval protocol
 
-Tasks1 `Review.commit` names the revision whose evidence was returned. `Approve.commit` stays optional in
+The daemon's `Review.commit` names the revision whose evidence was returned. `Approve.commit` stays optional in
 the wire schema, but an omitted, null or blank value is refused as `CommitNotNamed(name, waiting)`. A client
 must review the waiting revision and submit a separate authenticated approval naming that full ID.
 SARIF verdicts, suppressions, baselines and empty findings never authorize forwarding.
 
-Tasks1 `Reject.reviewed` is required: the full ID of the revision the person reviewed. Only it is discarded. When
+The daemon's `Reject.reviewed` is required: the full ID of the revision the person reviewed. Only it is discarded. When
 the push is no longer that revision, the reject is refused as `NewerPushWaits(name, reviewed, now)`, with nothing
 discarded, recorded or told; `now` is what waits, for its own review, and is absent when nothing waits.
 
 ### Comment protocol
 
-Tasks1 `Comment`, `Reply`, `Comments` and `ResolveThread` are the same three commands over the daemon's
+The daemon's `Comment`, `Reply`, `Comments` and `ResolveThread` are the same three commands over the daemon's
 socket, through the same intake, for the owner account alone: a task's MCP socket is never offered them,
 and a task answers a thread through its mailbox. `Comment` and `Reply` take the reviewed `commit` and an
 optional retry `id`, which answers the item kept first instead of keeping a second.
@@ -1551,7 +1551,7 @@ in `unreadable` and every other task's items are listed.
 
 ### Review summary
 
-Tasks1 `ReviewSummary`, for the owner account alone too, answers how much of the reviewed `commit` is
+The daemon's `ReviewSummary`, for the owner account alone too, answers how much of the reviewed `commit` is
 still open, as the daemon counts it: `openFindings`, `openThreads` (a resolved thread is not counted) and
 one `ReviewRun` per run that reviewed the push, with its `name`, its `findings` and its `completeness`
 (`complete`, `partial`, `failed` or `unknown`); a push no run reviewed answers no run, never a made-up one.
@@ -1559,7 +1559,7 @@ It is refused only as `NoSuchPush` or `MovedSinceReview`.
 
 ### Review limits and pagination
 
-A review the daemon sends (Tasks1 `Review`) is one message of at most 4 MiB. When the whole patch does not
+A review the daemon sends (`Review`) is one answer of at most 4 MiB. When the whole patch does not
 fit, its `diff` ends at a file boundary, never inside a file, and its `cut` says so: how many files' patches
 are shown and omitted, the omitted paths, and the `porelo gate review` command that prints the whole review
 on this machine: it names the project, repository, task, the captured `--commit` and its `--against` base, so
@@ -1571,7 +1571,7 @@ file list, the commits or the log do not fit either, the review comes in pages: 
 first page, and `paged` gives each part's whole size, where its next page starts and `base`, the commit
 the review was read against ("" for the whole history).
 
-Tasks1 `ReviewPage`, called with the reviewed
+The daemon's `ReviewPage`, called with the reviewed
 `commit`, `paged.base` as `against`, the `ignoreLineEndings` Review was asked with, a `part` (`files`,
 `commits`, `log` or `diff`) and that position, answers the next page of exactly that review, each one
 message, until a page has no `next`; the daemon keeps the newest four reviews it read for ten minutes, so a
@@ -1652,7 +1652,7 @@ an open one needs none.
 
 A host that is no forge of this machine is refused as `UnknownForge`, an address the forge does not know as `NoSuchPullRequest`, a head the task's gate never forwarded as `HeadNotInGate` with the head, a forge without a callable adapter or token as `PlaceUnreadable` (`ForgeAdapterMissing`, `MissingForgeToken`); `--pull-request` that is not an https address exits 64. `--own-pull-request` finds the pull request open at the forge from the branch the task's start recorded, as a start at it does, and answers as `--pull-request` with its address would; none open is refused as `NoPullRequest` naming the branch. An answer at another repository than the project's, though at the same instance, is refused as `Unreachable` and no credential is asked for it. A pull request's head is fetched with the git fetch credential of the repository's instance, never with the review token; with none, the pin is refused as `MissingForgeToken` in the words of the need.
 
-Tasks1 `ReviewOpen` answers the same over the daemon's socket, for the owner account alone: a task's MCP
+The daemon's `ReviewOpen` answers the same over the daemon's socket, for the owner account alone: a task's MCP
 socket is never offered it. Every time is UTC, RFC 3339, in whole seconds. The gate keeps when it took a
 task's push, in place of that task's last end, and the push's reject, approval or landing carries that
 time along; an `OPEN` push's `decisionSince` is that time, never its commit's.
@@ -2745,7 +2745,7 @@ porelo installation [--json]
 
 Prints the installation's kind, then one line per feature in the installation's order, `matrix`, `forge`, `kvm`,
 `vm-pool`, `filter`, each with its state, and under an installed feature one line per program that
-[holds it](feature-locks.md). It reads them as Tasks1's `Installation` answers them, and needs neither the daemon nor
+[holds it](feature-locks.md). It reads them as the daemon's `Installation` answers them, and needs neither the daemon nor
 an open vault.
 
 - **How the features stand is said by the installation's entry**, `/usr/libexec/porelo-host/installation`, where
@@ -2772,7 +2772,7 @@ an open vault.
   records are read again when the two differ. The lock file is not checked for its owner: anybody who holds a lock on
   it changes only whether a stopped run shows as running.
 
-`--json` prints the object Tasks1's `Installation` answers: `kind` and `features`, each with `name`, `state`,
+`--json` prints the object the daemon's `Installation` answers: `kind` and `features`, each with `name`, `state`,
 `stopped` or `reason` where set, `before`, `missing`, and `holders` as `porelo feature holders --json` gives them.
 
 Exit 0 with the answer; 69 when `host.yml` is there and cannot be read, is not root's alone or names no kind the
@@ -2782,7 +2782,7 @@ installation writes, with the reason on standard error and nothing on standard o
 
 `porelo limits --line` prints the account's limits line on standard output, one line and nothing else: all four
 factors in the order services, machines, polling, retries, each with at least one digit after its dot, exactly as
-Tasks1's `Limits` answers it as `line`. It reads the account's `config.yml` as `porelod` does, and needs neither the
+the daemon's `Limits` answers it as `line`. It reads the account's `config.yml` as `porelod` does, and needs neither the
 daemon nor an open vault; with no file, or no `limits:` in it, it prints all four at 1.0. A program not started by
 `porelod`, such as a service started at boot, passes the line to its own `--limits`. Under a leading
 `--limits <line>`, the line given is what it prints.
@@ -3003,8 +3003,8 @@ the caller is not root, or when the feature is still held exclusively after five
 lock.
 ## daemon
 
-`porelo daemon connect` bridges standard input and output to the daemon's socket, for use as an ssh
-`ProxyCommand`. The daemon is `porelod`; see [the daemon](running.md#the-daemon).
+`porelo daemon connect` copies bytes between standard input and output and the daemon's socket, for use as an ssh
+`ProxyCommand`. What passes is HTTP/1.1. The daemon is `porelod`; see [the daemon](running.md#the-daemon).
 
 ## service
 

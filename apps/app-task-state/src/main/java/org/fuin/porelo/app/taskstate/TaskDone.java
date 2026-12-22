@@ -14,9 +14,9 @@ import java.time.Instant;
 import java.util.Map;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.base.JsonException;
 import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.JsonException;
 import org.jspecify.annotations.Nullable;
 
 /** A task's own declaration of completion, kept by the host across stops and reboots. */

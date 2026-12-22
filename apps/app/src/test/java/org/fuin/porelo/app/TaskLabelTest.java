@@ -69,7 +69,7 @@ class TaskLabelTest {
 
         assertThat(
                         (java.util.Map<?, ?>)
-                                org.fuin.porelo.wire.Json.parse(
+                                org.fuin.porelo.contracts.base.Json.parse(
                                         Files.readString(state.resolve(TaskProfile.FILE))))
                 .as("profile edits preserve the model the next attach will use")
                 .extracting(document -> document.get("model"))

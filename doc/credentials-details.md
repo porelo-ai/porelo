@@ -313,11 +313,11 @@ line of at most 1024 bytes, and is refused at a terminal, where the passphrase w
 
 ### Temporary share copies
 
-- The daemon's long-lived share is locked; temporary copies used by SSH, varlink and Java cryptography are
+- The daemon's long-lived share is locked; temporary copies used by SSH, the daemon's calls and Java cryptography are
   not. Porelo clears the share and signature arrays it explicitly manages after use, including agent reply
   frames and parsed signature copies. Bouncy Castle's HKDF parameters and signing and verification state can
   retain library-owned copies. Armored signatures and their parsing use immutable Java strings.
-- In particular, base64 shares in varlink JSON require immutable Java strings that cannot be zeroed; these
+- In particular, base64 shares in a call's JSON require immutable Java strings that cannot be zeroed; these
   copies can outlive lock. The locked allocation is not a claim that every transient copy is protected or
   erased. Host helpers ask the owner again when opening the vault; renewal keeps no independent share. Lock
   prevents later renewals, while a running broker can use the credential it already read until it ends.
@@ -1168,7 +1168,7 @@ See the example in [A program reading a private repository](credentials.md#a-pro
 
 ### The repositories and branches a credential reaches
 
-`org.fuin.porelo.Tasks1.ForgeRepositories` lists every repository the person's credentials reach, for an interface
+The daemon's `ForgeRepositories` lists every repository the person's credentials reach, for an interface
 that offers them. It asks each forge instance a person's credential names through that forge's installed adapter, once
 with each credential that may list there: one for a part of the forge, such as a token of one organization, is asked
 beside the one for the whole, and one limited to another service is not. A repository more than one of them reaches is

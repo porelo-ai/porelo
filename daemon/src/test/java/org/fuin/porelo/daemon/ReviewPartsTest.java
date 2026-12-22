@@ -141,9 +141,7 @@ class ReviewPartsTest {
                                                 refused ->
                                                         assertThat(refused.refusal().error())
                                                                 .as("its error")
-                                                                .isEqualTo(
-                                                                        "org.fuin.porelo.Tasks1"
-                                                                                + ".NotTheTasksPush")));
+                                                                .isEqualTo("NotTheTasksPush")));
     }
 
     @Test

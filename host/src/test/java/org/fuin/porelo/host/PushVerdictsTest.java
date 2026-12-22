@@ -24,7 +24,8 @@ class PushVerdictsTest {
 
     private static void line(PushVerdicts reader, Object value) throws IOException {
         reader.write(
-                (org.fuin.porelo.wire.Json.write(value) + "\n").getBytes(StandardCharsets.UTF_8));
+                (org.fuin.porelo.contracts.base.Json.write(value) + "\n")
+                        .getBytes(StandardCharsets.UTF_8));
     }
 
     private static void end(PushVerdicts reader, long count) throws IOException {

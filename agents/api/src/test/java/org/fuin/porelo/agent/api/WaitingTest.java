@@ -7,7 +7,7 @@ import java.io.StringReader;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -71,7 +71,7 @@ class WaitingTest {
                                 Map.of("type", "result", "subtype", "success"), "result"));
         assertThat(definition.waiting()).isEqualTo(expected);
         // What 'describe' and the socket carry comes back the same.
-        assertThat(AgentDefinitionJson.read(AgentDefinitionJson.write(definition)).waiting())
+        assertThat(DefinitionDocuments.read(DefinitionDocuments.write(definition)).waiting())
                 .isEqualTo(expected);
     }
 
@@ -349,9 +349,9 @@ class WaitingTest {
                       text: result
                 """);
 
-        final Object sent = Json.parse(Json.write(AgentDefinitionJson.write(definition)));
+        final Object sent = Json.parse(Json.write(DefinitionDocuments.write(definition)));
 
-        assertThat(AgentDefinitionJson.read((Map<?, ?>) sent).waiting())
+        assertThat(DefinitionDocuments.read((Map<?, ?>) sent).waiting())
                 .as("booleans and numbers keep their type through the description's JSON")
                 .isEqualTo(definition.waiting());
     }
@@ -422,22 +422,22 @@ class WaitingTest {
         final Waiting.LastMessage last = definition.waiting().lastMessage();
         final List<Object> records =
                 List.of(
-                        org.fuin.porelo.wire.Json.parse(
+                        org.fuin.porelo.contracts.base.Json.parse(
                                 "{\"type\":\"message_end\",\"message\":{\"role\":\"user\","
                                         + "\"content\":[{\"type\":\"text\",\"text\":\"Read .\"}]}}"),
-                        org.fuin.porelo.wire.Json.parse(
+                        org.fuin.porelo.contracts.base.Json.parse(
                                 "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\","
                                         + "\"content\":[{\"type\":\"thinking\",\"thinking\":\"Let me see.\"},"
                                         + "{\"type\":\"text\",\"text\":\"Findings:\\n- one\"},"
                                         + "{\"type\":\"text\",\"text\":\"- two\"}]}}"),
-                        org.fuin.porelo.wire.Json.parse(
+                        org.fuin.porelo.contracts.base.Json.parse(
                                 "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\","
                                         + "\"content\":[{\"type\":\"toolCall\",\"name\":\"bash\"}]}}"));
 
         assertThat(last.of(records))
                 .as("its text parts in order, past its thinking; a message of no text says nothing")
                 .isEqualTo("Findings:\n- one\n- two");
-        assertThat(AgentDefinitionJson.read(AgentDefinitionJson.write(definition)).waiting())
+        assertThat(DefinitionDocuments.read(DefinitionDocuments.write(definition)).waiting())
                 .as("what 'describe' and the socket carry comes back the same")
                 .isEqualTo(definition.waiting());
     }

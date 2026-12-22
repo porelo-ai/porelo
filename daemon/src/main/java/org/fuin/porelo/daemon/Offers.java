@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -13,8 +12,9 @@ import org.fuin.porelo.app.MachineReadiness;
 import org.fuin.porelo.app.MachineReadiness.Footing;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.vault.Probe;
+import org.fuin.porelo.contracts.daemon.taskcontrol.DescribeAnswer;
+import org.fuin.porelo.contracts.http.ContractRoutes;
 import org.fuin.porelo.runtime.container.Guarantee;
-import org.fuin.porelo.wire.varlink.TasksContract;
 
 /**
  * The answer of {@code Describe}: the functions this daemon offers and the protections it keeps for
@@ -92,21 +92,21 @@ final class Offers {
     /**
      * Answers {@code Describe} for a server, reading what it registered when it is asked.
      *
-     * @param registered The methods the server answers, each with its interface.
+     * @param served The socket's contracts.
      * @param context The machine.
      * @param kept The server's last reading of the probes.
-     * @return The reply's fields.
+     * @return The answer.
      */
-    static Map<String, Object> answer(
-            final Set<String> registered, final PoreloContext context, final Kept kept) {
-        return Map.of(
-                "functions",
-                functions(TasksContract.functions(), registered),
-                "protections",
-                protections(
-                        context.facts().guarantees(),
-                        context.processes().isPresent(),
-                        kept.held()));
+    static DescribeAnswer answer(
+            final List<ContractRoutes> served, final PoreloContext context, final Kept kept) {
+        return DescribeAnswer.builder()
+                .functions(functions(served))
+                .protections(
+                        protections(
+                                context.facts().guarantees(),
+                                context.processes().isPresent(),
+                                kept.held()))
+                .build();
     }
 
     /**
@@ -191,35 +191,31 @@ final class Offers {
     }
 
     /**
-     * Names each function whose every method a server answers. A method only a task's own socket
+     * Names each function whose every call a socket answers. A call only a task's own socket
      * carries is not counted, or its function would never be named on the person's socket.
      *
-     * @param contract Each function of the contract with its methods.
-     * @param registered The methods the server answers, each with its interface.
-     * @return The functions, in the contract's order.
+     * @param served The socket's contracts.
+     * @return The functions, in the contracts' order.
      */
-    static List<String> functions(
-            final Map<String, List<String>> contract, final Set<String> registered) {
-        final String prefix = PoreloDaemon.INTERFACE + ".";
+    static List<String> functions(final List<ContractRoutes> served) {
         final Set<String> answered =
-                registered.stream()
-                        .filter(name -> name.startsWith(prefix))
-                        .map(name -> name.substring(prefix.length()))
+                served.stream()
+                        .flatMap(contract -> contract.routes().stream())
+                        .map(route -> route.operation().call())
                         .collect(Collectors.toUnmodifiableSet());
-        final List<String> offered = new ArrayList<>();
-        contract.forEach(
-                (function, methods) -> {
-                    final List<String> counted =
-                            methods.stream()
-                                    .filter(
-                                            method ->
-                                                    !PoreloDaemon.TASK_SOCKET_ONLY.contains(method))
-                                    .toList();
-                    if (!counted.isEmpty() && answered.containsAll(counted)) {
-                        offered.add(function);
-                    }
-                });
-        return List.copyOf(offered);
+        return served.stream()
+                .flatMap(contract -> contract.contract().functions().stream())
+                .filter(function -> whole(function.calls(), answered))
+                .map(org.fuin.porelo.contracts.base.Function::name)
+                .toList();
+    }
+
+    private static boolean whole(final List<String> calls, final Set<String> answered) {
+        final List<String> counted =
+                calls.stream()
+                        .filter(call -> !PoreloDaemon.TASK_SOCKET_ONLY.contains(call))
+                        .toList();
+        return !counted.isEmpty() && answered.containsAll(counted);
     }
 
     /**

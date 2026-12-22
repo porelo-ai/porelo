@@ -18,7 +18,6 @@ import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.app.model.SubtreeSources;
 import org.fuin.porelo.app.model.TaskBase;
-import org.fuin.porelo.app.project.AddToDefaultRequest;
 import org.fuin.porelo.app.project.DefaultAddition;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
@@ -122,8 +121,7 @@ class SourceStartTest {
                                 "lib", dir.resolve("lib").toString(), "main", false, null));
         final DefaultAddition adding = new DefaultAddition(DefaultAddition.Parts.of(context));
 
-        final DefaultProject.Entry entry =
-                adding.add(new AddToDefaultRequest(upstream, null, null));
+        final DefaultProject.Entry entry = adding.add(upstream, null, null);
         final Path mirror = SubtreeSources.place(context, entry);
         Files.createDirectories(mirror.getParent());
         git(checkout, "clone", "-q", "--mirror", checkout.toString(), mirror.toString());
@@ -132,7 +130,7 @@ class SourceStartTest {
                 .doesNotContain(SourceChecks.Outcome.READY)
                 .hasSize(1);
 
-        adding.add(new AddToDefaultRequest(upstream, null, checkout.toString()));
+        adding.add(upstream, null, checkout);
         assertThat(inDefault(entry)).containsExactly(SourceChecks.Outcome.READY);
     }
 

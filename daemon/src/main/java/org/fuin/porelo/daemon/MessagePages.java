@@ -3,8 +3,8 @@ package org.fuin.porelo.daemon;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.http.InvalidParameter;
 
 /**
  * Measures rows into a reply of one message: how many of a list, from a position, fit the room a
@@ -58,7 +58,8 @@ final class MessagePages {
      * @param reply The reply.
      * @param limit The most bytes a message may have.
      * @return The reply.
-     * @throws VarlinkException Failed when it does not fit, which an estimate never lets happen.
+     * @throws org.fuin.porelo.contracts.http.ContractException Failed when it does not fit, which
+     *     an estimate never lets happen.
      */
     static Map<String, Object> checked(final Map<String, Object> reply, final int limit) {
         if (ReviewCut.bytes(reply) > limit) {
@@ -73,8 +74,7 @@ final class MessagePages {
      * @param parameter Its name.
      * @return The error.
      */
-    static VarlinkException invalid(final String parameter) {
-        return new VarlinkException(
-                "org.varlink.service.InvalidParameter", Map.of("parameter", parameter));
+    static InvalidParameter invalid(final String parameter) {
+        return new InvalidParameter(parameter);
     }
 }

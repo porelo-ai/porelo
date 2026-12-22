@@ -10,7 +10,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.DefaultProject;
@@ -54,26 +53,6 @@ public final class RunningEgress {
          * with it; Porelo changes no project file itself.
          */
         RUN_AND_PROJECT;
-
-        /**
-         * Reads the scope a caller said, by its name in any case.
-         *
-         * @param said The scope as the call carried it.
-         * @return The scope.
-         * @throws ScopeMissing For "": a scope is never chosen for a caller.
-         * @throws BadRequest Naming {@code scope} for a text that names no scope.
-         */
-        public static Scope said(final String said) {
-            if (said.isEmpty()) {
-                throw new ScopeMissing();
-            }
-            for (final Scope scope : values()) {
-                if (scope.name().equalsIgnoreCase(said)) {
-                    return scope;
-                }
-            }
-            throw new BadRequest("scope");
-        }
     }
 
     /** What became of a widening. */
@@ -186,10 +165,9 @@ public final class RunningEgress {
      *
      * <p>A restart's own longest wait is a helper's, {@code GateWiring.HELPER_PATIENCE} of 20
      * seconds, so a restart of a task with helpers routinely runs for seconds and may run for that
-     * long. The daemon's caller of a withdrawal waits for its one answer at most the varlink
-     * client's default deadline of 30 seconds: 20 seconds here leave the withdrawal's own firewall
-     * calls and its saving 10 seconds within it, so a refusal reaches that caller instead of its
-     * timeout.
+     * long. The daemon's caller of a withdrawal waits for its one answer at most its client's
+     * default deadline of 30 seconds: 20 seconds here leave the withdrawal's own firewall calls and
+     * its saving 10 seconds within it, so a refusal reaches that caller instead of its timeout.
      */
     static final java.time.Duration RESTART_WAIT = java.time.Duration.ofSeconds(20);
 

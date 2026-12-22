@@ -10,8 +10,7 @@ Files: usr/lib/*
 Copyright: 2026 Michael Schnell <michael@fuin.org>
 License: GPL-3.0-or-later and Apache-2.0
 Comment: The agent's executable is compiled whole from its program and the classes
- of porelo-wire, porelo-wire-varlink and porelo-wire-adapter (org.fuin.porelo.wire
- and its packages). Those classes are under Apache-2.0, and the rest of the
+ of porelo-wire and porelo-wire-adapter (org.fuin.porelo.wire and its packages). Those classes are under Apache-2.0, and the rest of the
  executable under GPL-3.0-or-later.
 
 License: GPL-3.0-or-later

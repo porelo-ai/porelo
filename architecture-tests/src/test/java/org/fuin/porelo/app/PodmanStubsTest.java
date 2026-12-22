@@ -74,7 +74,7 @@ class PodmanStubsTest {
                     "version");
 
     /** The size of the frozen list, lowered with each file taken off it. */
-    private static final int FROZEN_BOUND = 104;
+    private static final int FROZEN_BOUND = 103;
 
     /** The files that stub a Podman fragment today: they only go. */
     private static final Set<String> FROZEN =
@@ -169,7 +169,6 @@ class PodmanStubsTest {
                     "daemon/src/test/java/org/fuin/porelo/daemon/FirstPodmanCallTest.java",
                     "daemon/src/test/java/org/fuin/porelo/daemon/GateApprovalBranchTest.java",
                     "daemon/src/test/java/org/fuin/porelo/daemon/ImageSettingsMethodTest.java",
-                    "daemon/src/test/java/org/fuin/porelo/daemon/InterfaceDescriptionTest.java",
                     "daemon/src/test/java/org/fuin/porelo/daemon/McpTaskSocketsTest.java",
                     "daemon/src/test/java/org/fuin/porelo/daemon/PoreloDaemonTest.java",
                     "daemon/src/test/java/org/fuin/porelo/daemon/RestartPassesTest.java",

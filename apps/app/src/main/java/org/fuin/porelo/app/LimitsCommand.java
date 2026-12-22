@@ -11,7 +11,7 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Spec;
 
 /**
- * Prints the account's limits line, the one {@code porelod} answers through Tasks1's {@code
+ * Prints the account's limits line, the one {@code porelod} answers through its call {@code
  * Limits}, for a program that is not started by {@code porelod} and still has to follow the
  * account's factors: the service, started at boot without the window, takes it as its {@code
  * --limits} through the executable {@code PORELO_EXECUTABLE} names.

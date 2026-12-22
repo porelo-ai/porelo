@@ -547,7 +547,7 @@ public final class TaskReservations {
         final StateScan.@Nullable Retained occupiedState;
         try {
             occupiedState = verified == null ? scan.retainedBy(container) : null;
-        } catch (UncheckedIOException | org.fuin.porelo.wire.JsonException ex) {
+        } catch (UncheckedIOException | org.fuin.porelo.contracts.base.JsonException ex) {
             // A last resort: the walk names each path it cannot read or parse itself.
             throw taken(project, task, container, null);
         }

@@ -711,11 +711,29 @@ class ToolCallsTest {
 
     private static ToolEvent usageEnd(
             final String id, final String kind, final Map<String, ?> usage) {
-        return java.util.Objects.requireNonNull(
-                ToolEvent.of(
-                        Map.of(
-                                "line", 0, "id", id, "phase", "END", "tool", "Tool", "kind", kind,
-                                "usage", usage)));
+        return new ToolEvent(
+                0,
+                id,
+                Phase.END,
+                "Tool",
+                Kind.of(kind),
+                null,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null,
+                new ToolEvent.Usage(
+                        count(usage, "input"),
+                        count(usage, "cacheRead"),
+                        count(usage, "cacheWrite"),
+                        count(usage, "output"),
+                        count(usage, "reasoning")));
+    }
+
+    private static Long count(final Map<String, ?> usage, final String kind) {
+        return usage.get(kind) instanceof Number number ? number.longValue() : null;
     }
 
     @Test

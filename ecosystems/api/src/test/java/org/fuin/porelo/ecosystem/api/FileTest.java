@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.contracts.adapter.ecosystem.ConfigureAnswer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -46,7 +47,7 @@ class FileTest {
 
     @Test
     void readsAFileAnsweredWithAllItsFields() {
-        assertThat(File.of(answer(Map.of("path", "s", "content", "", "ownerOnly", true))))
+        assertThat(files(answer(Map.of("path", "s", "content", "", "ownerOnly", true))))
                 .containsExactly(new File("s", "", true));
     }
 
@@ -62,7 +63,7 @@ class FileTest {
                         asNull,
                         Map.<String, Object>of("path", "s", "content", "c", "ownerOnly", "true"),
                         Map.<String, Object>of("path", "s", "content", "c", "ownerOnly", 1L))) {
-            assertThatThrownBy(() -> File.of(answer(file)))
+            assertThatThrownBy(() -> files(answer(file)))
                     .as(String.valueOf(file))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("ownerOnly");
@@ -71,12 +72,18 @@ class FileTest {
 
     @Test
     void aFileWithoutContentIsRefusedNeverReadAsEmpty() {
-        assertThatThrownBy(() -> File.of(answer(Map.of("path", "s", "ownerOnly", false))))
+        assertThatThrownBy(() -> files(answer(Map.of("path", "s", "ownerOnly", false))))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("content");
     }
 
     private static Map<String, Object> answer(final Map<String, Object> file) {
         return Map.of("files", List.of(file));
+    }
+
+    private static List<File> files(final Map<String, ?> document) {
+        return WireDocuments.read(ConfigureAnswer.read(document)).files().stream()
+                .map(EcosystemMapper::own)
+                .toList();
     }
 }

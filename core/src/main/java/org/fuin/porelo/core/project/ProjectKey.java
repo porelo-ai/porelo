@@ -1,8 +1,6 @@
 package org.fuin.porelo.core.project;
 
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * One key a project file may hold, described for a person who has not written one before.
@@ -42,22 +40,5 @@ public record ProjectKey(
      */
     public ProjectKey {
         values = List.copyOf(values);
-    }
-
-    /**
-     * Returns this as plain values, for a wire.
-     *
-     * @return The key.
-     */
-    public Map<String, Object> asMap() {
-        final Map<String, Object> map = new LinkedHashMap<>();
-        map.put("section", section);
-        map.put("name", name);
-        map.put("describe", describe);
-        map.put("type", type);
-        map.put("values", values);
-        map.put("default", defaultValue);
-        map.put("required", required);
-        return map;
     }
 }

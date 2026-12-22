@@ -124,24 +124,19 @@ Feature: A task starts in a checkout Porelo makes of the repositories it names
             (answers.parent / "adapter").touch()
             EOF
             set +e
-            # asked <method> <parameters>: the daemon's answer, as a window gets it
-            asked() {
-                printf '{"method":"org.fuin.porelo.Tasks1.%s","parameters":%s}\0' "$1" "$2" | timeout 120 porelo daemon connect | tr '\0' '\n' | head -1
-            }
-            asked ForgeRepositories "{\"instance\":\"$origin/\"}" > "$base/listed.json"
+            ask_daemon 120 Projects/ForgeRepositories "{\"instance\":\"$origin/\"}" > "$base/listed.json"
             python3 -I - "$base/listed.json" <<'EOF'
             import json, sys
             reply = json.load(open(sys.argv[1]))
-            answer = reply["parameters"]
-            print("listed:", reply.get("error") or " ".join(sorted(r["fullName"] for r in answer["repositories"])))
-            print("refused:", len(answer.get("refused", [])), [r["reason"] for r in answer.get("refused", [])])
+            print("listed:", reply.get("error") or " ".join(sorted(r["fullName"] for r in reply["repositories"])))
+            print("refused:", len(reply.get("refused", [])), [r["reason"] for r in reply.get("refused", [])])
             EOF
             # address <full name>: what the listing gives a start
-            address() { python3 -I -c 'import json, sys; print(next(r["https"] for r in json.load(open(sys.argv[1]))["parameters"]["repositories"] if r["fullName"] == sys.argv[2]))' "$base/listed.json" "$1"; }
+            address() { python3 -I -c 'import json, sys; print(next(r["https"] for r in json.load(open(sys.argv[1]))["repositories"] if r["fullName"] == sys.argv[2]))' "$base/listed.json" "$1"; }
             one=$(address shop/one)
             two=$(address shop/two)
-            asked RepositoryBranches "{\"address\":\"$two\"}" \
-                | python3 -I -c 'import json, sys; print("branches of two:", " ".join(sorted(b["name"] for b in json.load(sys.stdin)["parameters"]["branches"])))'
+            ask_daemon 120 Projects/RepositoryBranches "{\"address\":\"$two\"}" \
+                | python3 -I -c 'import json, sys; print("branches of two:", " ".join(sorted(b["name"] for b in json.load(sys.stdin)["branches"])))'
             timeout 600 porelo task start probe --agent stub --detach --clearance deny --checkout "$name" --source "$one" --source "$two@next=docs" > "$base/start.log" 2>&1
             echo "start exit $?"
             tail -5 "$base/start.log"
@@ -212,22 +207,17 @@ Feature: A task starts in a checkout Porelo makes of the repositories it names
             python3 -I "$base/shows.py" "$origin" both
             printf 'a-token-for-the-acceptance-run' | porelo credentials declare --id of-club --instance "stub-forge@$origin/club/" --holder PERSON --kind token > "$base/declared.log" 2>&1 || cat "$base/declared.log"
             set +e
-            # asked <method> <parameters>: the daemon's answer, as a window gets it
-            asked() {
-                printf '{"method":"org.fuin.porelo.Tasks1.%s","parameters":%s}\0' "$1" "$2" | timeout 120 porelo daemon connect | tr '\0' '\n' | head -1
-            }
             cat > "$base/said.py" <<'EOF'
             import json, sys
             reply = json.load(sys.stdin)
-            answer = reply["parameters"]
-            print(sys.argv[1] + " listed:", reply.get("error") or " ".join(sorted(r["fullName"] for r in answer["repositories"])) + ".")
-            print(sys.argv[1] + " refused:", *[r["reason"] + " " + r["detail"] for r in answer.get("refused", [])], ".")
+            print(sys.argv[1] + " listed:", reply.get("error") or " ".join(sorted(r["fullName"] for r in reply["repositories"])) + ".")
+            print(sys.argv[1] + " refused:", *[r["reason"] + " " + r["detail"] for r in reply.get("refused", [])], ".")
             EOF
-            asked ForgeRepositories "{\"instance\":\"$origin/\"}" | python3 -I "$base/said.py" both
-            asked RepositoryBranches "{\"address\":\"$origin/shop/one\"}" \
-                | python3 -I -c 'import json, sys; print("branches:", " ".join(b["name"] for b in json.load(sys.stdin)["parameters"].get("branches", [])))'
+            ask_daemon 120 Projects/ForgeRepositories "{\"instance\":\"$origin/\"}" | python3 -I "$base/said.py" both
+            ask_daemon 120 Projects/RepositoryBranches "{\"address\":\"$origin/shop/one\"}" \
+                | python3 -I -c 'import json, sys; print("branches:", " ".join(b["name"] for b in json.load(sys.stdin).get("branches", [])))'
             python3 -I "$base/shows.py" "$origin" one
-            asked ForgeRepositories "{\"instance\":\"$origin/\"}" | python3 -I "$base/said.py" one
+            ask_daemon 120 Projects/ForgeRepositories "{\"instance\":\"$origin/\"}" | python3 -I "$base/said.py" one
             true
             """
         Then it exits zero

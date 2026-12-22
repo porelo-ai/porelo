@@ -36,7 +36,7 @@ public final class CountedAgent {
     public static void main(final String[] args) throws IOException, InterruptedException {
         if ("describe".equals(args[args.length - 1])) {
             System.out.println(
-                    org.fuin.porelo.wire.Json.write(
+                    org.fuin.porelo.contracts.base.Json.write(
                             TestAgent.of(read(args[0], Files.readString(Path.of(args[0]))))
                                     .describe()
                                     .asMap()));

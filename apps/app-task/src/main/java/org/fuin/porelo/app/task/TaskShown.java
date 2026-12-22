@@ -27,9 +27,9 @@ import java.util.Set;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.taskstate.TaskResult;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.base.JsonException;
 import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.JsonException;
 import org.jspecify.annotations.Nullable;
 
 /**

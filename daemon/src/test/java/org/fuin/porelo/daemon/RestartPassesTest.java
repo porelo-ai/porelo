@@ -15,10 +15,12 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.task.RestartReturns;
 import org.fuin.porelo.app.task.StartsHolds;
+import org.fuin.porelo.contracts.daemon.common.NoSuchTask;
+import org.fuin.porelo.contracts.daemon.common.VaultLocked;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartsHeld;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -69,9 +71,7 @@ class RestartPassesTest {
                         outcomeOf(
                                         context,
                                         (parameters, replies, begun) -> {
-                                            throw new VarlinkException(
-                                                    "org.fuin.porelo.Tasks1.StartsHeld",
-                                                    Map.of("holds", List.of()));
+                                            throw new StartsHeld(List.of());
                                         })
                                 .later())
                 .as("another hold may clear")
@@ -80,8 +80,7 @@ class RestartPassesTest {
                         outcomeOf(
                                         context,
                                         (parameters, replies, begun) -> {
-                                            throw new VarlinkException(
-                                                    "org.fuin.porelo.Tasks1.VaultLocked", Map.of());
+                                            throw new VaultLocked();
                                         })
                                 .later())
                 .as("a locked vault may clear")
@@ -91,36 +90,32 @@ class RestartPassesTest {
                                 context,
                                 (parameters, replies, begun) ->
                                         replies.last(
-                                                Map.of(
-                                                        "exitCode",
-                                                        69,
-                                                        "reason",
-                                                        "vault_locked",
-                                                        "output",
-                                                        List.of()))))
+                                                StartAnswer.builder()
+                                                        .exitCode(69L)
+                                                        .reason("vault_locked")
+                                                        .output(List.of())
+                                                        .build())))
                 .as("the same, answered as a value")
                 .matches(RestartReturns.Outcome::later);
         final RestartReturns.Outcome refused =
                 outcomeOf(
                         context,
                         (parameters, replies, begun) -> {
-                            throw new VarlinkException(
-                                    "org.fuin.porelo.Tasks1.NoSuchTask", Map.of("task", NIGHT));
+                            throw new NoSuchTask(NIGHT);
                         });
         assertThat(refused.back()).isFalse();
         assertThat(refused.later()).as("any other refusal is not tried again").isFalse();
+        assertThat(refused.why()).as("the reason, as a person is told").contains(NIGHT);
         assertThat(
                         outcomeOf(
                                 context,
                                 (parameters, replies, begun) ->
                                         replies.last(
-                                                Map.of(
-                                                        "exitCode",
-                                                        0,
-                                                        "action",
-                                                        "RUNNING",
-                                                        "output",
-                                                        List.of()))))
+                                                StartAnswer.builder()
+                                                        .exitCode(0L)
+                                                        .action("RUNNING")
+                                                        .output(List.of())
+                                                        .build())))
                 .as("up already, by another start")
                 .isEqualTo(new RestartReturns.Outcome(true, ""));
         assertThat(
@@ -128,13 +123,11 @@ class RestartPassesTest {
                                 context,
                                 (parameters, replies, begun) ->
                                         replies.last(
-                                                Map.of(
-                                                        "exitCode",
-                                                        0,
-                                                        "action",
-                                                        "RESUME",
-                                                        "output",
-                                                        List.of()))))
+                                                StartAnswer.builder()
+                                                        .exitCode(0L)
+                                                        .action("RESUME")
+                                                        .output(List.of())
+                                                        .build())))
                 .as("up with no agent run: nothing came back")
                 .matches(outcome -> !outcome.back() && !outcome.later());
     }
@@ -243,14 +236,14 @@ class RestartPassesTest {
         final PoreloContext context = context();
         final ReadingSweep sweep = new ReadingSweep(java.time.Duration.ofMinutes(10));
         try {
-            final Map<String, VarlinkServer.Method> methods = registered(context, sweep);
+            final DaemonContracts contracts = registered(context, sweep);
             assertThat(state(context))
                     .as("held until the lift")
                     .isEqualTo(RestartReturns.State.HELD);
 
             final List<Map<String, Object>> sent =
                     lift(
-                            methods,
+                            contracts,
                             StartsHolds.RESTART,
                             new StartsHolds(context).holds().getFirst().id());
 
@@ -266,88 +259,48 @@ class RestartPassesTest {
     void anEmergencysLiftOverTheDaemonStartsNoPass() throws Exception {
         final PoreloContext context = context();
         final AtomicInteger passes = new AtomicInteger();
-        final Map<String, VarlinkServer.Method> methods = new java.util.HashMap<>();
-        TaskCareMethods.register(
-                capturing(context, methods),
-                context,
-                new org.fuin.porelo.app.task.TaskControl(context),
-                passes::incrementAndGet);
+        final DaemonContracts contracts = new DaemonContracts(DaemonContracts.Rules.NONE);
+        TaskCareMethods.add(
+                contracts,
+                new TaskCareMethods(
+                        context,
+                        new org.fuin.porelo.app.task.TaskControl(context),
+                        passes::incrementAndGet));
         final StartsHolds holds = new StartsHolds(context);
         final String restart = holds.holds().getFirst().id();
         final StartsHolds.Hold emergency =
                 java.util.Objects.requireNonNull(holds.holdEmergency("person:cli").hold());
 
-        assertThat(lift(methods, StartsHolds.EMERGENCY, emergency.id())).hasSize(1);
+        assertThat(lift(contracts, StartsHolds.EMERGENCY, emergency.id())).hasSize(1);
         assertThat(passes).as("passes after the emergency stop's lift").hasValue(0);
 
-        assertThat(lift(methods, StartsHolds.RESTART, restart)).hasSize(1);
+        assertThat(lift(contracts, StartsHolds.RESTART, restart)).hasSize(1);
         assertThat(passes).as("passes after the restart's lift").hasValue(1);
     }
 
-    /** The methods the person's server registers for a task, by name. */
-    private static Map<String, VarlinkServer.Method> registered(
+    /** What the person's server adds for a task. */
+    private static DaemonContracts registered(
             final PoreloContext context, final ReadingSweep sweep) {
-        final Map<String, VarlinkServer.Method> methods = new java.util.HashMap<>();
-        TaskMethods.register(
-                capturing(context, methods),
+        final DaemonContracts contracts = new DaemonContracts(DaemonContracts.Rules.NONE);
+        TaskMethods.add(
+                contracts,
                 context,
                 TaskInventory.deriving(context),
                 new org.fuin.porelo.app.task.TaskControl(context),
                 org.fuin.porelo.app.vault.AgentSignInRuns.of(context),
                 sweep,
                 ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns()),
-                Callers.PERSON);
-        return methods;
+                Callers.PERSON,
+                NoListings.NONE);
+        return contracts;
     }
 
-    /** A server that only keeps the methods registered on it, by name. */
-    private static VarlinkServer capturing(
-            final PoreloContext context, final Map<String, VarlinkServer.Method> methods) {
-        return new VarlinkServer(
-                context.paths().xdg().runtime().resolve("unused.sock"), PoreloDaemon.INTERFACE) {
-            @Override
-            public VarlinkServer method(
-                    final String name,
-                    final org.fuin.porelo.wire.varlink.Allowed allowed,
-                    final Method method) {
-                methods.put(name, method);
-                return this;
-            }
-        };
-    }
-
-    /** Lifts a hold as the person, over the method the server registered; returns what it sent. */
+    /** Lifts a hold as the person, over the contract the server adds; returns what it sent. */
     private static List<Map<String, Object>> lift(
-            final Map<String, VarlinkServer.Method> methods, final String kind, final String id)
+            final DaemonContracts contracts, final String kind, final String id)
             throws IOException {
-        final List<Map<String, Object>> sent = new java.util.ArrayList<>();
-        TypedMethods.handler(methods.get("LiftStartsHold"), TaskRequests.LIFT_STARTS_HOLD)
-                .call(
-                        Callers.PERSON,
-                        TypedMethods.read(
-                                TaskRequests.LIFT_STARTS_HOLD, Map.of("kind", kind, "id", id)),
-                        new VarlinkServer.Replies() {
-                            @Override
-                            public void more(final Map<String, Object> reply) {
-                                sent.add(reply);
-                            }
-
-                            @Override
-                            public void last(final Map<String, Object> reply) {
-                                sent.add(reply);
-                            }
-
-                            @Override
-                            public boolean streaming() {
-                                return false;
-                            }
-
-                            @Override
-                            public boolean open() {
-                                return true;
-                            }
-                        });
-        return sent;
+        return ContractCalls.ask(
+                contracts, "LiftStartsHold", Callers.PERSON, Map.of("kind", kind, "id", id), false);
     }
 
     private static RestartReturns.State state(final PoreloContext context) {
@@ -359,10 +312,7 @@ class RestartPassesTest {
 
     private static void register(
             final PoreloContext context, final ReadingSweep sweep, final boolean bringingBack) {
-        TaskStartMethods.register(
-                new VarlinkServer(
-                        context.paths().xdg().runtime().resolve("unused.sock"),
-                        PoreloDaemon.INTERFACE),
+        TaskStartMethods.shared(
                 context,
                 org.fuin.porelo.app.vault.AgentSignInRuns.of(context),
                 ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns()),

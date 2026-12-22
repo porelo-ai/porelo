@@ -3,69 +3,211 @@ package org.fuin.porelo.build.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import org.fuin.porelo.contracts.adapter.adapter.AdapterClient;
+import org.fuin.porelo.contracts.adapter.adapter.DescribeRequest;
+import org.fuin.porelo.contracts.adapter.issues.Access;
+import org.fuin.porelo.contracts.adapter.issues.CommentsAnswer;
+import org.fuin.porelo.contracts.adapter.issues.CommentsRequest;
+import org.fuin.porelo.contracts.adapter.issues.IssuesClient;
+import org.fuin.porelo.contracts.adapter.issues.IssuesContract;
+import org.fuin.porelo.contracts.adapter.issues.IssuesRoutes;
+import org.fuin.porelo.contracts.adapter.issues.IssuesServer;
+import org.fuin.porelo.contracts.adapter.issues.Label;
+import org.fuin.porelo.contracts.adapter.issues.LabelsAnswer;
+import org.fuin.porelo.contracts.adapter.issues.LabelsRequest;
+import org.fuin.porelo.contracts.base.Contract;
+import org.fuin.porelo.contracts.http.Allowed;
+import org.fuin.porelo.contracts.http.Answers;
+import org.fuin.porelo.contracts.http.Call;
+import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.contracts.http.ContractRoutes;
+import org.fuin.porelo.contracts.http.Guard;
+import org.fuin.porelo.contracts.http.HttpClient;
+import org.fuin.porelo.contracts.http.Limits;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
-import org.fuin.porelo.wire.adapter.ServiceContract;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /** A service an adapter serves beyond Porelo's own, through {@link ExtraService}. */
 class BuildServerExtraServiceTest {
 
+    private static final Contract ISSUES = IssuesContract.CONTRACT;
+
+    private static final Access ACCESS = new Access("https://forge.example/", "marker");
+
     @TempDir Path directory;
 
+    /** The names of the calls that reached the service's own code. */
+    private final List<String> reached = new ArrayList<>();
+
     @Test
-    void anExtraServiceTheDescribeNamesIsServedAndItsMethodsAreRegistered() throws Exception {
+    void anExtraServiceTheDescribeNamesIsServedBesideTheDescribeOnOneConnection() throws Exception {
         try (BuildServer server =
                 new BuildServer(
-                        new FakeLedgerAdapter(),
+                        adapter(2, 0, "read", "labels", "execute"),
                         directory.resolve("r.sock"),
-                        List.of(FakeLedgerAdapter.SERVICE))) {
-            assertThat(server.methodNames())
-                    .contains("org.fuin.porelo.Ledger1.Tally", "org.fuin.porelo.Ledger1.Leak");
+                        List.of(issues()))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (HttpClient client =
+                    HttpClient.of(
+                            new HttpClient.Settings(
+                                    server.socketPath(), Duration.ofSeconds(10), null))) {
+                final Limits limits = Limits.within(Duration.ofSeconds(10));
                 assertThat(
-                                client.call(
-                                        "org.fuin.porelo.Ledger1.Tally",
-                                        Map.of("api", "https://forge.example/")))
-                        .containsEntry("lent", false);
+                                new AdapterClient(client)
+                                        .describe(new DescribeRequest(), limits)
+                                        .services())
+                        .singleElement()
+                        .satisfies(
+                                service -> {
+                                    assertThat(service.name()).isEqualTo("issues");
+                                    assertThat(service.version()).isEqualTo("2.0");
+                                });
+                final IssuesClient asked = new IssuesClient(client);
+                assertThat(asked.labels(new LabelsRequest(ACCESS, "o/r", "o/r"), limits).labels())
+                        .extracting(Label::name)
+                        .containsExactly("bug");
+                assertThatThrownBy(
+                                () ->
+                                        asked.comments(
+                                                new CommentsRequest(ACCESS, "o/r", "1"), limits))
+                        .as("a function the describe leaves out")
+                        .isInstanceOfSatisfying(
+                                org.fuin.porelo.contracts.adapter.issues.NotSupported.class,
+                                refused -> assertThat(refused.function()).isEqualTo("comments"));
+                assertThat(reached).containsExactly("labels");
             }
         }
     }
 
+    // Harm: an adapter's code runs for a function it says it does not have.
     @Test
-    void anExtraContractHeldAtAnotherVersionIsRefused() {
-        final ExtraService other =
-                new ExtraService() {
-                    @Override
-                    public ServiceContract contract() {
-                        return new ServiceContract(
-                                "ledger", "Ledger", 2, FakeLedgerAdapter.LEDGER.functions());
-                    }
+    void aFunctionTheDescribeLeavesOutIsRefusedBeforeTheServicesCode() throws Exception {
+        final ContractRoutes served = served(adapter(2, 0, "read", "labels", "execute"));
 
-                    @Override
-                    public String idl() {
-                        return "interface org.fuin.porelo.Ledger2\n";
-                    }
+        assertThatThrownBy(() -> call(served, "Comments"))
+                .isInstanceOfSatisfying(
+                        ContractException.class,
+                        refused -> {
+                            assertThat(refused.error()).isEqualTo("NotSupported");
+                            assertThat(refused.status()).isEqualTo(501);
+                            assertThat(refused.parameters())
+                                    .isEqualTo(Map.of("function", "comments"));
+                        });
+        assertThat(reached).isEmpty();
+        call(served, "Labels");
+        assertThat(reached).containsExactly("labels");
+    }
 
-                    @Override
-                    public void register(
-                            final org.fuin.porelo.wire.varlink.VarlinkServer server,
-                            final org.fuin.porelo.wire.adapter.AdapterDescription description) {
-                        // Never reached: the describe is refused first.
-                    }
-                };
+    @Test
+    void aFunctionTheServicesCodeRefusesIsAnsweredTheSameWay() {
+        final ContractRoutes served = served(adapter(2, 0, "read", "labels", "execute"));
+
+        assertThatThrownBy(() -> call(served, "Execute"))
+                .isInstanceOfSatisfying(
+                        ContractException.class,
+                        refused ->
+                                assertThat(refused.parameters())
+                                        .isEqualTo(Map.of("function", "execute")));
+    }
+
+    @Test
+    void anExtraServiceTheDescribeLeavesOutIsNotServedAndNotAskedForItsRoutes() {
+        final ExtraService unasked =
+                service(
+                        ISSUES,
+                        description -> {
+                            throw new AssertionError("asked for routes nobody described");
+                        });
+
+        assertThat(ServedCalls.routes(new FakeReader(), List.of(unasked)))
+                .extracting(routes -> routes.contract().service())
+                .containsExactly("adapter", "build");
+    }
+
+    // Harm: a caller of the described version is answered by another one and misreads it.
+    @Test
+    void anExtraContractOfAnotherVersionThanDescribedIsRefusedBeforeItsRoutes() {
+        final Contract newer = new Contract("issues", "Issues", 2, 1, ISSUES.functions());
+        for (final BuildReader reader :
+                List.of(adapter(1, 0, "read"), adapter(3, 0, "read"), adapter(2, 0, "read"))) {
+            final ExtraService other =
+                    service(
+                            newer,
+                            description -> {
+                                throw new AssertionError("asked for routes before the check");
+                            });
+            refusedVersion(() -> server(reader, other));
+            assertThat(described(reader, other))
+                    .as("the describe mode refuses it too")
+                    .isEqualTo(70);
+        }
+        assertThat(described(adapter(2, 0, "read"), issues())).isZero();
+    }
+
+    @Test
+    void aDescribedServiceNeitherPorelosNorExtraIsRefusedAtStart() {
+        assertThatThrownBy(() -> server(adapter(2, 0, "read")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("describes an issues service it does not implement");
+    }
+
+    @Test
+    void anExtraContractNamedLikeOneOfPorelosOrAnotherExtraIsRefused() {
+        for (final Contract taken :
+                List.of(
+                        new Contract("review", "Mine", 9, 0, ISSUES.functions()),
+                        new Contract("mine", "Review", 9, 0, ISSUES.functions()),
+                        new Contract("adapter", "Mine", 9, 0, ISSUES.functions()),
+                        new Contract("mine", "Adapter", 9, 0, ISSUES.functions()))) {
+            assertThatThrownBy(() -> server(adapter(2, 0, "read"), service(taken, null)))
+                    .as(taken.toString())
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining(taken.service());
+        }
+        for (final Contract again :
+                List.of(
+                        ISSUES,
+                        new Contract("issues", "Mine", 1, 0, List.of()),
+                        new Contract("mine", "Issues", 1, 0, List.of()))) {
+            assertThatThrownBy(() -> server(adapter(2, 0, "read"), issues(), service(again, null)))
+                    .as(again.toString())
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining(again.service());
+        }
+    }
+
+    // Harm: the describe is checked against one contract and calls are answered by another.
+    @Test
+    void routesOfAnotherContractThanTheExtraServiceNamesAreRefused() {
+        final Contract named = new Contract("issues", "Issues", 2, 1, ISSUES.functions());
+
         assertThatThrownBy(
                         () ->
-                                new BuildServer(
-                                        new FakeLedgerAdapter(),
-                                        directory.resolve("r.sock"),
-                                        List.of(other)))
+                                server(
+                                        adapter(2, 1, "read"),
+                                        service(
+                                                named,
+                                                description -> issues().routes(description))))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Issues 2.1")
+                .hasMessageContaining("Issues 2.0");
+    }
+
+    private void refusedVersion(final org.assertj.core.api.ThrowableAssert.ThrowingCallable start) {
+        assertThatThrownBy(start)
                 .isInstanceOfSatisfying(
                         AdapterRefused.class,
                         refused ->
@@ -73,64 +215,104 @@ class BuildServerExtraServiceTest {
                                         .isEqualTo(AdapterRefused.Reason.VERSION_UNKNOWN));
     }
 
-    @Test
-    void aDescribedServiceNeitherPorelosNorExtraIsRefusedAtStart() {
-        assertThatThrownBy(
-                        () -> new BuildServer(new FakeLedgerAdapter(), directory.resolve("r.sock")))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("describes a ledger service it does not implement");
+    private void server(final BuildReader reader, final ExtraService... extra) {
+        new BuildServer(reader, directory.resolve("r.sock"), List.of(extra)).close();
     }
 
-    @Test
-    void anExtraContractNamedLikeOneOfPorelosOrAnotherExtraIsRefused() {
-        final ExtraService review =
-                service(
-                        new ServiceContract(
-                                "review", "Review", 9, FakeLedgerAdapter.LEDGER.functions()));
-        assertThatThrownBy(
-                        () ->
-                                new BuildServer(
-                                        new FakeLedgerAdapter(),
-                                        directory.resolve("r.sock"),
-                                        List.of(review)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("review");
-        assertThatThrownBy(
-                        () ->
-                                new BuildServer(
-                                        new FakeLedgerAdapter(),
-                                        directory.resolve("r.sock"),
-                                        List.of(
-                                                FakeLedgerAdapter.SERVICE,
-                                                FakeLedgerAdapter.SERVICE)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("ledger");
+    private static int described(final BuildReader reader, final ExtraService extra) {
+        final PrintStream nowhere =
+                new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8);
+        return BuildMain.execute(
+                reader, new String[] {"describe"}, nowhere, nowhere, List.of(extra));
     }
 
-    @Test
-    void theNotSupportedAnErrorCarriesIsTheContractsOwn() {
-        final VarlinkException error = BuildServer.notSupported(FakeLedgerAdapter.LEDGER, "tally");
-        assertThat(error.getErrorName()).isEqualTo("org.fuin.porelo.Ledger1.NotSupported");
-        assertThat(error.getParameters()).containsEntry("function", "tally");
+    private ContractRoutes served(final BuildReader reader) {
+        return ServedCalls.routes(reader, List.of(issues())).stream()
+                .filter(routes -> routes.contract().equals(ISSUES))
+                .findFirst()
+                .orElseThrow();
     }
 
-    private static ExtraService service(final ServiceContract contract) {
+    /** Runs a call's handler as the server does, with a call and answers that say nothing. */
+    private static void call(final ContractRoutes served, final String call) throws Exception {
+        served.route(call)
+                .orElseThrow()
+                .handler()
+                .handle(silent(Call.class), silent(Answers.class));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> T silent(final Class<?> type) {
+        return (T)
+                Proxy.newProxyInstance(
+                        type.getClassLoader(),
+                        new Class<?>[] {type},
+                        (proxy, method, arguments) -> method.getName().equals("as") ? proxy : null);
+    }
+
+    private ExtraService issues() {
+        final IssuesServer server =
+                (IssuesServer)
+                        Proxy.newProxyInstance(
+                                IssuesServer.class.getClassLoader(),
+                                new Class<?>[] {IssuesServer.class},
+                                (proxy, method, arguments) -> {
+                                    reached.add(method.getName());
+                                    return switch (method.getName()) {
+                                        case "labels" ->
+                                                new LabelsAnswer(
+                                                        List.of(new Label("bug", null, null)));
+                                        case "execute" -> throw new FunctionNotSupported("execute");
+                                        case "comments" -> new CommentsAnswer(List.of(), false);
+                                        default -> throw new AssertionError(method.getName());
+                                    };
+                                });
+        return service(
+                ISSUES,
+                description -> IssuesRoutes.of(server, operation -> Allowed.OWNER, Guard.none()));
+    }
+
+    private static ExtraService service(
+            final Contract contract, final Function<AdapterDescription, ContractRoutes> routes) {
         return new ExtraService() {
             @Override
-            public ServiceContract contract() {
+            public Contract contract() {
                 return contract;
             }
 
             @Override
-            public String idl() {
-                return "";
+            public ContractRoutes routes(final AdapterDescription description) {
+                return routes.apply(description);
+            }
+        };
+    }
+
+    /** An adapter that offers the issues service alone. */
+    private static BuildReader adapter(
+            final int major, final int minor, final String... functions) {
+        return new BuildReader() {
+            @Override
+            public AdapterDescription describe() {
+                return AdapterDescription.of(
+                        "fake",
+                        List.of(),
+                        new AdapterDescription.Service(
+                                "issues",
+                                "Issues",
+                                major,
+                                minor,
+                                List.of(functions),
+                                List.of("token")));
             }
 
             @Override
-            public void register(
-                    final org.fuin.porelo.wire.varlink.VarlinkServer server,
-                    final org.fuin.porelo.wire.adapter.AdapterDescription description) {
-                // Never reached.
+            public String head(final Target target, final String branch) {
+                throw new UnsupportedOperationException("no build service");
+            }
+
+            @Override
+            public Build build(final Target target, final String commit, final Build.Logs logs) {
+                throw new UnsupportedOperationException("no build service");
             }
         };
     }

@@ -3,7 +3,6 @@ package org.fuin.porelo.app.task;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -13,6 +12,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.app.model.StartStep;
+import org.fuin.porelo.contracts.daemon.taskcontrol.CertificateAsk;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -42,9 +42,9 @@ public final class CertificateWaits {
         /**
          * Sends the request, on the start's own stream.
          *
-         * @param request The whole reply.
+         * @param request What a certificate is asked for.
          */
-        void ask(Map<String, Object> request);
+        void ask(CertificateAsk request);
 
         /**
          * Tells whether whoever asked for the start is still there.
@@ -180,14 +180,15 @@ public final class CertificateWaits {
         final CompletableFuture<Answer> wait = new CompletableFuture<>();
         waiting.put(start, wait);
         try {
-            final Map<String, Object> request = new LinkedHashMap<>();
-            request.put("start", start);
-            request.put("key", key);
-            request.put("principal", principal);
-            request.put("key_id", keyId);
-            request.put("valid_before", validBefore.toString());
-            request.put("certifiers", List.copyOf(certifiers));
-            asker.ask(Map.of(StdinCertifier.REQUEST, request));
+            asker.ask(
+                    CertificateAsk.builder()
+                            .start(start)
+                            .key(key)
+                            .principal(principal)
+                            .key_id(keyId)
+                            .valid_before(validBefore.toString())
+                            .certifiers(certifiers)
+                            .build());
             final Answer answer = answered(wait, asker, principal);
             if (answer.refused() != null) {
                 throw new TaskCertification.Refused(

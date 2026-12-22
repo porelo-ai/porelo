@@ -10,9 +10,10 @@ import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
+import org.fuin.porelo.contracts.daemon.machine.CheckoutAnswer;
+import org.fuin.porelo.contracts.daemon.machine.FolderAnswer;
+import org.fuin.porelo.contracts.daemon.machine.FolderEntry;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.gate.SubtreeHistory;
 
@@ -62,12 +63,21 @@ public final class MachineFolders {
         }
 
         /**
-         * Returns the contract's {@code FolderRefused}.
+         * Returns the folder.
          *
-         * @return Its fields.
+         * @return Its path.
          */
-        public Map<String, Object> asMap() {
-            return Map.of("path", path, "reason", reason.name());
+        public String path() {
+            return path;
+        }
+
+        /**
+         * Returns why it is not read.
+         *
+         * @return The reason.
+         */
+        public Reason reason() {
+            return reason;
         }
     }
 
@@ -75,32 +85,27 @@ public final class MachineFolders {
      * Lists the folders in one folder.
      *
      * @param home The account's home.
-     * @param request What is asked.
+     * @param ask What is asked.
      * @return The contract's answer to {@code Folder}.
      * @throws Refused When the folder is none the account can open.
      * @throws IOException When the file system fails.
      */
-    public static Map<String, Object> list(final Path home, final FolderRequest request)
+    public static FolderAnswer list(final Path home, final FolderAsk ask)
             throws Refused, IOException {
-        final Path folder = request.path() == null ? home : Path.of(request.path());
+        final Path folder = ask.path() == null ? home : ask.path();
         requireOpen(folder);
-        final List<Path> all = folders(folder, Boolean.TRUE.equals(request.hidden()));
-        final int start = request.from() == null ? 0 : Math.min(request.from(), all.size());
+        final List<Path> all = folders(folder, ask.hidden());
+        final int start = Math.min(ask.from(), all.size());
         final int end = Math.min(start + PAGE, all.size());
-
-        final Map<String, Object> answer = new LinkedHashMap<>();
-        answer.put("path", folder.toString());
         final Path parent = folder.getParent();
-        if (parent != null) {
-            answer.put("parent", parent.toString());
-        }
-        answer.put("home", home.toString());
-        answer.put("checkout", holdsGit(folder));
-        answer.put("entries", all.subList(start, end).stream().map(MachineFolders::entry).toList());
-        if (end < all.size()) {
-            answer.put("next", end);
-        }
-        return answer;
+        return FolderAnswer.builder()
+                .path(folder.toString())
+                .parent(parent == null ? null : parent.toString())
+                .home(home.toString())
+                .checkout(holdsGit(folder))
+                .entries(all.subList(start, end).stream().map(MachineFolders::entry).toList())
+                .next(end < all.size() ? (long) end : null)
+                .build();
     }
 
     /**
@@ -112,7 +117,7 @@ public final class MachineFolders {
      * @throws Refused When it is no checkout this account can read.
      * @throws IOException When the file system fails.
      */
-    public static Map<String, Object> checkout(final CommandRunner runner, final Path path)
+    public static CheckoutAnswer checkout(final CommandRunner runner, final Path path)
             throws Refused, IOException {
         requireOpen(path);
         final SubtreeHistory git = new SubtreeHistory(runner, path);
@@ -121,7 +126,11 @@ public final class MachineFolders {
         if (top == null || !Files.isSameFile(top, path)) {
             throw new Refused(path, Reason.NO_CHECKOUT);
         }
-        return Map.of("path", path.toString(), "branch", git.branch(), "origin", git.origin());
+        return CheckoutAnswer.builder()
+                .path(path.toString())
+                .branch(git.branch())
+                .origin(git.origin())
+                .build();
     }
 
     private static void requireOpen(final Path folder) throws Refused {
@@ -158,14 +167,15 @@ public final class MachineFolders {
         return all;
     }
 
-    private static Map<String, Object> entry(final Path folder) {
+    private static FolderEntry entry(final Path folder) {
         final boolean opens = opens(folder) && foundByItsText(folder);
-        return Map.of(
-                "name", name(folder),
-                "path", folder.toString(),
-                "checkout", opens && holdsGit(folder),
-                "link", Files.isSymbolicLink(folder),
-                "readable", opens);
+        return FolderEntry.builder()
+                .name(name(folder))
+                .path(folder.toString())
+                .checkout(opens && holdsGit(folder))
+                .link(Files.isSymbolicLink(folder))
+                .readable(opens)
+                .build();
     }
 
     private static boolean opens(final Path folder) {

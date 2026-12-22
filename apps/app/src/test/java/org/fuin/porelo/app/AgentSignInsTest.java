@@ -285,7 +285,7 @@ class AgentSignInsTest {
     void theReportCarriesNoCredentialValue() {
 
         final String json =
-                org.fuin.porelo.wire.Json.write(
+                org.fuin.porelo.contracts.base.Json.write(
                         AgentSignIns.report(
                                 List.of(providerAAgent("one")),
                                 providers(),
@@ -348,7 +348,7 @@ class AgentSignInsTest {
                 .containsEntry("refusedDomains", List.of())
                 .containsEntry("resume", false)
                 .containsEntry("subagents", "OFF");
-        assertThat(org.fuin.porelo.wire.Json.write(report))
+        assertThat(org.fuin.porelo.contracts.base.Json.write(report))
                 .as("a null field is written, not left out")
                 .contains("\"defaultProvider\":null")
                 .contains("\"trailer\":null");
@@ -360,7 +360,7 @@ class AgentSignInsTest {
                 AgentSignIns.report(List.of(), providers(), false, Optional.empty());
 
         assertThat(report).containsOnlyKeys("vault", "agents").containsEntry("agents", List.of());
-        assertThat(org.fuin.porelo.wire.Json.write(report))
+        assertThat(org.fuin.porelo.contracts.base.Json.write(report))
                 .isEqualTo("{\"vault\":\"none\",\"agents\":[]}");
     }
 }

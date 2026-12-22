@@ -5,8 +5,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.ChosenEnvironment;
-import org.fuin.porelo.wire.Json;
 
 /**
  * Runs an adapter's {@code describe} mode and reads its answer: the chosen environment, its own

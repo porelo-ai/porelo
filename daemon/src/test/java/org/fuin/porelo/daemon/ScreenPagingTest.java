@@ -17,11 +17,10 @@ import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.taskstate.ScreenFile;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -79,8 +78,8 @@ class ScreenPagingTest {
 
     private void serving(final Body body) throws Exception {
         final Path socket = dir.resolve("porelod.sock");
-        try (VarlinkServer server = PoreloDaemon.serving(context(), socket);
-                VarlinkClient client = new VarlinkClient(socket)) {
+        try (DaemonSocket server = PoreloDaemon.serving(context(), socket);
+                DaemonClient client = new DaemonClient(socket)) {
             final Thread thread = Thread.ofVirtual().start(server);
             try {
                 body.accept(client);
@@ -93,7 +92,7 @@ class ScreenPagingTest {
 
     @FunctionalInterface
     private interface Body {
-        void accept(VarlinkClient client) throws Exception;
+        void accept(DaemonClient client) throws Exception;
     }
 
     /** The recording's identity now, as Screen gives it; any name for one that is not there. */
@@ -108,12 +107,12 @@ class ScreenPagingTest {
     }
 
     private Map<String, Object> before(
-            final VarlinkClient client, final long before, final int lines, final boolean escapes) {
+            final DaemonClient client, final long before, final int lines, final boolean escapes) {
         return before(client, of(), before, lines, escapes);
     }
 
     private static Map<String, Object> before(
-            final VarlinkClient client,
+            final DaemonClient client,
             final String of,
             final long before,
             final int lines,
@@ -124,7 +123,7 @@ class ScreenPagingTest {
         parameters.put("before", before);
         parameters.put("lines", lines);
         parameters.put("escapes", escapes);
-        return client.call(PoreloDaemon.INTERFACE + ".ScreenBefore", parameters);
+        return client.answer("ScreenBefore", parameters);
     }
 
     private static List<String> lines(final Map<String, Object> reply) {
@@ -167,9 +166,7 @@ class ScreenPagingTest {
         serving(
                 client -> {
                     final Map<String, Object> screen =
-                            client.call(
-                                    PoreloDaemon.INTERFACE + ".Screen",
-                                    Map.of("task", TASK, "last", 5));
+                            client.call("Screen", Map.of("task", TASK, "last", 5));
                     final long end = ((Number) screen.get("end")).longValue();
                     assertThat(end)
                             .as("after the last whole line, the line still written left to Screen")
@@ -285,18 +282,18 @@ class ScreenPagingTest {
                         assertThatThrownBy(() -> before(client, position, 5, false))
                                 .as("before %d", position)
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         ex ->
-                                                assertThat(ex.getParameters())
+                                                assertThat(ex.parameters())
                                                         .containsEntry("parameter", "before"));
                     }
                     for (final int count : List.of(0, 1001)) {
                         assertThatThrownBy(() -> before(client, 5, count, false))
                                 .as("lines %d", count)
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         ex ->
-                                                assertThat(ex.getParameters())
+                                                assertThat(ex.parameters())
                                                         .containsEntry("parameter", "lines"));
                     }
                     assertThat(lines(before(client, 5, 5, false))).isEqualTo(List.of("one"));
@@ -315,19 +312,13 @@ class ScreenPagingTest {
                     Files.writeString(recording.resolve(name(0)), "x\n");
                     assertThatThrownBy(() -> before(client, 8, 5, false))
                             .isInstanceOfSatisfying(
-                                    VarlinkException.class,
-                                    ex ->
-                                            assertThat(ex.getErrorName())
-                                                    .isEqualTo(
-                                                            PoreloDaemon.INTERFACE + ".NoSuchLog"));
+                                    ContractException.class,
+                                    ex -> assertThat(ex.error()).isEqualTo("NoSuchLog"));
                     Files.delete(recording.resolve(name(0)));
                     assertThatThrownBy(() -> before(client, 2, 5, false))
                             .isInstanceOfSatisfying(
-                                    VarlinkException.class,
-                                    ex ->
-                                            assertThat(ex.getErrorName())
-                                                    .isEqualTo(
-                                                            PoreloDaemon.INTERFACE + ".NoSuchLog"));
+                                    ContractException.class,
+                                    ex -> assertThat(ex.error()).isEqualTo("NoSuchLog"));
                 });
     }
 
@@ -344,9 +335,7 @@ class ScreenPagingTest {
         serving(
                 client -> {
                     final Map<String, Object> screen =
-                            client.call(
-                                    PoreloDaemon.INTERFACE + ".Screen",
-                                    Map.of("task", TASK, "last", 5));
+                            client.call("Screen", Map.of("task", TASK, "last", 5));
                     final Object of = screen.get("of");
                     assertThat(of).as("Screen names the recording").isEqualTo(of());
                     assertThat(lines(before(client, String.valueOf(of), 8, 5, false)))
@@ -363,11 +352,8 @@ class ScreenPagingTest {
                     assertThatThrownBy(() -> before(client, String.valueOf(of), 8, 5, false))
                             .as("a page of the new recording, asked with the old one's name")
                             .isInstanceOfSatisfying(
-                                    VarlinkException.class,
-                                    ex ->
-                                            assertThat(ex.getErrorName())
-                                                    .isEqualTo(
-                                                            PoreloDaemon.INTERFACE + ".NoSuchLog"));
+                                    ContractException.class,
+                                    ex -> assertThat(ex.error()).isEqualTo("NoSuchLog"));
                 });
     }
 
@@ -378,10 +364,7 @@ class ScreenPagingTest {
 
         serving(
                 client ->
-                        assertThat(
-                                        client.call(
-                                                PoreloDaemon.INTERFACE + ".Screen",
-                                                Map.of("task", TASK, "last", 5)))
+                        assertThat(client.call("Screen", Map.of("task", TASK, "last", 5)))
                                 .containsEntry("live", true)
                                 .containsEntry("of", "")
                                 .doesNotContainKey("end"));
@@ -428,14 +411,12 @@ class ScreenPagingTest {
                     client ->
                             assertThatThrownBy(() -> before(client, 4, 5, false))
                                     .isInstanceOfSatisfying(
-                                            VarlinkException.class,
+                                            ContractException.class,
                                             ex -> {
-                                                assertThat(ex.getErrorName())
-                                                        .isEqualTo(
-                                                                PoreloDaemon.INTERFACE + ".Failed");
+                                                assertThat(ex.error()).isEqualTo("Failed");
                                                 assertThat(
                                                                 String.valueOf(
-                                                                        ex.getParameters()
+                                                                        ex.parameters()
                                                                                 .get("message")))
                                                         .isNotBlank()
                                                         .doesNotContain(dir.toString());

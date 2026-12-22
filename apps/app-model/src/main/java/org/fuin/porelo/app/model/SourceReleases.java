@@ -16,13 +16,13 @@ import java.util.TreeMap;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.GatePaths;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.gate.SourceInputs;
 import org.fuin.porelo.gate.SourceRemote;
 import org.fuin.porelo.gate.SubtreeRelease;
 import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**

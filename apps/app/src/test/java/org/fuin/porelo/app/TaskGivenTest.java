@@ -15,9 +15,8 @@ import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.taskstate.TaskGiven;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.config.XdgPaths;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.VarlinkConnection;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -134,7 +133,7 @@ class TaskGivenTest {
 
     @Test
     void theBoundIsTheMessageLessItsMarginByTheByte() {
-        final int limit = VarlinkConnection.MAX_MESSAGE - TaskGiven.MESSAGE_MARGIN;
+        final int limit = org.fuin.porelo.app.kernel.AnswerSize.MOST - TaskGiven.MESSAGE_MARGIN;
         final Map<String, String> files = filesEncodedAt(limit - 1);
         assertThat(Json.write(files).getBytes(StandardCharsets.UTF_8)).hasSize(limit - 1);
         assertThat(TaskGiven.refusal(files)).as("just under the given-files bound").isNull();
@@ -151,17 +150,18 @@ class TaskGivenTest {
 
     @Test
     void aMapUnderFourMebibytesThatOverflowsStartIsRefusedBeforeWriting() {
-        final Map<String, String> files = filesEncodedAt(VarlinkConnection.MAX_MESSAGE - 1);
+        final Map<String, String> files =
+                filesEncodedAt(org.fuin.porelo.app.kernel.AnswerSize.MOST - 1);
         final int startBytes =
                 Json.write(
                                 Map.of(
                                         "method",
-                                        "org.fuin.porelo.Tasks1.Start",
+                                        "Start",
                                         "parameters",
                                         Map.of("task", "analysis", "given", files)))
                         .getBytes(StandardCharsets.UTF_8)
                         .length;
-        assertThat(startBytes).isGreaterThan(VarlinkConnection.MAX_MESSAGE);
+        assertThat(startBytes).isGreaterThan(org.fuin.porelo.app.kernel.AnswerSize.MOST);
 
         assertThatThrownBy(() -> new TaskGiven(paths()).prepare(TASK, files))
                 .isInstanceOf(IllegalArgumentException.class)

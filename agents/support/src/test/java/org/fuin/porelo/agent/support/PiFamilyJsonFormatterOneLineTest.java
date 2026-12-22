@@ -3,7 +3,7 @@ package org.fuin.porelo.agent.support;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.fuin.porelo.agent.api.AgentEnd;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.provider.MethodSource;

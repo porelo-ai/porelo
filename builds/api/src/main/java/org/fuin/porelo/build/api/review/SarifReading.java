@@ -98,7 +98,7 @@ public final class SarifReading {
 
     static final int MAX_NUMBER = 20;
 
-    private static final String REVIEW = "/org/fuin/porelo/build/api/review/";
+    private static final String REVIEW = "/porelo-contracts/json-schema/review/";
 
     private static final String PROFILE_VERSION = "porelo/profileVersion";
 

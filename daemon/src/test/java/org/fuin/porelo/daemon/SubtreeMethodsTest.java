@@ -13,12 +13,11 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.SubtreeSources;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.testing.DaemonClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -70,36 +69,35 @@ class SubtreeMethodsTest {
     }
 
     private interface Calls {
-        void with(VarlinkClient client) throws Exception;
+        void with(DaemonClient client) throws Exception;
     }
 
     private void serving(final Calls calls) throws Exception {
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 calls.with(client);
             }
         }
     }
 
     private static Map<String, Object> call(
-            final VarlinkClient client, final String method, final Map<String, Object> fields) {
-        return client.call(PoreloDaemon.INTERFACE + "." + method, fields);
+            final DaemonClient client, final String method, final Map<String, Object> fields)
+            throws Exception {
+        return client.call(method, fields);
     }
 
     private static void refused(
-            final VarlinkClient client,
+            final DaemonClient client,
             final String method,
             final Map<String, Object> fields,
             final String error,
             final String... names) {
-        final VarlinkException refused =
-                catchThrowableOfType(VarlinkException.class, () -> call(client, method, fields));
+        final ContractException refused =
+                catchThrowableOfType(ContractException.class, () -> call(client, method, fields));
         assertThat(refused).as(method + " " + fields).isNotNull();
-        assertThat(refused.getErrorName())
-                .as(method + " " + fields)
-                .isEqualTo(error.contains(".") ? error : PoreloDaemon.INTERFACE + "." + error);
-        assertThat(refused.getParameters()).containsOnlyKeys(names);
+        assertThat(refused.error()).as(method + " " + fields).isEqualTo(error);
+        assertThat(refused.parameters()).containsOnlyKeys(names);
     }
 
     private Map<String, Object> keeping(final Path source) {
@@ -141,14 +139,13 @@ class SubtreeMethodsTest {
                                     "https://forge.example/you/other.git",
                                     "checkout",
                                     app.toString());
-                    final VarlinkException notThat =
+                    final ContractException notThat =
                             catchThrowableOfType(
-                                    VarlinkException.class,
+                                    ContractException.class,
                                     () -> call(client, "AddToDefault", another));
                     assertThat(notThat).isNotNull();
-                    assertThat(notThat.getErrorName())
-                            .isEqualTo(PoreloDaemon.INTERFACE + ".NotThatCheckout");
-                    assertThat(notThat.getParameters())
+                    assertThat(notThat.error()).isEqualTo("NotThatCheckout");
+                    assertThat(notThat.parameters())
                             .isEqualTo(
                                     Map.of(
                                             "checkout",
@@ -280,7 +277,7 @@ class SubtreeMethodsTest {
                     final List<String> replies = new ArrayList<>();
 
                     client.callMore(
-                            PoreloDaemon.INTERFACE + ".PullSubtrees",
+                            "PullSubtrees",
                             Map.of(
                                     "checkout",
                                     app.toString(),
@@ -316,7 +313,7 @@ class SubtreeMethodsTest {
                             client,
                             "Subtrees",
                             Map.of("checkout", at, "project", "p"),
-                            TypedMethods.INVALID_PARAMETER,
+                            "InvalidParameter",
                             "parameter");
                     refused(
                             client,
@@ -329,7 +326,7 @@ class SubtreeMethodsTest {
                             client,
                             "PullSubtrees",
                             Map.of("checkout", at, "directories", List.of()),
-                            TypedMethods.INVALID_PARAMETER,
+                            "InvalidParameter",
                             "parameter");
                     refused(
                             client,

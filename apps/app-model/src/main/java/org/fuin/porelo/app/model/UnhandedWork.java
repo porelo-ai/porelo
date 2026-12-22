@@ -181,7 +181,7 @@ public final class UnhandedWork {
                 document.put("asOf", java.time.Instant.now().toString());
                 Files.writeString(
                         state.resolve(FILE),
-                        org.fuin.porelo.wire.Json.write(document),
+                        org.fuin.porelo.contracts.base.Json.write(document),
                         StandardCharsets.UTF_8);
             }
         } catch (IOException | RuntimeException ex) {
@@ -219,7 +219,8 @@ public final class UnhandedWork {
 
     private static Held fromJson(String content) {
         try {
-            if (!(org.fuin.porelo.wire.Json.parse(content) instanceof java.util.Map<?, ?> map)) {
+            if (!(org.fuin.porelo.contracts.base.Json.parse(content)
+                    instanceof java.util.Map<?, ?> map)) {
                 return Held.unknown();
             }
             if (!(map.get("version") instanceof Number version) || version.intValue() != VERSION) {

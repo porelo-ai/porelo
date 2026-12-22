@@ -5,7 +5,7 @@ import static org.fuin.porelo.host.ProjectFixture.*;
 
 import java.nio.file.*;
 import java.util.*;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;

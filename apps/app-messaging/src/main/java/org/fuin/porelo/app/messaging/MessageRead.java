@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.mailbox.Mailbox;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 
 /**
  * Shows a person one held message before they decide about it.

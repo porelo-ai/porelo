@@ -57,6 +57,14 @@
             <scope>test</scope>
         </dependency>
 
+        <!-- test: what RawForgeAdapter of the build API's tests answers with. -->
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-http-stand-in</artifactId>
+            <scope>test</scope>
+        </dependency>
+
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-testing</artifactId>

@@ -24,9 +24,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.mailbox.Mailbox;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.messaging.filter.Finding;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
-import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
@@ -56,6 +57,9 @@ public final class InboundCommentFilter implements InboundFilter {
 
     /** A rule id the filter names, as it may be shown and kept. */
     private static final Pattern SHOWN_RULE = Pattern.compile("[A-Za-z0-9_./:-]{1,128}");
+
+    /** The rule a refusal is held by when its answer cannot be read, before the member's name. */
+    private static final String UNREADABLE_ANSWER = "filter: unreadable answer: ";
 
     private final CommandRunner runner;
     private final @Nullable Path filter;
@@ -236,7 +240,8 @@ public final class InboundCommentFilter implements InboundFilter {
 
     /**
      * Returns the rule the filter's answer about the message names: its deciding rule, else its
-     * first finding's, else {@link InboundFilter#UNNAMED_RULE}.
+     * first finding's, else {@link InboundFilter#UNNAMED_RULE}; for an answer that cannot be read,
+     * the member it cannot be read for.
      */
     private static String rule(final Mailbox mailbox, final String id) {
         final List<Path> answers;
@@ -265,26 +270,29 @@ public final class InboundCommentFilter implements InboundFilter {
         }
         if (!(parsed instanceof Map<?, ?> document)
                 || !(document.get("metadata") instanceof Map<?, ?> metadata)
-                || !id.equals(metadata.get("inReplyToMessageId"))
-                || !(document.get("parts") instanceof List<?> parts)) {
+                || !id.equals(metadata.get("inReplyToMessageId"))) {
             return null;
         }
-        final List<Object> rules = new ArrayList<>();
-        for (final Object part : parts) {
-            if (part instanceof Map<?, ?> each && each.get("data") instanceof Map<?, ?> data) {
-                rules.add(data.get("decidingRule"));
-                if (data.get("findings") instanceof List<?> findings) {
-                    for (final Object finding : findings) {
-                        if (finding instanceof Map<?, ?> found) {
-                            rules.add(found.get("ruleId"));
-                        }
+        final List<@Nullable String> rules = new ArrayList<>();
+        for (final FilterAnswer each : FilterAnswer.of(document)) {
+            switch (each) {
+                case FilterAnswer.Unreadable unreadable -> {
+                    // Never another rule of the same answer: what is unread may change its meaning.
+                    return UNREADABLE_ANSWER + unreadable.member();
+                }
+                case FilterAnswer.Judged(var said) -> {
+                    rules.add(said.decidingRule());
+                    final List<Finding> findings = said.findings();
+                    if (findings != null) {
+                        findings.forEach(finding -> rules.add(finding.ruleId()));
                     }
                 }
+                case FilterAnswer.Unprocessable _, FilterAnswer.Own _ -> {}
             }
         }
-        for (final Object rule : rules) {
-            if (rule instanceof String text && SHOWN_RULE.matcher(text).matches()) {
-                return text;
+        for (final String rule : rules) {
+            if (rule != null && SHOWN_RULE.matcher(rule).matches()) {
+                return rule;
             }
         }
         return null;

@@ -3,8 +3,8 @@ package org.fuin.porelo.app.gate;
 import java.time.Clock;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.gate.GitHttpServer;
-import org.fuin.porelo.wire.varlink.Caller;
 import org.jspecify.annotations.Nullable;
 
 /**

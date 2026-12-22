@@ -3,11 +3,11 @@ package org.fuin.porelo.app.base;
 import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.app.kernel.VaultNames;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialFieldsChanged;
 import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.vault.VaultEntry;
-import org.fuin.porelo.wire.Json;
 
 /** The only release of a credential's vault value checks its readable fields first. */
 public final class CredentialSecrets {

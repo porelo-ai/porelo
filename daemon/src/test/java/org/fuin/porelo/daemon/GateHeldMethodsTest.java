@@ -13,13 +13,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.gate.HeldStandIns;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.gate.review.Held;
 import org.fuin.porelo.gate.review.HeldState;
 import org.fuin.porelo.gate.review.HoldJournal;
 import org.fuin.porelo.gate.review.ReviewHolds;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.testing.DaemonClient;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -31,18 +30,21 @@ class GateHeldMethodsTest {
     @TempDir Path dir;
 
     private final HeldStandIns.Holds holds = new HeldStandIns.Holds();
-    private @Nullable VarlinkServer server;
-    private @Nullable VarlinkClient client;
+    private @Nullable TestServer server;
+    private @Nullable DaemonClient client;
 
-    private VarlinkClient serving() throws Exception {
+    private DaemonClient serving() throws Exception {
         return serving(holds);
     }
 
-    private VarlinkClient serving(final ReviewHolds store) throws Exception {
-        server = new VarlinkServer(dir.resolve("h.sock"), PoreloDaemon.INTERFACE);
-        GateMethods.registerHolds(server, store);
+    private DaemonClient serving(final ReviewHolds store) throws Exception {
+        server =
+                TestServer.of(
+                        dir.resolve("h.sock"),
+                        contracts ->
+                                GateMethods.add(contracts, GateParts.holds(dir, store, () -> {})));
         Thread.ofVirtual().start(server);
-        client = new VarlinkClient(server.socketPath());
+        client = new DaemonClient(server.socket());
         return client;
     }
 
@@ -83,8 +85,7 @@ class GateHeldMethodsTest {
         final Held in = incoming("h2", 20);
         holds.with(out, in);
 
-        final Map<String, Object> answer =
-                serving().call(PoreloDaemon.INTERFACE + ".HeldItems", Map.of());
+        final Map<String, Object> answer = serving().call("HeldItems", Map.of());
 
         assertThat(answer).as("the last page").doesNotContainKey("cursor");
         final List<?> items = (List<?>) answer.get("items");
@@ -129,8 +130,7 @@ class GateHeldMethodsTest {
                 outgoing("h2", "ok", 20),
                 incoming("h3", 30));
 
-        final Map<String, Object> answer =
-                serving().call(PoreloDaemon.INTERFACE + ".HeldItems", Map.of());
+        final Map<String, Object> answer = serving().call("HeldItems", Map.of());
 
         final List<?> items = (List<?>) answer.get("items");
         assertThat(fields(items.get(0))).as("the unsigned item").containsEntry("mark", "unsigned");
@@ -143,8 +143,8 @@ class GateHeldMethodsTest {
         for (int i = 0; i < 30; i++) {
             holds.with(outgoing("h" + i, "Item " + i, i));
         }
-        final VarlinkClient client = serving();
-        final String method = PoreloDaemon.INTERFACE + ".HeldItems";
+        final DaemonClient client = serving();
+        final String method = "HeldItems";
 
         final Map<String, Object> first = client.call(method, call("task", TASK));
         final List<Object> ids = new ArrayList<>();
@@ -162,11 +162,8 @@ class GateHeldMethodsTest {
         assertThatThrownBy(() -> client.call(method, call("cursor", "7.0123456789abcdef")))
                 .as("a cursor no page gave")
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        ex ->
-                                assertThat(ex.getErrorName())
-                                        .as("the error")
-                                        .isEqualTo(PoreloDaemon.INTERFACE + ".CursorRefused"));
+                        ContractException.class,
+                        ex -> assertThat(ex.error()).as("the error").isEqualTo("CursorRefused"));
     }
 
     @Test
@@ -174,21 +171,18 @@ class GateHeldMethodsTest {
         for (int i = 0; i < 30; i++) {
             holds.with(outgoing("h" + i, "Item " + i, i));
         }
-        final VarlinkClient client = serving();
-        final String method = PoreloDaemon.INTERFACE + ".HeldItems";
+        final DaemonClient client = serving();
+        final String method = "HeldItems";
         final String cursor = (String) client.call(method, call("task", TASK)).get("cursor");
         final Held third = holds.items.get("h3");
 
-        client.call(PoreloDaemon.INTERFACE + ".DecideItem", decide(third, "release"));
+        client.call("DecideItem", decide(third, "release"));
 
         assertThatThrownBy(() -> client.call(method, call("task", TASK, "cursor", cursor)))
                 .as("the cursor after a decision among the items before it")
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        ex ->
-                                assertThat(ex.getErrorName())
-                                        .as("the error")
-                                        .isEqualTo(PoreloDaemon.INTERFACE + ".CursorRefused"));
+                        ContractException.class,
+                        ex -> assertThat(ex.error()).as("the error").isEqualTo("CursorRefused"));
     }
 
     @Test
@@ -200,8 +194,8 @@ class GateHeldMethodsTest {
         for (int i = 0; i < 30; i++) {
             holds.with(outgoing(other, "b" + i, "Item " + i, 100 + i));
         }
-        final VarlinkClient client = serving();
-        final String method = PoreloDaemon.INTERFACE + ".HeldItems";
+        final DaemonClient client = serving();
+        final String method = "HeldItems";
         final String cursor = (String) client.call(method, call("task", TASK)).get("cursor");
 
         for (final Map<String, Object> asked :
@@ -209,11 +203,11 @@ class GateHeldMethodsTest {
             assertThatThrownBy(() -> client.call(method, asked))
                     .as("task %s's cursor in %s", TASK, asked)
                     .isInstanceOfSatisfying(
-                            VarlinkException.class,
+                            ContractException.class,
                             ex ->
-                                    assertThat(ex.getErrorName())
+                                    assertThat(ex.error())
                                             .as("the error")
-                                            .isEqualTo(PoreloDaemon.INTERFACE + ".CursorRefused"));
+                                            .isEqualTo("CursorRefused"));
         }
     }
 
@@ -226,8 +220,7 @@ class GateHeldMethodsTest {
         HeldStandIns.heldIn(journal, broken);
         java.nio.file.Files.writeString(root.resolve(broken).resolve("holds"), "not json\n");
 
-        final Map<String, Object> answer =
-                serving(journal).call(PoreloDaemon.INTERFACE + ".HeldItems", Map.of());
+        final Map<String, Object> answer = serving(journal).call("HeldItems", Map.of());
 
         final List<?> items = (List<?>) answer.get("items");
         assertThat(items).as("the readable task's item").hasSize(1);
@@ -243,8 +236,8 @@ class GateHeldMethodsTest {
         final Held decided = outgoing("h2", "Keep it.", 2);
         final Held lapsed = outgoing("h3", "Late.", 3).in(HeldState.LAPSED, null, null);
         holds.with(fresh, decided, lapsed);
-        final VarlinkClient client = serving();
-        final String method = PoreloDaemon.INTERFACE + ".DecideItem";
+        final DaemonClient client = serving();
+        final String method = "DecideItem";
         client.call(method, decide(decided, "release"));
 
         final Map<String, Map<String, Object>> calls = new LinkedHashMap<>();
@@ -258,12 +251,10 @@ class GateHeldMethodsTest {
             assertThatThrownBy(() -> client.call(method, each.getValue()))
                     .as(each.getKey())
                     .isInstanceOfSatisfying(
-                            VarlinkException.class,
+                            ContractException.class,
                             ex -> {
-                                assertThat(ex.getErrorName())
-                                        .as("the error")
-                                        .isEqualTo(PoreloDaemon.INTERFACE + "." + each.getKey());
-                                assertThat(ex.getParameters())
+                                assertThat(ex.error()).as("the error").isEqualTo(each.getKey());
+                                assertThat(ex.parameters())
                                         .as("names the item")
                                         .containsEntry("id", each.getValue().get("id"));
                             });
@@ -277,19 +268,19 @@ class GateHeldMethodsTest {
     void aDecisionThatDoesNotFitTheItemOrIsNoneIsAnInvalidParameter() throws Exception {
         final Held in = incoming("h1", 1);
         holds.with(in);
-        final VarlinkClient client = serving();
-        final String method = PoreloDaemon.INTERFACE + ".DecideItem";
+        final DaemonClient client = serving();
+        final String method = "DecideItem";
 
         for (final String decision : List.of("release", "approve")) {
             assertThatThrownBy(() -> client.call(method, decide(in, decision)))
                     .as(decision + " on an incoming item")
                     .isInstanceOfSatisfying(
-                            VarlinkException.class,
+                            ContractException.class,
                             ex -> {
-                                assertThat(ex.getErrorName())
+                                assertThat(ex.error())
                                         .as("the error")
-                                        .isEqualTo("org.varlink.service.InvalidParameter");
-                                assertThat(ex.getParameters())
+                                        .isEqualTo("InvalidParameter");
+                                assertThat(ex.parameters())
                                         .as("names the decision")
                                         .containsEntry("parameter", "decision");
                             });
@@ -303,7 +294,7 @@ class GateHeldMethodsTest {
         final Held one = outgoing("h1", "Keep the order.", 1);
         final Held two = outgoing("h2", "Keep it.", 2);
         holds.with(one, two);
-        serving().call(PoreloDaemon.INTERFACE + ".DecideItem", decide(one, "release"));
+        serving().call("DecideItem", decide(one, "release"));
 
         final HeldStandIns.Ran ran =
                 HeldStandIns.decide(holds, TASK, "h2", "release", "--digest", two.digest());
@@ -323,20 +314,25 @@ class GateHeldMethodsTest {
         final List<String> sent = new java.util.concurrent.CopyOnWriteArrayList<>();
         final java.util.concurrent.CountDownLatch passed =
                 new java.util.concurrent.CountDownLatch(1);
-        server = new VarlinkServer(dir.resolve("h.sock"), PoreloDaemon.INTERFACE);
-        GateMethods.registerHolds(
-                server,
-                holds,
-                () -> {
-                    sent.add("pass");
-                    passed.countDown();
-                });
+        server =
+                TestServer.of(
+                        dir.resolve("h.sock"),
+                        contracts ->
+                                GateMethods.add(
+                                        contracts,
+                                        GateParts.holds(
+                                                dir,
+                                                holds,
+                                                () -> {
+                                                    sent.add("pass");
+                                                    passed.countDown();
+                                                })));
         Thread.ofVirtual().start(server);
-        client = new VarlinkClient(server.socketPath());
+        client = new DaemonClient(server.socket());
 
-        client.call(PoreloDaemon.INTERFACE + ".DecideItem", decide(one, "refuse"));
+        client.call("DecideItem", decide(one, "refuse"));
         assertThat(sent).as("nothing sent after a refusal").isEmpty();
-        client.call(PoreloDaemon.INTERFACE + ".DecideItem", decide(two, "release"));
+        client.call("DecideItem", decide(two, "release"));
 
         assertThat(passed.await(10, java.util.concurrent.TimeUnit.SECONDS))
                 .as("a pass ran after the answer")
@@ -348,11 +344,13 @@ class GateHeldMethodsTest {
     private record Outcome(@Nullable String error, Map<String, Object> fields) {}
 
     private static Outcome outcome(
-            final VarlinkClient client, final String method, final Map<String, Object> fields) {
+            final DaemonClient client, final String method, final Map<String, Object> fields) {
         try {
-            return new Outcome(null, client.call(PoreloDaemon.INTERFACE + "." + method, fields));
-        } catch (VarlinkException ex) {
-            return new Outcome(ex.getErrorName(), new LinkedHashMap<>(ex.getParameters()));
+            return new Outcome(null, client.call(method, fields));
+        } catch (org.fuin.porelo.contracts.http.CallFailedException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        } catch (ContractException ex) {
+            return new Outcome(ex.error(), new LinkedHashMap<>(ex.parameters()));
         }
     }
 
@@ -368,14 +366,14 @@ class GateHeldMethodsTest {
     }
 
     private static Outcome invalid(final String parameter) {
-        return new Outcome("org.varlink.service.InvalidParameter", Map.of("parameter", parameter));
+        return new Outcome("InvalidParameter", Map.of("parameter", parameter));
     }
 
     // Harm: a malformed task or cursor lists another task's items, or names another field.
     @Test
     void heldItemsRefusesAMalformedTaskFirstAndReadsAnEmptyOneAsEveryTask() throws Exception {
         holds.with(outgoing("h1", "Keep the order.", 1));
-        final VarlinkClient client = serving();
+        final DaemonClient client = serving();
 
         final Outcome every = outcome(client, "HeldItems", Map.of());
         assertThat(every.error()).isNull();
@@ -401,7 +399,7 @@ class GateHeldMethodsTest {
         final String broken = "porelo-uc_shop-3";
         HeldStandIns.heldIn(journal, broken);
         java.nio.file.Files.writeString(root.resolve(broken).resolve("holds"), "not json\n");
-        final VarlinkClient client = serving(journal);
+        final DaemonClient client = serving(journal);
 
         final Outcome unreadable = outcome(client, "HeldItems", Map.of("task", broken));
         assertThat(unreadable.error()).as("the journal's failure").isNotNull();
@@ -416,7 +414,7 @@ class GateHeldMethodsTest {
     void decideItemRefusesItsMalformedFieldsInOrder() throws Exception {
         final Held one = outgoing("h1", "Keep the order.", 1);
         holds.with(one);
-        final VarlinkClient client = serving();
+        final DaemonClient client = serving();
         final Map<String, Object> asked = decide(one, "refuse");
 
         assertThat(outcome(client, "DecideItem", with(asked, "task", 5)))
@@ -443,7 +441,7 @@ class GateHeldMethodsTest {
                 .isEqualTo(invalid("id"));
         assertThat(outcome(client, "DecideItem", with(asked, "id", "")))
                 .as("an empty id names none")
-                .isEqualTo(new Outcome(PoreloDaemon.INTERFACE + ".NoSuchItem", Map.of("id", "")));
+                .isEqualTo(new Outcome("NoSuchItem", Map.of("id", "")));
         assertThat(outcome(client, "DecideItem", with(asked, "digest", 5)))
                 .as("a digest of another type")
                 .isEqualTo(invalid("digest"));

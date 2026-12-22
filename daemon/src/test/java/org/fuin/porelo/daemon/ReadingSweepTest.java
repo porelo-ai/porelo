@@ -12,7 +12,6 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -117,7 +116,7 @@ class ReadingSweepTest {
     @Test
     void theDaemonsStopEndsItsSweep() throws Exception {
         final ReadingSweep sweep = new ReadingSweep(OFTEN);
-        final VarlinkServer server =
+        final DaemonSocket server =
                 PoreloDaemon.serving(
                         context(),
                         dir.resolve("porelo.sock"),

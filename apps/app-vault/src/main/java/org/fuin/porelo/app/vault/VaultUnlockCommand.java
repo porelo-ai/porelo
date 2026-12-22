@@ -295,7 +295,8 @@ public class VaultUnlockCommand implements Callable<Integer>, PoreloFactory.Cont
             if (!context.vault().exists()) {
                 if (json)
                     out.println(
-                            org.fuin.porelo.wire.Json.write(java.util.Map.of("vault", "absent")));
+                            org.fuin.porelo.contracts.base.Json.write(
+                                    java.util.Map.of("vault", "absent")));
                 else
                     err.println("porelo: there is no vault; run 'porelo vault init --share-stdin'");
                 out.flush();
@@ -313,14 +314,15 @@ public class VaultUnlockCommand implements Callable<Integer>, PoreloFactory.Cont
             context.hostVault().keep(share);
             out.println(
                     json
-                            ? org.fuin.porelo.wire.Json.write(java.util.Map.of("vault", "open"))
+                            ? org.fuin.porelo.contracts.base.Json.write(
+                                    java.util.Map.of("vault", "open"))
                             : "unlocked  held by this account's vault owner");
             out.flush();
             return 0;
         } catch (final org.fuin.porelo.vault.NotAHostVaultException ex) {
             if (json) {
                 out.println(
-                        org.fuin.porelo.wire.Json.write(
+                        org.fuin.porelo.contracts.base.Json.write(
                                 java.util.Map.of("vault", "not-a-host-vault")));
                 out.flush();
             }
@@ -330,7 +332,8 @@ public class VaultUnlockCommand implements Callable<Integer>, PoreloFactory.Cont
         } catch (final org.fuin.porelo.vault.OtherVaultKeyException ex) {
             if (json) {
                 out.println(
-                        org.fuin.porelo.wire.Json.write(java.util.Map.of("vault", "other-key")));
+                        org.fuin.porelo.contracts.base.Json.write(
+                                java.util.Map.of("vault", "other-key")));
                 out.flush();
             } else {
                 err.println("porelo: " + ex.getMessage() + " Nothing was changed or cleared.");

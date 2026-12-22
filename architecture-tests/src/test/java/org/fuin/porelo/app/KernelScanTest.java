@@ -50,7 +50,7 @@ class KernelScanTest {
                             + "|(?:\\.|::)\\s*(?:writeTo|asking|answered)\\b"
                             + "|\\bSocketContext\\s*(?:\\.|::)\\s*"
                             + "(?:openUnixSocket|available|refused|\\*)(?!\\w)"
-                            + "|\\bVarlinkServer\\b"
+                            + "|\\bHttpServer\\b"
                             + "|\\b(?:ProcessBuilder|CommandRunner|ProcessCommandRunner"
                             + "|Exec|DescribeOutput)\\b"
                             + "|\\bRuntime\\s*\\.\\s*getRuntime\\b|\\.\\s*exec\\s*\\(");
@@ -150,7 +150,7 @@ class KernelScanTest {
                         "SocketContext.openUnixSocket();",
                         "SocketContext.available();",
                         "SocketContext.refused();",
-                        "new VarlinkServer(socket, interfaceName);")) {
+                        "HttpServer.bind(settings);")) {
             assertThat(FORBIDDEN.matcher(write).find())
                     .as("a file helper write: %s", write)
                     .isTrue();

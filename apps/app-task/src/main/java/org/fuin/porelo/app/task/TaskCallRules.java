@@ -1,7 +1,7 @@
 package org.fuin.porelo.app.task;
 
 import org.fuin.porelo.app.taskstate.TaskIdentities;
-import org.fuin.porelo.wire.varlink.Caller;
+import org.fuin.porelo.contracts.http.Caller;
 import org.jspecify.annotations.Nullable;
 
 /**

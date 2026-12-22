@@ -19,6 +19,9 @@ import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.mailbox.MessageFile;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.contracts.base.Reading;
+import org.fuin.porelo.contracts.messaging.transport.ReceiptAnswer;
+import org.fuin.porelo.contracts.messaging.transport.SendAnswer;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
@@ -941,7 +944,7 @@ public final class TransportConversations {
                     || Files.getLastModifiedTime(receipt).toInstant().isBefore(since)) {
                 continue;
             }
-            final String reference = text(receipt, null, "reference");
+            final String reference = reference(receipt);
             final String to = recipient(message);
             final String address =
                     to == null
@@ -981,18 +984,35 @@ public final class TransportConversations {
             }
             final Object answer;
             try {
-                answer = org.fuin.porelo.wire.Json.parse(result.standardOutput());
+                answer = org.fuin.porelo.contracts.base.Json.parse(result.standardOutput());
             } catch (RuntimeException ex) {
                 continue;
             }
-            if (answer instanceof Map<?, ?> said && "read".equals(said.get("state"))) {
+            if (!(answer instanceof Map<?, ?>)) {
+                continue;
+            }
+            final Reading<ReceiptAnswer> reading = ReceiptAnswer.read(answer);
+            final ReceiptAnswer said = reading.value();
+            if (said == null) {
+                // Not recorded, so the next pass asks again.
+                failures.add(
+                        "whether "
+                                + to
+                                + " read a message from "
+                                + member.container()
+                                + " is not known: "
+                                + AnswerMembers.wrong(member.scheme(), "receipt", reading));
+                continue;
+            }
+            if ("read".equals(said.state())) {
+                final String at = said.at();
                 new MessageRecord(member.mailbox())
                         .append(
                                 MessageRecord.READ,
                                 name,
                                 MessageFile.id(message),
                                 to,
-                                said.get("at") instanceof String at ? "read at " + at : "",
+                                at == null ? "" : "read at " + at,
                                 MessageRecord.OUT);
                 Files.writeString(
                         member.mailbox().record().resolve(ANSWERED),
@@ -1027,17 +1047,19 @@ public final class TransportConversations {
         return people.get(to);
     }
 
-    private static @Nullable String text(Path file, @Nullable String section, String key) {
+    /** What {@code send} said a message is asked about by, as its answer was kept. */
+    private static @Nullable String reference(Path receipt) {
         try {
-            if (org.fuin.porelo.wire.Json.parse(Files.readString(file, StandardCharsets.UTF_8))
-                            instanceof Map<?, ?> document
-                    && document.get(key) instanceof String value) {
-                return value;
-            }
+            final SendAnswer sent =
+                    SendAnswer.read(
+                                    org.fuin.porelo.contracts.base.Json.parse(
+                                            Files.readString(receipt, StandardCharsets.UTF_8)))
+                            .value();
+            return sent == null ? null : sent.reference();
         } catch (IOException | RuntimeException ex) {
             // Unreadable: nothing to ask about.
+            return null;
         }
-        return null;
     }
 
     /**
@@ -1089,7 +1111,7 @@ public final class TransportConversations {
     private static boolean forPeopleAlone(final Path message) {
         try {
             if (MessageSay.ROLE.equals(MessageFile.role(message))
-                    || !(org.fuin.porelo.wire.Json.parse(
+                    || !(org.fuin.porelo.contracts.base.Json.parse(
                                     Files.readString(message, StandardCharsets.UTF_8))
                             instanceof Map<?, ?> document)
                     || !(document.get("metadata") instanceof Map<?, ?> metadata)) {
@@ -1134,7 +1156,8 @@ public final class TransportConversations {
      */
     private static List<String> recipients(Path message) {
         try {
-            if (org.fuin.porelo.wire.Json.parse(Files.readString(message, StandardCharsets.UTF_8))
+            if (org.fuin.porelo.contracts.base.Json.parse(
+                                    Files.readString(message, StandardCharsets.UTF_8))
                             instanceof Map<?, ?> document
                     && document.get("metadata") instanceof Map<?, ?> metadata) {
                 return switch (metadata.get("to")) {

@@ -5,14 +5,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.MachineReadiness;
@@ -22,15 +24,19 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.app.vault.Probe;
+import org.fuin.porelo.contracts.base.Contract;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlContract;
+import org.fuin.porelo.contracts.http.ContractRoutes;
+import org.fuin.porelo.contracts.http.Handler;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.runtime.TestRuntimes;
 import org.fuin.porelo.runtime.container.Guarantee;
 import org.fuin.porelo.runtime.container.RuntimeFactory;
 import org.fuin.porelo.shield.EgressEnforcement;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.TasksContract;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -204,7 +210,7 @@ class DescribeTest {
         assertThat(anew).as("read anew once it is as old").doesNotContain(Footing.GIT);
         assertThat(read[0]).isEqualTo(2);
         assertThat(Offers.KEPT).as("the contract's 30 seconds").isEqualTo(Duration.ofSeconds(30));
-        assertThat(PoreloDaemon.description()).contains("answered again for 30 seconds");
+        assertThat(described()).contains("answered again for 30 seconds");
     }
 
     @Test
@@ -404,14 +410,9 @@ class DescribeTest {
 
     @Test
     void theContractsWordsAreExactlyTheGuaranteesAndPorelosOwnAndEachCanBeAnswered() {
-        final String description = PoreloDaemon.description();
-        final int method = description.indexOf("\nmethod Describe(");
-        assertThat(method).as("Describe is declared").isPositive();
-        final String comment =
-                description.substring(description.lastIndexOf("\n\n", method), method);
         final List<String> described = new ArrayList<>();
         final Matcher entry =
-                Pattern.compile("(?m)^#\\s+\"([a-z]+(?:_[a-z]+)*)\": ").matcher(comment);
+                Pattern.compile("(?m)(?:^|\s)\"([a-z]+(?:_[a-z]+)*)\": ").matcher(described());
         while (entry.find()) {
             described.add(entry.group(1));
         }
@@ -427,95 +428,104 @@ class DescribeTest {
 
     @Test
     void describeIsTheCoresAndNotOfferedToAnMcpClient() {
-        assertThat(TasksContract.functions().get("TaskControl")).contains("Describe");
+        assertThat(TaskControlContract.CONTRACT.function("TaskControl").calls())
+                .contains("Describe");
         assertThat(McpMethods.NEVER).contains("Describe");
     }
 
     @Test
     void overTheDaemonsRegistrationEveryFunctionIsNamed() {
-        final Set<String> registered = registered();
-
-        assertThat(Offers.functions(TasksContract.functions(), registered))
+        assertThat(Offers.functions(registered()))
                 .as("SignFor, which the person's socket does not carry, is not counted")
-                .containsExactlyElementsOf(TasksContract.functions().keySet());
+                .containsExactly(
+                        "TaskControl",
+                        "TaskFiles",
+                        "TaskReports",
+                        "TaskHistory",
+                        "TaskCertificates",
+                        "TaskCare",
+                        "Projects",
+                        "Egress",
+                        "Vault",
+                        "Gate",
+                        "Agents",
+                        "Messaging",
+                        "Machine",
+                        "Events");
     }
 
     @Test
-    void aFunctionWithOneMethodNotRegisteredIsNotNamedAndNoOtherChanges() {
-        final Set<String> registered = registered();
-        final List<String> all = List.copyOf(TasksContract.functions().keySet());
+    void aFunctionWithOneCallNotServedIsNotNamedAndNoOtherChanges() {
+        final List<ContractRoutes> registered = registered();
+        final List<String> all = Offers.functions(registered);
 
-        TasksContract.functions()
-                .forEach(
-                        (function, methods) -> {
-                            final String method =
-                                    methods.stream()
-                                            .filter(m -> !PoreloDaemon.TASK_SOCKET_ONLY.contains(m))
-                                            .findFirst()
-                                            .orElseThrow();
-                            final Set<String> less = new HashSet<>(registered);
-                            assertThat(less.remove(PoreloDaemon.INTERFACE + "." + method))
-                                    .as("%s is registered", method)
-                                    .isTrue();
-                            final List<String> expected = new ArrayList<>(all);
-                            expected.remove(function);
+        for (final ContractRoutes lacking : registered) {
+            final String call = lacking.routes().iterator().next().operation().call();
+            final List<ContractRoutes> less =
+                    registered.stream()
+                            .map(each -> each == lacking ? without(each, call) : each)
+                            .toList();
+            final List<String> expected = new ArrayList<>(all);
+            lacking.contract().functions().forEach(function -> expected.remove(function.name()));
 
-                            assertThat(Offers.functions(TasksContract.functions(), less))
-                                    .as("without %s", method)
-                                    .isEqualTo(expected);
-                        });
+            assertThat(Offers.functions(less)).as("without %s", call).isEqualTo(expected);
+        }
+    }
+
+    /** A contract's routes without one call's. */
+    private static ContractRoutes without(final ContractRoutes contract, final String call) {
+        return new ContractRoutes() {
+            @Override
+            public Contract contract() {
+                return contract.contract();
+            }
+
+            @Override
+            public Collection<Route> routes() {
+                return contract.routes().stream()
+                        .filter(route -> !call.equals(route.operation().call()))
+                        .toList();
+            }
+
+            @Override
+            public Optional<Route> route(final String named) {
+                return call.equals(named) ? Optional.empty() : contract.route(named);
+            }
+
+            @Override
+            public ContractRoutes wrapped(final BiFunction<Route, Handler, Handler> around) {
+                return without(contract.wrapped(around), call);
+            }
+        };
     }
 
     @Test
     void theDaemonAnswersDescribeOnThePersonsSocket() throws Exception {
-        final PoreloContext context = context();
-        final VarlinkServer person =
-                new VarlinkServer(dir.resolve("person.sock"), PoreloDaemon.INTERFACE);
-        final ReadingSweep sweep = new ReadingSweep(Duration.ofMinutes(1));
-        try {
-            register(person, context, sweep);
-            Thread.ofVirtual().start(person);
+        final Path socket = dir.resolve("person.sock");
+        try (DaemonSocket server = PoreloDaemon.serving(context(), socket)) {
+            Thread.ofVirtual().start(server);
             final Map<String, Object> answer;
-            try (VarlinkClient client = new VarlinkClient(dir.resolve("person.sock"))) {
-                answer = client.call(PoreloDaemon.INTERFACE + ".Describe", Map.of());
+            try (DaemonClient client = new DaemonClient(socket)) {
+                answer = client.call("Describe", Map.of());
             }
 
             assertThat(answer).containsOnlyKeys("functions", "protections");
-            assertThat(answer.get("functions"))
-                    .isEqualTo(List.copyOf(TasksContract.functions().keySet()));
+            assertThat(answer.get("functions")).isEqualTo(Offers.functions(registered()));
             // A test's account has no hooks registered, so no start would go on here.
             assertThat((List<?>) answer.get("protections")).isEmpty();
-        } finally {
-            sweep.close();
-            person.close();
         }
     }
 
     @Test
-    void describeOverTheSocketNamesTheWordsItsProbesHold() throws Exception {
-        final PoreloContext context = context();
-        final VarlinkServer person =
-                new VarlinkServer(dir.resolve("ok.sock"), PoreloDaemon.INTERFACE);
-        try {
-            TaskLifecycleMethods.register(
-                    person,
-                    context,
-                    TaskInventory.deriving(context),
-                    new TaskControl(context),
-                    ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns()),
-                    new Offers.Kept(System::nanoTime, Offers.KEPT, DEADLINE, DescribeTest::ok));
-            Thread.ofVirtual().start(person);
-            final Map<String, Object> answer;
-            try (VarlinkClient client = new VarlinkClient(dir.resolve("ok.sock"))) {
-                answer = client.call(PoreloDaemon.INTERFACE + ".Describe", Map.of());
-            }
+    void describeNamesTheWordsItsProbesHold() {
+        final Offers.Kept kept =
+                new Offers.Kept(System::nanoTime, Offers.KEPT, DEADLINE, DescribeTest::ok);
 
-            assertThat(answer.get("protections"))
-                    .as("every word, over the wire")
-                    .isEqualTo(Offers.words());
-        } finally {
-            person.close();
-        }
+        assertThat(
+                        ContractCalls.document(Offers.answer(List.of(), context(), kept))
+                                .get("protections"))
+                .as("every word, as written")
+                .isEqualTo(Offers.words());
     }
 
     private FakeCommandRunner runner = fixtures();
@@ -535,31 +545,52 @@ class DescribeTest {
                         : ok(footing);
     }
 
-    /** The methods the person's socket registers, each with its interface. */
-    private Set<String> registered() {
-        final VarlinkServer person =
-                new VarlinkServer(dir.resolve("registered.sock"), PoreloDaemon.INTERFACE);
-        final ReadingSweep sweep = new ReadingSweep(Duration.ofMinutes(1));
-        try {
-            register(person, context(), sweep);
-            return Set.copyOf(person.methodNames());
-        } finally {
-            sweep.close();
-            person.close();
+    /** What the contract says of Describe, with every word it may answer. */
+    private String described() {
+        final String document =
+                new String(
+                        DaemonDocument.of(registered(), Callers.PERSON),
+                        java.nio.charset.StandardCharsets.UTF_8);
+        final List<String> found = new ArrayList<>();
+        descriptions(Json.parse(document), found);
+        assertThat(found).as("the one text that names the words").hasSize(1);
+        return found.getFirst();
+    }
+
+    private static void descriptions(final @Nullable Object value, final List<String> found) {
+        if (value instanceof final Map<?, ?> map) {
+            map.forEach(
+                    (name, member) -> {
+                        if ("description".equals(name)
+                                && member instanceof final String text
+                                && text.contains("\"credentials_outside\": ")) {
+                            found.add(text);
+                        } else {
+                            descriptions(member, found);
+                        }
+                    });
+        } else if (value instanceof final List<?> list) {
+            list.forEach(each -> descriptions(each, found));
         }
     }
 
-    private static void register(
-            final VarlinkServer server, final PoreloContext context, final ReadingSweep sweep) {
-        PoreloDaemon.register(
-                server,
-                context,
-                TaskInventory.deriving(context),
-                new TaskControl(context),
-                org.fuin.porelo.app.vault.AgentSignInRuns.of(context),
-                sweep,
-                ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns()),
-                Callers.PERSON);
+    /** The contracts the person's socket serves. */
+    private List<ContractRoutes> registered() {
+        final DaemonContracts contracts = new DaemonContracts(DaemonContracts.Rules.NONE);
+        final PoreloContext context = context();
+        try (ReadingSweep sweep = new ReadingSweep(Duration.ofMinutes(1))) {
+            PoreloDaemon.register(
+                    contracts,
+                    context,
+                    TaskInventory.deriving(context),
+                    new TaskControl(context),
+                    org.fuin.porelo.app.vault.AgentSignInRuns.of(context),
+                    sweep,
+                    ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns()),
+                    Callers.PERSON,
+                    new org.fuin.porelo.app.agents.KnownAgents(context));
+        }
+        return contracts.routes();
     }
 
     private PoreloContext context() {

@@ -2,15 +2,14 @@ package org.fuin.porelo.daemon;
 
 import java.util.Base64;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import org.fuin.porelo.app.base.BadRequest;
-import org.fuin.porelo.app.gate.VerifyCommitSignatureRequest;
 import org.fuin.porelo.app.task.CommitSignatureCheck;
 import org.fuin.porelo.app.task.TaskSignatureCheck;
-import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.contracts.daemon.common.CheckImpossible;
+import org.fuin.porelo.contracts.daemon.gate.CommitSignatureRefused;
+import org.fuin.porelo.contracts.daemon.gate.VerifyCommitSignatureAnswer;
+import org.fuin.porelo.contracts.daemon.gate.VerifyCommitSignatureRequest;
+import org.fuin.porelo.contracts.http.InvalidParameter;
 
 /**
  * {@code VerifyCommitSignature}: the person's window judges a commit's signature before it pushes
@@ -19,17 +18,7 @@ import org.fuin.porelo.wire.varlink.VarlinkServer;
  */
 final class CommitSignatureMethods {
 
-    private static final String INTERFACE = PoreloDaemon.INTERFACE;
-
     private CommitSignatureMethods() {}
-
-    static void register(final VarlinkServer server) {
-        TypedMethods.register(
-                server,
-                GateRequests.VERIFY_COMMIT_SIGNATURE,
-                Allowed.OWNER,
-                (caller, request, replies) -> replies.last(verify(request)));
-    }
 
     /**
      * Judges the commit the call carries.
@@ -37,29 +26,22 @@ final class CommitSignatureMethods {
      * @param request The commit, base64 or base64url, and the allowed signers.
      * @return The signing key's fingerprint and its principal.
      */
-    static Map<String, Object> verify(final VerifyCommitSignatureRequest request) {
+    static VerifyCommitSignatureAnswer verify(final VerifyCommitSignatureRequest request) {
         // The commit is judged whole, its size and encoding too, before the signers are.
         final byte[] commit = commit(request.commit());
         final List<String> signers = signers(request.allowedSigners());
         try {
             final CommitSignatureCheck.Answer signed = CommitSignatureCheck.check(commit, signers);
-            return Map.of("fingerprint", signed.fingerprint(), "principal", signed.principal());
+            return VerifyCommitSignatureAnswer.builder()
+                    .fingerprint(signed.fingerprint())
+                    .principal(signed.principal())
+                    .build();
         } catch (CommitSignatureCheck.Refused refused) {
-            throw new VarlinkException(
-                    INTERFACE + ".CommitSignatureRefused",
-                    Map.of(
-                            "reason",
-                            refused.reason().word(),
-                            "detail",
-                            Objects.requireNonNull(refused.getMessage())));
+            throw new CommitSignatureRefused(
+                    refused.reason().word(), Objects.requireNonNull(refused.getMessage()));
         } catch (TaskSignatureCheck.Impossible impossible) {
-            throw new VarlinkException(
-                    INTERFACE + ".CheckImpossible",
-                    Map.of(
-                            "reason",
-                            impossible.reason().word(),
-                            "detail",
-                            Objects.requireNonNull(impossible.getMessage())));
+            throw new CheckImpossible(
+                    impossible.reason().word(), Objects.requireNonNull(impossible.getMessage()));
         }
     }
 
@@ -68,16 +50,16 @@ final class CommitSignatureMethods {
         if (text.isEmpty()
                 // Four base64 characters hold three bytes; anything longer is beyond the bound.
                 || text.length() > (CommitSignatureCheck.MOST_COMMIT_BYTES / 3 + 1) * 4) {
-            throw invalid("commit");
+            throw new InvalidParameter("commit");
         }
         final byte[] commit;
         try {
             commit = Base64.getUrlDecoder().decode(text.replace('+', '-').replace('/', '_'));
         } catch (IllegalArgumentException notBase64) {
-            throw invalid("commit");
+            throw new InvalidParameter("commit");
         }
         if (commit.length == 0 || commit.length > CommitSignatureCheck.MOST_COMMIT_BYTES) {
-            throw invalid("commit");
+            throw new InvalidParameter("commit");
         }
         return commit;
     }
@@ -88,12 +70,8 @@ final class CommitSignatureMethods {
     private static List<String> signers(final List<String> lines) {
         if (lines.size() > CommitSignatureCheck.MOST_SIGNERS
                 || !CommitSignatureCheck.acceptable(lines)) {
-            throw invalid("allowedSigners");
+            throw new InvalidParameter("allowedSigners");
         }
         return lines;
-    }
-
-    private static VarlinkException invalid(final String parameter) {
-        return TypedMethods.invalid(new BadRequest(parameter));
     }
 }

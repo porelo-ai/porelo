@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.agent.api.AgentEnd;
 import org.fuin.porelo.agent.api.LogFormatter;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.jspecify.annotations.Nullable;
 
 /**

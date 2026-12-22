@@ -74,7 +74,6 @@ class RepositorySettingsSignatureTest {
         assertThat(answer.outcome()).isEqualTo(StartCheck.Outcome.SETTINGS_UNSIGNED);
         assertThat(answer.file()).isEqualTo("porelo.yml");
         assertThat(answer.commit()).isEqualTo(commit);
-        assertThat(answer.asMap()).containsEntry("commit", commit);
     }
 
     @Test

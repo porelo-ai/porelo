@@ -10,9 +10,8 @@ import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -144,10 +143,10 @@ class StartReasonPinTest {
             PoreloDaemonTest.installedExample(context);
         }
         final Path socket = dir.resolve("porelod.sock");
-        try (VarlinkServer server = PoreloDaemon.serving(context, socket)) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, socket)) {
             final Thread thread = Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(socket)) {
-                return client.call(PoreloDaemon.INTERFACE + ".Start", asked);
+            try (DaemonClient client = new DaemonClient(socket)) {
+                return client.call("Start", asked);
             } finally {
                 server.close();
                 thread.join(java.time.Duration.ofSeconds(5));

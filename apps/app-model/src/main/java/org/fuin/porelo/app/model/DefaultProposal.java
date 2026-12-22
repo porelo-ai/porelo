@@ -250,19 +250,6 @@ public final class DefaultProposal {
                 : entry.remote();
     }
 
-    /**
-     * Returns a repository as the wire's {@code DefaultRepository} has it, but for {@code
-     * claimedBy}: with its proposal worked out now.
-     *
-     * @param entry The repository.
-     * @return Its row.
-     */
-    public Map<String, Object> row(final DefaultProject.Entry entry) {
-        final Map<String, Object> row = new LinkedHashMap<>(entry.asMap());
-        row.put("proposal", new DefaultProject(context).proposal(entry).name());
-        return row;
-    }
-
     private DefaultProject.Entry proposable(final String project, final String repository)
             throws NotProposable, NoSuchRepository, IOException {
         if (!DefaultProject.is(project)) {

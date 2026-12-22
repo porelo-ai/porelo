@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -76,9 +76,9 @@ class NoAgentStartTest {
         assertThatThrownBy(() -> StartCalls.noAgentRefused(Map.of("noAgent", "yes")))
                 .as("a noAgent that is no flag")
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         refused ->
-                                assertThat(refused.getParameters())
+                                assertThat(refused.parameters())
                                         .isEqualTo(Map.of("parameter", "noAgent")));
     }
 }

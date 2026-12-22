@@ -12,19 +12,17 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.testing.DaemonClient;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -50,9 +48,6 @@ class GateReviewCallerGoneTest {
 
     /** How many diffs the gate asked git for. */
     private final AtomicInteger diffs = new AtomicInteger();
-
-    /** What the daemon said in its log. */
-    private final List<String> said = new CopyOnWriteArrayList<>();
 
     @Test
     void aReviewWhoseCallerClosesEndsItsGitReadAndKeepsNothing() throws Exception {
@@ -87,21 +82,22 @@ class GateReviewCallerGoneTest {
         final Path pid = dir.resolve("diff.pid");
         final PoreloContext context = context(pid);
         final Path socket = dir.resolve("porelod.sock");
-        try (VarlinkServer server = PoreloDaemon.serving(context, socket).reportingTo(said::add)) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, socket)) {
             final Thread serving = Thread.ofVirtual().start(server);
             try {
                 try (SocketChannel raw = SocketChannel.open(UnixDomainSocketAddress.of(socket))) {
+                    final String request = Json.write(parameters);
                     raw.write(
                             ByteBuffer.wrap(
-                                    (Json.write(
-                                                            Map.of(
-                                                                    "method",
-                                                                    PoreloDaemon.INTERFACE
-                                                                            + "."
-                                                                            + method,
-                                                                    "parameters",
-                                                                    parameters))
-                                                    + "\0")
+                                    ("POST /"
+                                                    + DaemonClient.path(method)
+                                                    + " HTTP/1.1\r\nHost: localhost\r\n"
+                                                    + "Content-Type: application/json\r\n"
+                                                    + "Content-Length: "
+                                                    + request.getBytes(StandardCharsets.UTF_8)
+                                                            .length
+                                                    + "\r\n\r\n"
+                                                    + request)
                                             .getBytes(StandardCharsets.UTF_8)));
                     waitFor(
                             () -> Files.exists(pid) && Files.size(pid) > 0,
@@ -114,23 +110,13 @@ class GateReviewCallerGoneTest {
                         () -> !ProcessHandle.of(reading).map(ProcessHandle::isAlive).orElse(false),
                         Duration.ofSeconds(2),
                         "the review's git reading ended within two seconds of its caller going");
-                waitFor(() -> !said.isEmpty(), Duration.ofSeconds(2), "the daemon said so");
-                assertThat(said)
-                        .as("one line says the caller went, none a failure")
-                        .singleElement()
-                        .satisfies(
-                                line ->
-                                        assertThat(line)
-                                                .contains(method, "caller went")
-                                                .doesNotContain("failed"));
 
                 // The next page reads git again: nothing of the reading cut short was kept.
                 diffWaits.set(false);
                 final int before = diffs.get();
-                try (VarlinkClient client = new VarlinkClient(socket)) {
-                    client.call(
-                            PoreloDaemon.INTERFACE + ".ReviewPage", page(), Duration.ofSeconds(30));
-                } catch (VarlinkException answered) {
+                try (DaemonClient client = new DaemonClient(socket)) {
+                    client.call("ReviewPage", page(), Duration.ofSeconds(30));
+                } catch (ContractException answered) {
                     // What the page says is not the point: whether it read git again is.
                 }
                 assertThat(diffs.get())

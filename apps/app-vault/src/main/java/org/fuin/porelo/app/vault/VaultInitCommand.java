@@ -186,7 +186,8 @@ public class VaultInitCommand implements Callable<Integer>, PoreloFactory.Contex
             share = VaultStdin.share(context);
             context.vault().write(Map.of(), share);
             context.hostVault().keep(share);
-            if (json) out.println(org.fuin.porelo.wire.Json.write(Map.of("vault", "open")));
+            if (json)
+                out.println(org.fuin.porelo.contracts.base.Json.write(Map.of("vault", "open")));
             else {
                 out.println("created " + context.vault().path() + " with only an ssh-agent slot");
                 out.println("unlocked  held in locked memory by porelod until lock or daemon exit");

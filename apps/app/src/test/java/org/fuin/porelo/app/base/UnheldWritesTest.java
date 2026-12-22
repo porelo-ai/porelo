@@ -88,7 +88,7 @@ class UnheldWritesTest {
 
     private int passes;
 
-    private final List<org.fuin.porelo.wire.varlink.Caller> recordedBy = new ArrayList<>();
+    private final List<org.fuin.porelo.contracts.http.Caller> recordedBy = new ArrayList<>();
 
     private UnheldWrites writes;
 
@@ -152,8 +152,8 @@ class UnheldWritesTest {
         assertThat(recordedBy)
                 .as("the sender of each call, never one held over from an earlier submission")
                 .containsExactly(
-                        new org.fuin.porelo.wire.varlink.Caller.Task("uc", TASK),
-                        new org.fuin.porelo.wire.varlink.Caller.Task("uc", "porelo-uc_shop-3"));
+                        new org.fuin.porelo.contracts.http.Caller.Task("uc", TASK),
+                        new org.fuin.porelo.contracts.http.Caller.Task("uc", "porelo-uc_shop-3"));
     }
 
     @Test

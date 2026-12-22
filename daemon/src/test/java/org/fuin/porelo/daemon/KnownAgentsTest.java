@@ -19,9 +19,8 @@ import org.fuin.porelo.app.agents.KnownAgents;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -82,29 +81,29 @@ class KnownAgentsTest {
     }
 
     private interface Calls {
-        void with(VarlinkClient client) throws Exception;
+        void with(DaemonClient client) throws Exception;
     }
 
     private void serving(final Calls calls) throws Exception {
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 calls.with(client);
             }
         }
     }
 
     private interface Known {
-        void with(KnownAgents known, VarlinkClient client) throws Exception;
+        void with(KnownAgents known, DaemonClient client) throws Exception;
     }
 
     /** Serves with a holder the test sees, closed after it. */
     private void serving(final Known calls) throws Exception {
         try (KnownAgents known = new KnownAgents(context);
-                VarlinkServer server =
+                DaemonSocket server =
                         PoreloDaemon.servingKnown(context, dir.resolve("porelod.sock"), known)) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 calls.with(known, client);
             } finally {
                 known.close();
@@ -126,8 +125,8 @@ class KnownAgentsTest {
         return context.paths().xdg().data().resolve("adapters").resolve(name + ".yaml");
     }
 
-    private static Map<String, Object> agents(final VarlinkClient client) throws Exception {
-        return client.call(PoreloDaemon.INTERFACE + ".Agents", Map.of());
+    private static Map<String, Object> agents(final DaemonClient client) throws Exception {
+        return client.call("Agents", Map.of());
     }
 
     private static List<String> names(final Map<String, Object> reply) {
@@ -241,8 +240,8 @@ class KnownAgentsTest {
                         for (int i = 0; i < 10; i++) {
                             calls.add(
                                     () -> {
-                                        try (VarlinkClient own =
-                                                new VarlinkClient(dir.resolve("porelod.sock"))) {
+                                        try (DaemonClient own =
+                                                new DaemonClient(dir.resolve("porelod.sock"))) {
                                             return agents(own);
                                         }
                                     });
@@ -547,8 +546,7 @@ class KnownAgentsTest {
         serving(
                 client -> {
                     agents(client);
-                    final Map<String, Object> signIns =
-                            client.call(PoreloDaemon.INTERFACE + ".AgentSignIns", Map.of());
+                    final Map<String, Object> signIns = client.call("AgentSignIns", Map.of());
 
                     assertThat((List<Map<String, Object>>) signIns.get("signIns"))
                             .singleElement()
@@ -578,7 +576,7 @@ class KnownAgentsTest {
     }
 
     private Map<String, Object> call() throws Exception {
-        try (VarlinkClient own = new VarlinkClient(dir.resolve("porelod.sock"))) {
+        try (DaemonClient own = new DaemonClient(dir.resolve("porelod.sock"))) {
             return agents(own);
         }
     }

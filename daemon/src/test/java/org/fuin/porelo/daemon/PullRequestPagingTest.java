@@ -12,14 +12,15 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.LongStream;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.kernel.AnswerSize;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.HostPullRequestReader;
+import org.fuin.porelo.contracts.base.WireRecord;
+import org.fuin.porelo.contracts.http.Answers;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkConnection;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -37,7 +38,7 @@ class PullRequestPagingTest {
         final List<HostPullRequestReader.Pull> ended = pulls(15_001, 5_000, "merged");
 
         final Map<String, Object> first =
-                pages.first("demo", new HostPullRequestReader.Round(open, ended));
+                pages.first("demo", new HostPullRequestReader.Round(open, ended)).toDocument();
 
         final List<Object> openRead = new ArrayList<>((List<?>) first.get("pullRequests"));
         final List<Object> endedRead = new ArrayList<>((List<?>) first.get("ended"));
@@ -45,13 +46,13 @@ class PullRequestPagingTest {
         int count = 1;
         final Map<?, ?> paged = (Map<?, ?>) first.get("paged");
         assertThat(paged).as("the first reply says it is paged").isNotNull();
-        assertThat(paged.get("pullRequests")).as("open rows in the reading").isEqualTo(15_000);
-        assertThat(paged.get("ended")).as("ended rows in the reading").isEqualTo(5_000);
+        assertThat(paged.get("pullRequests")).as("open rows in the reading").isEqualTo(15_000L);
+        assertThat(paged.get("ended")).as("ended rows in the reading").isEqualTo(5_000L);
         Object next = paged.get("next");
         final String reading = String.valueOf(paged.get("reading"));
         while (next != null) {
             final Map<String, Object> page =
-                    pages.page("demo", reading, ((Number) next).longValue());
+                    pages.page("demo", reading, ((Number) next).longValue()).toDocument();
             count++;
             largest = Math.max(largest, ReviewCut.bytes(page));
             openRead.addAll((List<?>) page.get("pullRequests"));
@@ -66,17 +67,15 @@ class PullRequestPagingTest {
                 .as("every ended row once, in order")
                 .isEqualTo(ended.stream().map(HostPullRequestReader.Pull::asMap).toList());
         assertThat(count).as("more than one page").isGreaterThan(1);
-        assertThat(largest)
-                .as("every page fits one message")
-                .isLessThanOrEqualTo(VarlinkConnection.MAX_MESSAGE);
+        assertThat(largest).as("every page fits one message").isLessThanOrEqualTo(AnswerSize.MOST);
     }
 
     @Test
     void aReadingThatFitsIsAnsweredWholeAndNotKept() {
         // A client reading the first reply alone gets the whole list as before.
         final Map<String, Object> first =
-                pages.first(
-                        "demo", new HostPullRequestReader.Round(pulls(1, 3, "open"), List.of()));
+                pages.first("demo", new HostPullRequestReader.Round(pulls(1, 3, "open"), List.of()))
+                        .toDocument();
 
         assertThat(first).as("no paging").doesNotContainKey("paged");
         assertThat((List<?>) first.get("pullRequests")).hasSize(3);
@@ -91,12 +90,10 @@ class PullRequestPagingTest {
             assertThatThrownBy(() -> pages.page("demo", reading, from))
                     .as("from %d", from)
                     .isInstanceOfSatisfying(
-                            VarlinkException.class,
+                            ContractException.class,
                             error -> {
-                                assertThat(error.getErrorName())
-                                        .isEqualTo("org.varlink.service.InvalidParameter");
-                                assertThat(error.getParameters())
-                                        .containsEntry("parameter", "from");
+                                assertThat(error.error()).isEqualTo("InvalidParameter");
+                                assertThat(error.parameters()).containsEntry("parameter", "from");
                             });
         }
     }
@@ -108,21 +105,16 @@ class PullRequestPagingTest {
         assertThatThrownBy(() -> pages.page("other", reading, 1))
                 .as("another project's reading is none")
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        error ->
-                                assertThat(error.getErrorName())
-                                        .isEqualTo(
-                                                PoreloDaemon.INTERFACE
-                                                        + ".PullRequestsReadingGone"));
+                        ContractException.class,
+                        error -> assertThat(error.error()).isEqualTo("PullRequestsReadingGone"));
         now.set(now.get().plus(Duration.ofMinutes(10)).plusSeconds(1));
         assertThatThrownBy(() -> pages.page("demo", reading, 1))
                 .as("ten minutes after its first reply")
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         error -> {
-                            assertThat(error.getErrorName())
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".PullRequestsReadingGone");
-                            assertThat(error.getParameters())
+                            assertThat(error.error()).isEqualTo("PullRequestsReadingGone");
+                            assertThat(error.parameters())
                                     .containsEntry("project", "demo")
                                     .containsEntry("reading", reading);
                         });
@@ -142,7 +134,7 @@ class PullRequestPagingTest {
         assertThat(pages.kept()).as("still the most").isEqualTo(PullRequestPages.MOST_READINGS);
         assertThatThrownBy(() -> pages.page("demo", oldest, 1))
                 .as("the oldest gave way")
-                .isInstanceOf(VarlinkException.class);
+                .isInstanceOf(ContractException.class);
     }
 
     @Test
@@ -165,13 +157,13 @@ class PullRequestPagingTest {
                                 new PoreloPaths(xdg, dir.resolve("bin")),
                                 args -> 0)
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 assertThatThrownBy(
                                 () ->
                                         client.call(
-                                                PoreloDaemon.INTERFACE + ".PullRequestsPage",
+                                                "PullRequestsPage",
                                                 Map.of(
                                                         "project",
                                                         "demo",
@@ -180,12 +172,10 @@ class PullRequestPagingTest {
                                                         "from",
                                                         1)))
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 error ->
-                                        assertThat(error.getErrorName())
-                                                .isEqualTo(
-                                                        PoreloDaemon.INTERFACE
-                                                                + ".PullRequestsReadingGone"));
+                                        assertThat(error.error())
+                                                .isEqualTo("PullRequestsReadingGone"));
             }
         }
         assertThat(McpMethods.NEVER)
@@ -218,11 +208,11 @@ class PullRequestPagingTest {
         final Map<String, Object> first = replies.events.get(0);
         assertThat(ReviewCut.bytes(first))
                 .as("the first snapshot fits one message")
-                .isLessThanOrEqualTo(VarlinkConnection.MAX_MESSAGE);
+                .isLessThanOrEqualTo(AnswerSize.MOST);
         final Map<?, ?> paged = (Map<?, ?>) first.get("paged");
         assertThat(paged).as("the snapshot says it is paged").isNotNull();
-        assertThat(paged.get("pullRequests")).as("open rows in the snapshot").isEqualTo(15_000);
-        assertThat(paged.get("ended")).as("ended rows in the snapshot").isEqualTo(5_000);
+        assertThat(paged.get("pullRequests")).as("open rows in the snapshot").isEqualTo(15_000L);
+        assertThat(paged.get("ended")).as("ended rows in the snapshot").isEqualTo(5_000L);
         final List<List<Object>> read = readAll(first);
         assertThat(read.get(0))
                 .as("every open row once, in order")
@@ -297,12 +287,8 @@ class PullRequestPagingTest {
                                         ((Number) oldest.get("next")).longValue()))
                 .as("the oldest snapshot's reading is no longer kept")
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        error ->
-                                assertThat(error.getErrorName())
-                                        .isEqualTo(
-                                                PoreloDaemon.INTERFACE
-                                                        + ".PullRequestsReadingGone"));
+                        ContractException.class,
+                        error -> assertThat(error.error()).isEqualTo("PullRequestsReadingGone"));
         assertThat(readAll(replies.events.get(2)).get(0))
                 .as("the newest snapshot still pages")
                 .isEqualTo(
@@ -319,22 +305,24 @@ class PullRequestPagingTest {
         Object next = paged.get("next");
         while (next != null) {
             final Map<String, Object> page =
-                    pages.page("demo", reading, ((Number) next).longValue());
+                    pages.page("demo", reading, ((Number) next).longValue()).toDocument();
             assertThat(ReviewCut.bytes(page))
                     .as("every page fits one message")
-                    .isLessThanOrEqualTo(VarlinkConnection.MAX_MESSAGE);
+                    .isLessThanOrEqualTo(AnswerSize.MOST);
             open.addAll((List<?>) page.get("pullRequests"));
             ended.addAll((List<?>) page.get("ended"));
             next = page.get("next");
         }
         assertThat(open)
                 .as("exactly paged.pullRequests rows")
-                .hasSize((Integer) paged.get("pullRequests"));
-        assertThat(ended).as("exactly paged.ended rows").hasSize((Integer) paged.get("ended"));
+                .hasSize(((Number) paged.get("pullRequests")).intValue());
+        assertThat(ended)
+                .as("exactly paged.ended rows")
+                .hasSize(((Number) paged.get("ended")).intValue());
         return List.of(open, ended);
     }
 
-    private static final class Captured implements VarlinkServer.Replies {
+    private static final class Captured implements Answers<WireRecord> {
         private final boolean streaming;
         private final int limit;
         private final List<Map<String, Object>> events = new ArrayList<>();
@@ -346,14 +334,14 @@ class PullRequestPagingTest {
         }
 
         @Override
-        public void more(final Map<String, Object> reply) {
-            events.add(reply);
+        public void more(final WireRecord reply) {
+            events.add(reply.toDocument());
         }
 
         @Override
-        public void last(final Map<String, Object> reply) {
+        public void last(final WireRecord reply) {
             last = true;
-            events.add(reply);
+            events.add(reply.toDocument());
         }
 
         @Override
@@ -370,8 +358,10 @@ class PullRequestPagingTest {
     private String reading() {
         final Map<String, Object> first =
                 pages.first(
-                        "demo",
-                        new HostPullRequestReader.Round(pulls(1, 20_000, "open"), List.of()));
+                                "demo",
+                                new HostPullRequestReader.Round(
+                                        pulls(1, 20_000, "open"), List.of()))
+                        .toDocument();
         return String.valueOf(((Map<?, ?>) first.get("paged")).get("reading"));
     }
 

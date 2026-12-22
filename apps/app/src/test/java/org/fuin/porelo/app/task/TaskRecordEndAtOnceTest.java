@@ -232,7 +232,8 @@ class TaskRecordEndAtOnceTest {
                     };
             final String last = args[args.length - 1];
             if ("describe".equals(last)) {
-                System.out.println(org.fuin.porelo.wire.Json.write(agent.describe().asMap()));
+                System.out.println(
+                        org.fuin.porelo.contracts.base.Json.write(agent.describe().asMap()));
                 return;
             }
             try (AgentServer server = new AgentServer(agent, Path.of(last))) {

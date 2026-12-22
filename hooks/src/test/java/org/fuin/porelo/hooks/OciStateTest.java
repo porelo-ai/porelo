@@ -3,7 +3,7 @@ package org.fuin.porelo.hooks;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import org.fuin.porelo.wire.JsonException;
+import org.fuin.porelo.contracts.base.JsonException;
 import org.junit.jupiter.api.Test;
 
 /** Tests for {@link OciState}. */

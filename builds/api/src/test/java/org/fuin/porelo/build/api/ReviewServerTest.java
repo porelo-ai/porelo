@@ -8,12 +8,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
-import org.fuin.porelo.wire.adapter.AdapterProtocol;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -24,12 +20,7 @@ class ReviewServerTest {
 
     @Test
     void anAdapterThatReadsReviewsServesExactlyTheMethodsTheReviewDescriptionDeclares() {
-        final Set<String> declared =
-                Pattern.compile("(?m)^method (\\w+)\\(")
-                        .matcher(BuildServer.idl(ReviewProtocol.INTERFACE))
-                        .results()
-                        .map(match -> ReviewProtocol.INTERFACE + "." + match.group(1))
-                        .collect(Collectors.toSet());
+        final Set<String> declared = ServedCalls.declared(ForgeContracts.REVIEW);
         assertThat(declared)
                 .as("the review contract declares its methods and none that reaches a verdict")
                 .containsExactlyInAnyOrder(
@@ -46,26 +37,16 @@ class ReviewServerTest {
                         ReviewProtocol.PULL_REQUESTS,
                         ReviewProtocol.CLOSE,
                         ReviewProtocol.FORK);
-        try (BuildServer server =
-                new BuildServer(new FakeReviewReader(), directory.resolve("r.sock"))) {
-            assertThat(
-                            server.methodNames().stream()
-                                    .filter(
-                                            name ->
-                                                    name.startsWith(
-                                                            ReviewProtocol.INTERFACE + ".")))
-                    .as("registered review methods match the published description")
-                    .containsExactlyInAnyOrderElementsOf(declared);
-        }
+        assertThat(ServedCalls.of(new FakeReviewReader(), ForgeContracts.REVIEW))
+                .as("registered review methods match the published description")
+                .containsExactlyInAnyOrderElementsOf(declared);
     }
 
     @Test
     void anAdapterThatReadsNoReviewServesTheBuildContractAlone() {
-        try (BuildServer server = new BuildServer(new FakeReader(), directory.resolve("r.sock"))) {
-            assertThat(server.methodNames())
-                    .as("no review method on a build reader alone")
-                    .noneMatch(name -> name.startsWith(ReviewProtocol.INTERFACE + "."));
-        }
+        assertThat(ServedCalls.of(new FakeReader(), ForgeContracts.REVIEW))
+                .as("no review method on a build reader alone")
+                .isEmpty();
     }
 
     @Test
@@ -73,12 +54,12 @@ class ReviewServerTest {
         try (BuildServer server =
                 new BuildServer(new FakeReviewReader(), directory.resolve("r.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
 
                 assertThat(
                                 AdapterDescription.parse(
-                                        client.call(AdapterProtocol.DESCRIBE, Map.of()), "fake"))
-                        .as("the adapter's describe, answered by the first interface it serves")
+                                        client.call("/Adapter/Describe", Map.of()), "fake"))
+                        .as("the adapter's describe, answered beside its services")
                         .isEqualTo(new FakeReviewReader().describe());
                 assertThat(
                                 client.call(
@@ -90,18 +71,15 @@ class ReviewServerTest {
                                                 "branch", "main")))
                         .as("the build service still answers beside it")
                         .isEqualTo(Map.of("commit", "a".repeat(40)));
-                assertThat(client.call("org.varlink.service.GetInfo", Map.of()).get("interfaces"))
-                        .as("both contracts are listed")
-                        .asInstanceOf(
-                                org.assertj.core.api.InstanceOfAssertFactories.list(String.class))
-                        .contains(BuildProtocol.INTERFACE, ReviewProtocol.INTERFACE);
                 assertThat(
                                 client.call(
-                                                "org.varlink.service.GetInterfaceDescription",
-                                                Map.of("interface", ReviewProtocol.INTERFACE))
-                                        .get("description"))
-                        .as("the review description is served as the jar carries it")
-                        .isEqualTo(BuildServer.idl(ReviewProtocol.INTERFACE));
+                                        ReviewProtocol.PULL_REQUEST,
+                                        Map.of(
+                                                "api", "",
+                                                "token", "test-token",
+                                                "url", "https://forge.example/owner/name/pull/1")))
+                        .as("the review service on the same connection")
+                        .containsEntry("state", "open");
             }
         }
     }
@@ -111,7 +89,7 @@ class ReviewServerTest {
             throws IOException {
         try (BuildServer server = new BuildServer(new Uncalled(), directory.resolve("r.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
                 final Map<String, Object> open =
                         Map.of(
                                 "api", "",
@@ -120,11 +98,10 @@ class ReviewServerTest {
                                 "branch", "porelo/t");
                 assertThatThrownBy(() -> client.call(ReviewProtocol.OPEN_PULL_REQUEST, open))
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 refused -> {
-                                    assertThat(refused.getErrorName())
-                                            .isEqualTo("org.fuin.porelo.Review2.NotSupported");
-                                    assertThat(refused.getParameters())
+                                    assertThat(refused.error()).isEqualTo("NotSupported");
+                                    assertThat(refused.parameters())
                                             .containsEntry("function", "open");
                                 });
                 final Map<String, Object> head =
@@ -135,15 +112,15 @@ class ReviewServerTest {
                                 "head", "a".repeat(40));
                 assertThatThrownBy(() -> client.call(ReviewProtocol.APPROVE, head))
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 refused ->
-                                        assertThat(refused.getParameters())
+                                        assertThat(refused.parameters())
                                                 .containsEntry("function", "approve"));
                 assertThatThrownBy(() -> client.call(ReviewProtocol.MERGE, head))
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 refused ->
-                                        assertThat(refused.getParameters())
+                                        assertThat(refused.parameters())
                                                 .containsEntry("function", "merge"));
                 assertThatThrownBy(
                                 () ->
@@ -155,9 +132,9 @@ class ReviewServerTest {
                                                         "url", head.get("url"),
                                                         "thread", "7")))
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 refused ->
-                                        assertThat(refused.getParameters())
+                                        assertThat(refused.parameters())
                                                 .containsEntry("function", "thread-resolve"));
                 assertThat(
                                 client.call(
@@ -185,16 +162,15 @@ class ReviewServerTest {
                                 Set.of("comment", "open", "thread-resolve", "approve", "merge")),
                         directory.resolve("r.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
                 final Map<String, Object> reply = post(false);
                 assertThatThrownBy(() -> client.call(ReviewProtocol.POST, reply))
                         .as("an answer in a thread needs comment")
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 refused -> {
-                                    assertThat(refused.getErrorName())
-                                            .isEqualTo("org.fuin.porelo.Review2.NotSupported");
-                                    assertThat(refused.getParameters())
+                                    assertThat(refused.error()).isEqualTo("NotSupported");
+                                    assertThat(refused.parameters())
                                             .containsEntry("function", "comment");
                                 });
                 assertThat(client.call(ReviewProtocol.POST, post(true)))
@@ -205,21 +181,20 @@ class ReviewServerTest {
                 assertThatThrownBy(() -> client.call(ReviewProtocol.POST, without))
                         .as("opens is required")
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 refused ->
-                                        assertThat(refused.getErrorName())
-                                                .isEqualTo("org.varlink.service.InvalidParameter"));
+                                        assertThat(refused.error()).isEqualTo("InvalidParameter"));
             }
         }
         try (BuildServer server = new BuildServer(new Uncalled(), directory.resolve("u.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
                 for (final boolean opens : new boolean[] {true, false}) {
                     assertThatThrownBy(() -> client.call(ReviewProtocol.POST, post(opens)))
                             .isInstanceOfSatisfying(
-                                    VarlinkException.class,
+                                    ContractException.class,
                                     refused ->
-                                            assertThat(refused.getParameters())
+                                            assertThat(refused.parameters())
                                                     .containsEntry(
                                                             "function",
                                                             opens ? "thread-open" : "comment"));

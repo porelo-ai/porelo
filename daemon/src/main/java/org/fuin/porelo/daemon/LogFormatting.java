@@ -27,7 +27,7 @@ final class LogFormatting {
         final List<@Nullable String> formatted;
         try {
             formatted = formatting.apply(lines);
-        } catch (org.fuin.porelo.wire.varlink.VarlinkException ex) {
+        } catch (org.fuin.porelo.agent.api.AgentCallFailed ex) {
             // A log is still worth reading unformatted; a failed formatter must not end the stream.
             return new ArrayList<@Nullable String>(lines);
         }

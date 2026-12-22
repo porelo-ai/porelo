@@ -8,10 +8,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.app.model.RunPlace;
+import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.TaskParts;
-import org.fuin.porelo.wire.varlink.Caller;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 

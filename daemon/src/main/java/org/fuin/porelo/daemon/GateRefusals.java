@@ -1,12 +1,64 @@
 package org.fuin.porelo.daemon;
 
-import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
-
-import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.gate.review.ReviewError;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.app.gate.ApprovalBranch;
+import org.fuin.porelo.app.gate.SourcesNotReleased;
+import org.fuin.porelo.app.model.HostPullRequestReader;
+import org.fuin.porelo.app.model.NeedMaps;
+import org.fuin.porelo.app.model.SourceReleases;
+import org.fuin.porelo.app.task.ProjectTaking;
+import org.fuin.porelo.app.vault.HostGatherRefusal;
+import org.fuin.porelo.contracts.daemon.common.CredentialHolder;
+import org.fuin.porelo.contracts.daemon.common.CredentialInstance;
+import org.fuin.porelo.contracts.daemon.common.Failed;
+import org.fuin.porelo.contracts.daemon.common.Need;
+import org.fuin.porelo.contracts.daemon.common.NoPullRequest;
+import org.fuin.porelo.contracts.daemon.common.NoSuchPullRequest;
+import org.fuin.porelo.contracts.daemon.common.NotTheTasksPush;
+import org.fuin.porelo.contracts.daemon.common.PlaceUnreadable;
+import org.fuin.porelo.contracts.daemon.common.SourcePush;
+import org.fuin.porelo.contracts.daemon.common.UnknownForge;
+import org.fuin.porelo.contracts.daemon.gate.AlreadyDecided;
+import org.fuin.porelo.contracts.daemon.gate.AnchorOutsideBlob;
+import org.fuin.porelo.contracts.daemon.gate.BranchExists;
+import org.fuin.porelo.contracts.daemon.gate.BranchRefused;
+import org.fuin.porelo.contracts.daemon.gate.CentralPushRefused;
+import org.fuin.porelo.contracts.daemon.gate.CentralPushUncertain;
+import org.fuin.porelo.contracts.daemon.gate.CentralTokenRefused;
+import org.fuin.porelo.contracts.daemon.gate.CentralVaultShut;
+import org.fuin.porelo.contracts.daemon.gate.CursorRefused;
+import org.fuin.porelo.contracts.daemon.gate.DigestChanged;
+import org.fuin.porelo.contracts.daemon.gate.FixOutsideAnchor;
+import org.fuin.porelo.contracts.daemon.gate.HeadNotInGate;
+import org.fuin.porelo.contracts.daemon.gate.HostPullRequestsRefused;
+import org.fuin.porelo.contracts.daemon.gate.HostPushRefused;
+import org.fuin.porelo.contracts.daemon.gate.HostPushTokenUnavailable;
+import org.fuin.porelo.contracts.daemon.gate.IdReused;
+import org.fuin.porelo.contracts.daemon.gate.Lapsed;
+import org.fuin.porelo.contracts.daemon.gate.MissingCentralToken;
+import org.fuin.porelo.contracts.daemon.gate.MissingHostForgeToken;
+import org.fuin.porelo.contracts.daemon.gate.MovedSinceReview;
+import org.fuin.porelo.contracts.daemon.gate.NewerPushWaits;
+import org.fuin.porelo.contracts.daemon.gate.NoSuchItem;
+import org.fuin.porelo.contracts.daemon.gate.NoSuchPush;
+import org.fuin.porelo.contracts.daemon.gate.NoSuchThread;
+import org.fuin.porelo.contracts.daemon.gate.NotARegularFile;
+import org.fuin.porelo.contracts.daemon.gate.NothingToPush;
+import org.fuin.porelo.contracts.daemon.gate.OldSideFix;
+import org.fuin.porelo.contracts.daemon.gate.PushRefused;
+import org.fuin.porelo.contracts.daemon.gate.SourcePushRefused;
+import org.fuin.porelo.contracts.daemon.gate.TextRefused;
+import org.fuin.porelo.contracts.daemon.gate.TooLarge;
+import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.contracts.http.InvalidParameter;
+import org.fuin.porelo.core.credential.CredentialNeed;
+import org.fuin.porelo.gate.GateException;
+import org.fuin.porelo.gate.review.HoldRefused;
+import org.fuin.porelo.gate.review.Push;
+import org.fuin.porelo.gate.review.ReviewRefusal;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The errors the gate's methods answer with, each spelled in one place from what the gate's code
@@ -14,42 +66,29 @@ import org.fuin.porelo.wire.varlink.VarlinkException;
  */
 final class GateRefusals {
 
+    /** What stores the host's forge token; without a forge on the host it does nothing. */
+    private static final List<String> STORE_HOST_TOKEN =
+            List.of("porelo", "host", "forge-token", "--if-forge");
+
     private GateRefusals() {}
-
-    /**
-     * Returns the contract's MovedSinceReview, the one spelling of it in the daemon.
-     *
-     * @param name The push.
-     * @param reviewed The commit the caller reviewed, or "" when unknown.
-     * @param now The commit the push waits at now, or "" when unknown.
-     * @return The error.
-     */
-    static VarlinkException moved(final String name, final String reviewed, final String now) {
-        return new VarlinkException(
-                INTERFACE + "." + ReviewError.MOVED_SINCE_REVIEW.wireName(),
-                Map.of("name", name, "reviewed", reviewed, "now", now));
-    }
-
-    /**
-     * An approval that names no commit.
-     *
-     * @param name The push.
-     * @param waiting The commit that waits now and could be forwarded.
-     * @return {@code CommitNotNamed}.
-     */
-    static VarlinkException commitNotNamed(final String name, final String waiting) {
-        return new VarlinkException(
-                INTERFACE + ".CommitNotNamed", Map.of("name", name, "waiting", waiting));
-    }
 
     /**
      * A push the forge or the upstream refused, with what it said.
      *
      * @param ex The refusal.
-     * @return {@code PushRefused} with its details.
+     * @return The error with its details.
      */
-    static VarlinkException pushRefused(final org.fuin.porelo.app.model.PushRefused ex) {
-        return new VarlinkException(INTERFACE + ".PushRefused", ex.details());
+    static PushRefused pushRefused(final org.fuin.porelo.app.model.PushRefused ex) {
+        final Map<String, Object> details = ex.details();
+        return new PushRefused(
+                text(details, "outcome"),
+                text(details, "address"),
+                text(details, "source"),
+                text(details, "id"),
+                text(details, "fingerprint"),
+                text(details, "forge"),
+                texts(details, "command"),
+                text(details, "message"));
     }
 
     /**
@@ -57,63 +96,55 @@ final class GateRefusals {
      *
      * @param name The push.
      * @param ex The refusal.
-     * @return {@code SourcePushRefused} with what each source got.
+     * @return The error with what each source got.
      */
-    static VarlinkException sourcesNotReleased(
-            final String name, final org.fuin.porelo.app.gate.SourcesNotReleased ex) {
-        return new VarlinkException(
-                INTERFACE + ".SourcePushRefused",
-                Map.of(
-                        "name",
-                        name,
-                        "sources",
-                        ex.sources().stream()
-                                .map(org.fuin.porelo.app.model.SourceReleases.Push::asMap)
-                                .toList()));
+    static SourcePushRefused sourcesNotReleased(final String name, final SourcesNotReleased ex) {
+        return new SourcePushRefused(name, sources(ex.sources()));
+    }
+
+    /**
+     * What an approval put into each source repository.
+     *
+     * @param pushes The releases.
+     * @return Them, as the contract has them.
+     */
+    static List<SourcePush> sources(final List<SourceReleases.Push> pushes) {
+        return pushes.stream()
+                .map(
+                        push ->
+                                SourcePush.builder()
+                                        .directory(push.directory())
+                                        .address(push.address())
+                                        .branch(push.branch())
+                                        .state(
+                                                push.state()
+                                                        .name()
+                                                        .toLowerCase(java.util.Locale.ROOT))
+                                        .commit(push.commit())
+                                        .at(push.at())
+                                        .detail(push.detail())
+                                        .build())
+                .toList();
     }
 
     /**
      * A branch that holds work the approved commit did not grow from.
      *
      * @param ex The refusal.
-     * @return {@code BranchExists} naming the branch and its head.
+     * @return The error naming the branch and its head.
      */
-    static VarlinkException branchExists(final org.fuin.porelo.gate.GateException.BranchExists ex) {
-        return new VarlinkException(
-                INTERFACE + ".BranchExists", Map.of("branch", ex.branch(), "at", ex.at()));
+    static BranchExists branchExists(final GateException.BranchExists ex) {
+        return new BranchExists(ex.branch(), ex.at());
     }
 
     /**
      * A branch the project's pattern does not accept.
      *
      * @param ex The refusal.
-     * @return {@code BranchRefused} naming the branch and the pattern.
+     * @return The error naming the branch and the pattern.
      */
-    static VarlinkException branchRefused(
-            final org.fuin.porelo.app.gate.ApprovalBranch.Refused ex) {
-        return new VarlinkException(
-                INTERFACE + ".BranchRefused",
-                Map.of("branch", ex.branch(), "pattern", ex.pattern()));
-    }
-
-    /**
-     * A push whose branch is neither named nor known.
-     *
-     * @param name The push.
-     * @return {@code BranchRequired} naming it.
-     */
-    static VarlinkException branchRequired(final String name) {
-        return new VarlinkException(INTERFACE + ".BranchRequired", Map.of("name", name));
-    }
-
-    /**
-     * A rejection of work the upstream already holds, without force.
-     *
-     * @param name The push.
-     * @return {@code AlreadyUpstream} naming it.
-     */
-    static VarlinkException alreadyUpstream(final String name) {
-        return new VarlinkException(INTERFACE + ".AlreadyUpstream", Map.of("name", name));
+    static BranchRefused branchRefused(final ApprovalBranch.Refused ex) {
+        return new BranchRefused(ex.branch(), ex.pattern());
     }
 
     /**
@@ -122,40 +153,107 @@ final class GateRefusals {
      *
      * @param name The push.
      * @param ex The refusal.
-     * @return {@code NewerPushWaits}, with what waits now when anything does.
+     * @return The error, with what waits now when anything does.
      */
-    static VarlinkException newerPushWaits(
-            final String name, final org.fuin.porelo.gate.GateException.NewerPushWaits ex) {
-        final Map<String, Object> details = new LinkedHashMap<>();
-        details.put("name", name);
-        details.put("reviewed", ex.reviewed());
-        final String now = ex.now();
-        if (now != null) {
-            details.put("now", now);
-        }
-        return new VarlinkException(INTERFACE + ".NewerPushWaits", details);
+    static NewerPushWaits newerPushWaits(final String name, final GateException.NewerPushWaits ex) {
+        return new NewerPushWaits(name, ex.reviewed(), ex.now());
     }
 
     /**
-     * A bundle larger than a reply may be.
+     * A review refusal as the contract's error of the same name, with the rule or limit it names;
+     * never a producer's text.
      *
-     * @param bytes What it would take.
-     * @return {@code BundleTooLarge} with its size and the limit.
+     * @param refusal The refusal.
+     * @param push The push it is about, or {@code null} when none was found.
+     * @return The error.
      */
-    static VarlinkException bundleTooLarge(final long bytes) {
-        return new VarlinkException(
-                INTERFACE + ".BundleTooLarge",
-                Map.of("bytes", bytes, "limit", org.fuin.porelo.gate.GitGate.BUNDLE_LIMIT));
+    static ContractException review(final ReviewRefusal refusal, final @Nullable Push push) {
+        final String detail = refusal.detail() == null ? "" : refusal.detail();
+        return switch (refusal.error()) {
+            case TEXT_REFUSED -> new TextRefused(detail);
+            case TOO_LARGE -> new TooLarge(detail);
+            // The push as the call found it is the commit the call was checked against, the one
+            // reviewed; a refusal carries no commit, so where the push moved is unknown here.
+            case MOVED_SINCE_REVIEW ->
+                    new MovedSinceReview(
+                            push == null ? "" : push.name(), push == null ? "" : push.head(), "");
+            case NO_SUCH_PUSH -> new NoSuchPush();
+            case ANCHOR_OUTSIDE_BLOB -> new AnchorOutsideBlob();
+            case NOT_A_REGULAR_FILE -> new NotARegularFile();
+            case FIX_OUTSIDE_ANCHOR -> new FixOutsideAnchor();
+            case OLD_SIDE_FIX -> new OldSideFix();
+            case NO_SUCH_THREAD -> new NoSuchThread();
+            case CURSOR_REFUSED -> new CursorRefused();
+            case ID_REUSED -> new IdReused();
+        };
     }
 
     /**
-     * A refusal said in the gate's own words.
+     * A decision on a held item that was not taken.
      *
-     * @param message The words.
-     * @return {@code Failed} with them.
+     * @param ex The refusal.
+     * @return The error naming the item.
      */
-    static VarlinkException failed(final String message) {
-        return new VarlinkException(INTERFACE + ".Failed", Map.of("message", message));
+    static ContractException hold(final HoldRefused ex) {
+        return switch (ex.reason()) {
+            case NO_SUCH_ITEM -> new NoSuchItem(ex.id());
+            case ALREADY_DECIDED -> new AlreadyDecided(ex.id());
+            case DIGEST_CHANGED -> new DigestChanged(ex.id());
+            case LAPSED -> new Lapsed(ex.id());
+        };
+    }
+
+    /**
+     * A place that could not be read, by the refusal's name and fields.
+     *
+     * @param name The error's name.
+     * @param fields Its fields.
+     * @return The error.
+     * @throws IllegalStateException For a name no place is refused by.
+     */
+    static ContractException place(final String name, final Map<String, Object> fields) {
+        return switch (name) {
+            case "PlaceUnreadable" ->
+                    new PlaceUnreadable(text(fields, "reason"), text(fields, "detail"));
+            case "UnknownForge" -> new UnknownForge(text(fields, "host"));
+            case "NoPullRequest" -> new NoPullRequest(text(fields, "branch"));
+            case "NoSuchPullRequest" -> new NoSuchPullRequest(text(fields, "url"));
+            case "HeadNotInGate" -> new HeadNotInGate(text(fields, "head"));
+            case "NotTheTasksPush" -> new NotTheTasksPush(text(fields, "head"));
+            case "Failed" -> new Failed(text(fields, "message"));
+            case "InvalidParameter" -> new InvalidParameter(text(fields, "parameter"));
+            default -> throw new IllegalStateException("no place is refused as " + name);
+        };
+    }
+
+    /**
+     * The host's pull requests not read, for a reason the reader names.
+     *
+     * @param ex The refusal.
+     * @return The error.
+     */
+    static HostPullRequestsRefused pullRequests(final HostPullRequestReader.Refused ex) {
+        return new HostPullRequestsRefused(ex.reason(), String.valueOf(ex.getMessage()));
+    }
+
+    /**
+     * The host's pull requests not read, since the project could not be taken.
+     *
+     * @param ex The refusal.
+     * @return The error.
+     */
+    static HostPullRequestsRefused pullRequests(final ProjectTaking.Refused ex) {
+        return new HostPullRequestsRefused(ex.reason(), String.valueOf(ex.getMessage()));
+    }
+
+    /**
+     * No usable person's token for the host's forge.
+     *
+     * @param ex The refusal.
+     * @return The error with the need, the credential found and what stores one.
+     */
+    static MissingHostForgeToken missingToken(final HostPullRequestReader.MissingToken ex) {
+        return new MissingHostForgeToken(need(ex.need()), ex.credential(), STORE_HOST_TOKEN);
     }
 
     /**
@@ -167,78 +265,48 @@ final class GateRefusals {
      * @throws IllegalStateException For a central token refusal that names no need, or a shut
      *     vault's that names no unlock route.
      */
-    static VarlinkException gathered(final org.fuin.porelo.app.vault.HostGatherRefusal ex) {
-        final Map<String, Object> details = new LinkedHashMap<>();
-        details.put("repository", "");
-        details.put("pushed", List.of());
-        details.put("upToDate", List.of());
-        details.put("reason", "transfer");
-        details.put("branch", "");
-        details.put("storeCommand", List.of());
-        details.putAll(ex.details());
+    static ContractException gathered(final HostGatherRefusal ex) {
+        final Map<String, Object> details = ex.details();
+        final String repository = text(details, "repository");
+        final List<String> pushed = texts(details, "pushed");
+        final List<String> upToDate = texts(details, "upToDate");
         return switch (ex.kind()) {
             case VAULT_SHUT -> {
-                final org.fuin.porelo.app.vault.HostGatherRefusal.Unlock unlock = ex.unlock();
+                final HostGatherRefusal.Unlock unlock = ex.unlock();
                 if (unlock == null) {
                     throw new IllegalStateException("a shut vault's refusal names no unlock route");
                 }
-                final Map<String, Object> fields = new LinkedHashMap<>();
-                fields.put("unlock", unlock.word());
-                fields.put("unlockCommand", unlock.command());
-                yield new VarlinkException(INTERFACE + ".CentralVaultShut", fields);
+                yield new CentralVaultShut(unlock.word(), unlock.command());
             }
-            case MISSING_CENTRAL_TOKEN -> {
-                needIn(details);
-                final Map<String, Object> fields = fields(details, "need", "storeCommand");
-                if (details.containsKey("credential")) {
-                    fields.put("credential", details.get("credential"));
-                }
-                yield new VarlinkException(INTERFACE + ".MissingCentralToken", fields);
-            }
-            case CENTRAL_TOKEN_REFUSED -> {
-                needIn(details);
-                final Map<String, Object> fields =
-                        fields(details, "need", "storeCommand", "repository", "pushed", "upToDate");
-                for (final String name : List.of("credential", "forge", "status")) {
-                    if (details.containsKey(name)) {
-                        fields.put(name, details.get(name));
-                    }
-                }
-                yield new VarlinkException(INTERFACE + ".CentralTokenRefused", fields);
-            }
-            case NOTHING_TO_PUSH ->
-                    new VarlinkException(
-                            INTERFACE + ".NothingToPush", fields(details, "pushed", "upToDate"));
-            case HOST_TOKEN -> {
-                // Only the busy lock is said as such; any other reason is the issuer's.
-                if (!"busy".equals(details.get("reason"))) {
-                    details.put("reason", "issuer");
-                }
-                details.put("storeCommand", List.of("porelo", "host", "forge-token", "--if-forge"));
-                yield new VarlinkException(
-                        INTERFACE + ".HostPushTokenUnavailable",
-                        fields(details, "reason", "storeCommand"));
-            }
+            case MISSING_CENTRAL_TOKEN ->
+                    new MissingCentralToken(
+                            needIn(details),
+                            texts(details, "storeCommand"),
+                            optional(details, "credential"));
+            case CENTRAL_TOKEN_REFUSED ->
+                    new CentralTokenRefused(
+                            needIn(details),
+                            optional(details, "credential"),
+                            texts(details, "storeCommand"),
+                            repository,
+                            pushed,
+                            upToDate,
+                            optional(details, "forge"),
+                            details.get("status") instanceof Number status
+                                    ? (Long) status.longValue()
+                                    : null);
+            case NOTHING_TO_PUSH -> new NothingToPush(pushed, upToDate);
+            case HOST_TOKEN ->
+                    // Only the busy lock is said as such; any other reason is the issuer's.
+                    new HostPushTokenUnavailable(
+                            "busy".equals(details.get("reason")) ? "busy" : "issuer",
+                            STORE_HOST_TOKEN);
             case PUSH ->
-                    new VarlinkException(
-                            INTERFACE + ".CentralPushRefused",
-                            fields(
-                                    details,
-                                    "repository",
-                                    "reason",
-                                    "branch",
-                                    "pushed",
-                                    "upToDate"));
-            case CANCELLED ->
-                    new VarlinkException(
-                            INTERFACE + ".CentralPushUncertain",
-                            fields(details, "repository", "pushed", "upToDate"));
-            case HOST -> {
-                details.put("code", ex.code());
-                yield new VarlinkException(
-                        INTERFACE + ".HostPushRefused",
-                        fields(details, "reason", "code", "repository", "pushed", "upToDate"));
-            }
+                    new CentralPushRefused(
+                            repository, reason(details), text(details, "branch"), pushed, upToDate);
+            case CANCELLED -> new CentralPushUncertain(repository, pushed, upToDate);
+            case HOST ->
+                    new HostPushRefused(reason(details), ex.code(), repository, pushed, upToDate);
         };
     }
 
@@ -246,37 +314,61 @@ final class GateRefusals {
      * A gathered push that failed in a way no refusal names, said without its message, which may
      * hold a child process's secret.
      *
-     * @return {@code HostPushRefused} as {@code unexpected}.
+     * @return The error as {@code unexpected}.
      */
-    static VarlinkException gatheredUnexpectedly() {
-        return new VarlinkException(
-                INTERFACE + ".HostPushRefused",
-                Map.of(
-                        "reason",
-                        "unexpected",
-                        "code",
-                        70,
-                        "repository",
-                        "",
-                        "pushed",
-                        List.of(),
-                        "upToDate",
-                        List.of()));
+    static HostPushRefused gatheredUnexpectedly() {
+        return new HostPushRefused("unexpected", 70, "", List.of(), List.of());
     }
 
-    /** The need a central refusal states, as the contract's Need; its absence is a defect. */
-    private static void needIn(final Map<String, Object> details) {
-        if (!(details.get("need") instanceof Map<?, ?> need) || need.isEmpty()) {
+    /** A credential's need as the contract states it: its instance, never an address beside it. */
+    private static Need need(final CredentialNeed need) {
+        return Need.builder()
+                .instance(
+                        CredentialInstance.builder()
+                                .adapter(need.instance().adapter())
+                                .address(need.instance().address())
+                                .path(need.instance().path())
+                                .build())
+                .service(need.service())
+                .function(need.function())
+                .holder(
+                        CredentialHolder.builder()
+                                .kind(need.holder().kind())
+                                .identity(need.holder().identity())
+                                .build())
+                .account(need.account())
+                .kind(need.kind())
+                .build();
+    }
+
+    /** The need a central refusal states; its absence is a defect. */
+    private static Need needIn(final Map<String, Object> details) {
+        final CredentialNeed need = NeedMaps.read(details.get("need"));
+        if (need == null) {
             throw new IllegalStateException("a central token refusal names no need");
         }
+        return need(need);
     }
 
-    private static Map<String, Object> fields(
-            final Map<String, Object> details, final String... names) {
-        final Map<String, Object> selected = new LinkedHashMap<>();
-        for (final String name : names) {
-            selected.put(name, details.getOrDefault(name, ""));
+    private static String reason(final Map<String, Object> details) {
+        final String reason = optional(details, "reason");
+        return reason == null ? "transfer" : reason;
+    }
+
+    private static @Nullable String optional(final Map<String, Object> details, final String name) {
+        return details.get(name) instanceof String text ? text : null;
+    }
+
+    private static String text(final Map<String, Object> details, final String name) {
+        final String text = optional(details, name);
+        return text == null ? "" : text;
+    }
+
+    private static List<String> texts(final Map<String, Object> details, final String name) {
+        final List<String> texts = new ArrayList<>();
+        if (details.get(name) instanceof List<?> list) {
+            list.forEach(each -> texts.add(String.valueOf(each)));
         }
-        return selected;
+        return texts;
     }
 }

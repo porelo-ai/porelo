@@ -1,23 +1,49 @@
 package org.fuin.porelo.agent.api;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import org.fuin.porelo.contracts.adapter.agent.AgentRoutes;
+import org.fuin.porelo.contracts.adapter.agent.BuildCommandAnswer;
+import org.fuin.porelo.contracts.adapter.agent.BuildCommandRequest;
+import org.fuin.porelo.contracts.adapter.agent.ContainerSetupAnswer;
+import org.fuin.porelo.contracts.adapter.agent.ContainerSetupRequest;
+import org.fuin.porelo.contracts.adapter.agent.DefinitionAnswer;
+import org.fuin.porelo.contracts.adapter.agent.DefinitionRequest;
+import org.fuin.porelo.contracts.adapter.agent.EndedAnswer;
+import org.fuin.porelo.contracts.adapter.agent.EndedRequest;
+import org.fuin.porelo.contracts.adapter.agent.ExtractCredentialAnswer;
+import org.fuin.porelo.contracts.adapter.agent.ExtractCredentialRequest;
+import org.fuin.porelo.contracts.adapter.agent.FindAnswer;
+import org.fuin.porelo.contracts.adapter.agent.FindRequest;
+import org.fuin.porelo.contracts.adapter.agent.FormatAnswer;
+import org.fuin.porelo.contracts.adapter.agent.FormatLogAnswer;
+import org.fuin.porelo.contracts.adapter.agent.FormatLogRequest;
+import org.fuin.porelo.contracts.adapter.agent.FormatRequest;
+import org.fuin.porelo.contracts.adapter.agent.HeadlessAnswer;
+import org.fuin.porelo.contracts.adapter.agent.HeadlessRequest;
+import org.fuin.porelo.contracts.adapter.agent.ImageLayerAnswer;
+import org.fuin.porelo.contracts.adapter.agent.ImageLayerRequest;
+import org.fuin.porelo.contracts.adapter.agent.NotSupported;
+import org.fuin.porelo.contracts.adapter.agent.ReadUsageAnswer;
+import org.fuin.porelo.contracts.adapter.agent.ReadUsageRequest;
+import org.fuin.porelo.contracts.adapter.agent.ToolEventsAnswer;
+import org.fuin.porelo.contracts.adapter.agent.ToolEventsRequest;
+import org.fuin.porelo.contracts.http.Allowed;
+import org.fuin.porelo.contracts.http.Answers;
+import org.fuin.porelo.contracts.http.Call;
+import org.fuin.porelo.contracts.http.HttpServer;
+import org.fuin.porelo.contracts.http.InvalidParameter;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
-import org.fuin.porelo.wire.adapter.AdapterProtocol;
-import org.fuin.porelo.wire.adapter.ContractMethods;
-import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.wire.adapter.AdapterHttp;
+import org.fuin.porelo.wire.adapter.DescribedCalls;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Serves one agent over varlink.
+ * Serves one agent over its socket.
  *
  * <p>Linked into the agent's own binary, not into Porelo. An agent's {@code main} is therefore
  * three lines, and every agent answers the same calls in the same way - the differences live in the
@@ -27,280 +53,45 @@ public class AgentServer implements AutoCloseable {
 
     private final Agent agent;
 
-    private final AdapterDescription description;
+    private final Path socket;
 
-    private final VarlinkServer server;
+    private final HttpServer server;
 
     /**
      * Binds the socket and registers the protocol.
      *
      * @param agent The agent to serve.
      * @param socket Where to create the socket.
+     * @throws AgentException If the socket cannot be created.
      */
     public AgentServer(Agent agent, Path socket) {
-
         this.agent = agent;
-        this.description = agent.describe().checked(AgentContracts.KNOWN);
-        this.server =
-                new VarlinkServer(socket, AdapterProtocol.INTERFACE)
-                        .describedBy(idl(AdapterProtocol.class, AdapterProtocol.INTERFACE));
-
-        server.method(
-                "Describe",
-                Allowed.OWNER,
-                (caller, parameters, replies) -> replies.last(description.asMap()));
-
-        final ContractMethods methods = ContractMethods.of(AgentContracts.AGENT);
-
-        methods.handle(
-                "Definition",
-                (caller, parameters, replies) ->
-                        replies.last(
-                                Map.of(
-                                        "definition",
-                                        AgentDefinitionJson.write(agent.definition()))));
-
-        methods.handle(
-                "ExtractCredential",
-                (caller, parameters, replies) -> {
-                    final Object directory = parameters.get("configDirectory");
-                    if (!(directory instanceof String path)) {
-                        throw new AgentException("ExtractCredential needs a configDirectory");
-                    }
-                    final Optional<Credential> credential =
-                            agent.credentialExtractor()
-                                    .extract(Path.of(path), optional(parameters, "provider"));
-                    final Map<String, Object> answer = new LinkedHashMap<>();
-                    answer.put("found", Boolean.valueOf(credential.isPresent()));
-                    credential.ifPresent(
-                            value -> {
-                                answer.put("type", value.type());
-                                answer.put("secret", value.secret());
-                                answer.put("attributes", value.attributes());
-                                if (value.provider() != null) {
-                                    answer.put("provider", value.provider());
-                                }
-                            });
-                    replies.last(answer);
-                });
-
-        methods.handle(
-                "Find",
-                (caller, parameters, replies) -> {
-                    if (!(parameters.get("configDirectory") instanceof String path)) {
-                        throw new AgentException("Find needs a configDirectory");
-                    }
-                    final List<Finding> found;
-                    try {
-                        found = agent.finder().find(Path.of(path));
-                    } catch (java.io.IOException ex) {
-                        // An error answered, not the connection closed, which serves the whole
-                        // start. Without its words: a path it failed on may hold anything.
-                        throw new AgentException("Find could not read what it looks at");
-                    }
-                    final List<Map<String, Object>> findings = new ArrayList<>();
-                    for (final Finding finding : found) {
-                        findings.add(finding.asMap());
-                    }
-                    replies.last(Map.of("findings", findings));
-                });
-
-        methods.handle(
-                "ContainerSetup",
-                (caller, parameters, replies) -> {
-                    final List<Map<String, Object>> files = new java.util.ArrayList<>();
-                    final SetupContext context =
-                            new SetupContext(
-                                    String.valueOf(parameters.get("token")),
-                                    String.valueOf(parameters.get("credentialType")),
-                                    String.valueOf(parameters.get("workspace")),
-                                    text(parameters.get("endpoint")),
-                                    text(parameters.get("provider")),
-                                    subagents(parameters));
-                    for (final ContainerFile file : agent.containerSetup().files(context)) {
-                        final Map<String, Object> entry = new LinkedHashMap<>();
-                        entry.put("path", file.path());
-                        entry.put("content", file.content());
-                        entry.put("ownerOnly", Boolean.valueOf(file.ownerOnly()));
-                        files.add(entry);
-                    }
-                    replies.last(Map.of("files", files));
-                });
-
-        methods.handle(
-                "BuildCommand",
-                (caller, parameters, replies) -> {
-                    final Object prompt = parameters.get("prompt");
-                    if (!(prompt instanceof String text)) {
-                        throw new AgentException("BuildCommand needs a prompt");
-                    }
-                    final RunRequest request =
-                            new RunRequest(
-                                    text,
-                                    optional(parameters, "model"),
-                                    integer(parameters, "maxTurns"),
-                                    optional(parameters, "resumeSession"),
-                                    Boolean.TRUE.equals(parameters.get("verbose")),
-                                    Boolean.TRUE.equals(parameters.get("machineReadable")),
-                                    subagents(parameters));
-                    replies.last(Map.of("command", agent.headlessCommand(request)));
-                });
-
-        methods.handle(
-                "Format",
-                (caller, parameters, replies) -> {
-                    // Line by line, in place: the whole file was read for every update of a console
-                    // that shows its end.
-                    final List<@org.jspecify.annotations.Nullable String> formatted =
-                            new ArrayList<>();
-                    if (parameters.get("lines") instanceof List<?> lines) {
-                        for (final Object line : lines) {
-                            formatted.add(
-                                    line instanceof String text
-                                            ? agent.logFormatter().format(text)
-                                            : null);
-                        }
-                    }
-                    replies.last(Map.of("lines", formatted));
-                });
-
-        methods.handle(
-                "Ended",
-                (caller, parameters, replies) -> {
-                    final AgentEnd ended =
-                            parameters.get("line") instanceof String line
-                                    ? agent.ended(line)
-                                    : null;
-                    replies.last(ended == null ? Map.of() : Map.of("ended", ended.asMap()));
-                });
-
-        methods.handle(
-                "ToolEvents",
-                (caller, parameters, replies) -> {
-                    // A batch, line by line: each event names the index of its line, which the
-                    // agent's own mapping cannot know.
-                    final List<Map<String, Object>> events = new ArrayList<>();
-                    if (parameters.get("lines") instanceof List<?> lines) {
-                        for (int i = 0; i < lines.size(); i++) {
-                            if (lines.get(i) instanceof String line) {
-                                for (final ToolEvent event : agent.toolEvents(line)) {
-                                    events.add(event.atLine(i).asMap());
-                                }
-                            }
-                        }
-                    }
-                    replies.last(Map.of("events", events));
-                });
-
-        methods.handle(
-                "FormatLog",
-                (caller, parameters, replies) -> {
-                    final Object source = parameters.get("source");
-                    if (!(source instanceof String path)) {
-                        throw new AgentException("FormatLog needs a source");
-                    }
-                    if (!replies.streaming()) {
-                        // Answering a non-streaming FormatLog with one line would look like it
-                        // worked and then deliver nothing.
-                        throw new AgentException("FormatLog requires more=true");
-                    }
-                    final List<String> formatted = new ArrayList<>();
-                    for (final String line : java.nio.file.Files.readAllLines(Path.of(path))) {
-                        final String shown = agent.logFormatter().format(line);
-                        if (shown != null) {
-                            formatted.add(shown);
-                        }
-                    }
-                    for (int i = 0; i < formatted.size() - 1; i++) {
-                        replies.more(Map.of("line", formatted.get(i)));
-                    }
-                    replies.last(
-                            formatted.isEmpty()
-                                    ? Map.of()
-                                    : Map.of("line", formatted.get(formatted.size() - 1)));
-                });
-
-        methods.handle(
-                "ImageLayer",
-                (caller, parameters, replies) -> {
-                    final ImageLayer layer = agent.imageLayer();
-                    replies.last(Map.of("asRoot", layer.asRoot(), "asAgent", layer.asAgent()));
-                });
-
-        methods.handle(
-                "ReadUsage",
-                (caller, parameters, replies) -> {
-                    if (!(parameters.get("target") instanceof String target)
-                            || !(parameters.get("request") instanceof String request)
-                            || !(parameters.get("stream") instanceof Boolean stream)
-                            || !(parameters.get("events") instanceof List<?> blocks)
-                            || !(parameters.get("status") instanceof Number number)
-                            || !(parameters.get("headers") instanceof Map<?, ?> given)) {
-                        throw new AgentException(
-                                "ReadUsage needs a target, a request, a stream flag, events, a"
-                                        + " status and headers");
-                    }
-                    final java.util.OptionalLong whole =
-                            org.fuin.porelo.wire.varlink.VarlinkNumbers.whole(number);
-                    if (whole.isEmpty() || whole.getAsLong() < 100 || whole.getAsLong() > 599) {
-                        throw new AgentException("ReadUsage takes an HTTP status of 100 to 599");
-                    }
-                    final Map<String, String> headers = new java.util.LinkedHashMap<>();
-                    for (final Map.Entry<?, ?> header : given.entrySet()) {
-                        if (!(header.getKey() instanceof String name)
-                                || !(header.getValue() instanceof String value)) {
-                            throw new AgentException("ReadUsage takes headers that are text");
-                        }
-                        headers.put(name, value);
-                    }
-                    final List<String> events = new ArrayList<>();
-                    for (final Object block : blocks) {
-                        if (!(block instanceof String text)) {
-                            throw new AgentException("ReadUsage takes events that are text");
-                        }
-                        events.add(text);
-                    }
-                    final AnswerUsage usage =
-                            agent.readUsage(
-                                    target,
-                                    request,
-                                    stream,
-                                    events,
-                                    (int) whole.getAsLong(),
-                                    Map.copyOf(headers));
-                    replies.last(usage == null ? Map.of() : Map.of("usage", usage.asMap()));
-                });
-
-        methods.handle(
-                "Headless",
-                (caller, parameters, replies) -> {
-                    final HeadlessFlags flags = agent.headless();
-                    final Map<String, Object> answer = new LinkedHashMap<>();
-                    answer.put("promptFlag", flags.promptFlag());
-                    if (flags.modelFlag() != null) {
-                        answer.put("modelFlag", flags.modelFlag());
-                    }
-                    if (flags.maxTurnsFlag() != null) {
-                        answer.put("maxTurnsFlag", flags.maxTurnsFlag());
-                    }
-                    if (flags.verboseFlag() != null) {
-                        answer.put("verboseFlag", flags.verboseFlag());
-                    }
-                    answer.put("outputFormatFlags", flags.outputFormatFlags());
-                    replies.last(answer);
-                });
-        methods.register(server, idl(AgentServer.class, AgentProtocol.INTERFACE), description);
+        this.socket = socket;
+        try {
+            this.server = HttpServer.bind(settings(agent, socket));
+        } catch (IOException ex) {
+            throw new AgentException("Cannot create the agent's socket at " + socket, ex);
+        }
     }
 
-    private static String idl(final Class<?> owner, final String iface) {
-        try (InputStream in = owner.getResourceAsStream(iface + ".varlink")) {
-            if (in == null) {
-                throw new IllegalStateException("The jar has no " + iface + ".varlink");
-            }
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException ex) {
-            throw new IllegalStateException("Cannot read " + iface + ".varlink", ex);
-        }
+    /**
+     * Returns what is served for an agent, before its socket is bound.
+     *
+     * @param agent The agent.
+     * @param socket Where the socket is created.
+     * @return The settings, the routes of the agent's contract among them.
+     */
+    static HttpServer.Settings settings(final Agent agent, final Path socket) {
+        final AdapterDescription description = agent.describe().checked(AgentContracts.KNOWN);
+        return AdapterHttp.serving(
+                socket,
+                description,
+                List.of(
+                        AgentRoutes.of(
+                                new Calls(agent),
+                                operation -> Allowed.OWNER,
+                                DescribedCalls.guard(
+                                        AgentContracts.AGENT, description, NotSupported::new))));
     }
 
     /**
@@ -318,17 +109,7 @@ public class AgentServer implements AutoCloseable {
      * @return Path Porelo connects to.
      */
     public Path socketPath() {
-        return server.socketPath();
-    }
-
-    /**
-     * Returns the server its methods are registered on, for a test that reads which callers each
-     * one answers.
-     *
-     * @return The server.
-     */
-    VarlinkServer varlink() {
-        return server;
+        return socket;
     }
 
     /** Serves until the process is stopped. */
@@ -341,45 +122,185 @@ public class AgentServer implements AutoCloseable {
         server.close();
     }
 
-    private static @Nullable String optional(Map<String, Object> parameters, String key) {
-        return parameters.get(key) instanceof String value && !value.isBlank() ? value : null;
-    }
+    /** Hands each call of the contract to the agent. */
+    private static final class Calls
+            implements org.fuin.porelo.contracts.adapter.agent.AgentServer {
 
-    /**
-     * Returns how many subagents the task allows, 0 when an older Porelo sent none.
-     *
-     * @param parameters The call's parameters.
-     * @return The number.
-     * @throws AgentException If one was sent and it is no whole number from 0 up: read as a lower
-     *     one, it would bound the agent to something nobody asked for.
-     */
-    private static int subagents(Map<String, Object> parameters) {
-        final Object given = parameters.get("subagents");
-        if (given == null) {
-            return 0;
+        private final Agent agent;
+
+        Calls(final Agent agent) {
+            this.agent = agent;
         }
-        final Integer subagents = SubagentLimit.wholeNumber(given);
-        if (subagents == null) {
-            throw new AgentException(
-                    "subagents takes a whole number from 0 to "
-                            + SubagentLimit.MOST
-                            + ", not "
-                            + (given instanceof String text ? "'" + text + "'" : given));
+
+        @Override
+        public DefinitionAnswer definition(final Call<DefinitionRequest> call) {
+            return new DefinitionAnswer(AgentRecords.definition(agent.definition()));
         }
-        return subagents;
-    }
 
-    private static @Nullable Integer integer(Map<String, Object> parameters, String key) {
-        return org.fuin.porelo.wire.varlink.VarlinkNumbers.intParameter(parameters, key);
-    }
+        @Override
+        public ExtractCredentialAnswer extractCredential(
+                final Call<ExtractCredentialRequest> call) {
+            final ExtractCredentialRequest request = call.request();
+            return AgentRecords.credential(
+                    agent.credentialExtractor()
+                            .extract(
+                                    Path.of(request.configDirectory()), given(request.provider())));
+        }
 
-    /**
-     * Returns an optional varlink string parameter, never {@code null}.
-     *
-     * @param value Raw value, possibly absent.
-     * @return The value, or an empty string.
-     */
-    private static String text(@org.jspecify.annotations.Nullable Object value) {
-        return value == null ? "" : String.valueOf(value);
+        @Override
+        public FindAnswer find(final Call<FindRequest> call) {
+            final Path directory = Path.of(call.request().configDirectory());
+            try {
+                return AgentRecords.findings(agent.finder().find(directory));
+            } catch (IOException ex) {
+                // An error answered, not the connection closed, which serves the whole start.
+                // Without its words: a path it failed on may hold anything.
+                throw new AgentException("Find could not read what it looks at");
+            }
+        }
+
+        @Override
+        public ContainerSetupAnswer containerSetup(final Call<ContainerSetupRequest> call) {
+            final ContainerSetupRequest request = call.request();
+            final String endpoint = request.endpoint();
+            final String provider = request.provider();
+            return AgentRecords.files(
+                    agent.containerSetup()
+                            .files(
+                                    new SetupContext(
+                                            request.token(),
+                                            request.credentialType(),
+                                            request.workspace(),
+                                            endpoint == null ? "" : endpoint,
+                                            provider == null ? "" : provider,
+                                            subagents(request.subagents()))));
+        }
+
+        @Override
+        public BuildCommandAnswer buildCommand(final Call<BuildCommandRequest> call) {
+            final BuildCommandRequest request = call.request();
+            return new BuildCommandAnswer(
+                    agent.headlessCommand(
+                            new RunRequest(
+                                    request.prompt(),
+                                    given(request.model()),
+                                    maxTurns(request.maxTurns()),
+                                    given(request.resumeSession()),
+                                    Boolean.TRUE.equals(request.verbose()),
+                                    Boolean.TRUE.equals(request.machineReadable()),
+                                    subagents(request.subagents()))));
+        }
+
+        @Override
+        public FormatAnswer format(final Call<FormatRequest> call) {
+            // Line by line, in place: the whole file was read for every update of a console that
+            // shows its end.
+            final List<@Nullable String> formatted = new ArrayList<>();
+            for (final String line : call.request().lines()) {
+                formatted.add(agent.logFormatter().format(line));
+            }
+            return new FormatAnswer(formatted);
+        }
+
+        @Override
+        public void formatLog(
+                final Call<FormatLogRequest> call, final Answers<? super FormatLogAnswer> answers)
+                throws IOException {
+            final List<String> formatted = new ArrayList<>();
+            for (final String line : Files.readAllLines(Path.of(call.request().source()))) {
+                final String shown = agent.logFormatter().format(line);
+                if (shown != null) {
+                    formatted.add(shown);
+                }
+            }
+            for (int i = 0; i < formatted.size() - 1; i++) {
+                answers.more(new FormatLogAnswer(formatted.get(i)));
+            }
+            answers.last(new FormatLogAnswer(formatted.isEmpty() ? null : formatted.getLast()));
+        }
+
+        @Override
+        public EndedAnswer ended(final Call<EndedRequest> call) {
+            return AgentRecords.ended(agent.ended(call.request().line()));
+        }
+
+        @Override
+        public ToolEventsAnswer toolEvents(final Call<ToolEventsRequest> call) {
+            // A batch, line by line: each event names the index of its line, which the agent's own
+            // mapping cannot know.
+            final List<String> lines = call.request().lines();
+            final List<ToolEvent> events = new ArrayList<>();
+            for (int i = 0; i < lines.size(); i++) {
+                for (final ToolEvent event : agent.toolEvents(lines.get(i))) {
+                    events.add(event.atLine(i));
+                }
+            }
+            return AgentRecords.toolEvents(events);
+        }
+
+        @Override
+        public ImageLayerAnswer imageLayer(final Call<ImageLayerRequest> call) {
+            final ImageLayer layer = agent.imageLayer();
+            return new ImageLayerAnswer(layer.asRoot(), layer.asAgent());
+        }
+
+        @Override
+        public HeadlessAnswer headless(final Call<HeadlessRequest> call) {
+            return AgentRecords.headless(agent.headless());
+        }
+
+        @Override
+        public ReadUsageAnswer readUsage(final Call<ReadUsageRequest> call) {
+            final ReadUsageRequest request = call.request();
+            if (request.status() < 100 || request.status() > 599) {
+                throw new AgentException("ReadUsage takes an HTTP status of 100 to 599");
+            }
+            final AnswerUsage usage =
+                    agent.readUsage(
+                            request.target(),
+                            request.request(),
+                            request.stream(),
+                            request.events(),
+                            (int) request.status(),
+                            Map.copyOf(request.headers()));
+            return new ReadUsageAnswer(usage == null ? null : AgentRecords.usage(usage));
+        }
+
+        private static @Nullable String given(final @Nullable String value) {
+            return value == null || value.isBlank() ? null : value;
+        }
+
+        /**
+         * Returns how many subagents the task allows, 0 when none was sent.
+         *
+         * @param sent The number sent, or {@code null}.
+         * @return The number.
+         * @throws AgentException If it is not from 0 up to the bound: read as a lower one, it would
+         *     bound the agent to something nobody asked for.
+         */
+        private static int subagents(final @Nullable Long sent) {
+            if (sent == null) {
+                return 0;
+            }
+            final Integer subagents = SubagentLimit.wholeNumber(sent);
+            if (subagents == null) {
+                throw new AgentException(
+                        "subagents takes a whole number from 0 to "
+                                + SubagentLimit.MOST
+                                + ", not "
+                                + sent);
+            }
+            return subagents;
+        }
+
+        private static @Nullable Integer maxTurns(final @Nullable Long sent) {
+            if (sent == null) {
+                return null;
+            }
+            if (sent != sent.intValue()) {
+                throw new InvalidParameter("maxTurns");
+            }
+            return sent.intValue();
+        }
     }
 }

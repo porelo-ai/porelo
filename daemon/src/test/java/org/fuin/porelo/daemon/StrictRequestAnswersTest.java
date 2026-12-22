@@ -10,28 +10,26 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
  * What the person's socket answers the calls whose strict reading changed an answer a client may
- * rely on, beside the contract-wide cases of {@link StrictRequestsTest}: a field whose absence
- * means "all" is still refused when it is of another type, a well-typed empty value keeps its
- * meaning, an enum read in any case keeps that, a method that refuses unknown fields refuses them
- * and one that does not accepts them.
+ * rely on: a field whose absence means "all" is still refused when it is of another type, a
+ * well-typed empty value keeps its meaning, an enum read in any case keeps that, a method that
+ * refuses unknown fields refuses them and one that does not accepts them.
  *
  * <p>Harm: a malformed call that reads as "everything" clears or pushes everything; a well-formed
  * call a client sends today is refused after the change.
  */
 class StrictRequestAnswersTest {
 
-    private static final String INVALID = TypedMethods.INVALID_PARAMETER;
+    private static final String INVALID = "InvalidParameter";
 
     @TempDir Path dir;
 
@@ -46,7 +44,7 @@ class StrictRequestAnswersTest {
                 .as("once refused as a selection of the gather, now as the field")
                 .isEqualTo(invalid("repositories"));
         assertThat(answer("PushToCentral", Map.of("project", "uc", "repositories", List.of(5L))))
-                .isEqualTo(invalid("repositories"));
+                .isEqualTo(invalid("repositories[0]"));
     }
 
     @Test
@@ -117,10 +115,10 @@ class StrictRequestAnswersTest {
         final Path home = Files.createTempDirectory(dir, "m");
         final int before = runner.invocations().size();
         final String answer;
-        try (VarlinkServer server =
+        try (DaemonSocket server =
                 PoreloDaemon.serving(context(home), home.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 answer = answered(client, method, call);
             }
         }
@@ -133,18 +131,13 @@ class StrictRequestAnswersTest {
     }
 
     private static String answered(
-            final VarlinkClient client,
+            final DaemonClient client,
             final String method,
             final Map<String, @Nullable Object> call) {
         try {
-            return "answered "
-                    + client.call(
-                                    PoreloDaemon.INTERFACE + "." + method,
-                                    call,
-                                    Duration.ofSeconds(5))
-                            .keySet();
-        } catch (final VarlinkException refused) {
-            return refused.getErrorName() + " " + refused.getParameters();
+            return "answered " + client.call(method, call, Duration.ofSeconds(5)).keySet();
+        } catch (final ContractException refused) {
+            return refused.error() + " " + refused.parameters();
         } catch (final Exception failed) {
             return "failed " + failed;
         }

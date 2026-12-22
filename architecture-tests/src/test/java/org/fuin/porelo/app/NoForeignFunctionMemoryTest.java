@@ -13,9 +13,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Verifies that {@code porelo-wire} and {@code porelo-hooks} make no use of the Foreign Function
- * &amp; Memory API; the import of wire's packages also covers {@code porelo-wire-varlink}, {@code
- * porelo-wire-adapter}, {@code porelo-task-records} and {@code porelo-host-files}, which share
- * them.
+ * &amp; Memory API; the import of wire's packages also covers {@code porelo-wire-adapter}, {@code
+ * porelo-task-records} and {@code porelo-host-files}, which share them.
  *
  * <p>The three OCI hooks are built {@code --static --libc=musl}. Spike S5 showed that any FFM use
  * fails in a static image, because {@code Linker.defaultLookup()} dlopens {@code libc.so.6} on its
@@ -42,9 +41,6 @@ class NoForeignFunctionMemoryTest {
         final JavaClasses shipped = shipped();
         assertThat(shipped.stream().filter(type -> type.getPackageName().startsWith(WIRE)))
                 .as("classes of wire are imported")
-                .isNotEmpty();
-        assertThat(shipped.stream().filter(type -> type.getPackageName().equals(WIRE + ".varlink")))
-                .as("classes of wire-varlink are imported")
                 .isNotEmpty();
         assertThat(shipped.stream().filter(type -> type.getPackageName().equals(WIRE + ".adapter")))
                 .as("classes of wire-adapter are imported")

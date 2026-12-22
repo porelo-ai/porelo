@@ -6,8 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.core.process.SocketPeer;
-import org.fuin.porelo.wire.varlink.Caller;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

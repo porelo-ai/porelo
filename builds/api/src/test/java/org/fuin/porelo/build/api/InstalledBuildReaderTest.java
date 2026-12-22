@@ -10,13 +10,10 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.contracts.adapter.build.Operation;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
-import org.fuin.porelo.wire.adapter.AdapterProtocol;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
-import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -113,7 +110,7 @@ class InstalledBuildReaderTest {
     @Test
     void handsOverTheMostJobsWithTheirLogsInOneAnswer() throws IOException {
 
-        // Fifty full logs are 4.4 MB in base64, past the 4 MiB a varlink message may hold: the
+        // Fifty full logs are 4.4 MB in base64, past the 4 MiB an answer may hold: the
         // answer was refused in every round, for as long as the commit was watched.
         try (InstalledBuildReader reader =
                 new InstalledBuildReader(
@@ -155,7 +152,7 @@ class InstalledBuildReaderTest {
                                         socket()))
                 .isInstanceOf(BuildReaderException.class)
                 .hasMessageContaining("The adapter fake")
-                .hasMessageContaining("Build 99.0; this Porelo serves Build 3.0")
+                .hasMessageContaining("Build 99.0; this Porelo serves Build 4.0")
                 .hasMessageContaining("this Porelo serves");
     }
 
@@ -347,57 +344,23 @@ class InstalledBuildReaderTest {
          * Serves.
          *
          * @param arguments {@code --limits <line> serve <socket>}: the socket comes last.
+         * @throws IOException When the socket cannot be served.
          */
-        public static void main(final String[] arguments) {
-            if (arguments[arguments.length - 1].equals("describe")) {
-                System.out.println(
-                        org.fuin.porelo.wire.Json.write(
-                                AdapterDescription.of(
-                                                "fake",
-                                                List.of(),
-                                                AdapterDescription.Service.of(
-                                                        ForgeContracts.BUILD,
-                                                        List.of("ssh-key"),
-                                                        "read-status"))
-                                        .asMap()));
-                return;
-            }
-            final Path socket = Path.of(arguments[arguments.length - 1]);
-            try (VarlinkServer server = new VarlinkServer(socket, AdapterProtocol.INTERFACE)) {
-                server.method(
-                        "Describe",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) ->
-                                replies.last(
-                                        AdapterDescription.of(
-                                                        "fake",
-                                                        List.of(),
-                                                        AdapterDescription.Service.of(
-                                                                ForgeContracts.BUILD,
-                                                                List.of("ssh-key"),
-                                                                "read-status"))
-                                                .asMap()));
-                server.serving(BuildProtocol.INTERFACE, "interface " + BuildProtocol.INTERFACE);
-                server.method(
-                        BuildProtocol.INTERFACE,
-                        "Head",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) -> {
-                            record(socket, "Head");
-                            replies.last(Map.of("commit", ""));
-                        });
-                System.out.println("ready " + socket);
-                System.out.flush();
-                server.run();
-            }
-        }
-
-        private static void record(final Path socket, final String call) {
-            try {
-                Files.writeString(socket.resolveSibling("called"), call);
-            } catch (IOException ex) {
-                throw new java.io.UncheckedIOException(ex);
-            }
+        public static void main(final String[] arguments) throws IOException {
+            final Path called = Path.of(arguments[arguments.length - 1]).resolveSibling("called");
+            ScriptedAdapter.run(
+                    arguments,
+                    AdapterDescription.of(
+                            "fake",
+                            List.of(),
+                            AdapterDescription.Service.of(
+                                    ForgeContracts.BUILD, List.of("ssh-key"), "read-status")),
+                    server ->
+                            server.otherwise(
+                                    (received, answering) -> {
+                                        Files.writeString(called, received.target());
+                                        answering.document(Map.of("commit", ""));
+                                    }));
         }
     }
 
@@ -449,55 +412,44 @@ class InstalledBuildReaderTest {
          * Serves.
          *
          * @param arguments {@code --limits <line> serve <socket>}: the socket comes last.
+         * @throws IOException When the socket cannot be served.
          */
-        public static void main(final String[] arguments) {
-            if (arguments[arguments.length - 1].equals("describe")) {
-                System.out.println(
-                        org.fuin.porelo.wire.Json.write(new FakeReader().describe().asMap()));
-                return;
-            }
-            final Path socket = Path.of(arguments[arguments.length - 1]);
-            try (VarlinkServer server = new VarlinkServer(socket, AdapterProtocol.INTERFACE)) {
-                server.method(
-                        "Describe",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) ->
-                                replies.last(new FakeReader().describe().asMap()));
-                server.serving(BuildProtocol.INTERFACE, "interface " + BuildProtocol.INTERFACE);
-                server.method(
-                        BuildProtocol.INTERFACE,
-                        "Head",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) -> {
-                            final String token = String.valueOf(parameters.get("token"));
-                            switch (String.valueOf(parameters.get("branch"))) {
-                                case "unsupported" ->
-                                        throw new VarlinkException(
-                                                BuildProtocol.NOT_SUPPORTED,
-                                                Map.of("function", "read-log"));
-                                case "refused" ->
-                                        throw new VarlinkException(
-                                                BuildProtocol.INTERFACE + ".CredentialRefused",
-                                                Map.of(
-                                                        "detail",
-                                                        "Bearer " + token + " " + "z".repeat(5000),
-                                                        "retryAfter",
-                                                        0L));
-                                default ->
-                                        throw new VarlinkException(
-                                                BuildProtocol.INTERFACE + ".Mystery",
-                                                Map.of(
-                                                        "message",
-                                                        "Bearer "
-                                                                + token
-                                                                + " "
-                                                                + "z".repeat(5000)));
-                            }
-                        });
-                System.out.println("ready " + socket);
-                System.out.flush();
-                server.run();
-            }
+        public static void main(final String[] arguments) throws IOException {
+            ScriptedAdapter.run(
+                    arguments,
+                    new FakeReader().describe(),
+                    server ->
+                            server.on(
+                                    Operation.HEAD,
+                                    (received, answering) -> {
+                                        final Map<String, Object> asked = received.document();
+                                        final String said =
+                                                "Bearer "
+                                                        + asked.get("token")
+                                                        + " "
+                                                        + "z".repeat(5000);
+                                        switch (String.valueOf(asked.get("branch"))) {
+                                            case "unsupported" ->
+                                                    answering.error(
+                                                            "NotSupported",
+                                                            501,
+                                                            Map.of("function", "read-log"));
+                                            case "refused" ->
+                                                    answering.error(
+                                                            "CredentialRefused",
+                                                            403,
+                                                            Map.of(
+                                                                    "detail",
+                                                                    said,
+                                                                    "retryAfter",
+                                                                    0));
+                                            default ->
+                                                    answering.error(
+                                                            "Mystery",
+                                                            500,
+                                                            Map.of("message", said));
+                                        }
+                                    }));
         }
     }
 
@@ -542,47 +494,22 @@ class InstalledBuildReaderTest {
          * Serves.
          *
          * @param arguments {@code --limits <line> serve <socket>}: the socket comes last.
+         * @throws IOException When the socket cannot be served.
          */
-        public static void main(final String[] arguments) {
-            if (arguments[arguments.length - 1].equals("describe")) {
-                System.out.println(
-                        org.fuin.porelo.wire.Json.write(
-                                new AdapterDescription(
-                                                "fake",
-                                                List.of(
-                                                        new AdapterDescription.Service(
-                                                                "build",
-                                                                "Build",
-                                                                99,
-                                                                List.of("read-status"),
-                                                                List.of("token"))),
-                                                List.of())
-                                        .asMap()));
-                return;
-            }
-            try (VarlinkServer server =
-                    new VarlinkServer(
-                            Path.of(arguments[arguments.length - 1]), AdapterProtocol.INTERFACE)) {
-                server.method(
-                        "Describe",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) ->
-                                replies.last(
-                                        new AdapterDescription(
-                                                        "fake",
-                                                        List.of(
-                                                                new AdapterDescription.Service(
-                                                                        "build",
-                                                                        "Build",
-                                                                        99,
-                                                                        List.of("read-status"),
-                                                                        List.of("token"))),
-                                                        List.of())
-                                                .asMap()));
-                System.out.println("ready " + arguments[arguments.length - 1]);
-                System.out.flush();
-                server.run();
-            }
+        public static void main(final String[] arguments) throws IOException {
+            ScriptedAdapter.run(
+                    arguments,
+                    new AdapterDescription(
+                            "fake",
+                            List.of(
+                                    new AdapterDescription.Service(
+                                            "build",
+                                            "Build",
+                                            99,
+                                            List.of("read-status"),
+                                            List.of("token"))),
+                            List.of()),
+                    server -> {});
         }
     }
 
@@ -598,7 +525,8 @@ class InstalledBuildReaderTest {
     private Path describing(final String body) throws IOException {
         return script(
                 "if [ \"$1\" = describe ]; then cat <<'EOF'\n"
-                        + org.fuin.porelo.wire.Json.write(new FakeReader().describe().asMap())
+                        + org.fuin.porelo.contracts.base.Json.write(
+                                new FakeReader().describe().asMap())
                         + "\nEOF\nexit 0; fi\n"
                         + body);
     }

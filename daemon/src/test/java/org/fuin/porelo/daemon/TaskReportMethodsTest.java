@@ -15,12 +15,12 @@ import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.contracts.http.CallFailedException;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.Sidecar;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -28,8 +28,8 @@ import org.junit.jupiter.api.io.TempDir;
 class TaskReportMethodsTest {
     private static final String TASK = "porelo-uc-work";
     private static final String OTHER = "porelo-uc-other";
-    private static final String REPORT = PoreloDaemon.INTERFACE + ".Report";
-    private static final String REPORTS = PoreloDaemon.INTERFACE + ".Reports";
+    private static final String REPORT = "Report";
+    private static final String REPORTS = "Reports";
 
     /**
      * A format character, written escaped: twelve bytes for each, the longest a character of a
@@ -139,9 +139,9 @@ class TaskReportMethodsTest {
 
     /** Runs {@code body} with a client on the person's own socket. */
     private void asThePerson(final PoreloContext context, final Body body) throws Exception {
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("person.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("person.sock"))) {
             final Thread thread = Thread.ofPlatform().daemon().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 body.run(client);
             } finally {
                 server.close();
@@ -155,7 +155,7 @@ class TaskReportMethodsTest {
             throws Exception {
         try (McpTaskSockets sockets = new McpTaskSockets(context)) {
             final Path socket = sockets.open(task, "uc").orElseThrow();
-            try (VarlinkClient client = new VarlinkClient(socket)) {
+            try (DaemonClient client = new DaemonClient(socket)) {
                 body.run(client);
             }
         }
@@ -164,7 +164,7 @@ class TaskReportMethodsTest {
     /** What runs with a client. */
     @FunctionalInterface
     private interface Body {
-        void run(VarlinkClient client) throws Exception;
+        void run(DaemonClient client) throws Exception;
     }
 
     private static List<?> reportsOf(final Map<String, Object> answer) {
@@ -193,8 +193,10 @@ class TaskReportMethodsTest {
     private static Map<?, ?> row(final PoreloContext context, final String task) {
         return row(
                 (List<?>)
-                        TaskLifecycleMethods.list(
-                                        new TaskInventory(TaskInventory.Parts.of(context)))
+                        ContractCalls.document(
+                                        TaskLifecycleMethods.list(
+                                                context,
+                                                new TaskInventory(TaskInventory.Parts.of(context))))
                                 .get("tasks"),
                 task);
     }
@@ -203,11 +205,8 @@ class TaskReportMethodsTest {
         assertThat(thrown)
                 .as("refused as " + error)
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        ex ->
-                                assertThat(ex.getErrorName())
-                                        .as("typed refusal")
-                                        .isEqualTo(PoreloDaemon.INTERFACE + "." + error));
+                        ContractException.class,
+                        ex -> assertThat(ex.error()).as("typed refusal").isEqualTo(error));
     }
 
     @Test
@@ -231,14 +230,12 @@ class TaskReportMethodsTest {
                     assertThatThrownBy(() -> client.call(REPORT, report(TASK, "status", "More.")))
                             .as("a third is past the project's bound")
                             .isInstanceOfSatisfying(
-                                    VarlinkException.class,
+                                    ContractException.class,
                                     ex -> {
-                                        assertThat(ex.getErrorName())
+                                        assertThat(ex.error())
                                                 .as("typed refusal")
-                                                .isEqualTo(PoreloDaemon.INTERFACE + ".NotAllowed");
-                                        assertThat(
-                                                        String.valueOf(
-                                                                ex.getParameters().get("message")))
+                                                .isEqualTo("NotAllowed");
+                                        assertThat(String.valueOf(ex.parameters().get("message")))
                                                 .as("the refusal names the bound")
                                                 .contains("limits.reports")
                                                 .contains("2");
@@ -381,12 +378,11 @@ class TaskReportMethodsTest {
                     assertThatThrownBy(() -> client.call(REPORTS, after(TASK, -1)))
                             .as("no number before the first")
                             .isInstanceOfSatisfying(
-                                    VarlinkException.class,
+                                    ContractException.class,
                                     ex ->
-                                            assertThat(ex.getErrorName())
+                                            assertThat(ex.error())
                                                     .as("the standard refusal")
-                                                    .isEqualTo(
-                                                            "org.varlink.service.InvalidParameter"));
+                                                    .isEqualTo("InvalidParameter"));
                 });
     }
 
@@ -422,18 +418,16 @@ class TaskReportMethodsTest {
                 context,
                 client -> {
                     final BlockingQueue<Map<String, Object>> sent = new LinkedBlockingQueue<>();
-                    final VarlinkClient watcher = new VarlinkClient(dir.resolve("person.sock"));
+                    final DaemonClient watcher = new DaemonClient(dir.resolve("person.sock"));
                     final Thread watching =
                             Thread.ofPlatform()
                                     .daemon()
                                     .start(
                                             () -> {
                                                 try {
-                                                    watcher.callMore(
-                                                            PoreloDaemon.INTERFACE + ".Watch",
-                                                            Map.of(),
-                                                            sent::add);
-                                                } catch (VarlinkException closed) {
+                                                    watcher.callMore("Watch", Map.of(), sent::add);
+                                                } catch (ContractException
+                                                        | CallFailedException closed) {
                                                     // The test closed it.
                                                 }
                                             });
@@ -457,7 +451,7 @@ class TaskReportMethodsTest {
                                 Files.createDirectories(Path.of("..", "target", "handover"));
                         Files.writeString(
                                 handover.resolve("watch-row-reports-moved.json"),
-                                org.fuin.porelo.wire.Json.write(
+                                org.fuin.porelo.contracts.base.Json.write(
                                         row((List<?>) next.get("tasks"), TASK)));
                     } finally {
                         watcher.close();
@@ -481,9 +475,7 @@ class TaskReportMethodsTest {
                                                 row(
                                                                 (List<?>)
                                                                         client.call(
-                                                                                        PoreloDaemon
-                                                                                                        .INTERFACE
-                                                                                                + ".List",
+                                                                                        "List",
                                                                                         Map.of())
                                                                                 .get("tasks"),
                                                                 TASK)

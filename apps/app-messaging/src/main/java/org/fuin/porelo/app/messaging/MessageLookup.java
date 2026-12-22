@@ -11,7 +11,9 @@ import java.util.Map;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.mailbox.MessageFile;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.messaging.filter.Finding;
+import org.fuin.porelo.contracts.messaging.filter.Verdict;
 
 /**
  * Finds a message a person is asked to decide about, by id or file name, and says where it stands.
@@ -183,7 +185,8 @@ public final class MessageLookup {
      *
      * @param mailbox The task's mailbox.
      * @param id The message's id.
-     * @return "" when the filter answered and flagged nothing, otherwise why it waits for a person.
+     * @return "" when the filter answered and flagged nothing, otherwise why it waits for a person;
+     *     an answer that cannot be read holds it too, naming the member.
      * @throws IOException Reading failed.
      */
     static String heldBack(final Mailbox mailbox, final String id) throws IOException {
@@ -231,7 +234,8 @@ public final class MessageLookup {
      * @param mailbox The task's mailbox.
      * @param id The message's id.
      * @return "the filter would have refused it: RULE (excerpt, ...)", or "" when it would not, or
-     *     its receipt is gone.
+     *     its receipt is gone; for a receipt that cannot be read the words {@link #heldBack} holds
+     *     it with.
      * @throws IOException Reading failed.
      */
     static String wouldRefuse(final Mailbox mailbox, final String id) throws IOException {
@@ -254,29 +258,23 @@ public final class MessageLookup {
             if (!(Json.parse(Files.readString(answer, StandardCharsets.UTF_8))
                             instanceof Map<?, ?> document)
                     || !(document.get("metadata") instanceof Map<?, ?> metadata)
-                    || !id.equals(metadata.get("inReplyToMessageId"))
-                    || !(document.get("parts") instanceof List<?> parts)) {
+                    || !id.equals(metadata.get("inReplyToMessageId"))) {
                 return "";
             }
-            for (final Object part : parts) {
-                if (part instanceof Map<?, ?> each
-                        && each.get("data") instanceof Map<?, ?> data
-                        && Boolean.TRUE.equals(data.get("wouldReject"))) {
-                    final List<String> excerpts = new java.util.ArrayList<>();
-                    if (data.get("findings") instanceof List<?> findings) {
-                        for (final Object finding : findings) {
-                            if (finding instanceof Map<?, ?> found
-                                    && found.get("redactedExcerpt") instanceof String excerpt
-                                    && !excerpt.isEmpty()) {
-                                excerpts.add(excerpt);
-                            }
-                        }
+            for (final FilterAnswer each : FilterAnswer.of(document)) {
+                switch (each) {
+                    case FilterAnswer.Judged(var said)
+                            when Boolean.TRUE.equals(said.wouldReject()) -> {
+                        return wouldHaveRefused(said);
                     }
-                    final String rule =
-                            data.get("decidingRule") instanceof String named ? named : "a rule";
-                    return "the filter would have refused it: "
-                            + rule
-                            + (excerpts.isEmpty() ? "" : " (" + String.join(", ", excerpts) + ")");
+                    case FilterAnswer.Unreadable unreadable -> {
+                        return "the filter's answer to it cannot be read: "
+                                + unreadable.member()
+                                + ", so it waits for a person";
+                    }
+                    case FilterAnswer.Judged _,
+                            FilterAnswer.Unprocessable _,
+                            FilterAnswer.Own _ -> {}
                 }
             }
             return "";
@@ -284,6 +282,38 @@ public final class MessageLookup {
             return "";
         }
     }
+
+    private static String wouldHaveRefused(final Verdict said) {
+        final List<Finding> findings = said.findings();
+        final List<String> excerpts =
+                findings == null
+                        ? List.of()
+                        : findings.stream()
+                                .map(Finding::redactedExcerpt)
+                                .filter(java.util.Objects::nonNull)
+                                .filter(excerpt -> !excerpt.isEmpty())
+                                .toList();
+        final String rule = said.decidingRule();
+        return "the filter would have refused it: "
+                + (rule == null ? "a rule" : rule)
+                + (excerpts.isEmpty() ? "" : " (" + String.join(", ", excerpts) + ")");
+    }
+
+    /** Whether an answer is about a message it refused, Porelo's own or the filter's as asked. */
+    private static boolean rejects(
+            final FilterAnswer answer, final String id, final boolean porelo) {
+        return switch (answer) {
+            case FilterAnswer.Judged(var said) -> !porelo && id.equals(said.rejectedMessageId());
+            case FilterAnswer.Own(var data) -> porelo && id.equals(data.get(REJECTED));
+            // Its words are the filter's all the same, and the person is shown them.
+            case FilterAnswer.Unreadable unreadable ->
+                    !porelo && id.equals(unreadable.data().get(REJECTED));
+            case FilterAnswer.Unprocessable _ -> false;
+        };
+    }
+
+    /** The message an answer refuses, in Porelo's own answer as in the filter's. */
+    private static final String REJECTED = "rejectedMessageId";
 
     private static String answerText(final Path answer, final String id, final boolean porelo) {
         try {
@@ -293,23 +323,16 @@ public final class MessageLookup {
                 return "";
             }
             String text = "";
-            boolean about = false;
             for (final Object part : parts) {
                 if (part instanceof Map<?, ?> each
                         && each.get("text") instanceof String words
                         && text.isEmpty()) {
                     text = words;
                 }
-                if (part instanceof Map<?, ?> each
-                        && each.get("data") instanceof Map<?, ?> data
-                        && id.equals(data.get("rejectedMessageId"))
-                        && porelo
-                                == (data.get("tool") instanceof Map<?, ?> tool
-                                        && HostBounce.TOOL.equals(tool.get("name")))) {
-                    about = true;
-                }
             }
-            return about ? text : "";
+            return FilterAnswer.of(document).stream().anyMatch(each -> rejects(each, id, porelo))
+                    ? text
+                    : "";
         } catch (final IOException | RuntimeException ex) {
             return "";
         }

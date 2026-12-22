@@ -114,7 +114,7 @@ class ArrivalRecordsTest {
             String project,
             String task,
             String detail,
-            org.fuin.porelo.wire.varlink.Caller by) {
+            org.fuin.porelo.contracts.http.Caller by) {
         recorded.add(
                 kind
                         + "|"

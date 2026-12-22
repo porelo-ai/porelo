@@ -14,11 +14,10 @@ import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.task.ServiceSigner;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.testing.DaemonClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,9 +35,9 @@ class VerifySignatureMethodTest {
 
     private PoreloContext context;
 
-    private VarlinkServer server;
+    private DaemonSocket server;
 
-    private VarlinkClient client;
+    private DaemonClient client;
 
     @BeforeEach
     void serve() throws Exception {
@@ -61,7 +60,7 @@ class VerifySignatureMethodTest {
         keygen("task");
         server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"));
         Thread.ofVirtual().start(server);
-        client = new VarlinkClient(server.socketPath());
+        client = new DaemonClient(server.socket());
     }
 
     @AfterEach
@@ -165,9 +164,9 @@ class VerifySignatureMethodTest {
         final String good = signed("person", "task:demo:fix", "-5m:+1d", form());
         Files.writeString(record("demo"), "{ not a listing");
 
-        final VarlinkException ex = failing(parameters("demo", form(), good));
-        assertThat(ex.getErrorName()).isEqualTo(PoreloDaemon.INTERFACE + ".CheckImpossible");
-        assertThat(ex.getParameters()).containsEntry("reason", "listingUnreadable");
+        final ContractException ex = failing(parameters("demo", form(), good));
+        assertThat(ex.error()).isEqualTo("CheckImpossible");
+        assertThat(ex.parameters()).containsEntry("reason", "listingUnreadable");
     }
 
     @Test
@@ -179,9 +178,9 @@ class VerifySignatureMethodTest {
             final Map<String, Object> parameters = parameters("demo", form(), "AAAA");
             parameters.put(wrong.getKey(), wrong.getValue());
 
-            final VarlinkException ex = failing(parameters);
-            assertThat(ex.getErrorName()).isEqualTo("org.varlink.service.InvalidParameter");
-            assertThat(ex.getParameters()).containsEntry("parameter", wrong.getKey());
+            final ContractException ex = failing(parameters);
+            assertThat(ex.error()).isEqualTo("InvalidParameter");
+            assertThat(ex.parameters()).containsEntry("parameter", wrong.getKey());
         }
     }
 
@@ -195,10 +194,10 @@ class VerifySignatureMethodTest {
                 parameters("demo", form, signed("person", "task:demo:fix", "-5m:+1d", form));
         parameters.put("service", "other");
 
-        final VarlinkException ex = failing(parameters);
+        final ContractException ex = failing(parameters);
 
-        assertThat(ex.getErrorName()).isEqualTo(PoreloDaemon.INTERFACE + ".ServiceNotSigned");
-        assertThat(ex.getParameters()).containsEntry("service", "other");
+        assertThat(ex.error()).isEqualTo("ServiceNotSigned");
+        assertThat(ex.parameters()).containsEntry("service", "other");
     }
 
     @Test
@@ -210,12 +209,12 @@ class VerifySignatureMethodTest {
                 "");
         final byte[] form = form();
 
-        final VarlinkException ex =
+        final ContractException ex =
                 failing(
                         parameters(
                                 "demo", form, signed("person", "task:demo:fix", "-5m:+1d", form)));
 
-        assertThat(ex.getErrorName()).isEqualTo(PoreloDaemon.INTERFACE + ".ServiceNotSigned");
+        assertThat(ex.error()).isEqualTo("ServiceNotSigned");
     }
 
     @Test
@@ -254,13 +253,11 @@ class VerifySignatureMethodTest {
                 List.of(Files.readString(clone) + "  former_key: true\n", "project: [unclosed\n")) {
             Files.writeString(clone, broken);
 
-            final VarlinkException ex = failing(parameters("demo", form, good));
+            final ContractException ex = failing(parameters("demo", form, good));
 
-            assertThat(ex.getErrorName())
-                    .as(broken)
-                    .isEqualTo(PoreloDaemon.INTERFACE + ".CheckImpossible");
-            assertThat(ex.getParameters()).containsEntry("reason", "listingUnreadable");
-            assertThat(String.valueOf(ex.getParameters().get("detail"))).contains("project.yml");
+            assertThat(ex.error()).as(broken).isEqualTo("CheckImpossible");
+            assertThat(ex.parameters()).containsEntry("reason", "listingUnreadable");
+            assertThat(String.valueOf(ex.parameters().get("detail"))).contains("project.yml");
         }
     }
 
@@ -327,20 +324,18 @@ class VerifySignatureMethodTest {
 
     private Map<String, Object> verify(
             final String project, final byte[] form, final String signature) throws Exception {
-        return client.call(
-                PoreloDaemon.INTERFACE + ".VerifySignature", parameters(project, form, signature));
+        return client.call("VerifySignature", parameters(project, form, signature));
     }
 
     private String refused(final String project, final byte[] form, final String signature) {
-        final VarlinkException ex = failing(parameters(project, form, signature));
-        assertThat(ex.getErrorName()).isEqualTo(PoreloDaemon.INTERFACE + ".SignatureRefused");
-        return String.valueOf(ex.getParameters().get("reason"));
+        final ContractException ex = failing(parameters(project, form, signature));
+        assertThat(ex.error()).isEqualTo("SignatureRefused");
+        return String.valueOf(ex.parameters().get("reason"));
     }
 
-    private VarlinkException failing(final Map<String, Object> parameters) {
+    private ContractException failing(final Map<String, Object> parameters) {
         return catchThrowableOfType(
-                VarlinkException.class,
-                () -> client.call(PoreloDaemon.INTERFACE + ".VerifySignature", parameters));
+                ContractException.class, () -> client.call("VerifySignature", parameters));
     }
 
     /** The signature the task's bare key makes, with no certificate beside it. */

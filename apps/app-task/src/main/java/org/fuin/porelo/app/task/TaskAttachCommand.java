@@ -25,12 +25,12 @@ import picocli.CommandLine.Spec;
 /**
  * Opens a shell inside a running task, in a session that survives leaving it.
  *
- * <p><strong>This is what an interface runs over ssh.</strong> varlink is one call in and many
- * replies out - there is no way for a client to keep sending into an open call - so a session
- * cannot be a method. ssh is the byte pipe varlink is not, and a client that already forwards the
- * daemon socket already has an ssh connection to multiplex a second channel on. Running Porelo's
- * own verb rather than the runtime's command is what keeps the client from learning which container
- * runtime is underneath, and lets Porelo refuse before anything is exec'd.
+ * <p><strong>This is what an interface runs over ssh.</strong> A daemon call is one request in and
+ * many events out - there is no way for a client to keep sending into an open call - so a session
+ * cannot be a method. ssh is the byte pipe such a call is not, and a client that already forwards
+ * the daemon socket already has an ssh connection to multiplex a second channel on. Running
+ * Porelo's own verb rather than the runtime's command is what keeps the client from learning which
+ * container runtime is underneath, and lets Porelo refuse before anything is exec'd.
  *
  * <p><strong>Leaving does not end it.</strong> The session is a multiplexer inside the container,
  * not a process on the channel, so closing the window leaves it running and the next attachment

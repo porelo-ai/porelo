@@ -24,6 +24,6 @@ public final class BackgroundPass {
      * @return The thread.
      */
     public static Thread start(final String name, final Runnable pass) {
-        return org.fuin.porelo.wire.varlink.ServingThreads.start(name, pass);
+        return Thread.ofPlatform().daemon().name(name).start(pass);
     }
 }

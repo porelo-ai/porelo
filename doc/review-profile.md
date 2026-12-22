@@ -4,8 +4,8 @@ Every review document Porelo hands out is SARIF 2.1.0 in one closed profile, ver
 a reject, and what the command line, the interface, and the IDE plugin read through `Comments`. The daemon alone
 writes it from the comments and replies it keeps.
 
-Every reader holds to this page and to the schema `review-profile-1.schema.json`, published in `porelo-build-api`
-under `org/fuin/porelo/build/api/review/`. Any field not listed here is outside the profile and fails the schema.
+Every reader holds to this page and to the schema `review-profile-1.schema.json`, published in
+`porelo-contracts-adapter`, which `porelo-build-api` brings, under `porelo-contracts/json-schema/review/`. Any field not listed here is outside the profile and fails the schema.
 [Profile 2](#profile-2-a-forges-conversation-and-a-submission) extends it for a forge's conversation and a
 producer's submission.
 
@@ -78,7 +78,7 @@ and carry no comment or thread authority.
 Profile 2 extends profile 1 with what a forge's conversation and a submission need, so the forge adapter, reviewer
 task, and Porelo share one format. Porelo writes profile 2 for a forge's conversation.
 
-- **Schema:** `review-profile-2.schema.json`, beside profile 1's schema in `porelo-build-api`.
+- **Schema:** `review-profile-2.schema.json`, beside profile 1's schema in `porelo-contracts-adapter`.
 - **Fixtures:** The tests jar of `porelo-build-api` (`<type>test-jar</type>`) carries one passing fixture each for
   a forge page, a submitted comment, a submitted reply, and a submitted resolve under
   `org/fuin/porelo/build/api/review/fixtures/`, and failing fixtures under `fixtures/failing/`.
@@ -182,7 +182,7 @@ rule and a JSON Pointer, never the document's text.
 
 ## Profile 3: imported scanner evidence
 
-`review-profile-3.schema.json` is a closed, scanner-only profile in `porelo-build-api`. Its root has
+`review-profile-3.schema.json` is a closed, scanner-only profile in `porelo-contracts-adapter`. Its root has
 `porelo/profileVersion: "3"` and `porelo/documentKind: "scanner"`. It keeps the reader's existing bounds:
 one run per document, at most 100 results, 32 KiB per result, and 1 MiB per document. A raw scanner report may
 produce multiple documents. `SarifReading` reads them, `ProfileCheck` checks channel `SCANNER`, and

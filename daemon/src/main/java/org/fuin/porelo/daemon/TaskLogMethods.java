@@ -5,73 +5,76 @@ import static org.fuin.porelo.daemon.LogFiles.logOf;
 import static org.fuin.porelo.daemon.LogFiles.read;
 import static org.fuin.porelo.daemon.LogFiles.startOfLast;
 import static org.fuin.porelo.daemon.LogFormatting.formatted;
-import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
 import static org.fuin.porelo.daemon.PoreloDaemon.sleep;
+import static org.fuin.porelo.daemon.TaskRequestMapper.on;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.contracts.daemon.common.NoSuchLog;
+import org.fuin.porelo.contracts.daemon.common.NoSuchTask;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ScreenAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ScreenRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.TailAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.TailRequest;
+import org.fuin.porelo.contracts.daemon.taskfiles.NotRunning;
+import org.fuin.porelo.contracts.http.Answers;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.daemon.LogFormatting.Formatting;
 import org.fuin.porelo.runtime.ContainerName;
-import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Registers and answers the methods of the task core that follow a task's log and show its
- * terminal.
- */
+/** Answers the calls that follow a task's log and show its terminal. */
 final class TaskLogMethods {
+
+    /** How many lines a screen shows when the call names none. */
+    private static final int SCREEN_LINES = 20;
 
     private TaskLogMethods() {}
 
     /** Answers {@code Tail}. */
-    static void handleTail(
-            PoreloContext context,
-            org.fuin.porelo.app.task.TailRequest request,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
-            throws java.io.IOException {
-
+    static void tail(
+            final PoreloContext context,
+            final TailRequest request,
+            final Answers<? super TailAnswer> answers)
+            throws IOException {
+        final Long last = request.last();
+        final int lines = last == null ? 0 : TaskCallChecks.whole("last", last);
         final Path log = logOf(context, request.task(), request.log());
         if (log == null) {
-            throw new VarlinkException(
-                    INTERFACE + ".NoSuchLog", Map.of("task", request.task(), "log", request.log()));
+            throw new NoSuchLog(request.task(), request.log());
         }
         // From its last lines when a client asks: from the first line, a log of 53 MB
         // crossed the socket before an interface could show any of it. Every reply says
         // where its first line starts, for reading back.
-        long position = request.last() instanceof Integer last ? startOfLast(log, last) : 0;
+        long position = last == null ? 0 : startOfLast(log, lines);
         // Through the task's own agent when a client asks: its formatter reads one line
         // at a time, so a console showing a log's end gets that end formatted, never
         // the whole file.
-        try (Formatting formatted = Formatting.of(context, request.formattedAsked(), log)) {
+        try (Formatting formatted = Formatting.of(context, on(request.formatted()), log)) {
             final java.util.function.Function<List<String>, List<@Nullable String>> formatting =
                     formatted.function();
-            if (!replies.streaming()) {
+            if (!answers.streaming()) {
                 Tailed tailed = null;
                 // A log made anew under the read is read again, a few times.
                 for (int tries = 0; tailed == null && tries < 3; tries++) {
                     tailed = tailNamed(log, position, formatting);
                 }
                 if (tailed == null) {
-                    throw new VarlinkException(
-                            INTERFACE + ".NoSuchLog",
-                            Map.of("task", request.task(), "log", request.log()));
+                    throw new NoSuchLog(request.task(), request.log());
                 }
-                replies.last(tailed.reply());
+                answers.last(tailed.reply());
                 return;
             }
             boolean first = true;
-            while (replies.open()) {
+            while (answers.open()) {
                 // Unnamed while the log is made anew under the read: asked again.
                 final Tailed tailed = tailNamed(log, position, formatting);
                 if (tailed != null) {
                     if (tailed.next() != position || first) {
-                        replies.more(tailed.reply());
+                        answers.more(tailed.reply());
                         first = false;
                     }
                     position = tailed.next();
@@ -82,12 +85,9 @@ final class TaskLogMethods {
     }
 
     /** Answers {@code Screen}. */
-    static void handleScreen(
-            PoreloContext context,
-            org.fuin.porelo.app.task.ScreenRequest request,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
-            throws java.io.IOException {
-
+    static ScreenAnswer screen(final PoreloContext context, final ScreenRequest request) {
+        final Long last = request.last();
+        final int lines = last == null ? SCREEN_LINES : TaskCallChecks.whole("last", last);
         // A tile's console for work in a terminal, which has no log to follow: what its
         // session shows, read by tmux in the task without attaching. A snapshot; a
         // client asks again.
@@ -95,24 +95,22 @@ final class TaskLogMethods {
         if (!ContainerName.isTask(task)
                 || context.containers().poreloTasks().stream()
                         .noneMatch(each -> each.name().equals(task))) {
-            throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
+            throw new NoSuchTask(task);
         }
         final org.fuin.porelo.runtime.container.Screen screen =
-                context.sessions().screen(task, request.lines(), request.escapesAsked());
-        final Map<String, Object> reply = new LinkedHashMap<>();
-        reply.put("lines", screen.lines());
-        reply.put("live", screen.live());
+                context.sessions().screen(task, lines, on(request.escapes()));
+        final ScreenAnswer.Builder reply =
+                ScreenAnswer.builder().lines(screen.lines()).live(screen.live());
         final Recorded recorded =
                 recordingEnd(
                         context.paths().tasks().containerState(task),
                         context.account().keptDays(),
                         java.time.Instant.now());
         if (recorded != null) {
-            reply.put("end", recorded.end());
+            reply.end(recorded.end());
         }
         // What end is a position in, for ScreenBefore; "" without a recording.
-        reply.put("of", recorded == null ? "" : recorded.of());
-        replies.last(reply);
+        return reply.of(recorded == null ? "" : recorded.of()).build();
     }
 
     /**
@@ -203,7 +201,7 @@ final class TaskLogMethods {
      * @param context The machine.
      * @param task The name a caller gave.
      * @return The same name.
-     * @throws VarlinkException NoSuchTask, or NotRunning.
+     * @throws ContractException NoSuchTask, or NotRunning.
      */
     static String runningTask(final PoreloContext context, final String task) {
         final java.util.Optional<org.fuin.porelo.runtime.ContainerSummary> found =
@@ -213,27 +211,12 @@ final class TaskLogMethods {
                                 .findFirst()
                         : java.util.Optional.empty();
         if (found.isEmpty()) {
-            throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
+            throw new NoSuchTask(task);
         }
         if (!found.get().running()) {
-            throw new VarlinkException(INTERFACE + ".NotRunning", Map.of("task", task));
+            throw new NotRunning(task);
         }
         return task;
-    }
-
-    /** Registers this part's methods. */
-    static void register(VarlinkServer server, PoreloContext context) {
-        TypedMethods.register(
-                server,
-                TaskRequests.TAIL,
-                Allowed.OWNER_OR_TASK,
-                (caller, request, replies) -> handleTail(context, request, replies));
-
-        TypedMethods.register(
-                server,
-                TaskRequests.SCREEN,
-                Allowed.OWNER,
-                (caller, request, replies) -> handleScreen(context, request, replies));
     }
 
     /**
@@ -252,8 +235,8 @@ final class TaskLogMethods {
          *
          * @return {@code lines}, {@code offset} and {@code of}.
          */
-        Map<String, Object> reply() {
-            return Map.of("lines", lines, "offset", offset, "of", of);
+        TailAnswer reply() {
+            return TailAnswer.builder().lines(lines).offset(offset).of(of).build();
         }
     }
 

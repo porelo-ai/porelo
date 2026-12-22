@@ -6,15 +6,25 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.model.TaskInventory;
-import org.fuin.porelo.wire.varlink.TasksContract;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.contracts.daemon.egress.EgressClient;
+import org.fuin.porelo.contracts.daemon.egress.PromptsAnswer;
+import org.fuin.porelo.contracts.daemon.egress.PromptsRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlClient;
+import org.fuin.porelo.contracts.daemon.taskcontrol.WatchAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.WatchRequest;
+import org.fuin.porelo.contracts.http.CallFailedException;
+import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.contracts.http.HttpClient;
+import org.fuin.porelo.contracts.http.Limits;
+import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
@@ -169,7 +179,7 @@ public class TaskListCommand implements Callable<Integer>, PoreloFactory.Context
         }
         UsageStanding.put(context, answer, line -> err.println("porelo: " + line));
         err.flush();
-        out.println(org.fuin.porelo.wire.Json.write(answer));
+        out.println(org.fuin.porelo.contracts.base.Json.write(answer));
         out.flush();
         return 0;
     }
@@ -200,10 +210,11 @@ public class TaskListCommand implements Callable<Integer>, PoreloFactory.Context
             final PrintWriter err,
             final Clock clock) {
         final Path socket = context.paths().daemonSocket();
-        final VarlinkClient tasks;
+        final HttpClient tasks = client(socket, context.limits());
         try {
-            tasks = new VarlinkClient(socket, context.limits());
-        } catch (VarlinkException ex) {
+            tasks.connect();
+        } catch (CallFailedException ex) {
+            tasks.close();
             return once(context, project, out, err, "porelod does not answer at " + socket);
         }
         final TaskWatch view =
@@ -222,7 +233,7 @@ public class TaskListCommand implements Callable<Integer>, PoreloFactory.Context
                         },
                         "porelo-watch-reset");
         Runtime.getRuntime().addShutdownHook(reset);
-        final AtomicReference<@Nullable VarlinkClient> prompts = new AtomicReference<>();
+        final AtomicReference<@Nullable HttpClient> prompts = new AtomicReference<>();
         final AtomicBoolean ended = new AtomicBoolean();
         final Thread questions =
                 Thread.ofPlatform()
@@ -255,21 +266,23 @@ public class TaskListCommand implements Callable<Integer>, PoreloFactory.Context
                                 });
         final boolean[] arrived = {false};
         try (tasks) {
-            tasks.callMore(
-                    TasksContract.INTERFACE + ".Watch",
-                    Map.of(),
-                    reply -> {
+            final Predicate<HttpClient.Answered<WatchAnswer>> shown =
+                    answer -> {
                         arrived[0] = true;
+                        final WatchAnswer list = answer.value();
                         view.listed(
-                                TaskRows.read(list(reply.get("tasks"))),
-                                list(reply.get("unrecognized")).stream()
-                                        .map(String::valueOf)
-                                        .toList(),
+                                TaskRows.read(list(list.toDocument().get("tasks"))),
+                                list.unrecognized(),
                                 clock.instant());
                         return true;
-                    });
+                    };
+            final WatchAnswer last =
+                    new TaskControlClient(tasks).watch(new WatchRequest(), Limits.none(), shown);
+            if (last != null) {
+                shown.test(new HttpClient.Answered<>(last, List.of(), Set.of()));
+            }
             return 0;
-        } catch (VarlinkException | java.io.IOException ex) {
+        } catch (ContractException | CallFailedException ex) {
             view.close();
             if (!arrived[0]) {
                 return once(
@@ -280,11 +293,11 @@ public class TaskListCommand implements Callable<Integer>, PoreloFactory.Context
                         "porelod at "
                                 + socket
                                 + " does not send the task list: "
-                                + ex.getMessage());
+                                + ErrorSaid.of(ex));
             }
             err.println(
                     "porelo: porelod stopped sending the task list ("
-                            + ex.getMessage()
+                            + ErrorSaid.of(ex)
                             + "); what was shown is no longer current");
             err.flush();
             return NO_DAEMON;
@@ -293,7 +306,7 @@ public class TaskListCommand implements Callable<Integer>, PoreloFactory.Context
             view.close();
             ages.interrupt();
             questions.interrupt();
-            closeQuietly(prompts.get());
+            close(prompts.get());
             try {
                 Runtime.getRuntime().removeShutdownHook(reset);
             } catch (IllegalStateException ex) {
@@ -305,23 +318,28 @@ public class TaskListCommand implements Callable<Integer>, PoreloFactory.Context
     /** Follows the open clearance questions until the view ends; a failure is said on the view. */
     private static void followPrompts(
             final Path socket,
-            final org.fuin.porelo.wire.LimitFactors limits,
+            final LimitFactors limits,
             final TaskWatch view,
-            final AtomicReference<@Nullable VarlinkClient> held,
+            final AtomicReference<@Nullable HttpClient> held,
             final AtomicBoolean ended,
             final Clock clock) {
-        try (VarlinkClient client = new VarlinkClient(socket, limits)) {
+        try (HttpClient client = client(socket, limits)) {
             held.set(client);
-            client.callMore(
-                    TasksContract.INTERFACE + ".Prompts",
-                    Map.of(),
-                    event -> {
-                        view.prompted(event, clock.instant());
-                        return !ended.get();
-                    });
-        } catch (VarlinkException | java.io.IOException ex) {
+            final PromptsAnswer last =
+                    new EgressClient(client)
+                            .prompts(
+                                    new PromptsRequest(),
+                                    Limits.none(),
+                                    event -> {
+                                        view.prompted(event.value().toDocument(), clock.instant());
+                                        return !ended.get();
+                                    });
+            if (last != null) {
+                view.prompted(last.toDocument(), clock.instant());
+            }
+        } catch (ContractException | CallFailedException ex) {
             if (!ended.get()) {
-                view.unfollowed(String.valueOf(ex.getMessage()), clock.instant());
+                view.unfollowed(ErrorSaid.of(ex), clock.instant());
             }
         }
     }
@@ -347,13 +365,14 @@ public class TaskListCommand implements Callable<Integer>, PoreloFactory.Context
         return value instanceof List<?> items ? items : List.of();
     }
 
-    private static void closeQuietly(final @Nullable VarlinkClient client) {
+    private static HttpClient client(final Path socket, final LimitFactors limits) {
+        return HttpClient.of(new HttpClient.Settings(socket, limits.call(), null));
+    }
+
+    /** Ends the reader of a stream; there is nothing left to tell anybody. */
+    private static void close(final @Nullable HttpClient client) {
         if (client != null) {
-            try {
-                client.close();
-            } catch (java.io.IOException | RuntimeException ex) {
-                // Only unblocks the reader; there is nothing left to tell anybody.
-            }
+            client.close();
         }
     }
 }

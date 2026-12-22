@@ -14,16 +14,18 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.build.api.ForgeContracts;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Contract;
+import org.fuin.porelo.contracts.base.Function;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.http.CallFailedException;
+import org.fuin.porelo.contracts.http.HttpClient;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
-import org.fuin.porelo.wire.adapter.AdapterProtocol;
+import org.fuin.porelo.wire.adapter.AdapterHttp;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
+import org.fuin.porelo.wire.adapter.ContractFunctions;
 import org.fuin.porelo.wire.adapter.DescribeOutput;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
-import org.fuin.porelo.wire.adapter.ServiceContract;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 
 /**
  * The contract every forge adapter's own test runs against its executable, so that what an adapter
@@ -35,15 +37,15 @@ import org.fuin.porelo.wire.varlink.VarlinkException;
  * <ul>
  *   <li>the {@code describe} mode prints a describe that is valid against {@link
  *       ForgeContracts#KNOWN} and equal to the one the adapter's test declares;
- *   <li>{@code org.fuin.porelo.Adapter1.Describe} on the socket answers the same describe;
+ *   <li>{@code /Adapter/Describe} on the socket answers the same describe;
  *   <li>every function of a described service that the describe leaves out answers {@code
- *       NotSupported}, naming the function, before any request is made: each method the function
- *       covers is called with parameters that name an address nothing listens on and the token
- *       {@code marker}.
+ *       NotSupported}, naming the function, before any request is made: each call the function
+ *       covers is made with a request that names an address nothing listens on and the token {@code
+ *       marker}.
  * </ul>
  *
- * <p>A method several functions cover is called as the one function needs it: {@code Build} with
- * logs {@code failure} for {@code read-log}, {@code Post} with {@code opens} true for {@code
+ * <p>A call several functions cover is called as the one function needs it: {@code Build} with logs
+ * {@code failure} for {@code read-log}, {@code Post} with {@code opens} true for {@code
  * thread-open} and false for {@code comment}, so each of them is checked alone.
  *
  * <p>A failed check throws {@link AssertionError}, so any test framework reports it.
@@ -91,11 +93,11 @@ public final class AdapterDescribeContract {
             final Path executable,
             final AdapterDescription declared,
             final Path scratch,
-            final List<ServiceContract> extra) {
+            final List<Contract> extra) {
         Objects.requireNonNull(executable, "executable");
         Objects.requireNonNull(declared, "declared");
         Objects.requireNonNull(scratch, "scratch");
-        final List<ServiceContract> held = new ArrayList<>(ForgeContracts.KNOWN);
+        final List<Contract> held = new ArrayList<>(ForgeContracts.KNOWN);
         held.addAll(Objects.requireNonNull(extra, "extra"));
         final AdapterDescription expected = valid("the test's declaration", declared, held);
 
@@ -110,14 +112,9 @@ public final class AdapterDescribeContract {
 
         final Path socket = scratch.resolve("contract-" + System.nanoTime() + ".sock");
         final Process process = started(executable, socket);
-        try (VarlinkClient client = new VarlinkClient(socket, LimitFactors.DEFAULT)) {
+        try (HttpClient client = AdapterHttp.client(socket, LIMIT)) {
             final AdapterDescription served =
-                    valid(
-                            "Adapter1.Describe",
-                            parse(
-                                    executable,
-                                    client.call(AdapterProtocol.DESCRIBE, Map.of(), LIMIT)),
-                            held);
+                    valid("Describe", described(executable, client), held);
             require(
                     printed.equals(served),
                     executable
@@ -126,8 +123,8 @@ public final class AdapterDescribeContract {
                             + ", not what its describe mode prints, "
                             + printed);
             for (final AdapterDescription.Service service : served.services()) {
-                final ServiceContract contract =
-                        ServiceContract.named(held, service.name())
+                final Contract contract =
+                        ContractFunctions.named(held, service.name())
                                 .orElseThrow(
                                         () ->
                                                 new AssertionError(
@@ -137,13 +134,13 @@ public final class AdapterDescribeContract {
                                                                 + ", which neither porelo's"
                                                                 + " contracts nor the test's"
                                                                 + " own name"));
-                for (final ServiceContract.Function function : contract.functions()) {
+                for (final Function function : contract.functions()) {
                     if (!service.functions().contains(function.name())) {
                         leftOut(executable, client, contract, function);
                     }
                 }
             }
-        } catch (IOException ex) {
+        } catch (CallFailedException ex) {
             throw new AssertionError(executable + " could not be asked: " + ex.getMessage(), ex);
         } finally {
             process.destroyForcibly();
@@ -165,57 +162,88 @@ public final class AdapterDescribeContract {
                     "thread-open", Map.of("opens", Boolean.TRUE),
                     "comment", Map.of("opens", Boolean.FALSE));
 
-    /** Calls each method a left-out function covers and requires {@code NotSupported}. */
+    private static AdapterDescription described(final Path executable, final HttpClient client)
+            throws CallFailedException {
+        try {
+            return AdapterHttp.describe(client, executable.toString(), AdapterHttp.within(LIMIT));
+        } catch (AdapterRefused ex) {
+            throw new AssertionError(ex.getMessage(), ex);
+        }
+    }
+
+    /** Makes each call a left-out function covers and requires {@code NotSupported}. */
     private static void leftOut(
             final Path executable,
-            final VarlinkClient client,
-            final ServiceContract contract,
-            final ServiceContract.Function function) {
-        for (final String method : function.methods()) {
-            final Map<String, Object> parameters = parameters();
-            parameters.putAll(NEEDING.getOrDefault(function.name(), Map.of()));
-            final String name = contract.method(method);
-            try {
-                client.call(name, parameters, LIMIT);
-            } catch (VarlinkException ex) {
-                require(
-                        contract.method(FunctionNotSupported.ERROR).equals(ex.getErrorName()),
-                        executable
-                                + " leaves out the function "
-                                + function.name()
-                                + " of its "
-                                + contract.name()
-                                + " service and answers "
-                                + name
-                                + " with "
-                                + ex.getErrorName()
-                                + ", not NotSupported");
-                final Object said =
-                        ex.getParameters() == null ? null : ex.getParameters().get("function");
-                require(
-                        function.name().equals(said),
-                        executable
-                                + " answers "
-                                + name
-                                + " NotSupported naming "
-                                + said
-                                + ", not the function "
-                                + function.name());
-                continue;
-            }
-            throw new AssertionError(
+            final HttpClient client,
+            final Contract contract,
+            final Function function)
+            throws CallFailedException {
+        for (final String call : function.calls()) {
+            final Map<String, Object> request = request();
+            request.putAll(NEEDING.getOrDefault(function.name(), Map.of()));
+            final String path = "/" + contract.contract() + "/" + call;
+            final HttpClient.PlainAnswer answer =
+                    client.plain(
+                            new HttpClient.PlainRequest(
+                                    "POST",
+                                    path,
+                                    List.of(
+                                            new HttpClient.Header(
+                                                    "Content-Type", "application/json")),
+                                    Json.write(request).getBytes(StandardCharsets.UTF_8)),
+                            AdapterHttp.within(LIMIT));
+            final String left =
                     executable
                             + " leaves out the function "
                             + function.name()
                             + " of its "
-                            + contract.name()
-                            + " service and still answers "
-                            + name);
+                            + contract.service()
+                            + " service and ";
+            require(answer.status() >= 400, left + "still answers " + path);
+            final Map<?, ?> error = document(executable, path, answer.body());
+            require(
+                    FunctionNotSupported.ERROR.equals(error.get("error")),
+                    left
+                            + "answers "
+                            + path
+                            + " with "
+                            + error.get("error")
+                            + ", not NotSupported");
+            final Object said =
+                    error.get("parameters") instanceof Map<?, ?> parameters
+                            ? parameters.get("function")
+                            : null;
+            require(
+                    function.name().equals(said),
+                    executable
+                            + " answers "
+                            + path
+                            + " NotSupported naming "
+                            + said
+                            + ", not the function "
+                            + function.name());
         }
     }
 
-    private static Map<String, Object> parameters() {
+    private static Map<?, ?> document(final Path executable, final String path, final byte[] body) {
+        try {
+            if (Json.parseExact(new String(body, StandardCharsets.UTF_8))
+                    instanceof Map<?, ?> document) {
+                return document;
+            }
+        } catch (RuntimeException ex) {
+            throw new AssertionError(executable + " answers " + path + " with no JSON", ex);
+        }
+        throw new AssertionError(executable + " answers " + path + " with no JSON object");
+    }
+
+    /**
+     * Every member a call of a forge or issues contract requires: a member the call does not have
+     * is passed over, and a request that lacks one would be refused for that instead.
+     */
+    private static Map<String, Object> request() {
         final Map<String, Object> parameters = new LinkedHashMap<>();
+        parameters.put("access", Map.of("api", UNREACHABLE_API, "token", TOKEN));
         parameters.put("api", UNREACHABLE_API);
         parameters.put("token", TOKEN);
         parameters.put("upstream", "git@forge.example:owner/name.git");
@@ -225,6 +253,23 @@ public final class AdapterDescribeContract {
         parameters.put("head", "a".repeat(40));
         parameters.put("thread", "1");
         parameters.put("document", "{}");
+        parameters.put("opens", Boolean.TRUE);
+        parameters.put("state", "open");
+        parameters.put("login", "somebody");
+        parameters.put("kind", "signing");
+        parameters.put("organization", "owner");
+        parameters.put("repository", "https://forge.example/owner/name");
+        parameters.put("name", "name");
+        parameters.put("private", Boolean.TRUE);
+        parameters.put("title", "title");
+        parameters.put("key", "ssh-ed25519 AAAA");
+        parameters.put("readOnly", Boolean.TRUE);
+        parameters.put("id", "1");
+        parameters.put("board", "board");
+        parameters.put("issue", "1");
+        parameters.put("scope", "scope");
+        parameters.put("batches", List.of());
+        parameters.put("withinMillis", 1000);
         return parameters;
     }
 
@@ -354,7 +399,7 @@ public final class AdapterDescribeContract {
     }
 
     private static AdapterDescription valid(
-            final String what, final AdapterDescription given, final List<ServiceContract> held) {
+            final String what, final AdapterDescription given, final List<Contract> held) {
         try {
             return given.checked(held);
         } catch (AdapterRefused ex) {

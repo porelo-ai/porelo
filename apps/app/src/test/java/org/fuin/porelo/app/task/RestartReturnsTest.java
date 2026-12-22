@@ -559,9 +559,10 @@ class RestartReturnsTest {
         final Path file = context.paths().tasks().afterRestart();
         @SuppressWarnings("unchecked")
         final Map<String, Object> list =
-                (Map<String, Object>) org.fuin.porelo.wire.Json.parseExact(Files.readString(file));
+                (Map<String, Object>)
+                        org.fuin.porelo.contracts.base.Json.parseExact(Files.readString(file));
         edit.accept(list);
-        Files.writeString(file, org.fuin.porelo.wire.Json.write(list));
+        Files.writeString(file, org.fuin.porelo.contracts.base.Json.write(list));
     }
 
     @SuppressWarnings("unchecked")

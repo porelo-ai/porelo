@@ -1,7 +1,6 @@
 package org.fuin.porelo.app.gate;
 
 import org.fuin.porelo.app.base.BadRequest;
-import org.fuin.porelo.app.base.RequestFields;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -55,7 +54,9 @@ public interface GateNaming {
         if (upstream == null) {
             return null;
         }
-        final String address = RequestFields.address(upstream, "upstream");
-        return address.isEmpty() ? null : address;
+        if (upstream.startsWith("-")) {
+            throw new BadRequest("upstream");
+        }
+        return upstream.isEmpty() ? null : upstream;
     }
 }

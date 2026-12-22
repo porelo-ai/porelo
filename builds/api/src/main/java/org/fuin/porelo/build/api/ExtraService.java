@@ -1,37 +1,31 @@
 package org.fuin.porelo.build.api;
 
+import org.fuin.porelo.contracts.base.Contract;
+import org.fuin.porelo.contracts.http.ContractRoutes;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
-import org.fuin.porelo.wire.adapter.ServiceContract;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 
 /**
- * A service an adapter built on porelo-build-api serves beyond Porelo's own: its contract, its IDL
- * and the registration of its methods. Porelo's {@link BuildServer} checks the describe against
- * Porelo's contracts and these, serves the interface when the describe names the service, and lets
- * the registration add its methods.
+ * A service an adapter built on porelo-build-api serves beyond Porelo's own: its contract and the
+ * routes of its calls. Porelo's {@link BuildServer} checks the describe against Porelo's contracts
+ * and these, and serves the routes when the describe names the service.
  */
 public interface ExtraService {
 
     /**
-     * Returns the service's contract.
+     * Returns the service's contract. It is asked before the routes, without a server and in the
+     * {@code describe} mode too, since the describe is checked against it.
      *
-     * @return The contract; its name may not be one of Porelo's own services.
+     * @return The contract, as generated; neither its service nor its contract name may be one of
+     *     Porelo's own or of another extra service.
      */
-    ServiceContract contract();
+    Contract contract();
 
     /**
-     * Returns the service's interface description.
+     * Returns the routes of the service's calls. {@link BuildServer} answers {@code NotSupported}
+     * itself for a function the describe leaves out, so no handler has to check it.
      *
-     * @return The IDL text of {@code contract().varlinkInterface()}, as the jar carries it.
+     * @param description The adapter's checked describe, which names the service.
+     * @return The routes, of the contract {@link #contract()} returns.
      */
-    String idl();
-
-    /**
-     * Registers the service's methods on the adapter's one server, after the interface is served.
-     *
-     * @param server The adapter's server.
-     * @param description The adapter's checked describe; a call to a function it does not name is
-     *     answered with {@link BuildServer#notSupported(ServiceContract, String)}.
-     */
-    void register(VarlinkServer server, AdapterDescription description);
+    ContractRoutes routes(AdapterDescription description);
 }

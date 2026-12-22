@@ -14,12 +14,17 @@ import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.contracts.daemon.egress.EgressRoutes;
+import org.fuin.porelo.contracts.daemon.egress.EgressServer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlRoutes;
+import org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlServer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.WatchAnswer;
+import org.fuin.porelo.contracts.http.Allowed;
+import org.fuin.porelo.contracts.http.Guard;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.testing.TestDaemon;
 import org.fuin.porelo.wire.Sidecar;
-import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.TasksContract;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
@@ -96,39 +101,47 @@ class TaskListWatchTest {
      * A daemon that sends the machine's list once, as its own {@code Watch} maps it, and ends the
      * stream; its {@code Prompts} sends nothing while the view lasts.
      */
-    private VarlinkServer daemon(final PoreloContext context) throws IOException {
+    private TestDaemon daemon(final PoreloContext context) throws IOException {
         final Path socket = context.paths().daemonSocket();
         Files.createDirectories(socket.getParent());
         final TaskInventory inventory = new TaskInventory(TaskInventory.Parts.of(context));
-        final VarlinkServer daemon =
-                new VarlinkServer(socket, TasksContract.INTERFACE)
-                        .method(
-                                "Watch",
-                                Allowed.OWNER,
-                                (caller, parameters, replies) -> {
-                                    final List<TaskInventory.Task> found = inventory.tasks();
-                                    replies.last(
-                                            Map.of(
-                                                    "tasks",
-                                                    inventory.rows(found),
-                                                    "unrecognized",
-                                                    inventory.unrecognized(found)));
-                                })
-                        .method(
-                                "Prompts",
-                                Allowed.OWNER,
-                                (caller, parameters, replies) -> {
-                                    while (replies.open()) {
-                                        try {
-                                            Thread.sleep(20);
-                                        } catch (InterruptedException ex) {
-                                            Thread.currentThread().interrupt();
-                                            return;
-                                        }
-                                    }
-                                });
-        Thread.ofVirtual().start(daemon);
-        return daemon;
+        return TestDaemon.serving(
+                socket,
+                TaskControlRoutes.of(
+                        TestDaemon.answering(
+                                TaskControlServer.class,
+                                Map.of(
+                                        "watch",
+                                        (call, answers) -> {
+                                            final List<TaskInventory.Task> found =
+                                                    inventory.tasks();
+                                            answers.last(
+                                                    WatchAnswer.read(
+                                                                    Map.of(
+                                                                            "tasks",
+                                                                            inventory.rows(found),
+                                                                            "unrecognized",
+                                                                            inventory.unrecognized(
+                                                                                    found)))
+                                                            .orThrow());
+                                            return null;
+                                        })),
+                        operation -> Allowed.OWNER,
+                        Guard.none()),
+                EgressRoutes.of(
+                        TestDaemon.answering(
+                                EgressServer.class,
+                                Map.of(
+                                        "prompts",
+                                        (call, answers) -> {
+                                            while (answers.open()) {
+                                                java.util.concurrent.locks.LockSupport.parkNanos(
+                                                        20_000_000);
+                                            }
+                                            return null;
+                                        })),
+                        operation -> Allowed.OWNER,
+                        Guard.none()));
     }
 
     /** The table's lines of a watching view's output, with the marker column taken off. */
@@ -146,7 +159,7 @@ class TaskListWatchTest {
 
         assertThat(execute(context, "task", "list")).as(err.toString()).isZero();
         final List<String> once = out.toString().lines().toList();
-        try (VarlinkServer daemon = daemon(context)) {
+        try (TestDaemon daemon = daemon(context)) {
             assertThat(execute(context, "task", "list", "--watch")).as(err.toString()).isZero();
         }
 
@@ -165,7 +178,7 @@ class TaskListWatchTest {
         final String once = out.toString();
         final String watched;
         final String everything;
-        try (VarlinkServer daemon = daemon(context)) {
+        try (TestDaemon daemon = daemon(context)) {
             assertThat(execute(context, "task", "list", "--watch", "--project", "uc")).isZero();
             watched = out.toString();
             assertThat(execute(context, "task", "list", "--watch")).isZero();

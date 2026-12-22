@@ -299,7 +299,7 @@ class SourceChecksTest {
         final SourceChecks.Check check = only(check(reading(found("lib", split))));
         assertThat(check.outcome()).isEqualTo(SourceChecks.Outcome.PUSH_REFUSED);
         assertThat(check.detail()).doesNotContain("marker-said");
-        assertThat(check.asMap().toString()).doesNotContain("marker-said");
+        assertThat(check.toString()).doesNotContain("marker-said");
 
         credentialMissing = true;
         assertThat(only(check(reading(found("lib", split)))).outcome())

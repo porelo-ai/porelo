@@ -39,7 +39,7 @@ public final class ForgeDirectoryRefused extends RuntimeException {
         }
 
         /**
-         * Returns the error's name on the wire, without the interface.
+         * Returns the error's name in the contract.
          *
          * @return It.
          */

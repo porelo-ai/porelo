@@ -437,11 +437,9 @@ class DeployTest {
         machine.answer("echo \"/run/user", "/run/user/1008/porelo/porelod.sock\n");
     }
 
-    /** Answers the daemon's {@code Process} call as {@code porelo daemon connect} prints it. */
+    /** Answers the daemon's {@code Process} call as {@code curl} prints it. */
     private void daemonAnswers(long pid, String executable) {
-        machine.answer(
-                "printf",
-                "{\"parameters\":{\"pid\":" + pid + ",\"executable\":\"" + executable + "\"}}\0");
+        machine.answer("curl", "{\"pid\":" + pid + ",\"executable\":\"" + executable + "\"}");
     }
 
     @Test

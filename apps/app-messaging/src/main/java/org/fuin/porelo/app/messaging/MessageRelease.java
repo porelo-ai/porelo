@@ -15,7 +15,7 @@ import org.fuin.porelo.app.mailbox.MessageFile;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectSummary;
-import org.fuin.porelo.wire.varlink.Caller;
+import org.fuin.porelo.contracts.http.Caller;
 
 /**
  * Lets a person send a held message on its way, or refuse it for good.
@@ -501,7 +501,7 @@ public final class MessageRelease {
 
     private static String addressee(final Path message) throws IOException {
         final Object parsed =
-                org.fuin.porelo.wire.Json.parse(
+                org.fuin.porelo.contracts.base.Json.parse(
                         Files.readString(message, java.nio.charset.StandardCharsets.UTF_8));
         if (parsed instanceof java.util.Map<?, ?> document
                 && document.get("metadata") instanceof java.util.Map<?, ?> metadata

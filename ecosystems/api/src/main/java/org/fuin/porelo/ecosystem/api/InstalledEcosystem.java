@@ -16,20 +16,29 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
+import org.fuin.porelo.contracts.adapter.ecosystem.ConfigureRequest;
+import org.fuin.porelo.contracts.adapter.ecosystem.DetectRequest;
+import org.fuin.porelo.contracts.adapter.ecosystem.EcosystemClient;
+import org.fuin.porelo.contracts.adapter.ecosystem.OfferedCredentialsRequest;
+import org.fuin.porelo.contracts.adapter.ecosystem.OfferedSecretRequest;
+import org.fuin.porelo.contracts.adapter.ecosystem.ResolveRequest;
+import org.fuin.porelo.contracts.base.Contract;
+import org.fuin.porelo.contracts.http.CallFailedException;
+import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.contracts.http.HttpClient;
+import org.fuin.porelo.contracts.http.Limits;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.AdapterHttp;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
-import org.fuin.porelo.wire.adapter.ServiceContract;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkTimeoutException;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Porelo's side of {@link EcosystemProtocol#INTERFACE}: one plugin executable, started, handshaken,
- * and asked.
+ * Porelo's side of {@link EcosystemProtocol}: one plugin executable, started, handshaken, and
+ * asked.
  *
  * <p>A plugin that will not start, describes a contract Porelo does not speak, or calls itself
  * anything but its file's name is refused here, with its own name in the message, before anything
@@ -117,8 +126,6 @@ public final class InstalledEcosystem implements AutoCloseable {
 
     private static final byte[] READY = "ready ".getBytes(StandardCharsets.US_ASCII);
 
-    private static final String METHOD_NOT_FOUND = "org.varlink.service.MethodNotFound";
-
     private final Path executable;
 
     private final Path own;
@@ -129,31 +136,28 @@ public final class InstalledEcosystem implements AutoCloseable {
 
     private final Map<String, String> environment;
 
-    private final List<ServiceContract> known;
+    private final List<Contract> known;
 
     private Running running;
 
     private @Nullable AdapterDescription description;
 
     /** The plugin's process and the connection to it. */
-    private record Running(Process process, VarlinkClient client) {}
+    private record Running(Process process, HttpClient client) {}
 
-    /** What a plugin answered to a method it may not have. */
-    public sealed interface Answer {
-
-        /**
-         * It answered.
-         *
-         * @param reply The reply's parameters.
-         */
-        record Answered(Map<String, Object> reply) implements Answer {}
+    /** One question to a plugin over the contract's client. */
+    @FunctionalInterface
+    private interface Question<A> {
 
         /**
-         * It has no such method, so it cannot say. Never "nothing found".
+         * Asks it.
          *
-         * @param method The method asked.
+         * @param client The contract's client.
+         * @param limits What the answer is held to.
+         * @return The answer.
+         * @throws CallFailedException When no whole answer came.
          */
-        record CannotSay(String method) implements Answer {}
+        A ask(EcosystemClient client, Limits limits) throws CallFailedException;
     }
 
     /**
@@ -240,7 +244,7 @@ public final class InstalledEcosystem implements AutoCloseable {
             final Path executable,
             final Path directory,
             final org.fuin.porelo.wire.LimitFactors limits,
-            final List<ServiceContract> known) {
+            final List<Contract> known) {
         this(executable, directory, Map.of(), limits, known);
     }
 
@@ -249,7 +253,7 @@ public final class InstalledEcosystem implements AutoCloseable {
             final Path directory,
             final Map<String, String> environment,
             final org.fuin.porelo.wire.LimitFactors limits,
-            final List<ServiceContract> known) {
+            final List<Contract> known) {
         this.limits = limits;
         this.readyLimit = readyLimit(limits);
         this.callLimit = callLimit(limits);
@@ -323,17 +327,13 @@ public final class InstalledEcosystem implements AutoCloseable {
      *     that is not a detection.
      */
     public Detection detect(final Path directory, final Path home) {
-        final Map<String, Object> parameters = new LinkedHashMap<>();
-        parameters.put("directory", directory.toString());
-        parameters.put("home", home.toString());
-        final Map<String, Object> answer =
-                call(EcosystemContracts.BUILD_TOOL.wireName("Detect"), parameters);
-        try {
-            return Detection.of(answer);
-        } catch (IllegalArgumentException ex) {
-            throw fault(
-                    executable + " answered something that is not a detection: " + ex.getMessage());
-        }
+        return asked(
+                callLimit,
+                (client, bounds) ->
+                        client.detect(
+                                new DetectRequest(directory.toString(), home.toString()), bounds),
+                EcosystemMapper::detection,
+                why -> " answered something that is not a detection: " + why);
     }
 
     /**
@@ -359,23 +359,18 @@ public final class InstalledEcosystem implements AutoCloseable {
             final Path home,
             final List<Finding> findings,
             final Duration limit) {
-        final String method = description().requireCall(EcosystemContracts.BUILD_TOOL, "Resolve");
-        final Map<String, Object> parameters = new LinkedHashMap<>();
-        parameters.put("directory", directory.toString());
-        parameters.put("home", home.toString());
-        parameters.put("findings", findings.stream().map(Finding::asMap).toList());
-        final Map<String, Object> answer;
-        try {
-            answer = ask(method, parameters, limit);
-        } catch (VarlinkException ex) {
-            throw heard(ex);
-        }
-        try {
-            return Wire.list(answer, "findings", Finding::of);
-        } catch (IllegalArgumentException ex) {
-            throw fault(
-                    executable + " answered something that is not findings: " + ex.getMessage());
-        }
+        description().requireCall(EcosystemContracts.BUILD_TOOL, "Resolve");
+        return asked(
+                limit,
+                (client, bounds) ->
+                        client.resolve(
+                                new ResolveRequest(
+                                        directory.toString(),
+                                        home.toString(),
+                                        EcosystemMapper.wireFindings(findings)),
+                                bounds),
+                answer -> EcosystemMapper.findings(answer.findings()),
+                why -> " answered something that is not findings: " + why);
     }
 
     /**
@@ -390,19 +385,16 @@ public final class InstalledEcosystem implements AutoCloseable {
      * @throws EcosystemException When it failed or answered something that is not offers.
      */
     public Offers offeredCredentials(final Path directory, final Path home) {
-        final String method =
-                description().requireCall(EcosystemContracts.BUILD_TOOL, "OfferedCredentials");
-        final Map<String, Object> parameters = new LinkedHashMap<>();
-        parameters.put("directory", directory.toString());
-        parameters.put("home", home.toString());
-        final Map<String, Object> answer = call(method, parameters);
-        try {
-            return new Offers(
-                    Wire.list(answer, "offers", Offer::of),
-                    Wire.list(answer, "notOffered", NotOffered::of));
-        } catch (IllegalArgumentException ex) {
-            throw fault(executable + " answered something that is not offers: " + ex.getMessage());
-        }
+        description().requireCall(EcosystemContracts.BUILD_TOOL, "OfferedCredentials");
+        return asked(
+                callLimit,
+                (client, bounds) ->
+                        client.offeredCredentials(
+                                new OfferedCredentialsRequest(
+                                        directory.toString(), home.toString()),
+                                bounds),
+                EcosystemMapper::offers,
+                why -> " answered something that is not offers: " + why);
     }
 
     /**
@@ -421,19 +413,21 @@ public final class InstalledEcosystem implements AutoCloseable {
      * @throws EcosystemException When it failed or answered no value; what it said is not quoted.
      */
     public String offeredSecret(final Path directory, final Path home, final String id) {
-        final String method =
-                description().requireCall(EcosystemContracts.BUILD_TOOL, "OfferedSecret");
-        final Map<String, Object> parameters = new LinkedHashMap<>();
-        parameters.put("directory", directory.toString());
-        parameters.put("home", home.toString());
-        parameters.put("id", id);
-        final Map<String, Object> answer = call(method, parameters);
-        try {
-            return Wire.required(answer, "value");
-        } catch (IllegalArgumentException ex) {
-            // Never the answer itself: it is the secret.
-            throw fault(executable + " answered no secret");
-        }
+        description().requireCall(EcosystemContracts.BUILD_TOOL, "OfferedSecret");
+        return asked(
+                callLimit,
+                (client, bounds) ->
+                        client.offeredSecret(
+                                new OfferedSecretRequest(directory.toString(), home.toString(), id),
+                                bounds),
+                answer -> {
+                    if (answer.value().isBlank()) {
+                        throw new IllegalArgumentException("no value");
+                    }
+                    return answer.value();
+                },
+                // Never why: what was answered is the secret.
+                why -> " answered no secret");
     }
 
     /**
@@ -448,18 +442,15 @@ public final class InstalledEcosystem implements AutoCloseable {
      *     is no plain path inside the home.
      */
     public List<File> configure(final List<Repository> repositories, final Extension extension) {
-        final Map<String, Object> parameters = new java.util.LinkedHashMap<>();
-        parameters.put("repositories", repositories.stream().map(Repository::asMap).toList());
-        if (!extension.isEmpty()) {
-            parameters.put("extension", extension.values());
-        }
-        final Map<String, Object> answer =
-                call(EcosystemContracts.BUILD_TOOL.wireName("Configure"), parameters);
-        try {
-            return File.of(answer);
-        } catch (IllegalArgumentException ex) {
-            throw fault(executable + " answered files that cannot be placed: " + ex.getMessage());
-        }
+        final ConfigureRequest request =
+                new ConfigureRequest(
+                        repositories.stream().map(EcosystemMapper::wire).toList(),
+                        extension.isEmpty() ? null : new LinkedHashMap<>(extension.values()));
+        return asked(
+                callLimit,
+                (client, bounds) -> client.configure(request, bounds),
+                answer -> answer.files().stream().map(EcosystemMapper::own).toList(),
+                why -> " answered files that cannot be placed: " + why);
     }
 
     /**
@@ -474,29 +465,10 @@ public final class InstalledEcosystem implements AutoCloseable {
         return configure(repositories, Extension.NONE);
     }
 
-    /**
-     * Calls a method a plugin built against an older contract may lack.
-     *
-     * @param method The method.
-     * @param parameters Its parameters.
-     * @return The answer, or {@link Answer.CannotSay} when the plugin has no such method.
-     * @throws EcosystemException On any other failure: a real one is not read as an old plugin.
-     */
-    public Answer optional(final String method, final Map<String, Object> parameters) {
-        try {
-            return new Answer.Answered(ask(method, parameters, callLimit));
-        } catch (VarlinkException ex) {
-            if (METHOD_NOT_FOUND.equals(ex.getErrorName())) {
-                return new Answer.CannotSay(method);
-            }
-            throw heard(ex);
-        }
-    }
-
     @Override
     public void close() {
         final Process process = running.process();
-        closeQuietly(running.client());
+        running.client().close();
         process.destroy();
         try {
             if (!process.waitFor(endWait.toMillis(), TimeUnit.MILLISECONDS)) {
@@ -534,33 +506,16 @@ public final class InstalledEcosystem implements AutoCloseable {
         } catch (IOException ex) {
             throw new EcosystemException("Cannot start " + executable + ": " + ex.getMessage(), ex);
         }
-        final AtomicReference<@Nullable VarlinkClient> opened = new AtomicReference<>();
+        // It connects at the describe, inside its limit: a plugin that says it is ready and accepts
+        // nobody blocks a connect.
+        final HttpClient client = AdapterHttp.client(socket, readyLimit);
         try {
             awaitReady(process);
-            // Inside the limit: a plugin that says it is ready and accepts nobody blocks a connect.
-            final VarlinkClient client =
-                    bounded(
-                            process,
-                            () -> {
-                                final VarlinkClient connected = new VarlinkClient(socket, limits);
-                                opened.set(connected);
-                                return connected;
-                            },
-                            readyLimit);
-            this.description =
-                    handshake(
-                            executable,
-                            answered(
-                                    process,
-                                    client,
-                                    EcosystemProtocol.DESCRIBE,
-                                    Map.of(),
-                                    readyLimit),
-                            known);
+            this.description = checked(executable, described(process, client), known);
             return new Running(process, client);
         } catch (RuntimeException ex) {
             ended(process);
-            closeQuietly(opened.get());
+            client.close();
             try {
                 Files.deleteIfExists(socket);
             } catch (IOException cleanup) {
@@ -572,38 +527,57 @@ public final class InstalledEcosystem implements AutoCloseable {
         }
     }
 
+    /** Asks a started plugin what it is. */
+    private AdapterDescription described(final Process process, final HttpClient client) {
+        try {
+            return AdapterHttp.describe(
+                    client, executable.toString(), AdapterHttp.within(readyLimit));
+        } catch (AdapterRefused ex) {
+            throw refused(executable, ex);
+        } catch (ContractException ex) {
+            throw fault(executable + " failed to start: " + ex.error() + " " + ex.parameters());
+        } catch (CallFailedException ex) {
+            throw broken(process, ex, readyLimit);
+        }
+    }
+
     /** Returns the last checked describe of this program. */
     public AdapterDescription description() {
         return java.util.Objects.requireNonNull(description, "described at its start");
     }
 
-    static AdapterDescription handshake(final Path executable, final Map<?, ?> answer) {
-        return handshake(executable, answer, EcosystemContracts.KNOWN);
+    /**
+     * Checks what a plugin says it is against the contracts and against its directory's name.
+     *
+     * @param executable The plugin.
+     * @param described What it says it is.
+     * @param known The contracts it is held to.
+     * @return The checked describe.
+     * @throws EcosystemException When it is refused, naming the plugin.
+     */
+    static AdapterDescription checked(
+            final Path executable, final AdapterDescription described, final List<Contract> known) {
+        final AdapterDescription held;
+        try {
+            held = described.checkedFor(EcosystemContracts.BUILD_TOOL.service(), known);
+        } catch (AdapterRefused ex) {
+            throw refused(executable, ex);
+        }
+        final String name = nameOf(executable);
+        if (!name.equals(held.adapter())) {
+            throw fault(
+                    executable
+                            + " calls itself '"
+                            + held.adapter()
+                            + "', and its directory is named '"
+                            + name
+                            + "'");
+        }
+        return held;
     }
 
-    private static AdapterDescription handshake(
-            final Path executable, final Map<?, ?> answer, final List<ServiceContract> known) {
-        final Map<String, Object> members = new LinkedHashMap<>();
-        answer.forEach((key, value) -> members.put(String.valueOf(key), value));
-        try {
-            final AdapterDescription described =
-                    AdapterDescription.parse(members, executable.toString())
-                            .checkedFor("build-tool", known);
-            final String name = nameOf(executable);
-            if (!name.equals(described.adapter())) {
-                throw fault(
-                        executable
-                                + " calls itself '"
-                                + described.adapter()
-                                + "', and its directory is named '"
-                                + name
-                                + "'");
-            }
-            return described;
-        } catch (AdapterRefused ex) {
-            throw new EcosystemException(
-                    Wire.plain(ex.getMessage() + " (" + executable + ")", MESSAGE));
-        }
+    private static EcosystemException refused(final Path executable, final AdapterRefused refusal) {
+        return fault(refusal.getMessage() + " (" + executable + ")");
     }
 
     /** The name of an adapter: its directory's. */
@@ -621,74 +595,78 @@ public final class InstalledEcosystem implements AutoCloseable {
         return new EcosystemException(Wire.plain(message, MESSAGE));
     }
 
-    private Map<String, Object> call(final String method, final Map<String, Object> parameters) {
-        try {
-            return ask(method, parameters, callLimit);
-        } catch (VarlinkException ex) {
-            throw heard(ex);
-        }
-    }
-
-    private Map<String, Object> ask(
-            final String method, final Map<String, Object> parameters, final Duration limit) {
+    /**
+     * Asks one question, starting the plugin again first when its process has ended. After a call
+     * without a whole answer the process is ended, so the next question starts it again rather than
+     * reading this answer late.
+     *
+     * @param limit How long the answer may take.
+     * @param question The question.
+     * @param read Reads the answer, refusing what is none by {@link IllegalArgumentException}.
+     * @param wrong Says that the answer is none, given why.
+     */
+    private <A, T> T asked(
+            final Duration limit,
+            final Question<A> question,
+            final Function<A, T> read,
+            final UnaryOperator<String> wrong) {
         if (!running.process().isAlive()) {
-            closeQuietly(running.client());
+            running.client().close();
             running = start();
         }
         final Running asked = running;
+        final A answer;
         try {
-            return answered(asked.process(), asked.client(), method, parameters, limit);
-        } catch (VarlinkException ex) {
-            if (ex.getErrorName() == null) {
-                // The connection failed, not the question. The process is ended and waited for
-                // here, so the next question finds it ended and starts it again.
-                ended(asked.process());
+            answer = question.ask(new EcosystemClient(asked.client()), AdapterHttp.within(limit));
+        } catch (ContractException ex) {
+            throw heard(ex);
+        } catch (CallFailedException ex) {
+            final EcosystemException broken = broken(asked.process(), ex, limit);
+            throw ex.why() == CallFailedException.Why.UNREADABLE
+                    ? fault(executable + wrong.apply(ex.getMessage()))
+                    : broken;
+        }
+        try {
+            return read.apply(answer);
+        } catch (IllegalArgumentException ex) {
+            throw fault(executable + wrong.apply(ex.getMessage()));
+        }
+    }
+
+    /** Ends a plugin that gave no whole answer, and says so. */
+    private EcosystemException broken(
+            final Process process, final CallFailedException failure, final Duration limit) {
+        ended(process);
+        return switch (failure.why()) {
+            case ANSWER_DEADLINE, WHOLE_DEADLINE ->
+                    fault(executable + " did not answer within " + seconds(limit));
+            default -> fault(executable + " failed: " + failure.getMessage());
+        };
+    }
+
+    /** Says what an error a plugin answered stands for. */
+    private RuntimeException heard(final ContractException ex) {
+        final Map<String, ?> said = ex.parameters();
+        return switch (ex.error()) {
+            case FunctionNotSupported.ERROR ->
+                    new FunctionNotSupported(
+                            ecosystem,
+                            EcosystemContracts.BUILD_TOOL.service(),
+                            Wire.plain(said(said, "function"), MESSAGE));
+            case "OfferGone" -> new OfferGone(Wire.plain(said(said, "id"), MESSAGE));
+            default -> {
+                final EcosystemRefused.Reason reason = EcosystemRefused.Reason.of(ex.error());
+                yield reason == null
+                        ? fault(executable + " failed: " + ex.error() + " " + said)
+                        : new EcosystemRefused(reason, Wire.plain(said(said, "detail"), MESSAGE));
             }
-            throw ex;
-        }
+        };
     }
 
-    /**
-     * Asks within a deadline; a plugin that does not answer in time is ended, so the next question
-     * starts it again rather than reading this answer late.
-     */
-    private Map<String, Object> answered(
-            final Process process,
-            final VarlinkClient client,
-            final String method,
-            final Map<String, Object> parameters,
-            final Duration limit) {
-        try {
-            return client.call(method, parameters, limit);
-        } catch (VarlinkTimeoutException ex) {
-            process.destroyForcibly();
-            throw fault(executable + " did not answer within " + seconds(limit));
-        }
-    }
-
-    /** Says what an error a plugin answered, or a failed connection to it, stands for. */
-    private RuntimeException heard(final VarlinkException ex) {
-        final Map<String, Object> said = ex.getParameters() == null ? Map.of() : ex.getParameters();
-        final EcosystemRefused.Reason reason = EcosystemRefused.Reason.of(ex.getErrorName());
-        if (EcosystemProtocol.NOT_SUPPORTED.equals(ex.getErrorName())) {
-            return new FunctionNotSupported(
-                    ecosystem,
-                    EcosystemContracts.BUILD_TOOL.name(),
-                    String.valueOf(said.getOrDefault("function", "resolve")));
-        }
-        if (EcosystemProtocol.OFFER_GONE.equals(ex.getErrorName())) {
-            return new OfferGone(Wire.plain(String.valueOf(said.getOrDefault("id", "")), MESSAGE));
-        }
-        if (reason != null) {
-            return new EcosystemRefused(
-                    reason, Wire.plain(String.valueOf(said.getOrDefault("detail", "")), MESSAGE));
-        }
-        return fault(
-                executable
-                        + " failed: "
-                        + (ex.getErrorName() == null
-                                ? ex.getMessage()
-                                : ex.getErrorName() + " " + said));
+    /** What an error says under a name, "" when it says nothing. */
+    private static String said(final Map<String, ?> said, final String name) {
+        final Object value = said.get(name);
+        return value == null ? "" : String.valueOf(value);
     }
 
     /**
@@ -754,9 +732,7 @@ public final class InstalledEcosystem implements AutoCloseable {
                         });
     }
 
-    /**
-     * Runs a step that is no varlink call within a limit: a ready line and a connect wait without.
-     */
+    /** Runs a step that is no call within a limit: a ready line waits without one. */
     private <T> T bounded(final Process process, final Supplier<T> step, final Duration limit) {
         final ExecutorService runner =
                 Executors.newSingleThreadExecutor(
@@ -790,16 +766,6 @@ public final class InstalledEcosystem implements AutoCloseable {
             process.waitFor(endWait.toMillis(), TimeUnit.MILLISECONDS);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-        }
-    }
-
-    private static void closeQuietly(final @Nullable VarlinkClient client) {
-        if (client != null) {
-            try {
-                client.close();
-            } catch (IOException ex) {
-                // Closing a connection to a plugin that is being ended.
-            }
         }
     }
 }

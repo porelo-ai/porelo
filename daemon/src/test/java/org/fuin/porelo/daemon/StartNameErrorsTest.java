@@ -8,9 +8,9 @@ import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.taskstate.TaskReservations;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -42,9 +42,9 @@ class StartNameErrorsTest {
         assertThat(taken).isNotNull();
         final var error =
                 catchThrowableOfType(
-                        () -> TaskStart.containerNameRefused(taken), VarlinkException.class);
+                        () -> TaskStart.containerNameRefused(taken), ContractException.class);
         assertThat(error).isNotNull();
-        assertThat(error.getParameters())
+        assertThat(error.parameters())
                 .isEqualTo(
                         Map.of(
                                 "container",
@@ -89,10 +89,10 @@ class StartNameErrorsTest {
         assertThat(taken).isNotNull();
         final var error =
                 catchThrowableOfType(
-                        () -> TaskStart.containerNameRefused(taken), VarlinkException.class);
+                        () -> TaskStart.containerNameRefused(taken), ContractException.class);
         assertThat(error).isNotNull();
         final String shown = old.toString().replace('\n', '?');
-        assertThat(error.getParameters())
+        assertThat(error.parameters())
                 .isEqualTo(
                         Map.of(
                                 "container",
@@ -131,11 +131,10 @@ class StartNameErrorsTest {
             assertThat(taken).isNotNull();
             final var error =
                     catchThrowableOfType(
-                            () -> TaskStart.containerNameRefused(taken), VarlinkException.class);
+                            () -> TaskStart.containerNameRefused(taken), ContractException.class);
             assertThat(error).isNotNull();
-            assertThat(error.getErrorName())
-                    .isEqualTo(PoreloDaemon.INTERFACE + ".ContainerNameTaken");
-            assertThat(error.getParameters())
+            assertThat(error.error()).isEqualTo("ContainerNameTaken");
+            assertThat(error.parameters())
                     .isEqualTo(
                             Map.of(
                                     "container",

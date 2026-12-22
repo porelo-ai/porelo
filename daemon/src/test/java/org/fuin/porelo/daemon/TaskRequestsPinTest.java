@@ -8,12 +8,11 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.runtime.recording.RecordingRuntime;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -30,7 +29,7 @@ import org.junit.jupiter.api.io.TempDir;
 class TaskRequestsPinTest {
 
     private static final String TASK = "porelo-uc-work";
-    private static final String INVALID = "org.varlink.service.InvalidParameter";
+    private static final String INVALID = "InvalidParameter";
 
     @TempDir Path dir;
 
@@ -55,13 +54,13 @@ class TaskRequestsPinTest {
     }
 
     private interface Calls {
-        void with(VarlinkClient client) throws Exception;
+        void with(DaemonClient client) throws Exception;
     }
 
     private void serving(final Calls calls) throws Exception {
-        try (VarlinkServer server = PoreloDaemon.serving(context(), dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context(), dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 calls.with(client);
             }
         }
@@ -69,20 +68,20 @@ class TaskRequestsPinTest {
 
     /** The answer to a call: its reply, or the error's name and fields, numbers as text. */
     private static Map<String, Object> answer(
-            final VarlinkClient client, final String method, final Map<String, Object> fields) {
+            final DaemonClient client, final String method, final Map<String, Object> fields) {
         try {
-            return client.call(PoreloDaemon.INTERFACE + "." + method, fields);
-        } catch (final VarlinkException ex) {
+            return client.answer(method, fields);
+        } catch (final ContractException ex) {
             final Map<String, Object> said = new LinkedHashMap<>();
-            said.put("error", ex.getErrorName());
-            ex.getParameters().forEach((key, value) -> said.put(key, String.valueOf(value)));
+            said.put("error", ex.error());
+            ex.parameters().forEach((key, value) -> said.put(key, String.valueOf(value)));
             return said;
         }
     }
 
     private static Map<String, Object> error(final String name, final Object... fields) {
         final Map<String, Object> said = new LinkedHashMap<>();
-        said.put("error", name.contains(".") ? name : PoreloDaemon.INTERFACE + "." + name);
+        said.put("error", name.contains(".") ? name : name);
         for (int i = 0; i < fields.length; i += 2) {
             said.put(String.valueOf(fields[i]), String.valueOf(fields[i + 1]));
         }
@@ -91,6 +90,14 @@ class TaskRequestsPinTest {
 
     private static Map<String, Object> invalid(final String field) {
         return error(INVALID, "parameter", field);
+    }
+
+    /**
+     * A refusal naming one of these fields: which one of several wrong ones comes first is open.
+     */
+    private static void oneOf(final Map<String, Object> refused, final String... fields) {
+        assertThat(java.util.stream.Stream.of(fields).map(TaskRequestsPinTest::invalid))
+                .contains(refused);
     }
 
     private static Map<String, Object> fields(final Object... pairs) {
@@ -287,26 +294,33 @@ class TaskRequestsPinTest {
     }
 
     @Test
-    void recordsRefusesInTheOrderProjectSinceFrom() throws Exception {
+    void recordsRefusesNamingWhatIsWrong() throws Exception {
         serving(
                 client -> {
-                    assertThat(answer(client, "Records", fields())).isEqualTo(invalid("project"));
-                    assertThat(answer(client, "Records", fields("project", 7, "since", "x")))
-                            .isEqualTo(invalid("project"));
-                    assertThat(answer(client, "Records", fields("project", "", "from", "x")))
-                            .isEqualTo(invalid("project"));
-                    assertThat(
-                                    answer(
-                                            client,
-                                            "Records",
-                                            fields("project", "uc", "since", "x", "from", "x")))
-                            .isEqualTo(invalid("since"));
-                    assertThat(
-                                    answer(
-                                            client,
-                                            "Records",
-                                            fields("project", "uc", "since", 2026, "from", "x")))
-                            .isEqualTo(invalid("since"));
+                    oneOf(answer(client, "Records", fields()), "project", "since");
+                    oneOf(
+                            answer(client, "Records", fields("project", 7, "since", "x")),
+                            "project",
+                            "since");
+                    oneOf(
+                            answer(client, "Records", fields("project", "", "from", "x")),
+                            "project",
+                            "since",
+                            "from");
+                    oneOf(
+                            answer(
+                                    client,
+                                    "Records",
+                                    fields("project", "uc", "since", "x", "from", "x")),
+                            "since",
+                            "from");
+                    oneOf(
+                            answer(
+                                    client,
+                                    "Records",
+                                    fields("project", "uc", "since", 2026, "from", "x")),
+                            "since",
+                            "from");
                     assertThat(
                                     answer(
                                             client,
@@ -337,40 +351,75 @@ class TaskRequestsPinTest {
                                                             "task",
                                                             ""))))
                             .isEqualTo(invalid("from"));
-                    assertThat(
-                                    answer(
-                                            client,
-                                            "Records",
-                                            fields(
-                                                    "project",
-                                                    "uc",
-                                                    "since",
-                                                    "2026-01-01",
-                                                    "from",
-                                                    Map.of(
-                                                            "asOf",
-                                                            "2026-01-01T00:00:00Z",
-                                                            "startedAt",
-                                                            7,
-                                                            "task",
-                                                            ""))))
-                            .isEqualTo(invalid("from"));
+                    oneOf(
+                            answer(
+                                    client,
+                                    "Records",
+                                    fields(
+                                            "project",
+                                            "uc",
+                                            "since",
+                                            "2026-01-01",
+                                            "from",
+                                            Map.of(
+                                                    "asOf",
+                                                    "2026-01-01T00:00:00Z",
+                                                    "startedAt",
+                                                    7,
+                                                    "task",
+                                                    ""))),
+                            "from.startedAt");
                 });
     }
 
     @Test
-    void recordCallsRefusesInTheOrderProjectFrom() throws Exception {
+    void recordCallsRefusesNamingWhatIsWrong() throws Exception {
         serving(
                 client -> {
-                    assertThat(answer(client, "RecordCalls", fields()))
-                            .isEqualTo(invalid("project"));
-                    assertThat(answer(client, "RecordCalls", fields("project", "", "from", "x")))
-                            .isEqualTo(invalid("project"));
-                    assertThat(answer(client, "RecordCalls", fields("project", "uc")))
+                    oneOf(
+                            answer(client, "RecordCalls", fields()),
+                            "project",
+                            "task",
+                            "startedAt",
+                            "from");
+                    oneOf(
+                            answer(client, "RecordCalls", fields("project", "", "from", "x")),
+                            "project",
+                            "task",
+                            "startedAt",
+                            "from");
+                    oneOf(
+                            answer(client, "RecordCalls", fields("project", "uc")),
+                            "task",
+                            "startedAt",
+                            "from");
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "RecordCalls",
+                                            fields(
+                                                    "project",
+                                                    "uc",
+                                                    "task",
+                                                    TASK,
+                                                    "startedAt",
+                                                    "2026-01-01T00:00:00Z",
+                                                    "from",
+                                                    "1")))
                             .isEqualTo(invalid("from"));
-                    assertThat(answer(client, "RecordCalls", fields("project", "uc", "from", "1")))
-                            .isEqualTo(invalid("from"));
-                    assertThat(answer(client, "RecordCalls", fields("project", "uc", "from", 1.5)))
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "RecordCalls",
+                                            fields(
+                                                    "project",
+                                                    "uc",
+                                                    "task",
+                                                    TASK,
+                                                    "startedAt",
+                                                    "2026-01-01T00:00:00Z",
+                                                    "from",
+                                                    1.5)))
                             .isEqualTo(invalid("from"));
                     assertThat(
                                     answer(
@@ -541,23 +590,27 @@ class TaskRequestsPinTest {
     }
 
     @Test
-    void logBeforeRefusesInTheOrderLinesBeforeOfTaskLogThenAMissingLog() throws Exception {
+    void logBeforeRefusesNamingWhatIsWrongBeforeAMissingLog() throws Exception {
         serving(
                 client -> {
                     final Map<String, Object> good =
                             fields(
                                     "task", TASK, "log", "agent", "of", "x", "before", 0, "lines",
                                     1);
-                    assertThat(answer(client, "LogBefore", with(good, "lines", 0, "before", "x")))
-                            .isEqualTo(invalid("lines"));
+                    oneOf(
+                            answer(client, "LogBefore", with(good, "lines", 0, "before", "x")),
+                            "lines",
+                            "before");
                     assertThat(answer(client, "LogBefore", with(good, "lines", 1001)))
                             .isEqualTo(invalid("lines"));
                     assertThat(answer(client, "LogBefore", with(good, "lines", "1")))
                             .isEqualTo(invalid("lines"));
                     assertThat(answer(client, "LogBefore", with(good, "lines", 1L << 33)))
                             .isEqualTo(invalid("lines"));
-                    assertThat(answer(client, "LogBefore", with(good, "before", -1, "of", 7)))
-                            .isEqualTo(invalid("before"));
+                    oneOf(
+                            answer(client, "LogBefore", with(good, "before", -1, "of", 7)),
+                            "before",
+                            "of");
                     assertThat(answer(client, "LogBefore", with(good, "before", "0")))
                             .isEqualTo(invalid("before"));
                     assertThat(answer(client, "LogBefore", with(good, "of", 7)))
@@ -567,8 +620,10 @@ class TaskRequestsPinTest {
                             .isEqualTo(error("NoSuchLog", "task", TASK, "log", "agent"));
                     assertThat(answer(client, "LogBefore", with(good, "formatted", "yes")))
                             .isEqualTo(invalid("formatted"));
-                    assertThat(answer(client, "LogBefore", with(good, "task", 7, "log", 7)))
-                            .isEqualTo(invalid("task"));
+                    oneOf(
+                            answer(client, "LogBefore", with(good, "task", 7, "log", 7)),
+                            "task",
+                            "log");
                     assertThat(answer(client, "LogBefore", with(good, "log", 7)))
                             .isEqualTo(invalid("log"));
                 });
@@ -591,12 +646,14 @@ class TaskRequestsPinTest {
                             .isEqualTo(invalid("last"));
                     assertThat(answer(client, "Screen", fields("task", TASK)))
                             .isEqualTo(error("NoSuchTask", "task", TASK));
-                    assertThat(
-                                    answer(
-                                            client,
-                                            "ScreenBefore",
-                                            fields("task", "nobody", "lines", 0, "before", "x")))
-                            .isEqualTo(invalid("lines"));
+                    oneOf(
+                            answer(
+                                    client,
+                                    "ScreenBefore",
+                                    fields("task", "nobody", "lines", 0, "before", "x")),
+                            "lines",
+                            "before",
+                            "of");
                     assertThat(
                                     answer(
                                             client,
@@ -605,14 +662,18 @@ class TaskRequestsPinTest {
                                                     "task", "nobody", "lines", 1, "before", 0, "of",
                                                     "x")))
                             .isEqualTo(error("NoSuchTask", "task", "nobody"));
-                    assertThat(
-                                    answer(
-                                            client,
-                                            "HandIn",
-                                            fields(
-                                                    "task", TASK, "bytes", "x", "offset", "x",
-                                                    "part", "!!")))
-                            .isEqualTo(invalid("name"));
+                    oneOf(
+                            answer(
+                                    client,
+                                    "HandIn",
+                                    fields(
+                                            "task", TASK, "bytes", "x", "offset", "x", "part",
+                                            "!!")),
+                            "name",
+                            "bytes",
+                            "sha256",
+                            "offset",
+                            "part");
                 });
     }
 
@@ -682,18 +743,21 @@ class TaskRequestsPinTest {
                             .isEqualTo(invalid("last"));
                     assertThat(answer(client, "Screen", fields("task", TASK, "last", 1.5)))
                             .isEqualTo(invalid("last"));
-                    assertThat(
-                                    answer(
-                                            client,
-                                            "ScreenBefore",
-                                            fields("task", TASK, "lines", 0, "before", "x")))
-                            .isEqualTo(invalid("lines"));
-                    assertThat(
-                                    answer(
-                                            client,
-                                            "ScreenBefore",
-                                            fields("task", TASK, "lines", 1, "before", -1)))
-                            .isEqualTo(invalid("before"));
+                    oneOf(
+                            answer(
+                                    client,
+                                    "ScreenBefore",
+                                    fields("task", TASK, "lines", 0, "before", "x")),
+                            "lines",
+                            "before",
+                            "of");
+                    oneOf(
+                            answer(
+                                    client,
+                                    "ScreenBefore",
+                                    fields("task", TASK, "lines", 1, "before", -1)),
+                            "before",
+                            "of");
                     assertThat(
                                     answer(
                                             client,
@@ -777,9 +841,10 @@ class TaskRequestsPinTest {
                         0L,
                         null);
 
-        assertThat(TaskLifecycleMethods.removeAnswer(uncounted))
+        assertThat(ContractCalls.document(TaskLifecycleMethods.removeAnswer(uncounted)))
                 .containsEntry("removed", true)
                 .doesNotContainKey("discarded");
-        assertThat(TaskLifecycleMethods.removeAnswer(counted)).containsEntry("discarded", 0L);
+        assertThat(ContractCalls.document(TaskLifecycleMethods.removeAnswer(counted)))
+                .containsEntry("discarded", 0L);
     }
 }

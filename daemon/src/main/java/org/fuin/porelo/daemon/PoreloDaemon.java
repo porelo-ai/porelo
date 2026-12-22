@@ -8,17 +8,20 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.clearance.ClearanceService;
-import org.fuin.porelo.core.project.Project;
-import org.fuin.porelo.gate.GitGate;
+import org.fuin.porelo.contracts.daemon.taskcontrol.AgentsAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.AgentsRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ProjectsAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ProjectsRequest;
+import org.fuin.porelo.contracts.http.Call;
+import org.fuin.porelo.contracts.http.HttpServer;
+import org.fuin.porelo.contracts.http.Limits;
+import org.fuin.porelo.contracts.http.PeerCallerSource;
+import org.fuin.porelo.contracts.http.PeerReader;
 import org.fuin.porelo.runtime.ContainerName;
-import org.fuin.porelo.wire.varlink.TasksContract;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.wire.SocketContext;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -31,10 +34,9 @@ import org.jspecify.annotations.Nullable;
  * connect: the socket is owner-only, so another account on the same machine is refused by the
  * kernel rather than by a check this had to remember to write.
  *
- * <p><strong>Varlink, because the agent contract already speaks it.</strong> Porelo drives every
- * agent over varlink, so the protocol, its client, its server and its streaming replies are already
- * built and already tested here. Introducing a second protocol for the same kind of local IPC would
- * be two things to get right instead of one.
+ * <p><strong>HTTP over that socket, with generated contracts.</strong> Every area serves the
+ * contract porelo-contracts generates for it, as an adapter serves its own, so there is one
+ * protocol, one reading of a call and one way to stream an answer.
  *
  * <p><strong>The daemon is not a task's parent.</strong> It starts nothing and owns nothing: task
  * containers belong to the container runtime and their helpers are their own processes, recorded in
@@ -42,23 +44,6 @@ import org.jspecify.annotations.Nullable;
  * is what makes restarting it safe.
  */
 public final class PoreloDaemon {
-
-    /**
-     * Varlink interface this serves.
-     *
-     * <p>The trailing digit is the compatibility promise and is not decoration - it is varlink's
-     * own convention, and {@code org.fuin.porelo.Clearance1} already follows it. Within one number
-     * the interface only ever grows: methods, optional parameters and reply fields may be added,
-     * and nothing that exists may be removed, renamed, retyped or made to mean something else. A
-     * change that cannot be made that way gets the next number and is served <em>beside</em> this
-     * one, so a client built against either keeps working while a fleet is upgraded piecemeal.
-     *
-     * <p>{@code GetInfo} lists what a daemon offers, so a client picks the newest name it
-     * understands rather than comparing version numbers. The rest is per-method: calling something
-     * an older daemon does not have answers {@code MethodNotFound}, which lets an interface disable
-     * one feature instead of refusing to connect.
-     */
-    public static final String INTERFACE = TasksContract.INTERFACE;
 
     /** Name of the socket inside Porelo's runtime directory. */
     public static final String SOCKET = "porelod.sock";
@@ -151,20 +136,19 @@ public final class PoreloDaemon {
      * @param socket Where to bind.
      * @return The server, not yet running.
      */
-    public static VarlinkServer serving(PoreloContext supplied, Path socket) {
+    public static DaemonSocket serving(PoreloContext supplied, Path socket) {
         return serving(supplied, socket, org.fuin.porelo.core.process.SocketPeer::read);
     }
 
     /** Serves the same methods with an injectable kernel peer check. */
-    public static VarlinkServer serving(
-            PoreloContext supplied, Path socket, VarlinkServer.PeerReader peers) {
+    public static DaemonSocket serving(PoreloContext supplied, Path socket, PeerReader peers) {
         return serving(supplied, socket, peers, null);
     }
 
-    private static VarlinkServer serving(
+    private static DaemonSocket serving(
             PoreloContext supplied,
             Path socket,
-            VarlinkServer.PeerReader peers,
+            PeerReader peers,
             org.fuin.porelo.app.vault.@Nullable AgentSignInRuns suppliedSignIns) {
         return serving(
                 supplied,
@@ -185,10 +169,10 @@ public final class PoreloDaemon {
      * @param sweep What releases the kept readings once their keep time has passed.
      * @return The server, not yet running.
      */
-    static VarlinkServer serving(
+    static DaemonSocket serving(
             PoreloContext supplied,
             Path socket,
-            VarlinkServer.PeerReader peers,
+            PeerReader peers,
             org.fuin.porelo.app.vault.@Nullable AgentSignInRuns suppliedSignIns,
             ReadingSweep sweep) {
         return serving(supplied, socket, peers, suppliedSignIns, sweep, null);
@@ -205,10 +189,10 @@ public final class PoreloDaemon {
      * @param reviews The review's parts, or {@code null} for a set of this server's own.
      * @return The server, not yet running.
      */
-    static VarlinkServer serving(
+    static DaemonSocket serving(
             PoreloContext supplied,
             Path socket,
-            VarlinkServer.PeerReader peers,
+            PeerReader peers,
             org.fuin.porelo.app.vault.@Nullable AgentSignInRuns suppliedSignIns,
             ReadingSweep sweep,
             @Nullable ReviewParts reviews) {
@@ -229,11 +213,11 @@ public final class PoreloDaemon {
      * @param reviews The review's parts, or {@code null} for a set of this server's own.
      * @return The server, not yet running.
      */
-    static VarlinkServer serving(
+    static DaemonSocket serving(
             PoreloContext supplied,
             Path socket,
-            VarlinkServer.PeerReader peers,
-            org.fuin.porelo.wire.varlink.Caller.@Nullable Owner caller,
+            PeerReader peers,
+            org.fuin.porelo.contracts.http.Caller.@Nullable Owner caller,
             org.fuin.porelo.app.vault.@Nullable AgentSignInRuns suppliedSignIns,
             ReadingSweep sweep,
             @Nullable ReviewParts reviews) {
@@ -248,7 +232,7 @@ public final class PoreloDaemon {
      * @param known The agents the server knows between its calls.
      * @return The server, not yet running.
      */
-    static VarlinkServer servingKnown(
+    static DaemonSocket servingKnown(
             PoreloContext supplied, Path socket, org.fuin.porelo.app.agents.KnownAgents known) {
         return serving(
                 supplied,
@@ -262,8 +246,8 @@ public final class PoreloDaemon {
     }
 
     /**
-     * Serves the methods as {@link #serving(PoreloContext, Path, VarlinkServer.PeerReader,
-     * org.fuin.porelo.wire.varlink.Caller.Owner, org.fuin.porelo.app.vault.AgentSignInRuns,
+     * Serves the methods as {@link #serving(PoreloContext, Path, PeerReader,
+     * org.fuin.porelo.contracts.http.Caller.Owner, org.fuin.porelo.app.vault.AgentSignInRuns,
      * ReadingSweep, ReviewParts)} does, with the agents given.
      *
      * @param supplied Where podman and the paths come from.
@@ -278,11 +262,11 @@ public final class PoreloDaemon {
      *     which its first call fills.
      * @return The server, not yet running.
      */
-    static VarlinkServer serving(
+    static DaemonSocket serving(
             PoreloContext supplied,
             Path socket,
-            VarlinkServer.PeerReader peers,
-            org.fuin.porelo.wire.varlink.Caller.@Nullable Owner caller,
+            PeerReader peers,
+            org.fuin.porelo.contracts.http.Caller.@Nullable Owner caller,
             org.fuin.porelo.app.vault.@Nullable AgentSignInRuns suppliedSignIns,
             ReadingSweep sweep,
             @Nullable ReviewParts reviews,
@@ -291,7 +275,7 @@ public final class PoreloDaemon {
         // leaves no sweep on the shared timer for the life of the process; an Error neither.
         boolean served = false;
         try {
-            final VarlinkServer server =
+            final DaemonSocket server =
                     made(supplied, socket, peers, caller, suppliedSignIns, sweep, reviews, known);
             served = true;
             return server;
@@ -302,11 +286,11 @@ public final class PoreloDaemon {
         }
     }
 
-    private static VarlinkServer made(
+    private static DaemonSocket made(
             PoreloContext supplied,
             Path socket,
-            VarlinkServer.PeerReader peers,
-            org.fuin.porelo.wire.varlink.Caller.@Nullable Owner caller,
+            PeerReader peers,
+            org.fuin.porelo.contracts.http.Caller.@Nullable Owner caller,
             org.fuin.porelo.app.vault.@Nullable AgentSignInRuns suppliedSignIns,
             ReadingSweep sweep,
             @Nullable ReviewParts reviews,
@@ -322,17 +306,9 @@ public final class PoreloDaemon {
         LogIdentity.probingIn(
                 context.paths().xdg().state().resolve("birth-probe"),
                 context.paths().xdg().runtime().resolve("birth-probe"));
-        final VarlinkServer server =
-                (caller == null
-                                ? new DaemonSocket(socket, peers, sweep, owner)
-                                : new DaemonSocket(
-                                        socket,
-                                        new org.fuin.porelo.wire.varlink.PeerCallerSource(
-                                                peers, caller),
-                                        sweep,
-                                        owner))
-                        .describedBy(ownDescription())
-                        .reporting(org.fuin.porelo.app.cli.PoreloVersion.version());
+        final org.fuin.porelo.contracts.http.Caller.Owner person =
+                caller != null ? caller : ownerOf(socket);
+        final DaemonContracts contracts = new DaemonContracts(DaemonContracts.Rules.NONE);
         // One for the daemon's life: what it derives about waiting for a person is read at a pace
         // that is cheap only when the same instance is asked again.
         final TaskInventory inventory = TaskInventory.deriving(context);
@@ -348,7 +324,7 @@ public final class PoreloDaemon {
         // news ran for the daemon's life after its client had reconnected.
 
         register(
-                server,
+                contracts,
                 context,
                 inventory,
                 control,
@@ -359,9 +335,20 @@ public final class PoreloDaemon {
                 reviews == null
                         ? ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns())
                         : reviews,
-                caller != null ? caller : directoryOwner(socket),
+                person,
                 known == null ? new org.fuin.porelo.app.agents.KnownAgents(context) : known);
-        return server;
+        return DaemonSocket.bind(
+                new HttpServer.Settings(
+                        socket,
+                        contracts.routes(),
+                        new PeerCallerSource(peers, person),
+                        SocketContext::openUnixSocket,
+                        () -> DaemonDocument.of(contracts.routes(), person),
+                        Limits.LARGEST_ANSWER,
+                        Limits.LARGEST_ANSWER,
+                        line -> System.err.println("porelod: " + line)),
+                sweep,
+                owner);
     }
 
     /**
@@ -369,14 +356,14 @@ public final class PoreloDaemon {
      * socket only those its project's file allows ({@link McpTaskSockets}).
      *
      * <p>Each method names the kinds of caller it answers: {@link
-     * org.fuin.porelo.wire.varlink.Allowed#OWNER_OR_TASK} where the interface description marks it
-     * {@code x-mcp: true}, {@link org.fuin.porelo.wire.varlink.Allowed#OWNER} for every other one.
-     * That is the kind gate alone, never what a task may reach: the person's socket names every
-     * caller it lets through the owner, and a task's socket holds each call to the project's file
-     * and the task's own, as {@link McpTaskSockets} says. Every method is registered in the form
-     * that is handed its caller, the one the server established for each call.
+     * org.fuin.porelo.contracts.http.Allowed#OWNER_OR_TASK} where the contract marks it {@code
+     * x-mcp: true}, {@link org.fuin.porelo.contracts.http.Allowed#OWNER} for every other one. That
+     * is the kind gate alone, never what a task may reach: the person's socket names every caller
+     * it lets through the owner, and a task's socket holds each call to the project's file and the
+     * task's own, as {@link McpTaskSockets} says. Every method is registered in the form that is
+     * handed its caller, the one the server established for each call.
      *
-     * @param server Where.
+     * @param contracts Where each area adds its contract.
      * @param context The machine.
      * @param inventory The one task inventory.
      * @param control The one task control.
@@ -387,17 +374,17 @@ public final class PoreloDaemon {
      *     the host interrupted as theirs; {@code null} on a task's own socket, which does not.
      */
     static void register(
-            VarlinkServer server,
+            DaemonContracts contracts,
             PoreloContext context,
             TaskInventory inventory,
             TaskControl control,
             org.fuin.porelo.app.vault.AgentSignInRuns signIns,
             ReadingSweep sweep,
             ReviewParts reviews,
-            org.fuin.porelo.wire.varlink.Caller.@Nullable Owner bringingBack) {
+            org.fuin.porelo.contracts.http.Caller.@Nullable Owner bringingBack) {
         // A task's socket answers no Agents call, so its own is never filled.
         register(
-                server,
+                contracts,
                 context,
                 inventory,
                 control,
@@ -409,11 +396,11 @@ public final class PoreloDaemon {
     }
 
     /**
-     * Registers every area's methods, as {@link #register(VarlinkServer, PoreloContext,
+     * Registers every area's methods, as {@link #register(DaemonContracts, PoreloContext,
      * TaskInventory, TaskControl, org.fuin.porelo.app.vault.AgentSignInRuns, ReadingSweep,
-     * ReviewParts, org.fuin.porelo.wire.varlink.Caller.Owner)} does, with the agents given.
+     * ReviewParts, org.fuin.porelo.contracts.http.Caller.Owner)} does, with the agents given.
      *
-     * @param server Where.
+     * @param contracts Where each area adds its contract.
      * @param context The machine.
      * @param inventory The one task inventory.
      * @param control The one task control.
@@ -424,53 +411,64 @@ public final class PoreloDaemon {
      * @param known The agents the server knows between its calls.
      */
     static void register(
-            VarlinkServer server,
+            DaemonContracts contracts,
             PoreloContext context,
             TaskInventory inventory,
             TaskControl control,
             org.fuin.porelo.app.vault.AgentSignInRuns signIns,
             ReadingSweep sweep,
             ReviewParts reviews,
-            org.fuin.porelo.wire.varlink.Caller.@Nullable Owner bringingBack,
+            org.fuin.porelo.contracts.http.Caller.@Nullable Owner bringingBack,
             org.fuin.porelo.app.agents.KnownAgents known) {
-        // Each area registers its own methods, from its own file.
-        TaskMethods.register(
-                server, context, inventory, control, signIns, sweep, reviews, bringingBack);
-        ProjectMethods.register(server, context, inventory, control, sweep);
-        EgressMethods.register(server, context, inventory, control);
-        VaultMethods.register(server, context, inventory, control);
-        // The review's parts, the same the command line and a pass by hand use.
-        GateMethods.register(
-                server,
+        // Each area adds its own contract, from its own file, in the order Describe names them.
+        TaskMethods.add(
+                contracts,
                 context,
                 inventory,
                 control,
+                signIns,
+                sweep,
+                reviews,
+                bringingBack,
+                new TaskListings() {
+                    @Override
+                    public ProjectsAnswer projects(final Call<ProjectsRequest> call)
+                            throws java.io.IOException {
+                        return ProjectMethods.projects(context);
+                    }
+
+                    @Override
+                    public AgentsAnswer agents(final Call<AgentsRequest> call) {
+                        return AgentMethods.agents(known);
+                    }
+                });
+        ProjectMethods.add(contracts, context, inventory, sweep);
+        EgressMethods.add(contracts, context, inventory);
+        VaultMethods.add(contracts, context, inventory);
+        // The review's parts, the same the command line and a pass by hand use.
+        GateMethods.add(
+                contracts,
+                context,
                 sweep,
                 org.fuin.porelo.app.gate.CommentIntake.Parts.of(context),
                 reviews);
-        AgentMethods.register(server, context, inventory, control, signIns, known);
-        MessagingMethods.register(server, context, inventory, control, sweep);
-        MachineMethods.register(server, context, inventory, control);
-        EventMethods.register(server, context, inventory, control);
+        AgentMethods.add(contracts, context, known, signIns);
+        MessagingMethods.add(contracts, context, sweep);
+        MachineMethods.add(contracts, context);
+        EventMethods.add(contracts, context);
     }
 
     /**
-     * Returns the account a server without an owner read at the daemon's start answers, named as
-     * that server names it: by the owner of its socket's directory, which the server checked is
-     * this uid's.
+     * Returns the account a server without an owner read at the daemon's start answers.
      *
      * @param socket The server's socket.
      * @return It, as a caller.
      */
-    private static org.fuin.porelo.wire.varlink.Caller.Owner directoryOwner(final Path socket) {
+    private static org.fuin.porelo.contracts.http.Caller.Owner ownerOf(final Path socket) {
         try {
-            return new org.fuin.porelo.wire.varlink.Caller.Owner(
-                    java.nio.file.Files.getOwner(
-                                    VarlinkServer.directoryOf(socket),
-                                    java.nio.file.LinkOption.NOFOLLOW_LINKS)
-                            .getName());
+            return OwnerAccount.of(socket, org.fuin.porelo.core.process.SocketPeer.ownUid());
         } catch (java.io.IOException ex) {
-            throw new java.io.UncheckedIOException(ex);
+            throw new java.io.UncheckedIOException(ex.getMessage(), ex);
         }
     }
 
@@ -588,38 +586,6 @@ public final class PoreloDaemon {
             java.util.Set.of(org.fuin.porelo.app.task.TaskMethodRights.SIGN_FOR);
 
     /**
-     * Returns the interface description the person's own socket serves: every method but those a
-     * task's own socket alone carries, which are not registered there.
-     *
-     * @return The IDL without them.
-     */
-    static String ownDescription() {
-        String own = description();
-        for (final String method : TASK_SOCKET_ONLY) {
-            own = own.replaceAll("(?m)(?:^#.*\\R)*^method " + method + "\\(.*\\R", "");
-        }
-        return own;
-    }
-
-    /**
-     * Returns the interface description, read from porelo-tasks-contract, which carries it for
-     * clients too.
-     *
-     * <p>A resource rather than a string in this file, so that the contract is a document an
-     * interface author can read, diff and be handed - and so that {@link PoreloDaemonTest} can hold
-     * it against the methods actually registered here. Missing it is a broken build rather than a
-     * daemon that answers {@code InterfaceNotFound}: the description is not optional.
-     *
-     * @return The IDL.
-     */
-    public static String description() {
-        // One interface on the wire, written in parts: each area's methods, types and errors in a
-        // file of its own, so a change to one area's contract is a change to its own file. The
-        // order is the list porelo-tasks-contract carries beside them.
-        return TasksContract.description();
-    }
-
-    /**
      * Returns the project file of the project a request names, refusing a request that names none.
      *
      * <p><strong>A name, not a path.</strong> A client cannot see this machine's filesystem, so it
@@ -631,79 +597,7 @@ public final class PoreloDaemon {
      * @return The project file.
      */
     static Path projectFile(String name, PoreloContext context) {
-        if (name.isEmpty()) {
-            throw new VarlinkException(INTERFACE + ".ProjectRequired", Map.of());
-        }
-        try {
-            return org.fuin.porelo.app.model.ProjectSource.require(context, name);
-        } catch (final org.fuin.porelo.core.project.ProjectException ex) {
-            throw new VarlinkException(
-                    INTERFACE + ".Failed", Map.of("message", String.valueOf(ex.getMessage())));
-        }
-    }
-
-    /**
-     * Returns the gate of the project a call names.
-     *
-     * <p>The project file is a path the caller gives, the way it gives one to the CLI: a gate
-     * belongs to a project rather than to a task, and this daemon serves whatever projects the
-     * operator has. Reading it fails loudly rather than answering about the wrong gate.
-     *
-     * @param parameters The call's parameters.
-     * @return The gate, initialized.
-     */
-    /**
-     * Returns the pushes waiting at the gate the parameters name that the upstream already has, by
-     * name.
-     *
-     * @param parameters The call's parameters: project, repository.
-     * @param context The machine.
-     * @return Their names.
-     */
-    static java.util.Set<String> alreadyUpstream(
-            org.fuin.porelo.app.gate.GateNaming named, PoreloContext context) {
-        final Project project =
-                GateSupport.project(context.projectReader(), projectFile(named.project(), context));
-        return GateSupport.alreadyUpstream(
-                context, project, GateSupport.repository(project, named.repositoryName()));
-    }
-
-    static GitGate gate(Map<String, Object> parameters, PoreloContext context) {
-        return gate(org.fuin.porelo.app.gate.GateAddress.from(parameters), context);
-    }
-
-    /**
-     * Returns the gate a call names, which must hold a mirror.
-     *
-     * @param named The project, repository and upstream the call names.
-     * @param context The machine.
-     * @return The gate.
-     */
-    static GitGate gate(org.fuin.porelo.app.gate.GateNaming named, PoreloContext context) {
-        // Only a task's start makes a mirror. A call here only reads or forwards: cloning from the
-        // upstream reached out where a host must not, once per repository a view asked about.
-        final GitGate gate = opened(named, context);
-        GateSupport.held(gate);
-        return gate;
-    }
-
-    /** Builds the gate a call names, making nothing: its mirror may not be there. */
-    static GitGate opened(org.fuin.porelo.app.gate.GateNaming named, PoreloContext context) {
-        final Project project =
-                GateSupport.project(context.projectReader(), projectFile(named.project(), context));
-        // Judged once the project is known: a call naming none is told that.
-        final String upstream;
-        try {
-            upstream = named.upstreamAddress();
-        } catch (final org.fuin.porelo.app.base.BadRequest ex) {
-            throw TypedMethods.invalid(ex);
-        }
-        return GateSupport.gate(
-                context,
-                project,
-                GateSupport.repository(project, named.repositoryName()),
-                upstream,
-                null);
+        return TaskRequestMapper.projectFile(name, context);
     }
 
     /**
@@ -738,56 +632,60 @@ public final class PoreloDaemon {
                     Thread.ofVirtual()
                             .start(
                                     () -> {
-                                        try (VarlinkClient client =
-                                                new VarlinkClient(socket, context.limits())) {
-                                            client.callMore(
-                                                    ClearanceService.INTERFACE + ".Subscribe",
-                                                    Map.of(),
-                                                    event -> {
-                                                        final Map<String, Object> tagged =
-                                                                new LinkedHashMap<>(event);
-                                                        // Which task it came from: one socket now
-                                                        // carries the prompts of every task, and an
-                                                        // answer has to go back to the one that
-                                                        // asked.
-                                                        tagged.put("task", task.name());
-                                                        // And what to answer with. The watcher keys
-                                                        // its pending decisions by this and the
-                                                        // event does not carry it, so a client had
-                                                        // to rebuild it from the other fields - a
-                                                        // separator away from answering a prompt
-                                                        // that does not exist while the task stays
-                                                        // blocked.
-                                                        tagged.put(
-                                                                "key",
-                                                                ClearanceService.key(
-                                                                        String.valueOf(
-                                                                                event.get(
-                                                                                        "protocol")),
-                                                                        String.valueOf(
-                                                                                event.get(
-                                                                                        "destination")),
-                                                                        org.fuin.porelo.wire.varlink
-                                                                                .VarlinkNumbers
-                                                                                .wholeInt(
-                                                                                        event.get(
-                                                                                                "port"))
-                                                                                .orElse(0)));
-                                                        // Never waits: a client that stopped
-                                                        // reading must not block the subscription,
-                                                        // which is on the path of every dropped
-                                                        // packet. What does not fit is counted and
-                                                        // told to the client.
-                                                        events.offer(tagged);
-                                                        return !Thread.currentThread()
-                                                                .isInterrupted();
-                                                    });
+                                        try (org.fuin.porelo.contracts.http.HttpClient client =
+                                                org.fuin.porelo.contracts.http.HttpClient.of(
+                                                        new org.fuin.porelo.contracts.http
+                                                                .HttpClient.Settings(
+                                                                socket,
+                                                                context.limits().call(),
+                                                                null))) {
+                                            new org.fuin.porelo.contracts.daemon.clearance
+                                                            .ClearanceClient(client)
+                                                    .subscribe(
+                                                            new org.fuin.porelo.contracts.daemon
+                                                                    .clearance.SubscribeRequest(),
+                                                            org.fuin.porelo.contracts.http.Limits
+                                                                    .none(),
+                                                            event -> {
+                                                                // Never waits: a client that
+                                                                // stopped reading must not block
+                                                                // the subscription, which is on
+                                                                // the path of every dropped
+                                                                // packet. What does not fit is
+                                                                // counted and told to the client.
+                                                                events.offer(
+                                                                        tagged(
+                                                                                task.name(),
+                                                                                event.value()));
+                                                                return !Thread.currentThread()
+                                                                        .isInterrupted();
+                                                            });
                                         } catch (RuntimeException | java.io.IOException ex) {
                                             // The watcher went away, which is how a task ending
                                             // looks from here.
                                         }
                                     }));
         }
+    }
+
+    /**
+     * A watcher's event with the task it came from and the key that answers it: one socket carries
+     * the prompts of every task, and an answer goes back to the one that asked. The key is made
+     * here where the event has none, so a client never rebuilds it from the other fields.
+     */
+    private static Map<String, Object> tagged(
+            final String task,
+            final org.fuin.porelo.contracts.daemon.clearance.SubscribeAnswer event) {
+        final Map<String, Object> tagged = new LinkedHashMap<>(event.toDocument());
+        // Empty on a decision, and on a question a task's own process reported.
+        tagged.putIfAbsent("at", "");
+        tagged.putIfAbsent("prefix", "");
+        tagged.putIfAbsent("deadline", "");
+        tagged.put("task", task);
+        tagged.put(
+                "key",
+                ClearanceService.key(event.protocol(), event.destination(), (int) event.port()));
+        return tagged;
     }
 
     /**
@@ -810,7 +708,7 @@ public final class PoreloDaemon {
             Thread.sleep(duration);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-            throw new VarlinkException("interrupted");
+            throw new IllegalStateException("interrupted", ex);
         }
     }
 
@@ -857,59 +755,6 @@ public final class PoreloDaemon {
     static final java.time.Duration TALK_INTERVAL = java.time.Duration.ofSeconds(2);
 
     /**
-     * Sends whatever the launch prints as it prints it.
-     *
-     * <p>A writer rather than a collected string, because the point of streaming is that the client
-     * sees the image build while it happens.
-     */
-    static final class StreamingWriter extends java.io.Writer {
-
-        private final VarlinkServer.Replies replies;
-
-        private final StringBuilder line = new StringBuilder();
-
-        /** Set once the client has gone, after which this stops trying to reach it. */
-        private boolean gone;
-
-        StreamingWriter(VarlinkServer.Replies replies) {
-            this.replies = replies;
-        }
-
-        @Override
-        public void write(char[] buffer, int offset, int length) {
-            line.append(buffer, offset, length);
-            int end;
-            while ((end = line.indexOf("\n")) >= 0) {
-                final String complete = line.substring(0, end);
-                line.delete(0, end + 1);
-                send(Map.of("line", complete));
-            }
-        }
-
-        void send(Map<String, Object> parameters) {
-            if (gone) {
-                return;
-            }
-            try {
-                replies.more(parameters);
-            } catch (java.io.IOException ex) {
-                // A disconnected client must not cancel the task it asked to start.
-                gone = true;
-            }
-        }
-
-        @Override
-        public void flush() {
-            // Lines are sent as they complete; a partial one waits for its newline.
-        }
-
-        @Override
-        public void close() {
-            // Nothing to release: the connection belongs to the server.
-        }
-    }
-
-    /**
      * Returns a project that has a conversation, or refuses.
      *
      * @param context Where the projects are.
@@ -921,10 +766,10 @@ public final class PoreloDaemon {
         try {
             project = org.fuin.porelo.app.model.GateSupport.byName(context, name);
         } catch (RuntimeException ex) {
-            throw new VarlinkException(INTERFACE + ".NoSuchProject", Map.of("project", name));
+            throw new org.fuin.porelo.contracts.daemon.common.NoSuchProject(name);
         }
         if (org.fuin.porelo.app.messaging.TaskChats.schemes(context, project).isEmpty()) {
-            throw new VarlinkException(INTERFACE + ".NoConversation", Map.of("project", name));
+            throw new org.fuin.porelo.contracts.daemon.common.NoConversation(name);
         }
         return project;
     }
@@ -956,11 +801,8 @@ public final class PoreloDaemon {
                     "fingerprint",
                     fingerprint == null ? "" : fingerprint);
         } catch (java.io.IOException ex) {
-            throw new VarlinkException(
-                    INTERFACE + ".Failed",
-                    Map.of(
-                            "message",
-                            FileFailure.said("this machine's message key cannot be read", ex)));
+            throw new org.fuin.porelo.contracts.daemon.common.Failed(
+                    FileFailure.said("this machine's message key cannot be read", ex));
         }
     }
 
@@ -1071,7 +913,7 @@ public final class PoreloDaemon {
                                 org.fuin.porelo.app.Composition.RUNTIMES,
                                 org.fuin.porelo.app.Composition::reader));
         // Who the person's socket answers, named once: a daemon that cannot name it stops here.
-        final org.fuin.porelo.wire.varlink.Caller.Owner caller =
+        final org.fuin.porelo.contracts.http.Caller.Owner caller =
                 ownerOrExit(context.paths().daemonSocket());
         try (Watches watches = watches(context, every, messages)) {
             serve(watches, every, messages, caller);
@@ -1081,58 +923,10 @@ public final class PoreloDaemon {
     }
 
     /**
-     * The person's socket: its close stops the sweep and closes the vault's owner after it.
-     *
-     * <p>Its source names every caller it lets through the owner and never a task, so a method's
-     * {@link org.fuin.porelo.wire.varlink.Allowed} refuses nothing here that the owner may call.
-     */
-    private static final class DaemonSocket extends VarlinkServer {
-
-        private final ReadingSweep sweep;
-
-        private final org.fuin.porelo.app.base.HostVaultOwner owner;
-
-        /** Answers the account that owns the socket's directory. */
-        DaemonSocket(
-                final Path socket,
-                final VarlinkServer.PeerReader peers,
-                final ReadingSweep sweep,
-                final org.fuin.porelo.app.base.HostVaultOwner owner) {
-            super(socket, INTERFACE, peers);
-            this.sweep = sweep;
-            this.owner = owner;
-        }
-
-        /** Answers the callers the source establishes. */
-        DaemonSocket(
-                final Path socket,
-                final org.fuin.porelo.wire.varlink.CallerSource callers,
-                final ReadingSweep sweep,
-                final org.fuin.porelo.app.base.HostVaultOwner owner) {
-            super(socket, INTERFACE, callers);
-            this.sweep = sweep;
-            this.owner = owner;
-        }
-
-        @Override
-        public void close() {
-            try {
-                super.close();
-            } finally {
-                try {
-                    sweep.close();
-                } finally {
-                    owner.close();
-                }
-            }
-        }
-    }
-
-    /**
      * Names the owner by the owner of the socket's directory, as this process's uid, or stops the
      * daemon when it cannot: a daemon that cannot name its owner does not serve.
      */
-    private static org.fuin.porelo.wire.varlink.Caller.Owner ownerOrExit(final Path socket) {
+    private static org.fuin.porelo.contracts.http.Caller.Owner ownerOrExit(final Path socket) {
         try {
             return OwnerAccount.of(socket, org.fuin.porelo.core.process.SocketPeer.ownUid());
         } catch (java.io.IOException ex) {
@@ -1168,7 +962,7 @@ public final class PoreloDaemon {
             final Watches watches,
             final java.time.Duration every,
             final java.time.Duration messages,
-            final org.fuin.porelo.wire.varlink.Caller.Owner caller) {
+            final org.fuin.porelo.contracts.http.Caller.Owner caller) {
         final PoreloContext owned = watches.context();
         final Path socket = owned.paths().daemonSocket();
         final org.fuin.porelo.app.vault.AgentSignInRuns signIns =
@@ -1181,7 +975,7 @@ public final class PoreloDaemon {
                                     System.err.println("porelod: " + line);
                                     System.err.flush();
                                 });
-                VarlinkServer server =
+                DaemonSocket server =
                         serving(
                                 owned,
                                 socket,
@@ -1221,8 +1015,7 @@ public final class PoreloDaemon {
      * still starting. SIGKILL still leaves it, and nothing can change that; the next start unlinks
      * a socket it has proved nobody is listening on.
      */
-    private static void closeOnSignal(
-            final McpTaskSockets taskSockets, final VarlinkServer server) {
+    private static void closeOnSignal(final McpTaskSockets taskSockets, final DaemonSocket server) {
         Runtime.getRuntime()
                 .addShutdownHook(
                         new Thread(

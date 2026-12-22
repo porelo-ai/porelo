@@ -296,12 +296,7 @@ class AdapterForgeDirectoryTest {
         final Map<String, List<Object>> failed =
                 Map.of(
                         ReviewProtocol.ACCOUNT,
-                        List.of(
-                                Map.of(
-                                        "error",
-                                        "org.example.Failed",
-                                        "parameters",
-                                        Map.of("why", "boom"))));
+                        List.of(Map.of("error", "Broken", "parameters", Map.of("why", "boom"))));
         assertThat(raw(failed, StubForgeFixture.TOKEN).tokenAccount().state())
                 .isEqualTo(TokenState.NOT_REACHED);
         assertThat(

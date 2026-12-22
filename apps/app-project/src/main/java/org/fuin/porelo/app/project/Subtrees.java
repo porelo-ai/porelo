@@ -5,7 +5,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -337,22 +336,7 @@ public final class Subtrees {
      * @param commit The checkout's new commit, when pulled.
      */
     public record Progress(
-            String directory, State state, @Nullable String detail, @Nullable String commit) {
-
-        /**
-         * Returns the contract's fields.
-         *
-         * @return Them, without what is not known.
-         */
-        public Map<String, Object> asMap() {
-            final Map<String, Object> map = new LinkedHashMap<>();
-            map.put("directory", directory);
-            map.put("state", state.name().toLowerCase(java.util.Locale.ROOT));
-            SubtreeRow.put(map, "detail", detail);
-            SubtreeRow.put(map, "commit", commit);
-            return map;
-        }
-    }
+            String directory, State state, @Nullable String detail, @Nullable String commit) {}
 
     /** The repository a call means, with the project that named it. */
     private record Place(

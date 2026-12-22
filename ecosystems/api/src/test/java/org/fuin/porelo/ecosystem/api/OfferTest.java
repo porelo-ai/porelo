@@ -45,9 +45,11 @@ class OfferTest {
         final Offer basic = basic("builder", "");
         final Offer header = header("", "X-JFrog-Art-Api");
 
-        assertThat(Offer.of(basic.asMap())).as("every field crosses the wire").isEqualTo(basic);
-        assertThat(Offer.of(header.asMap())).isEqualTo(header);
-        assertThat(basic.asMap().keySet())
+        assertThat(read(EcosystemMapper.wire(basic).toDocument()))
+                .as("every field crosses the wire")
+                .isEqualTo(basic);
+        assertThat(read(EcosystemMapper.wire(header).toDocument())).isEqualTo(header);
+        assertThat(EcosystemMapper.wire(basic).toDocument().keySet())
                 .as("no field could carry the secret, and none says whose it is")
                 .containsExactly(
                         "id",
@@ -60,7 +62,7 @@ class OfferTest {
                         "line",
                         "origin",
                         "typed");
-        assertThat(basic.asMap())
+        assertThat(EcosystemMapper.wire(basic).toDocument())
                 .containsEntry("kind", "basic")
                 .containsEntry("origin", "YOURS")
                 .containsEntry("addressFrom", "YOURS");
@@ -76,7 +78,7 @@ class OfferTest {
                         12,
                         Offer.Origin.YOURS,
                         false);
-        assertThat(Offer.of(fromCheckout.asMap()).addressFrom())
+        assertThat(read(EcosystemMapper.wire(fromCheckout).toDocument()).addressFrom())
                 .as(
                         "whose files name the address crosses the wire, apart from whose settings hold"
                                 + " the credential")
@@ -148,27 +150,28 @@ class OfferTest {
 
     @Test
     void aMissingOrMistypedFieldOrAKindOfNoNameIsNeverReadAsEmptyOrFalse() {
-        final Map<String, Object> whole = new LinkedHashMap<>(basic("builder", "").asMap());
+        final Map<String, Object> whole =
+                new LinkedHashMap<>(EcosystemMapper.wire(basic("builder", "")).toDocument());
         for (final String field : whole.keySet()) {
             final Map<String, Object> without = new LinkedHashMap<>(whole);
             without.remove(field);
-            assertThatThrownBy(() -> Offer.of(without))
+            assertThatThrownBy(() -> read(without))
                     .as("%s is required", field)
                     .isInstanceOf(IllegalArgumentException.class);
         }
         final Map<String, Object> typed = new LinkedHashMap<>(whole);
         typed.put("typed", "false");
-        assertThatThrownBy(() -> Offer.of(typed))
+        assertThatThrownBy(() -> read(typed))
                 .as("typed is a bool")
                 .isInstanceOf(IllegalArgumentException.class);
         final Map<String, Object> bearer = new LinkedHashMap<>(whole);
         bearer.put("kind", "bearer");
-        assertThatThrownBy(() -> Offer.of(bearer))
+        assertThatThrownBy(() -> read(bearer))
                 .as("no bearer: a tool's settings offer basic or header")
                 .isInstanceOf(IllegalArgumentException.class);
         final Map<String, Object> holder = new LinkedHashMap<>(whole);
         holder.put("holder", "ORGANIZATION");
-        assertThat(Offer.of(holder))
+        assertThat(read(holder))
                 .as("a field of an older contract is left aside, never read")
                 .isEqualTo(basic("builder", ""));
     }
@@ -179,13 +182,25 @@ class OfferTest {
                 new NotOffered(
                         "old", "it names no login", ".m2/settings.xml", 12, Offer.Origin.YOURS);
 
-        assertThat(NotOffered.of(left.asMap())).isEqualTo(left);
-        assertThat(left.asMap().keySet()).containsExactly("id", "reason", "file", "line", "origin");
+        assertThat(
+                        EcosystemMapper.own(
+                                WireDocuments.read(
+                                        org.fuin.porelo.contracts.adapter.ecosystem.NotOffered.read(
+                                                EcosystemMapper.wire(left).toDocument()))))
+                .isEqualTo(left);
+        assertThat(EcosystemMapper.wire(left).toDocument().keySet())
+                .containsExactly("id", "reason", "file", "line", "origin");
         assertThatThrownBy(
                         () ->
                                 new NotOffered(
                                         "old", " ", ".m2/settings.xml", 12, Offer.Origin.YOURS))
                 .as("never left out without a reason")
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private static Offer read(final Map<String, ?> document) {
+        return EcosystemMapper.own(
+                WireDocuments.read(
+                        org.fuin.porelo.contracts.adapter.ecosystem.Offer.read(document)));
     }
 }

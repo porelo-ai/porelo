@@ -12,11 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
-import org.fuin.porelo.wire.adapter.AdapterProtocol;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
-import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -232,7 +229,7 @@ class InstalledReviewReaderTest {
                             "the adapter's own failure is a fault of the installation, without the"
                                     + " token")
                     .isInstanceOf(BuildReaderException.class)
-                    .hasMessageContaining(ReviewProtocol.INTERFACE + ".Failed")
+                    .hasMessageContaining("Failed")
                     .hasMessageContaining("the adapter broke")
                     .hasMessageNotContaining(ACCESS.token());
         }
@@ -277,7 +274,7 @@ class InstalledReviewReaderTest {
                 .as("another version is refused before anything is asked")
                 .isInstanceOf(BuildReaderException.class)
                 .hasMessageContaining("The adapter fake")
-                .hasMessageContaining("Review 1.0; this Porelo serves Review 2.0")
+                .hasMessageContaining("Review 1.0; this Porelo serves Review 3.0")
                 .hasMessageContaining("this Porelo serves");
         assertThat(socket()).as("a refused adapter leaves no socket").doesNotExist();
     }
@@ -327,55 +324,24 @@ class InstalledReviewReaderTest {
          * Serves.
          *
          * @param arguments {@code --limits <line> serve <socket>}: the socket comes last.
+         * @throws IOException When the socket cannot be served.
          */
-        public static void main(final String[] arguments) {
-            if (arguments[arguments.length - 1].equals("describe")) {
-                System.out.println(
-                        org.fuin.porelo.wire.Json.write(
-                                new AdapterDescription(
-                                                "fake",
-                                                List.of(
-                                                        new AdapterDescription.Service(
-                                                                "review",
-                                                                "Review",
-                                                                1,
-                                                                List.of("read"),
-                                                                List.of("token")),
-                                                        AdapterDescription.Service.of(
-                                                                ForgeContracts.BUILD,
-                                                                List.of("token"),
-                                                                "read-status")),
-                                                List.of())
-                                        .asMap()));
-                return;
-            }
-            try (VarlinkServer server =
-                    new VarlinkServer(
-                            Path.of(arguments[arguments.length - 1]), AdapterProtocol.INTERFACE)) {
-                server.method(
-                        "Describe",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) ->
-                                replies.last(
-                                        new AdapterDescription(
-                                                        "fake",
-                                                        List.of(
-                                                                new AdapterDescription.Service(
-                                                                        "review",
-                                                                        "Review",
-                                                                        1,
-                                                                        List.of("read"),
-                                                                        List.of("token")),
-                                                                AdapterDescription.Service.of(
-                                                                        ForgeContracts.BUILD,
-                                                                        List.of("token"),
-                                                                        "read-status")),
-                                                        List.of())
-                                                .asMap()));
-                System.out.println("ready " + arguments[arguments.length - 1]);
-                System.out.flush();
-                server.run();
-            }
+        public static void main(final String[] arguments) throws IOException {
+            ScriptedAdapter.run(
+                    arguments,
+                    new AdapterDescription(
+                            "fake",
+                            List.of(
+                                    new AdapterDescription.Service(
+                                            "review",
+                                            "Review",
+                                            1,
+                                            List.of("read"),
+                                            List.of("token")),
+                                    AdapterDescription.Service.of(
+                                            ForgeContracts.BUILD, List.of("token"), "read-status")),
+                            List.of()),
+                    server -> {});
         }
     }
 
@@ -622,65 +588,25 @@ class InstalledReviewReaderTest {
          * Serves.
          *
          * @param arguments {@code --limits <line> serve <socket>}: the socket comes last.
+         * @throws IOException When the socket cannot be served.
          */
-        public static void main(final String[] arguments) {
-            if (arguments[arguments.length - 1].equals("describe")) {
-                System.out.println(
-                        org.fuin.porelo.wire.Json.write(
-                                AdapterDescription.of(
-                                                "fake",
-                                                List.of(),
-                                                AdapterDescription.Service.of(
-                                                        ForgeContracts.REVIEW,
-                                                        List.of("ssh-key"),
-                                                        "read"),
-                                                AdapterDescription.Service.of(
-                                                        ForgeContracts.BUILD,
-                                                        List.of("token"),
-                                                        "read-status"))
-                                        .asMap()));
-                return;
-            }
-            final Path socket = Path.of(arguments[arguments.length - 1]);
-            try (VarlinkServer server = new VarlinkServer(socket, AdapterProtocol.INTERFACE)) {
-                server.method(
-                        "Describe",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) ->
-                                replies.last(
-                                        AdapterDescription.of(
-                                                        "fake",
-                                                        List.of(),
-                                                        AdapterDescription.Service.of(
-                                                                ForgeContracts.REVIEW,
-                                                                List.of("ssh-key"),
-                                                                "read"),
-                                                        AdapterDescription.Service.of(
-                                                                ForgeContracts.BUILD,
-                                                                List.of("token"),
-                                                                "read-status"))
-                                                .asMap()));
-                server.serving(ReviewProtocol.INTERFACE, "interface " + ReviewProtocol.INTERFACE);
-                server.method(
-                        ReviewProtocol.INTERFACE,
-                        "PullRequestOf",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) -> {
-                            record(socket, "PullRequestOf");
-                            replies.last(Map.of());
-                        });
-                System.out.println("ready " + socket);
-                System.out.flush();
-                server.run();
-            }
-        }
-
-        private static void record(final Path socket, final String call) {
-            try {
-                Files.writeString(socket.resolveSibling("called"), call);
-            } catch (IOException ex) {
-                throw new java.io.UncheckedIOException(ex);
-            }
+        public static void main(final String[] arguments) throws IOException {
+            final Path called = Path.of(arguments[arguments.length - 1]).resolveSibling("called");
+            ScriptedAdapter.run(
+                    arguments,
+                    AdapterDescription.of(
+                            "fake",
+                            List.of(),
+                            AdapterDescription.Service.of(
+                                    ForgeContracts.REVIEW, List.of("ssh-key"), "read"),
+                            AdapterDescription.Service.of(
+                                    ForgeContracts.BUILD, List.of("token"), "read-status")),
+                    server ->
+                            server.otherwise(
+                                    (received, answering) -> {
+                                        Files.writeString(called, received.target());
+                                        answering.document(Map.of());
+                                    }));
         }
     }
 
@@ -782,13 +708,20 @@ class InstalledReviewReaderTest {
                         socket(),
                         address -> () -> {})) {
             for (final String answer :
-                    new String[] {
-                        "thread-empty", "thread-letters", "thread-65", "thread-missing"
-                    }) {
+                    new String[] {"thread-empty", "thread-letters", "thread-65"}) {
                 assertThatThrownBy(() -> raw.post(ACCESS, OPEN, bytes(answer), true))
                         .as("%s is no thread", answer)
                         .isInstanceOf(BuildReaderException.class);
             }
+            assertThatThrownBy(() -> raw.post(ACCESS, OPEN, bytes("thread-missing"), true))
+                    .as("an answer without its thread is none, so nobody knows what was written")
+                    .isInstanceOfSatisfying(
+                            ForgeReviewRefused.class,
+                            refused ->
+                                    assertThat(refused.reason())
+                                            .isEqualTo(
+                                                    ForgeReviewRefused.Reason
+                                                            .WRITE_OUTCOME_UNKNOWN));
         }
     }
 
@@ -864,8 +797,14 @@ class InstalledReviewReaderTest {
                         .isInstanceOf(BuildReaderException.class);
             }
             assertThatThrownBy(() -> raw.post(ACCESS, OPEN, bytes("field-long"), true))
-                    .as("a field past 128 characters")
-                    .isInstanceOf(BuildReaderException.class);
+                    .as("a refusal out of its shape says nothing of what was written")
+                    .isInstanceOfSatisfying(
+                            ForgeReviewRefused.class,
+                            refused ->
+                                    assertThat(refused.reason())
+                                            .isEqualTo(
+                                                    ForgeReviewRefused.Reason
+                                                            .WRITE_OUTCOME_UNKNOWN));
             assertThatThrownBy(() -> raw.post(ACCESS, OPEN, bytes("field-null"), true))
                     .as("a null field is an absent one, never the word null")
                     .isInstanceOfSatisfying(
@@ -911,7 +850,7 @@ class InstalledReviewReaderTest {
             assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("leak"), true))
                     .as("a failure that names the token")
                     .isInstanceOf(BuildReaderException.class)
-                    .hasMessageContaining("[token]")
+                    .hasMessageContaining("Bearer (token)")
                     .hasMessageNotContaining(ACCESS.token())
                     .satisfies(
                             failed ->

@@ -2,15 +2,16 @@ package org.fuin.porelo.daemon;
 
 import java.nio.file.Path;
 import java.util.Map;
-import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.gate.OwnPullRequests;
 import org.fuin.porelo.app.gate.RunPlaceCheck;
 import org.fuin.porelo.app.model.StartParts;
-import org.fuin.porelo.app.task.CanStartRequest;
 import org.fuin.porelo.app.task.LaunchRequest;
-import org.fuin.porelo.app.task.StartRequest;
-import org.fuin.porelo.wire.varlink.Caller;
+import org.fuin.porelo.app.task.StartAsked;
+import org.fuin.porelo.app.task.StartAsks;
+import org.fuin.porelo.contracts.daemon.taskcontrol.CanStartRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
+import org.fuin.porelo.contracts.http.Caller;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -22,21 +23,33 @@ final class StartCalls {
 
     private StartCalls() {}
 
-    private interface Step<T> {
-        T run();
+    private static StartRequest start(final Map<String, Object> fields) {
+        return ContractCalls.refusing(
+                () -> {
+                    StartAsks.refuseGone(fields.keySet());
+                    return ContractCalls.read(StartRequest::read, fields);
+                });
     }
 
-    private static <T> T judged(final Step<T> step) {
-        try {
-            return step.run();
-        } catch (final BadRequest bad) {
-            throw TypedMethods.invalid(bad);
-        }
+    private static StartAsked asking(final Map<String, Object> fields) {
+        return ContractCalls.refusing(() -> StartAsked.of(start(fields)));
+    }
+
+    private static CanStartRequest canStart(final Map<String, Object> fields) {
+        return ContractCalls.refusing(
+                () -> {
+                    StartAsks.refuseGone(fields.keySet());
+                    return ContractCalls.read(CanStartRequest::read, fields);
+                });
     }
 
     static LaunchRequest request(
             final Map<String, Object> fields, final PoreloContext context, final Caller caller) {
-        return judged(() -> TaskRequestMapper.request(StartRequest.from(fields), context, caller));
+        final StartRequest start = start(fields);
+        return ContractCalls.refusing(
+                () ->
+                        TaskRequestMapper.request(
+                                start, context, TaskRequestMapper.unnamed(start, context), caller));
     }
 
     static LaunchRequest request(
@@ -44,28 +57,30 @@ final class StartCalls {
             final PoreloContext context,
             final org.fuin.porelo.app.task.TaskNames.@Nullable Chosen unnamed,
             final Caller caller) {
-        return judged(
-                () ->
-                        TaskRequestMapper.request(
-                                StartRequest.from(fields), context, unnamed, caller));
+        return ContractCalls.refusing(
+                () -> TaskRequestMapper.request(start(fields), context, unnamed, caller));
     }
 
     static org.fuin.porelo.app.task.StartCheck.Result canStart(
             final PoreloContext context,
             final Map<String, Object> fields,
             final @Nullable Path projectFile) {
-        return judged(
+        return ContractCalls.refusing(
                 () ->
-                        TaskStartMethods.canStart(
-                                context, CanStartRequest.from(fields), projectFile));
+                        TaskStartMethods.checked(
+                                context,
+                                canStart(fields),
+                                StartAsks.of(canStart(fields)),
+                                projectFile));
     }
 
     static void canStartAt(
             final PoreloContext context, final Map<String, Object> fields, final Path projectFile) {
-        judged(
+        ContractCalls.refusing(
                 () -> {
-                    TaskStartMethods.canStartAt(context, CanStartRequest.from(fields), projectFile);
-                    return null;
+                    TaskStartMethods.canStartAt(
+                            context, StartAsks.of(canStart(fields)), projectFile);
+                    return true;
                 });
     }
 
@@ -75,10 +90,14 @@ final class StartCalls {
             final Path projectFile,
             final String task,
             final @Nullable String repository) {
-        return judged(
+        return ContractCalls.refusing(
                 () ->
                         RunPlaces.taken(
-                                context, StartRequest.from(fields), projectFile, task, repository));
+                                context,
+                                StartAsks.of(start(fields)),
+                                projectFile,
+                                task,
+                                repository));
     }
 
     static StartParts taken(
@@ -89,11 +108,11 @@ final class StartCalls {
             final @Nullable String repository,
             final RunPlaceCheck.Forges forges,
             final RunPlaceCheck.PullRequestStarts starts) {
-        return judged(
+        return ContractCalls.refusing(
                 () ->
                         RunPlaces.taken(
                                 context,
-                                StartRequest.from(fields),
+                                StartAsks.of(start(fields)),
                                 projectFile,
                                 task,
                                 repository,
@@ -111,11 +130,11 @@ final class StartCalls {
             final OwnPullRequests own,
             final org.fuin.porelo.app.model.GoesOnIn.Reader pullRequests,
             final RunPlaceCheck.PullRequestStarts starts) {
-        return judged(
+        return ContractCalls.refusing(
                 () ->
                         RunPlaces.taken(
                                 context,
-                                StartRequest.from(fields),
+                                StartAsks.of(start(fields)),
                                 projectFile,
                                 task,
                                 repository,
@@ -126,22 +145,22 @@ final class StartCalls {
     }
 
     static org.fuin.porelo.gate.review.TaskParts.Asked asked(final Map<String, Object> fields) {
-        return judged(() -> RunPlaces.asked(StartRequest.from(fields)));
+        return ContractCalls.refusing(() -> asking(fields).asks().parts());
     }
 
     static @Nullable String noAgentRefused(final Map<String, Object> fields) {
-        return judged(() -> StartRequest.from(fields).noAgentRefusal());
+        return asking(fields).noAgentRefusal();
     }
 
     static @Nullable String callerKey(final Map<String, Object> fields) {
-        return judged(() -> StartRequest.from(fields).callerKeyGiven());
+        return ContractCalls.refusing(() -> asking(fields).callerKeyGiven());
     }
 
     static @Nullable String certifiedAhead(final Map<String, Object> fields) {
-        return judged(() -> StartRequest.from(fields).certifiedAheadGiven());
+        return start(fields).certifiedAhead();
     }
 
     static @Nullable String certifiedAheadRefused(final Map<String, Object> fields) {
-        return judged(() -> StartRequest.from(fields).certifiedAheadRefusal());
+        return asking(fields).certifiedAheadRefusal();
     }
 }

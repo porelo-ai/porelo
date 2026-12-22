@@ -10,10 +10,10 @@ import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.vault.AgentLogin;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.daemon.DaemonSocket;
 import org.fuin.porelo.daemon.PoreloDaemon;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -99,13 +99,11 @@ class AgentSignInMethodsTest {
         // sweep removed the first one's container.
         final PoreloContext context = context(dir);
         try (Terminal terminal = new Terminal(context, "example");
-                VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+                DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 final Map<String, Object> started =
-                        client.call(
-                                PoreloDaemon.INTERFACE + ".AgentSignInStart",
-                                Map.of("agent", "example"));
+                        client.call("AgentSignInStart", Map.of("agent", "example"));
 
                 assertThat(started.get("started")).as("nothing was started").isEqualTo(false);
                 assertThat(started.get("container"))
@@ -127,7 +125,7 @@ class AgentSignInMethodsTest {
         final java.util.concurrent.atomic.AtomicBoolean over =
                 new java.util.concurrent.atomic.AtomicBoolean();
         try (Terminal terminal = new Terminal(context, "example");
-                VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+                DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
             Thread.ofVirtual()
                     .start(
@@ -140,14 +138,11 @@ class AgentSignInMethodsTest {
                                 over.set(true);
                                 terminal.end();
                             });
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 final Map<String, Object> ended =
                         org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
                                 java.time.Duration.ofSeconds(60),
-                                () ->
-                                        client.call(
-                                                PoreloDaemon.INTERFACE + ".AgentSignInWait",
-                                                Map.of("agent", "example")));
+                                () -> client.call("AgentSignInWait", Map.of("agent", "example")));
 
                 assertThat(over.get())
                         .as("the wait answered only once the terminal's sign-in had ended")

@@ -19,10 +19,11 @@ import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.model.StartParts;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
+import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.core.project.McpEndpoint;
 import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.TaskParts;
-import org.fuin.porelo.wire.varlink.Caller;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -141,12 +142,15 @@ class ChildStartAdmissionTest {
             new ChildStartAdmission.Launch() {
                 @Override
                 public StartParts taken(final StartRequest asked) {
-                    return new StartParts(asked.parts(), asked.parts().atOwnWork(), null);
+                    return new StartParts(
+                            StartAsks.of(asked).parts(),
+                            StartAsks.of(asked).parts().atOwnWork(),
+                            null);
                 }
 
                 @Override
                 public ChildStartAdmission.Naming naming(final StartRequest asked) {
-                    return new ChildStartAdmission.Naming(asked.named(), null, null);
+                    return new ChildStartAdmission.Naming(StartNames.named(asked), null, null);
                 }
             };
 
@@ -169,7 +173,8 @@ class ChildStartAdmissionTest {
 
     private ChildStartAdmission.Answer admit(final Map<String, Object> call, final McpEndpoint file)
             throws Exception {
-        return admission.admit(CALLER, call.keySet(), StartRequest.from(call), file, LAUNCH);
+        return admission.admit(
+                CALLER, call.keySet(), ReadCalls.read(StartRequest::read, call), file, LAUNCH);
     }
 
     private ChildStartRefusal refused(final Map<String, Object> call, final McpEndpoint file)
@@ -196,6 +201,20 @@ class ChildStartAdmissionTest {
 
         assertThat(admitted.request().task()).as("the name settled").isEqualTo("child");
         assertThat(admitted.request().agent()).as("the agent it runs").isEqualTo("alpha");
+        assertThat(admitted.told()).as("its caller named it").isEqualTo(StartTold.NOTHING);
+        admitted.reservation().release();
+    }
+
+    // Harm: a task believes its child has the name it would have had, or the child is recorded as
+    // named by somebody.
+    @Test
+    void anUnnamedStartIsToldItWasNotNamedAndWhichNameWasHeld() throws Exception {
+        final Map<String, Object> unnamed = start("child", "alpha");
+        unnamed.remove("task");
+
+        final ChildStartAdmission.Admitted admitted = admitted(unnamed, ONE);
+
+        assertThat(admitted.told().unnamed()).isTrue();
         admitted.reservation().release();
     }
 
@@ -273,27 +292,25 @@ class ChildStartAdmissionTest {
     }
 
     @Test
-    void aStartInAnyModeButUnattendedIsRefusedNamingTheModeAsSent() throws Exception {
-        for (final String mode : List.of("SHELL", "AGENT", " agent ")) {
+    void aStartInAnyModeButUnattendedIsRefusedNamingIt() throws Exception {
+        for (final String mode : List.of("SHELL", "AGENT")) {
             final Map<String, Object> call = start("child", "alpha");
             call.put("mode", mode);
             assertThat(refused(call, ONE))
                     .as("mode %s", mode)
                     .isEqualTo(new ChildStartRefusal.UnattendedOnly(mode));
         }
-        for (final Object mode : List.of("session", "", 7)) {
+        for (final Object mode : List.of("session", "", 7, " agent ", "unattended")) {
             final Map<String, Object> call = start("child", "alpha");
             call.put("mode", mode);
-            assertThatThrownBy(() -> StartRequest.from(call))
+            assertThatThrownBy(() -> ReadCalls.read(StartRequest::read, call))
                     .as("mode %s is no mode at all, refused as the call is read", mode)
                     .isInstanceOfSatisfying(
                             BadRequest.class, bad -> assertThat(bad.field()).isEqualTo("mode"));
         }
-        for (final String mode : List.of("UNATTENDED", " unattended ")) {
-            final Map<String, Object> call = start("child", "alpha");
-            call.put("mode", mode);
-            admitted(call, ONE).reservation().release();
-        }
+        final Map<String, Object> unattended = start("child", "alpha");
+        unattended.put("mode", "UNATTENDED");
+        admitted(unattended, ONE).reservation().release();
     }
 
     @Test

@@ -8,7 +8,7 @@ import org.jspecify.annotations.Nullable;
  * The {@code mcp} section: what a task of the project may do through its MCP endpoint. Without the
  * section a task gets none of its methods. A key left out takes its default.
  *
- * @param methods The Tasks1 methods the endpoint carries, by name without the interface ({@code
+ * @param methods The daemon's calls the endpoint carries, by name without the contract ({@code
  *     methods}), required.
  * @param agents The agents a task started through it may use, each to the models it may be asked
  *     for; {@code null} for a model list means any model ({@code agents}). {@code null} for the

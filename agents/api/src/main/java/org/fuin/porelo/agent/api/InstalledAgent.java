@@ -11,13 +11,35 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import org.fuin.porelo.contracts.adapter.agent.AgentClient;
+import org.fuin.porelo.contracts.adapter.agent.DefinitionAnswer;
+import org.fuin.porelo.contracts.adapter.agent.DefinitionRequest;
+import org.fuin.porelo.contracts.adapter.agent.EndedRequest;
+import org.fuin.porelo.contracts.adapter.agent.ExtractCredentialAnswer;
+import org.fuin.porelo.contracts.adapter.agent.ExtractCredentialRequest;
+import org.fuin.porelo.contracts.adapter.agent.FindRequest;
+import org.fuin.porelo.contracts.adapter.agent.FormatAnswer;
+import org.fuin.porelo.contracts.adapter.agent.FormatLogAnswer;
+import org.fuin.porelo.contracts.adapter.agent.FormatLogRequest;
+import org.fuin.porelo.contracts.adapter.agent.FormatRequest;
+import org.fuin.porelo.contracts.adapter.agent.NotSupported;
+import org.fuin.porelo.contracts.adapter.agent.Operation;
+import org.fuin.porelo.contracts.adapter.agent.ReadUsageAnswer;
+import org.fuin.porelo.contracts.adapter.agent.ReadUsageRequest;
+import org.fuin.porelo.contracts.adapter.agent.ToolEventsRequest;
+import org.fuin.porelo.contracts.base.Contract;
+import org.fuin.porelo.contracts.base.Fault;
+import org.fuin.porelo.contracts.base.Reading;
+import org.fuin.porelo.contracts.http.CallFailedException;
+import org.fuin.porelo.contracts.http.HttpClient;
+import org.fuin.porelo.contracts.http.Limits;
+import org.fuin.porelo.contracts.http.MethodNotFound;
 import org.fuin.porelo.wire.AdapterWords;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
-import org.fuin.porelo.wire.adapter.AdapterProtocol;
+import org.fuin.porelo.wire.adapter.AdapterHttp;
+import org.fuin.porelo.wire.adapter.ContractFunctions;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
-import org.fuin.porelo.wire.adapter.ServiceContract;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -106,9 +128,15 @@ public class InstalledAgent implements AutoCloseable {
 
     private final Process process;
 
-    private static final String METHOD_NOT_FOUND = "org.varlink.service.MethodNotFound";
+    /** The error of a call the contract gives to an agent that leaves its function out. */
+    private static final String NOT_SUPPORTED = new NotSupported("").error();
 
-    private final VarlinkClient client;
+    /** The error of a call an agent built against an older minor of the contract does not have. */
+    private static final String METHOD_NOT_FOUND = new MethodNotFound("").error();
+
+    private final java.time.Duration callDeadline;
+
+    private final AgentClient client;
 
     private final UsageCaller usageCaller;
 
@@ -210,7 +238,8 @@ public class InstalledAgent implements AutoCloseable {
             Path executable,
             Path socketDirectory,
             org.fuin.porelo.wire.LimitFactors limits,
-            List<ServiceContract> known) {
+            List<Contract> known) {
+        this.callDeadline = limits.call();
         this.readyDeadline = readyDeadline(limits);
         this.slowDeadline = slowDeadline(limits);
         this.endGrace = endGrace(limits);
@@ -218,7 +247,9 @@ public class InstalledAgent implements AutoCloseable {
         this.socket = socketFor(executable, socketDirectory);
         this.usageCaller =
                 new UsageCaller(
-                        () -> new VarlinkClient(socket, limits), executable, this.slowDeadline);
+                        () -> connected(executable, socket, callDeadline),
+                        executable,
+                        this.slowDeadline);
 
         try {
             Directories.create(socketDirectory);
@@ -231,21 +262,26 @@ public class InstalledAgent implements AutoCloseable {
             throw new AgentException("Cannot start " + executable, ex);
         }
 
-        VarlinkClient opened = null;
+        HttpClient opened = null;
         try {
             awaitReady();
-            opened = new VarlinkClient(socket, limits);
-            this.client = opened;
+            opened = connected(executable, socket, callDeadline);
+            this.client = new AgentClient(opened);
+            final HttpClient describing = opened;
             this.description =
                     described(
                             () ->
-                                    checkedDescription(
-                                            executable,
-                                            client.call(
-                                                    AdapterProtocol.DESCRIBE,
-                                                    Map.of(),
-                                                    readyDeadline),
-                                            known),
+                                    AgentCalls.asked(
+                                                    executable,
+                                                    "Describe",
+                                                    readyDeadline,
+                                                    () ->
+                                                            AdapterHttp.describe(
+                                                                    describing,
+                                                                    executable.toString(),
+                                                                    AdapterHttp.within(
+                                                                            readyDeadline)))
+                                            .checkedFor(AgentDirectory.SERVICE, known),
                             "describe itself");
             this.definition =
                     described(
@@ -260,16 +296,12 @@ public class InstalledAgent implements AutoCloseable {
                                 + AdapterWords.shown(definition.name()));
             }
         } catch (RuntimeException ex) {
-            // Everything it left goes, and the failure is the agent's: as a VarlinkException it
+            // Everything it left goes, and the failure is the agent's: as a failed call it
             // escaped the list, which threw the whole lookup away and left the agents started
             // before it running.
             process.destroyForcibly();
             if (opened != null) {
-                try {
-                    opened.close();
-                } catch (IOException closing) {
-                    // Closing a connection to a process just ended.
-                }
+                opened.close();
             }
             try {
                 Files.deleteIfExists(socket);
@@ -282,12 +314,9 @@ public class InstalledAgent implements AutoCloseable {
             if (ex instanceof AgentException) {
                 // A timeout keeps its cause, which carries no word of the program's: a caller tells
                 // a refusal that may pass from one that lasts by it.
-                throw ex.getCause()
-                                instanceof org.fuin.porelo.wire.varlink.VarlinkTimeoutException late
+                throw ex.getCause() instanceof java.util.concurrent.TimeoutException late
                         ? new AgentException(said, late)
-                        : ex.getCause() instanceof java.util.concurrent.TimeoutException late
-                                ? new AgentException(said, late)
-                                : new AgentException(said);
+                        : new AgentException(said);
             }
             throw new AgentException(executable + " failed to start: " + said);
         }
@@ -437,7 +466,10 @@ public class InstalledAgent implements AutoCloseable {
     private <T> T described(final java.util.function.Supplier<T> step, final String asked) {
         try {
             return step.get();
-        } catch (org.fuin.porelo.wire.varlink.VarlinkTimeoutException ex) {
+        } catch (AgentCallFailed ex) {
+            if (!(ex.getCause() instanceof java.util.concurrent.TimeoutException late)) {
+                throw ex;
+            }
             throw new AgentException(
                     executable
                             + " did not "
@@ -445,7 +477,7 @@ public class InstalledAgent implements AutoCloseable {
                             + " within "
                             + seconds(readyDeadline)
                             + diagnosis(process.isAlive(), afterReady.toString()),
-                    ex);
+                    late);
         }
     }
 
@@ -466,128 +498,89 @@ public class InstalledAgent implements AutoCloseable {
                 + ")";
     }
 
-    /** What an agent answered to a method it may not have. */
-    public sealed interface Answer {
-
-        /**
-         * It answered.
-         *
-         * @param reply The reply's parameters.
-         */
-        record Answered(Map<String, Object> reply) implements Answer {}
-
-        /**
-         * It has no such method, so it cannot say. Never "nothing found".
-         *
-         * @param method The method asked.
-         */
-        record CannotSay(String method) implements Answer {}
-    }
-
-    /**
-     * Calls a method an agent built against an older contract may lack.
-     *
-     * @param client The connection to the agent.
-     * @param method The method.
-     * @param parameters Its parameters.
-     * @return The answer, or {@link Answer.CannotSay} when the agent has no such method.
-     * @throws org.fuin.porelo.wire.varlink.VarlinkException On any other error: a real failure is
-     *     not read as an old agent.
-     */
-    static Answer optional(
-            final VarlinkClient client, final String method, final Map<String, Object> parameters) {
+    /** Opens a connection to an agent. */
+    private static HttpClient connected(
+            final Path executable, final Path socket, final java.time.Duration within) {
+        final HttpClient opened = AdapterHttp.client(socket, within);
         try {
-            // Within the deadline the client was connected with.
-            return new Answer.Answered(client.call(method, parameters));
-        } catch (org.fuin.porelo.wire.varlink.VarlinkException ex) {
-            if (METHOD_NOT_FOUND.equals(ex.getErrorName())) {
-                return new Answer.CannotSay(method);
-            }
+            return AgentCalls.asked(executable, "a connection", within, opened::connect);
+        } catch (RuntimeException ex) {
+            opened.close();
             throw ex;
         }
     }
 
     /**
-     * Calls a method an agent built against an older contract may lack, within a deadline.
+     * Makes a call an agent built against an older minor of the contract may not have.
      *
-     * @param client The connection to the agent.
-     * @param method The method.
-     * @param parameters Its parameters.
-     * @param deadline How long the answer may take.
-     * @return The answer, or {@link Answer.CannotSay} when the agent has no such method.
-     * @throws org.fuin.porelo.wire.varlink.VarlinkTimeoutException When no answer came in time.
+     * @param call The call.
+     * @return The answer, or empty when the agent has no such call, so it cannot say: never
+     *     "nothing found".
+     * @throws AgentCallFailed On any other error: a real failure is not read as an old agent.
      */
-    static Answer optional(
-            final VarlinkClient client,
-            final String method,
-            final Map<String, Object> parameters,
-            final java.time.Duration deadline) {
+    static <T> Optional<T> ifThere(final java.util.function.Supplier<T> call) {
         try {
-            return new Answer.Answered(client.call(method, parameters, deadline));
-        } catch (org.fuin.porelo.wire.varlink.VarlinkException ex) {
-            if (METHOD_NOT_FOUND.equals(ex.getErrorName())) {
-                return new Answer.CannotSay(method);
+            return Optional.of(call.get());
+        } catch (AgentCallFailed ex) {
+            if (METHOD_NOT_FOUND.equals(ex.errorName())) {
+                return Optional.empty();
             }
             throw ex;
         }
-    }
-
-    /**
-     * Calls a method this agent may lack.
-     *
-     * @param method The method.
-     * @param parameters Its parameters.
-     * @return The answer, or {@link Answer.CannotSay} when the agent has no such method.
-     */
-    public Answer optional(final String method, final Map<String, Object> parameters) {
-        final String prefix = AgentProtocol.INTERFACE + ".";
-        final String name = method.startsWith(prefix) ? method.substring(prefix.length()) : "";
-        if (AgentContracts.AGENT.covering(name).isEmpty()) {
-            throw new AgentException("Unknown agent method " + method);
-        }
-        return supported(description, name, () -> optional(client, method, parameters));
     }
 
     private static AgentDefinition readDefinition(
-            VarlinkClient client, Path executable, java.time.Duration deadline) {
-        final Map<String, Object> answer =
-                client.call(AgentContracts.AGENT.wireName("Definition"), Map.of(), deadline);
-        if (!(answer.get("definition") instanceof Map<?, ?> definition)) {
-            throw new AgentException(executable + " returned no definition");
+            final AgentClient client, final Path executable, final java.time.Duration deadline) {
+        return AgentRecords.definition(
+                AgentCalls.asked(
+                                executable,
+                                "Definition",
+                                deadline,
+                                () -> definition(client, AdapterHttp.within(deadline)))
+                        .definition());
+    }
+
+    /** Asks for the definition; one out of shape is refused by the name of the member. */
+    private static DefinitionAnswer definition(final AgentClient client, final Limits limits)
+            throws CallFailedException {
+        final List<Fault> faults = new ArrayList<>();
+        try {
+            return client.http()
+                    .call(
+                            Operation.DEFINITION,
+                            new DefinitionRequest(),
+                            sent -> {
+                                final Reading<DefinitionAnswer> read = DefinitionAnswer.read(sent);
+                                faults.addAll(read.faults());
+                                return read;
+                            },
+                            limits)
+                    .value();
+        } catch (CallFailedException ex) {
+            if (faults.isEmpty()) {
+                throw ex;
+            }
+            throw AgentRecords.refused(faults);
         }
-        return AgentDefinitionJson.read(definition);
-    }
-
-    /** Checks a program's common description before any service call. */
-    static org.fuin.porelo.wire.adapter.AdapterDescription checkedDescription(
-            Path executable, Map<String, Object> answer) {
-        return checkedDescription(executable, answer, AgentContracts.KNOWN);
-    }
-
-    /** Checks against the contracts the caller holds. */
-    static AdapterDescription checkedDescription(
-            Path executable, Map<String, Object> answer, List<ServiceContract> known) {
-        return org.fuin.porelo.wire.adapter.AdapterDescription.parse(answer, executable.toString())
-                .checkedFor(AgentDirectory.SERVICE, known);
     }
 
     /**
-     * Refuses a call of a method whose function the describe leaves out before invoking the
-     * supplied call; the function is read from the contract's table.
+     * Refuses a call whose function the describe leaves out before invoking the supplied one; the
+     * function is read from the contract.
      */
-    static <T> T supported(
-            org.fuin.porelo.wire.adapter.AdapterDescription description,
-            String method,
-            java.util.function.Supplier<T> call) {
-        description.requireCall(AgentContracts.AGENT, method);
+    static <T extends @Nullable Object> T supported(
+            final AdapterDescription description,
+            final String call,
+            final java.util.function.Supplier<T> asking) {
+        description.requireCall(AgentContracts.AGENT, call);
         try {
-            return call.get();
-        } catch (org.fuin.porelo.wire.varlink.VarlinkException ex) {
-            if (AgentProtocol.NOT_SUPPORTED.equals(ex.getErrorName())) {
+            return asking.get();
+        } catch (AgentCallFailed ex) {
+            if (NOT_SUPPORTED.equals(ex.errorName())) {
                 throw new FunctionNotSupported(
                         description.adapter(),
-                        AgentContracts.AGENT.name(),
-                        AgentContracts.AGENT.covering(method).getFirst().name());
+                        AgentContracts.AGENT.service(),
+                        ContractFunctions.covering(AgentContracts.AGENT, call).getFirst().name());
             }
             throw ex;
         }
@@ -649,30 +642,24 @@ public class InstalledAgent implements AutoCloseable {
                         "ExtractCredential",
                         () ->
                                 credentialOf(
-                                        client.call(
-                                                AgentContracts.AGENT.wireName("ExtractCredential"),
-                                                extractParameters(configDirectory, provider))));
+                                        asked(
+                                                "ExtractCredential",
+                                                callDeadline,
+                                                () ->
+                                                        client.extractCredential(
+                                                                new ExtractCredentialRequest(
+                                                                        configDirectory.toString(),
+                                                                        provider),
+                                                                AdapterHttp.within(
+                                                                        callDeadline)))));
         // A kind the agent's describe leaves out is refused by name, as the agent's own text made
         // plain: the credential is never stored under a kind the agent does not take.
         found.ifPresent(
                 credential ->
                         description.requireTakes(
-                                AgentContracts.AGENT.name(),
+                                AgentContracts.AGENT.service(),
                                 AdapterWords.shown(credential.type())));
         return found;
-    }
-
-    /**
-     * Returns what is asked of an agent for its credential.
-     *
-     * @param configDirectory Directory the agent wrote its config into.
-     * @param provider The provider asked for, or {@code null}.
-     * @return The parameters.
-     */
-    static Map<String, Object> extractParameters(Path configDirectory, @Nullable String provider) {
-        return provider == null
-                ? Map.of("configDirectory", configDirectory.toString())
-                : Map.of("configDirectory", configDirectory.toString(), "provider", provider);
     }
 
     /** An agent's answer named a provider in a form no provider's name can have. */
@@ -686,12 +673,11 @@ public class InstalledAgent implements AutoCloseable {
     }
 
     /** Never echoed: what an agent sent is printed and returned only once it reads as a name. */
-    private static String usable(final String named) {
+    private static void requireUsable(final String named) {
         if (named.getBytes(StandardCharsets.UTF_8).length > 4096
                 || named.chars().anyMatch(Character::isISOControl)) {
             throw new UnusableProvider();
         }
-        return named;
     }
 
     /**
@@ -706,52 +692,36 @@ public class InstalledAgent implements AutoCloseable {
      * @throws RuntimeException If it failed some other way, which is not read as an old agent.
      */
     public List<Finding> find(final Path configDirectory) {
-        return supported(
-                description,
-                "Find",
-                () ->
-                        described(
-                                () -> {
-                                    try (VarlinkClient own =
-                                            new VarlinkClient(socket, readyDeadline)) {
-                                        return switch (optional(
-                                                own,
-                                                AgentContracts.AGENT.wireName("Find"),
-                                                Map.of(
-                                                        "configDirectory",
-                                                        configDirectory.toString()),
-                                                readyDeadline)) {
-                                            case Answer.Answered answered ->
-                                                    findings(answered.reply());
-                                            case Answer.CannotSay cannotSay ->
-                                                    List.of(Finding.cannotSay());
-                                        };
-                                    } catch (IOException closing) {
-                                        throw new AgentException(
-                                                executable + " could not be asked what it finds");
-                                    }
-                                },
-                                "say what it finds"));
+        return described(() -> found(configDirectory), "say what it finds");
     }
 
-    /**
-     * Reads an agent's answer to {@code Find}.
-     *
-     * @param answer The answer.
-     * @return The findings it holds that are usable, in its order.
-     */
-    static List<Finding> findings(final Map<String, Object> answer) {
-        if (!(answer.get("findings") instanceof List<?> raw)) {
-            return List.of();
+    private List<Finding> found(final Path configDirectory) {
+        final HttpClient own = AdapterHttp.client(socket, readyDeadline);
+        try {
+            final AgentClient finding = new AgentClient(own);
+            final FindRequest request = new FindRequest(configDirectory.toString());
+            return askedIfThere(
+                            "Find",
+                            readyDeadline,
+                            () -> finding.find(request, AdapterHttp.within(readyDeadline)))
+                    .map(AgentRecords::findings)
+                    .orElseGet(() -> List.of(Finding.cannotSay()));
+        } finally {
+            own.close();
         }
-        final List<Finding> kept = new java.util.ArrayList<>();
-        for (final Object entry : raw) {
-            final Finding finding = entry == null ? null : Finding.read(entry);
-            if (finding != null) {
-                kept.add(finding);
-            }
-        }
-        return List.copyOf(kept);
+    }
+
+    private <T extends @Nullable Object> T asked(
+            final String call,
+            final java.time.@Nullable Duration within,
+            final AgentCalls.Asking<T> asking) {
+        return AgentCalls.asked(executable, call, within, asking);
+    }
+
+    /** Asks what the describe must name and an agent of an older minor may still not have. */
+    private <T> Optional<T> askedIfThere(
+            final String call, final java.time.Duration within, final AgentCalls.Asking<T> asking) {
+        return supported(description, call, () -> ifThere(() -> asked(call, within, asking)));
     }
 
     /**
@@ -759,17 +729,12 @@ public class InstalledAgent implements AutoCloseable {
      *
      * @param answer The answer.
      * @return The credential, or empty.
+     * @throws UnusableProvider If it names its provider in a form no name can have.
      */
-    static Optional<Credential> credentialOf(Map<String, Object> answer) {
-        if (!Boolean.TRUE.equals(answer.get("found"))) {
-            return Optional.empty();
-        }
-        return Optional.of(
-                new Credential(
-                        String.valueOf(answer.get("type")),
-                        String.valueOf(answer.get("secret")),
-                        attributes(answer.get("attributes")),
-                        answer.get("provider") instanceof String named ? usable(named) : null));
+    static Optional<Credential> credentialOf(final ExtractCredentialAnswer answer) {
+        final Optional<Credential> found = AgentRecords.credential(answer);
+        found.map(Credential::provider).ifPresent(InstalledAgent::requireUsable);
+        return found;
     }
 
     /**
@@ -786,59 +751,20 @@ public class InstalledAgent implements AutoCloseable {
         if (!context.credentialType().isEmpty()) {
             // Before its secret is read into a call: a kind the agent's describe does not name is
             // not lent to it.
-            description.requireTakes(AgentContracts.AGENT.name(), context.credentialType());
+            description.requireTakes(AgentContracts.AGENT.service(), context.credentialType());
         }
         return supported(
-                description, "ContainerSetup", () -> containerSetup(client, context, slowDeadline));
-    }
-
-    /**
-     * Asks an agent what it needs placed in a container before it starts, within {@link
-     * #SLOW_DEADLINE}.
-     *
-     * @param client The connection to the agent.
-     * @param context What the agent is told about this task.
-     * @return Files to write, possibly empty.
-     */
-    static List<ContainerFile> containerSetup(
-            final VarlinkClient client, final SetupContext context) {
-        return containerSetup(client, context, SLOW_DEADLINE);
-    }
-
-    /**
-     * Asks an agent what it needs placed in a container before it starts, within a deadline.
-     *
-     * @param client The connection to the agent.
-     * @param context What the agent is told about this task.
-     * @param deadline How long the answer may take.
-     * @return Files to write, possibly empty.
-     * @throws org.fuin.porelo.wire.varlink.VarlinkTimeoutException When no answer came in time,
-     *     which fails the start rather than holding it.
-     */
-    static List<ContainerFile> containerSetup(
-            final VarlinkClient client,
-            final SetupContext context,
-            final java.time.Duration deadline) {
-
-        final Map<String, Object> answer =
-                client.call(
-                        AgentContracts.AGENT.wireName("ContainerSetup"),
-                        context.parameters(),
-                        deadline);
-
-        final List<ContainerFile> files = new java.util.ArrayList<>();
-        if (answer.get("files") instanceof List<?> list) {
-            for (final Object element : list) {
-                if (element instanceof Map<?, ?> entry) {
-                    files.add(
-                            new ContainerFile(
-                                    String.valueOf(entry.get("path")),
-                                    String.valueOf(entry.get("content")),
-                                    Boolean.TRUE.equals(entry.get("ownerOnly"))));
-                }
-            }
-        }
-        return List.copyOf(files);
+                description,
+                "ContainerSetup",
+                () ->
+                        AgentRecords.files(
+                                asked(
+                                        "ContainerSetup",
+                                        slowDeadline,
+                                        () ->
+                                                client.containerSetup(
+                                                        AgentRecords.request(context),
+                                                        AdapterHttp.within(slowDeadline)))));
     }
 
     /**
@@ -849,40 +775,14 @@ public class InstalledAgent implements AutoCloseable {
      */
     public List<String> buildCommand(RunRequest request) {
 
-        final Object command =
-                client.call(AgentContracts.AGENT.wireName("BuildCommand"), parameters(request))
-                        .get("command");
-        if (!(command instanceof List<?> list)) {
-            throw new AgentException(name() + " returned no command");
-        }
-        final List<String> result = new ArrayList<>();
-        list.forEach(item -> result.add(String.valueOf(item)));
-        return List.copyOf(result);
-    }
-
-    /**
-     * Returns a request as the parameters of a {@code BuildCommand} call.
-     *
-     * @param request What to run.
-     * @return Parameters, an absent value left out.
-     */
-    static Map<String, Object> parameters(RunRequest request) {
-        final Map<String, Object> parameters = new java.util.LinkedHashMap<>();
-        parameters.put("prompt", request.prompt());
-        if (request.model() != null) {
-            parameters.put("model", request.model());
-        }
-        if (request.maxTurns() != null) {
-            parameters.put("maxTurns", request.maxTurns());
-        }
-        if (request.resumeSession() != null) {
-            parameters.put("resumeSession", request.resumeSession());
-        }
-        parameters.put("verbose", Boolean.valueOf(request.verbose()));
-        parameters.put("machineReadable", Boolean.valueOf(request.machineReadable()));
-        // Always sent, 0 too, so an adapter acts on the task's number and never on a default.
-        parameters.put("subagents", Integer.valueOf(request.subagents()));
-        return parameters;
+        return asked(
+                        "BuildCommand",
+                        callDeadline,
+                        () ->
+                                client.buildCommand(
+                                        AgentRecords.request(request),
+                                        AdapterHttp.within(callDeadline)))
+                .command();
     }
 
     /**
@@ -905,17 +805,39 @@ public class InstalledAgent implements AutoCloseable {
                 description,
                 "FormatLog",
                 () -> {
-                    client.callMore(
-                            AgentContracts.AGENT.wireName("FormatLog"),
-                            Map.of("source", source.toString()),
-                            reply -> {
-                                if (reply.get("line") instanceof String text) {
-                                    line.accept(text);
-                                }
-                                return true;
-                            });
+                    // A stream may rightly be quiet for longer than a call answered once, and it
+                    // holds its connection to its end, so it has one of its own.
+                    final HttpClient own = AdapterHttp.client(socket, callDeadline);
+                    try {
+                        asked(
+                                        "FormatLog",
+                                        null,
+                                        () ->
+                                                Optional.ofNullable(
+                                                        new AgentClient(own)
+                                                                .formatLog(
+                                                                        new FormatLogRequest(
+                                                                                source.toString()),
+                                                                        AdapterHttp.stream(),
+                                                                        each -> {
+                                                                            shown(
+                                                                                    each.value(),
+                                                                                    line);
+                                                                            return true;
+                                                                        })))
+                                .ifPresent(last -> shown(last, line));
+                    } finally {
+                        own.close();
+                    }
                     return null;
                 });
+    }
+
+    private static void shown(
+            final FormatLogAnswer answer, final java.util.function.Consumer<String> line) {
+        if (answer.line() != null) {
+            line.accept(answer.line());
+        }
     }
 
     /**
@@ -929,31 +851,16 @@ public class InstalledAgent implements AutoCloseable {
         if (!description.serves(AgentContracts.AGENT, "Format")) {
             return new ArrayList<>(lines);
         }
-        return supported(description, "Format", () -> format(client, lines, slowDeadline));
-    }
-
-    static List<@Nullable String> format(final VarlinkClient client, final List<String> lines) {
-        return format(client, lines, SLOW_DEADLINE);
-    }
-
-    static List<@Nullable String> format(
-            final VarlinkClient client,
-            final List<String> lines,
-            final java.time.Duration deadline) {
+        final FormatRequest request = new FormatRequest(lines);
+        final List<@Nullable String> shown =
+                askedIfThere(
+                                "Format",
+                                slowDeadline,
+                                () -> client.format(request, AdapterHttp.within(slowDeadline)))
+                        .map(FormatAnswer::lines)
+                        .orElseGet(List::of);
         // An agent built before the method shows its lines as they are.
-        if (optional(
-                                client,
-                                AgentContracts.AGENT.wireName("Format"),
-                                Map.of("lines", lines),
-                                deadline)
-                        instanceof Answer.Answered(Map<String, Object> reply)
-                && reply.get("lines") instanceof List<?> shown
-                && shown.size() == lines.size()) {
-            final List<@Nullable String> result = new ArrayList<>();
-            shown.forEach(line -> result.add(line instanceof String text ? text : null));
-            return result;
-        }
-        return new ArrayList<>(lines);
+        return shown.size() == lines.size() ? shown : new ArrayList<>(lines);
     }
 
     /**
@@ -964,16 +871,14 @@ public class InstalledAgent implements AutoCloseable {
      *     that does not say.
      */
     public @Nullable AgentEnd ended(String line) {
-        return supported(description, "Ended", () -> ended(client, line));
-    }
-
-    static @Nullable AgentEnd ended(final VarlinkClient client, final String line) {
         // An agent built before the method says nothing about its end, as before.
-        return optional(client, AgentContracts.AGENT.wireName("Ended"), Map.of("line", line))
-                                instanceof Answer.Answered(Map<String, Object> reply)
-                        && reply.get("ended") instanceof Map<?, ?> ended
-                ? AgentEnd.of(ended)
-                : null;
+        final EndedRequest request = new EndedRequest(line);
+        return askedIfThere(
+                        "Ended",
+                        callDeadline,
+                        () -> client.ended(request, AdapterHttp.within(callDeadline)))
+                .map(AgentRecords::ended)
+                .orElse(null);
     }
 
     /**
@@ -1005,53 +910,37 @@ public class InstalledAgent implements AutoCloseable {
         return supported(
                 description,
                 "ReadUsage",
-                () -> usageCaller.read(target, request, stream, events, status, headers));
+                () ->
+                        usageCaller.read(
+                                new ReadUsageRequest(
+                                        target, request, stream, events, status, headers)));
     }
 
     static @Nullable AnswerUsage readUsage(
-            final VarlinkClient client,
+            final AgentClient client,
             final Path executable,
             final java.time.Duration deadline,
-            final String target,
-            final String request,
-            final boolean stream,
-            final List<String> events,
-            final int status,
-            final Map<String, String> headers) {
-        final Map<String, Object> reply;
+            final ReadUsageRequest request) {
+        final ReadUsageAnswer answer;
         try {
-            reply =
-                    client.call(
-                            AgentContracts.AGENT.wireName("ReadUsage"),
-                            Map.of(
-                                    "target",
-                                    target,
-                                    "request",
-                                    request,
-                                    "stream",
-                                    Boolean.valueOf(stream),
-                                    "events",
-                                    events,
-                                    "status",
-                                    Long.valueOf(status),
-                                    "headers",
-                                    headers),
-                            deadline);
-        } catch (org.fuin.porelo.wire.varlink.VarlinkException ex) {
-            if (AgentProtocol.NOT_SUPPORTED.equals(ex.getErrorName())) {
+            answer =
+                    AgentCalls.asked(
+                            executable,
+                            "ReadUsage",
+                            deadline,
+                            () -> client.readUsage(request, AdapterHttp.within(deadline)));
+        } catch (AgentCallFailed ex) {
+            if (NOT_SUPPORTED.equals(ex.errorName())) {
                 throw ex;
             }
             // Without the exception's words: they may hold the answer's bytes.
             throw new AgentException(executable + " did not answer read-usage");
         }
-        if (reply.get("usage") == null) {
+        if (answer.usage() == null) {
             return null;
         }
-        if (!(reply.get("usage") instanceof Map<?, ?> said)) {
-            throw new AgentException(executable + " answered read-usage out of shape");
-        }
         try {
-            return AnswerUsage.fromMap(said);
+            return AgentRecords.usage(answer.usage());
         } catch (IllegalArgumentException ex) {
             throw new AgentException(
                     executable + " answered read-usage out of shape: " + ex.getMessage());
@@ -1066,44 +955,18 @@ public class InstalledAgent implements AutoCloseable {
      *     method, which is "this agent cannot say" and never "no tool ran".
      */
     public Optional<List<ToolEvent>> toolEvents(final List<String> lines) {
-        return supported(description, "ToolEvents", () -> toolEvents(client, lines));
-    }
-
-    static Optional<List<ToolEvent>> toolEvents(
-            final VarlinkClient client, final List<String> lines) {
-        if (!(optional(client, AgentContracts.AGENT.wireName("ToolEvents"), Map.of("lines", lines))
-                instanceof Answer.Answered(Map<String, Object> reply))) {
-            return Optional.empty();
-        }
-        final List<ToolEvent> events = new ArrayList<>();
-        if (reply.get("events") instanceof List<?> raw) {
-            for (final Object entry : raw) {
-                final ToolEvent event = entry instanceof Map<?, ?> map ? ToolEvent.of(map) : null;
-                if (event != null && event.line() < lines.size()) {
-                    events.add(event);
-                }
-            }
-        }
-        return Optional.of(List.copyOf(events));
-    }
-
-    private static Map<String, String> attributes(@Nullable Object value) {
-        if (!(value instanceof Map<?, ?> source)) {
-            return Map.of();
-        }
-        final Map<String, String> result = new java.util.LinkedHashMap<>();
-        source.forEach((key, item) -> result.put(String.valueOf(key), String.valueOf(item)));
-        return Map.copyOf(result);
+        final ToolEventsRequest request = new ToolEventsRequest(lines);
+        return askedIfThere(
+                        "ToolEvents",
+                        callDeadline,
+                        () -> client.toolEvents(request, AdapterHttp.within(callDeadline)))
+                .map(answer -> AgentRecords.toolEvents(answer, lines.size()));
     }
 
     @Override
     public void close() {
         usageCaller.close();
-        try {
-            client.close();
-        } catch (IOException ex) {
-            // Shutting down.
-        }
+        client.http().close();
         process.destroy();
         try {
             if (!process.waitFor(endGrace.toMillis(), TimeUnit.MILLISECONDS)) {

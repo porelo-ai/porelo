@@ -80,7 +80,7 @@ It registers podman's hooks, starts the daemon and creates the vault (see
 
 ## The daemon
 
-`porelod` serves what the CLI does over an owner-only unix socket, so an interface on this machine, or on
+`porelod` serves what the CLI does over HTTP/1.1 on an owner-only Unix socket, so an interface on this machine, or on
 another one through ssh, can use it. **Nothing in the CLI needs it running**, except `porelo daemon connect`, which
 only forwards to it.
 
@@ -140,6 +140,9 @@ task name finds it under its original name.
   `porelo-porelo-pi` or `porelo-pi` stays so until removed; a new task `pi` in project `porelo` uses
   `porelo_pi`. There is no renaming command. Use the actual name that `porelo task list` reports when
   addressing a container directly.
+- Where the changelog says that the parts call each other in another way, stop the running tasks before the update
+  and start them again after it. One kept running keeps its container and workspace, but its network questions are
+  denied and its agent's calls to Porelo fail, so nothing is let through.
 - The [package upgrade acceptance run](build.md#testing-a-package-upgrade-in-one-account) checks old and new
   tasks together.
 
@@ -224,7 +227,7 @@ ways:
 
 - **Through the ssh session itself.** `porelo daemon connect` joins its standard input and output to the
   socket, so `ssh HOST porelo daemon connect` (or the same as an ssh `ProxyCommand`) gives a client the
-  daemon's stream. No socket file is made on your side, and the connection lasts as long as the ssh
+  daemon's connection, over which it speaks HTTP/1.1. No socket file is made on your side, and the connection lasts as long as the ssh
   command. It is one connection, so each stream a client keeps open, such as a watch and two log tails, is an
   ssh session of its own. If no daemon runs, it says so on standard error and exits with 69.
 - **Through a forwarded socket.** `ssh -L` can forward a local socket file to the remote

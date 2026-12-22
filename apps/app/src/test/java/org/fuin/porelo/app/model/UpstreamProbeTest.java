@@ -265,7 +265,7 @@ class UpstreamProbeTest {
                         },
                         UPSTREAM);
 
-        assertThat(answer.asMap().toString())
+        assertThat(answer.toString())
                 .as("a helper's exception can contain the credential it was handed")
                 .doesNotContain(privateValue);
         assertThat(answer.fix())
@@ -370,7 +370,7 @@ class UpstreamProbeTest {
                         },
                         UPSTREAM);
 
-        assertThat(answer.asMap().toString())
+        assertThat(answer.toString())
                 .as("a lending can pick a reason, never the words or the path shown")
                 .doesNotContain("private-value-from-lease");
     }
@@ -382,7 +382,7 @@ class UpstreamProbeTest {
                         "fatal: private-value-from-git",
                         "ssh: connection refused private-value-from-git")) {
             final UpstreamProbe.Answer answer = UpstreamProbe.answer(context(dir), UPSTREAM, said);
-            assertThat(answer.asMap().toString())
+            assertThat(answer.toString())
                     .as("untrusted tool output may echo a credential")
                     .doesNotContain("private-value-from-git");
             assertThat(answer.detail()).as("the owner gets a next action").contains("Check");

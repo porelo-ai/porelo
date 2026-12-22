@@ -171,14 +171,12 @@ class SignInOrderTest {
     void theDaemonsAnswerCarriesTheSameOrderAsTheWholeCommands(@TempDir final Path dir)
             throws IOException {
 
-        final Map<String, Object> answer = start(withAgent(dir, true), dir).asMap();
+        final StartCheck.Result answer = start(withAgent(dir, true), dir);
 
-        assertThat(answer)
-                .containsEntry("loginCommand", List.of("porelo", "vault", "login", "only"))
-                .containsEntry(
-                        "importCommand",
-                        List.of("porelo", "vault", "import", "only", "--provider", "alpha"));
-        assertThat(String.valueOf(answer.get("detail")))
+        assertThat(answer.loginCommand()).containsExactly("porelo", "vault", "login", "only");
+        assertThat(answer.importCommand())
+                .containsExactly("porelo", "vault", "import", "only", "--provider", "alpha");
+        assertThat(answer.detail())
                 .contains(LOGIN + "', or copy what 'only' already holds with '" + IMPORT);
     }
 
@@ -186,9 +184,9 @@ class SignInOrderTest {
     void theDaemonsAnswerNamesNoLoginForAnAgentThatCannotSignInHere(@TempDir final Path dir)
             throws IOException {
 
-        final Map<String, Object> answer = start(withAgent(dir, false), dir).asMap();
+        final StartCheck.Result answer = start(withAgent(dir, false), dir);
 
-        assertThat(answer).containsEntry("loginCommand", List.of());
-        assertThat(String.valueOf(answer.get("detail"))).doesNotContain("vault login");
+        assertThat(answer.loginCommand()).isEmpty();
+        assertThat(answer.detail()).doesNotContain("vault login");
     }
 }

@@ -384,7 +384,7 @@ public final class StubAgent implements Agent {
         }
         final Object parsed;
         try {
-            parsed = org.fuin.porelo.wire.Json.parse(line);
+            parsed = org.fuin.porelo.contracts.base.Json.parse(line);
         } catch (RuntimeException ex) {
             return null;
         }

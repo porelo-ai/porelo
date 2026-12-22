@@ -15,7 +15,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.fuin.porelo.build.api.review.ProfileCheck;
 import org.fuin.porelo.build.api.review.SarifReading;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 

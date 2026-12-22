@@ -7,12 +7,12 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.HostCentral;
 import org.fuin.porelo.app.model.HostForgeLending;
 import org.fuin.porelo.app.model.MachineInstallation;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.SshCertificate;
-import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.RootOwnedFile;
 import org.jspecify.annotations.Nullable;
 
@@ -178,7 +178,7 @@ public final class HostPerson {
                 held.add(text);
             }
             return java.util.Set.copyOf(held);
-        } catch (IllegalArgumentException | org.fuin.porelo.wire.JsonException ex) {
+        } catch (IllegalArgumentException | org.fuin.porelo.contracts.base.JsonException ex) {
             return java.util.Set.of();
         }
     }
@@ -199,7 +199,7 @@ public final class HostPerson {
             return Json.parse(ended.standardOutput().strip()) instanceof Map<?, ?> answer
                     && task.equals(answer.get("task"))
                     && Boolean.TRUE.equals(answer.get("ended"));
-        } catch (IllegalArgumentException | org.fuin.porelo.wire.JsonException ex) {
+        } catch (IllegalArgumentException | org.fuin.porelo.contracts.base.JsonException ex) {
             // No answer, or one that does not read, says no task ended; it ends no removal.
             return false;
         }

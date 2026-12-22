@@ -223,7 +223,7 @@ class TaskMailIdentityTest {
                         Map.of("alice", "@alice"));
         final Map<?, ?> received =
                 (Map<?, ?>)
-                        org.fuin.porelo.wire.Json.parse(
+                        org.fuin.porelo.contracts.base.Json.parse(
                                 new String(
                                         words.message(), java.nio.charset.StandardCharsets.UTF_8));
         assertThat(((Map<?, ?>) received.get("metadata")).get("to"))

@@ -7,9 +7,9 @@ import org.fuin.porelo.wire.adapter.AdapterDescription;
  * one commit at a time.
  *
  * <p>An adapter in its own repository implements this, and its main method hands it to {@link
- * BuildMain#run}; Porelo finds the executable, starts it, asks its describe over {@link
- * org.fuin.porelo.wire.adapter.AdapterProtocol#INTERFACE} and its build service over {@link
- * BuildProtocol#INTERFACE}. An adapter that also reads reviews implements {@link ReviewReader}.
+ * BuildMain#run}; Porelo finds the executable, starts it, asks its describe and then its build
+ * service, whose calls {@link BuildProtocol} names. An adapter that also reads reviews implements
+ * {@link ReviewReader}.
  */
 public interface BuildReader {
 

@@ -11,9 +11,10 @@ import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.taskstate.TaskResult;
+import org.fuin.porelo.contracts.daemon.taskreports.DoneRequest;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -66,14 +67,15 @@ class TaskResultMethodsTest {
         result.prepare(TASK, "idea.json");
         Files.writeString(result.box(TASK).resolve("idea.json"), "{\"idea\":1}");
 
-        assertThat(TaskLifecycleMethods.result(context, TASK))
+        assertThat(ContractCalls.document(TaskLifecycleMethods.result(context, TASK)))
                 .as("nothing is taken before the task's end")
                 .isEqualTo(Map.of("name", "idea.json", "state", "missing", "bytes", 0L));
         final Map<String, Object> declared = Map.of("task", TASK);
-        TaskReportsMethods.done(
-                context, org.fuin.porelo.app.task.DoneRequest.from(declared), Callers.task(TASK));
+        new TaskReportsMethods(context)
+                .done(ContractCalls.call(Callers.task(TASK), DoneRequest::read, declared));
 
-        final Map<String, Object> handed = TaskLifecycleMethods.result(context, TASK);
+        final Map<String, Object> handed =
+                ContractCalls.document(TaskLifecycleMethods.result(context, TASK));
         assertThat(handed)
                 .as("the reply carries the content when it was handed back, and when it was taken")
                 .containsExactlyInAnyOrderEntriesOf(
@@ -92,11 +94,14 @@ class TaskResultMethodsTest {
         final Map<?, ?> listed =
                 (Map<?, ?>)
                         ((List<?>)
-                                        TaskLifecycleMethods.list(
-                                                        new org.fuin.porelo.app.model.TaskInventory(
-                                                                org.fuin.porelo.app.model
-                                                                        .TaskInventory.Parts.of(
-                                                                        context)))
+                                        ContractCalls.document(
+                                                        TaskLifecycleMethods.list(
+                                                                context,
+                                                                new org.fuin.porelo.app.model
+                                                                        .TaskInventory(
+                                                                        org.fuin.porelo.app.model
+                                                                                .TaskInventory.Parts
+                                                                                .of(context))))
                                                 .get("tasks"))
                                 .getFirst();
         assertThat(listed.get("result"))
@@ -110,22 +115,16 @@ class TaskResultMethodsTest {
         final PoreloContext context = context();
         assertThatThrownBy(() -> TaskLifecycleMethods.result(context, TASK))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        ex ->
-                                assertThat(ex.getErrorName())
-                                        .isEqualTo(PoreloDaemon.INTERFACE + ".NoResultNamed"));
+                        ContractException.class,
+                        ex -> assertThat(ex.error()).isEqualTo("NoResultNamed"));
         assertThatThrownBy(() -> TaskLifecycleMethods.result(context, "porelo-uc-other"))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        ex ->
-                                assertThat(ex.getErrorName())
-                                        .isEqualTo(PoreloDaemon.INTERFACE + ".NoSuchTask"));
+                        ContractException.class,
+                        ex -> assertThat(ex.error()).isEqualTo("NoSuchTask"));
         assertThatThrownBy(() -> TaskLifecycleMethods.result(context, "../" + TASK))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        ex ->
-                                assertThat(ex.getErrorName())
-                                        .isEqualTo(PoreloDaemon.INTERFACE + ".NoSuchTask"));
+                        ContractException.class,
+                        ex -> assertThat(ex.error()).isEqualTo("NoSuchTask"));
     }
 
     @Test
@@ -136,10 +135,8 @@ class TaskResultMethodsTest {
 
         assertThatThrownBy(() -> TaskLifecycleMethods.result(context, TASK + "/../" + TASK))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        ex ->
-                                assertThat(ex.getErrorName())
-                                        .isEqualTo(PoreloDaemon.INTERFACE + ".NoSuchTask"));
+                        ContractException.class,
+                        ex -> assertThat(ex.error()).isEqualTo("NoSuchTask"));
         assertThat(new TaskResult(context.paths()).answer(TASK + "/../" + TASK))
                 .as("the box's own reader refuses such a name too")
                 .isNull();
@@ -192,10 +189,8 @@ class TaskResultMethodsTest {
                                         context,
                                         Callers.PERSON))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        ex ->
-                                assertThat(ex.getErrorName())
-                                        .isEqualTo("org.varlink.service.InvalidParameter"));
+                        ContractException.class,
+                        ex -> assertThat(ex.error()).isEqualTo("InvalidParameter"));
     }
 
     @Test
@@ -219,7 +214,7 @@ class TaskResultMethodsTest {
                                                 "task",
                                                 "x",
                                                 "mode",
-                                                "shell",
+                                                "SHELL",
                                                 "endWithAgent",
                                                 true),
                                         context,
@@ -251,7 +246,7 @@ class TaskResultMethodsTest {
                                                 "task",
                                                 "x",
                                                 "mode",
-                                                "agent",
+                                                "AGENT",
                                                 "endWithAgent",
                                                 true),
                                         context,
@@ -270,18 +265,18 @@ class TaskResultMethodsTest {
         final java.nio.file.Path file = result.box(TASK).resolve("idea.json");
         Files.writeString(file, "first");
 
-        assertThat(TaskLifecycleMethods.result(context, TASK, true))
+        assertThat(ContractCalls.document(TaskLifecycleMethods.result(context, TASK, true)))
                 .containsEntry("content", "first")
                 .containsKey("takenAt")
                 .doesNotContainKey("found");
         Files.writeString(file, "second");
-        assertThat(TaskLifecycleMethods.result(context, TASK))
+        assertThat(ContractCalls.document(TaskLifecycleMethods.result(context, TASK)))
                 .as("without now, the kept file")
                 .containsEntry("content", "first");
-        assertThat(TaskLifecycleMethods.result(context, TASK, true))
+        assertThat(ContractCalls.document(TaskLifecycleMethods.result(context, TASK, true)))
                 .containsEntry("content", "second");
         Files.delete(file);
-        assertThat(TaskLifecycleMethods.result(context, TASK, true))
+        assertThat(ContractCalls.document(TaskLifecycleMethods.result(context, TASK, true)))
                 .containsEntry("content", "second")
                 .containsEntry("found", "missing");
     }
@@ -291,20 +286,7 @@ class TaskResultMethodsTest {
         final PoreloContext context = context();
         assertThatThrownBy(() -> TaskLifecycleMethods.result(context, TASK, true))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        ex ->
-                                assertThat(ex.getErrorName())
-                                        .isEqualTo(PoreloDaemon.INTERFACE + ".NoResultNamed"));
-    }
-
-    @Test
-    void theCallReadsNowAsAnOptionalFlag() {
-        assertThat(
-                        org.fuin.porelo.app.task.ResultRequest.from(
-                                        Map.of("task", TASK, "now", true))
-                                .takeFirst())
-                .isTrue();
-        assertThat(org.fuin.porelo.app.task.ResultRequest.from(Map.of("task", TASK)).takeFirst())
-                .isFalse();
+                        ContractException.class,
+                        ex -> assertThat(ex.error()).isEqualTo("NoResultNamed"));
     }
 }

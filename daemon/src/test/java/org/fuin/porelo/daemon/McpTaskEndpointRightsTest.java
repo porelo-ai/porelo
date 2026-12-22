@@ -10,19 +10,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.RunPlace;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.McpEndpoint;
 import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.TaskParts;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -93,6 +92,19 @@ class McpTaskEndpointRightsTest {
         return context;
     }
 
+    /** What holds a start, kept for the sockets now open: it knows the starts running now. */
+    private TaskStarts starts() {
+        if (starts == null || startsOf != sockets) {
+            starts = new TaskStarts(sockets.context());
+            startsOf = sockets;
+        }
+        return starts;
+    }
+
+    private @Nullable TaskStarts starts;
+
+    private @Nullable McpTaskSockets startsOf;
+
     private static void identity(final PoreloContext context, final String task)
             throws IOException {
         final Path state = Files.createDirectories(context.paths().tasks().containerState(task));
@@ -133,7 +145,7 @@ class McpTaskEndpointRightsTest {
         return start;
     }
 
-    private static final TypedMethods.Handler<org.fuin.porelo.app.task.StartRequest> NEVER =
+    private static final TaskStarts.Started NEVER =
             (caller, parameters, replies) -> {
                 throw new AssertionError("a child was started");
             };
@@ -141,8 +153,8 @@ class McpTaskEndpointRightsTest {
     private static Map<String, Object> call(
             final Path socket, final String method, final Map<String, Object> parameters)
             throws IOException {
-        try (VarlinkClient client = new VarlinkClient(socket)) {
-            return client.call(PoreloDaemon.INTERFACE + "." + method, parameters);
+        try (DaemonClient client = new DaemonClient(socket)) {
+            return client.call(method, parameters);
         }
     }
 
@@ -154,32 +166,16 @@ class McpTaskEndpointRightsTest {
             final Map<String, Object> said) {
         assertThatThrownBy(() -> call(socket, method, parameters))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
-                                    .isEqualTo(
-                                            error.contains(".")
-                                                    ? error
-                                                    : PoreloDaemon.INTERFACE + "." + error);
-                            assertThat(ex.getParameters()).isEqualTo(said);
+                            assertThat(ex.error()).isEqualTo(error.contains(".") ? error : error);
+                            assertThat(ex.parameters()).isEqualTo(said);
                         });
     }
 
     private static Set<String> offered(final Path socket) throws IOException {
-        try (VarlinkClient client = new VarlinkClient(socket)) {
-            final String idl =
-                    String.valueOf(
-                            client.call(
-                                            "org.varlink.service.GetInterfaceDescription",
-                                            Map.of("interface", PoreloDaemon.INTERFACE))
-                                    .get("description"));
-            final Set<String> names = new TreeSet<>();
-            final Matcher matcher =
-                    Pattern.compile("(?m)^method\\s+([A-Za-z][A-Za-z0-9]*)").matcher(idl);
-            while (matcher.find()) {
-                names.add(matcher.group(1));
-            }
-            return names;
+        try (DaemonClient client = new DaemonClient(socket)) {
+            return client.described();
         }
     }
 
@@ -194,15 +190,15 @@ class McpTaskEndpointRightsTest {
                 socket,
                 "Start",
                 start(),
-                "org.varlink.service.MethodNotFound",
-                Map.of("method", PoreloDaemon.INTERFACE + ".Start"));
+                "MethodNotFound",
+                Map.of("method", DaemonClient.path("Start")));
         refused(
                 socket,
                 "Stop",
                 Map.of("task", "porelo-uc-child"),
-                "org.varlink.service.MethodNotFound",
-                Map.of("method", PoreloDaemon.INTERFACE + ".Stop"));
-        assertThat(offered(socket)).as("described as it answers").containsExactly("Report");
+                "MethodNotFound",
+                Map.of("method", DaemonClient.path("Stop")));
+        assertThat(offered(socket)).as("described as it answers").containsExactly("Info", "Report");
     }
 
     @Test
@@ -218,10 +214,10 @@ class McpTaskEndpointRightsTest {
                     socket,
                     method,
                     Map.of(),
-                    "org.varlink.service.MethodNotFound",
-                    Map.of("method", PoreloDaemon.INTERFACE + "." + method));
+                    "MethodNotFound",
+                    Map.of("method", DaemonClient.path(method)));
         }
-        assertThat(offered(socket)).isEmpty();
+        assertThat(offered(socket)).containsExactly("Info");
     }
 
     @Test
@@ -232,13 +228,12 @@ class McpTaskEndpointRightsTest {
         final McpEndpoint endpoint =
                 new McpEndpoint(List.of("Start"), Map.of("alpha", List.of()), 2, 60, List.of());
 
-        assertThatThrownBy(() -> sockets.start(Callers.task(LEAD), endpoint, start(), null, NEVER))
+        assertThatThrownBy(() -> starts().start(Callers.task(LEAD), endpoint, start(), null, NEVER))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".StartRuleBroken");
-                            assertThat(ex.getParameters())
+                            assertThat(ex.error()).isEqualTo("StartRuleBroken");
+                            assertThat(ex.parameters())
                                     .containsEntry("rule", "exceedsParent")
                                     .containsEntry("detail", "rights push");
                         });
@@ -255,13 +250,12 @@ class McpTaskEndpointRightsTest {
         final McpEndpoint endpoint =
                 new McpEndpoint(List.of("Start"), Map.of("alpha", List.of()), 2, 60, List.of());
 
-        assertThatThrownBy(() -> sockets.start(Callers.task(LEAD), endpoint, start(), null, NEVER))
+        assertThatThrownBy(() -> starts().start(Callers.task(LEAD), endpoint, start(), null, NEVER))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".StartRuleBroken");
-                            assertThat(ex.getParameters())
+                            assertThat(ex.error()).isEqualTo("StartRuleBroken");
+                            assertThat(ex.parameters())
                                     .containsEntry("rule", "exceedsParent")
                                     .containsEntry("detail", "workspace own");
                         });
@@ -283,13 +277,12 @@ class McpTaskEndpointRightsTest {
         final Map<String, Object> asked = start();
         asked.putAll(named);
 
-        assertThatThrownBy(() -> sockets.start(Callers.task(LEAD), STARTS, asked, null, NEVER))
+        assertThatThrownBy(() -> starts().start(Callers.task(LEAD), STARTS, asked, null, NEVER))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".StartRuleBroken");
-                            assertThat(ex.getParameters())
+                            assertThat(ex.error()).isEqualTo("StartRuleBroken");
+                            assertThat(ex.parameters())
                                     .containsEntry("rule", "exceedsParent")
                                     .containsEntry("detail", part);
                         });
@@ -301,19 +294,19 @@ class McpTaskEndpointRightsTest {
         at(context, new RunPlace(lead(), null, "lead"));
         final Map<String, Object> asked = start();
         asked.put("rights", List.of("report"));
-        final List<org.fuin.porelo.app.task.StartRequest> started = new java.util.ArrayList<>();
+        final List<StartRequest> started = new java.util.ArrayList<>();
 
-        sockets.start(
-                Callers.task(LEAD),
-                STARTS,
-                asked,
-                null,
-                (caller, request, replies) -> started.add(request));
+        starts().start(
+                        Callers.task(LEAD),
+                        STARTS,
+                        asked,
+                        null,
+                        (caller, request, replies) -> started.add(request));
 
         assertThat(started).hasSize(1);
         assertThat(started.getFirst().rights())
                 .as("its rights go on to the start as named")
-                .containsExactly(Right.REPORT);
+                .containsExactly(org.fuin.porelo.contracts.daemon.common.Right.REPORT);
     }
 
     @Test
@@ -366,13 +359,12 @@ class McpTaskEndpointRightsTest {
         final Map<String, Object> asked = start();
         asked.put("writeAs", "author");
 
-        assertThatThrownBy(() -> sockets.start(Callers.task(LEAD), STARTS, asked, null, NEVER))
+        assertThatThrownBy(() -> starts().start(Callers.task(LEAD), STARTS, asked, null, NEVER))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".ParameterNotAllowed");
-                            assertThat(ex.getParameters()).containsEntry("parameter", "writeAs");
+                            assertThat(ex.error()).isEqualTo("ParameterNotAllowed");
+                            assertThat(ex.parameters()).containsEntry("parameter", "writeAs");
                         });
     }
 
@@ -424,7 +416,7 @@ class McpTaskEndpointRightsTest {
                     socket,
                     "Review",
                     Map.of("project", "uc", "name", "lead", "against", against),
-                    "org.varlink.service.InvalidParameter",
+                    "InvalidParameter",
                     Map.of("parameter", "against"));
         }
         assertThat(runner.lines()).noneMatch(l -> l.contains("git"));
@@ -505,7 +497,7 @@ class McpTaskEndpointRightsTest {
                         Map.entry("ReviewPage", page))) {
             try {
                 call(socket, asked.getKey(), asked.getValue());
-            } catch (VarlinkException answered) {
+            } catch (ContractException answered) {
                 // What the gate answers is not the point here, only where it reads.
             }
         }
@@ -535,20 +527,15 @@ class McpTaskEndpointRightsTest {
                 socket,
                 "Pending",
                 Map.of("project", "uc", "upstream", option),
-                "org.varlink.service.InvalidParameter",
+                "InvalidParameter",
                 Map.of("parameter", "upstream"));
         refused(
                 socket,
                 "Review",
                 Map.of("project", "uc", "name", "lead", "upstream", option),
-                "org.varlink.service.InvalidParameter",
+                "InvalidParameter",
                 Map.of("parameter", "upstream"));
-        refused(
-                socket,
-                "ReviewPage",
-                page,
-                "org.varlink.service.InvalidParameter",
-                Map.of("parameter", "upstream"));
+        refused(socket, "ReviewPage", page, "InvalidParameter", Map.of("parameter", "upstream"));
         // Another task's push is not its own, whatever the upstream says.
         refused(
                 socket,
@@ -580,14 +567,9 @@ class McpTaskEndpointRightsTest {
                 socket,
                 "Review",
                 Map.of("project", "uc", "name", "lead", "against", "main"),
-                "org.varlink.service.InvalidParameter",
+                "InvalidParameter",
                 Map.of("parameter", "against"));
-        refused(
-                socket,
-                "ReviewPage",
-                page,
-                "org.varlink.service.InvalidParameter",
-                Map.of("parameter", "against"));
+        refused(socket, "ReviewPage", page, "InvalidParameter", Map.of("parameter", "against"));
     }
 
     @Test
@@ -622,7 +604,7 @@ class McpTaskEndpointRightsTest {
 
         try {
             call(socket, "Review", Map.of("project", "uc", "name", "lead", "against", "main"));
-        } catch (VarlinkException answered) {
+        } catch (ContractException answered) {
             // What the fake gate answers is not the point here, only which base it reads.
         }
         assertThat(runner.lines())
@@ -728,7 +710,7 @@ class McpTaskEndpointRightsTest {
                 socket,
                 "Pending",
                 Map.of("project", "uc", "repository", 7),
-                "org.varlink.service.InvalidParameter",
+                "InvalidParameter",
                 Map.of("parameter", "repository"));
         // No place there, so no push is shown; the project's file answers first.
         refused(
@@ -753,7 +735,7 @@ class McpTaskEndpointRightsTest {
         final Map<String, Object> unnamed = pageOf(MINE);
         unnamed.put("name", 7);
 
-        final String invalid = "org.varlink.service.InvalidParameter";
+        final String invalid = "InvalidParameter";
         refused(
                 socket,
                 "Review",

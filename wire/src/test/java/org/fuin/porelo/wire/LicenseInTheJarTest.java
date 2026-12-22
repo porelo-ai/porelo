@@ -13,7 +13,12 @@ class LicenseInTheJarTest {
     void theModulesOwnLicenseGoesIntoItsJar() throws IOException, URISyntaxException {
         // Read from this module's own classes: a dependency's jar holds a META-INF/LICENSE too.
         final Path classes =
-                Path.of(Json.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+                Path.of(
+                        LimitFactors.class
+                                .getProtectionDomain()
+                                .getCodeSource()
+                                .getLocation()
+                                .toURI());
 
         assertThat(classes.resolve("META-INF/LICENSE"))
                 .isRegularFile()

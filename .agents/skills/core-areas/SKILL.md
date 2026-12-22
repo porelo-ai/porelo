@@ -42,7 +42,7 @@ tasks, projects and their records are).
   `organization/api` and `organization/access`; `test-support` on `kernel`, `base` and `organization`
   (and, outside the areas, `testing`, `core-process`, `runtime` and `shield`); `app` on every one.
   `vault`, `messaging` and `egress` do not depend on each other. Each module also names Porelo modules outside `apps/`
-  (`core`, `core-file`, `core-process`, `wire`, `wire-varlink`, `wire-adapter`, `task-records`, `host-files`, `runtime`, `shield`, the vault, the gate, the supervisor, the agent API), which are no area.
+  (`core`, `core-file`, `core-process`, `wire`, `wire-adapter`, `task-records`, `host-files`, `runtime`, `shield`, the vault, the gate, the supervisor, the agent API), which are no area.
   `AreaLayersTest` holds these as layers, with no exception, and every class under `org.fuin.porelo.app` sits in one.
 - **No area class has a public instance field that is not final** (`MutableFieldsTest`): a seam a test replaces stays
   package-private, set from a test in the class's own package or through a constructor parameter or a factory.
@@ -66,8 +66,8 @@ tasks, projects and their records are).
   each one level below the root; a scan there finds the root with `RepositoryFiles.root()`, which refuses a folder
   without `architecture-tests/pom.xml` below it, since a scan of the wrong folder finds nothing and passes. `porelo-release check-readmes` holds every
   module's `README.md`; the documentation site shows `doc/` only, so a README is read in the repository.
-- **Each area registers its daemon methods in its `<Area>Methods` and describes them in its own contract file** under
-  `tasks-contract/src/main/resources/varlink/org.fuin.porelo.Tasks1/`; `InterfaceDescriptionTest` holds each to its part.
+- **Each area answers its daemon calls in its `<Area>Methods`, which implements the server interface generated from
+  its part of the daemon's contract** in porelo-contracts; a call is changed there first, never here.
 - **File locations are per area** (`context.paths().messaging().mailbox(...)`); `PoreloPaths` keeps the roots.
 - **The tests stay in `app`, each in the package of the area whose code it reaches most**; a test that sets a seam takes
   its class's package, and what a test reaches in another package becomes public with a Javadoc saying so.

@@ -1,0 +1,178 @@
+package org.fuin.porelo.daemon;
+
+import java.io.IOException;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.app.task.TaskControl;
+import org.fuin.porelo.contracts.daemon.taskcontrol.AgentsAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.AgentsRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.CanStartAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.CanStartRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.DescribeAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.DescribeRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.InfoAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.InfoRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ListAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ListRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.Operation;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ProjectsAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ProjectsRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.RemoveAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.RemoveRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ResultAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ResultRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ScreenAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ScreenRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ShowAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ShowRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StopAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StopRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.TailAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.TailRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlRoutes;
+import org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlServer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.WatchAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.WatchRequest;
+import org.fuin.porelo.contracts.http.Allowed;
+import org.fuin.porelo.contracts.http.Answers;
+import org.fuin.porelo.contracts.http.Call;
+
+/**
+ * Serves the TaskControl contract, each call by the class of its function: {@link
+ * TaskLifecycleMethods}, {@link TaskLogMethods} and {@link TaskStartMethods}.
+ */
+final class TaskControlMethods implements TaskControlServer {
+
+    /**
+     * What the calls work with.
+     *
+     * @param context The machine.
+     * @param inventory The daemon's one task inventory.
+     * @param control The daemon's one task control.
+     * @param reviews The daemon's one set of the review's parts.
+     * @param listings What answers the calls of other areas.
+     * @param kept This server's readings of the probes.
+     * @param contracts The socket's contracts.
+     */
+    record Parts(
+            PoreloContext context,
+            TaskInventory inventory,
+            TaskControl control,
+            ReviewParts reviews,
+            TaskListings listings,
+            Offers.Kept kept,
+            DaemonContracts contracts) {}
+
+    private final Parts parts;
+
+    private final TaskStartMethods.Starting starting;
+
+    /**
+     * Constructor.
+     *
+     * @param parts What the calls work with.
+     * @param starting Answers a start.
+     */
+    TaskControlMethods(final Parts parts, final TaskStartMethods.Starting starting) {
+        this.parts = parts;
+        this.starting = starting;
+    }
+
+    /**
+     * Adds this contract to a socket's.
+     *
+     * @param contracts The socket's contracts.
+     * @param server What serves it.
+     */
+    static void add(final DaemonContracts contracts, final TaskControlMethods server) {
+        contracts.<Operation>add(
+                guard -> TaskControlRoutes.of(server, TaskControlMethods::allowed, guard));
+    }
+
+    /** Whom each call answers. */
+    private static Allowed allowed(final Operation operation) {
+        return switch (operation) {
+            case INFO, LIST, PROJECTS, SHOW, START, STOP, TAIL, WATCH -> Allowed.OWNER_OR_TASK;
+            case AGENTS, CAN_START, DESCRIBE, REMOVE, RESULT, SCREEN -> Allowed.OWNER;
+        };
+    }
+
+    @Override
+    public AgentsAnswer agents(final Call<AgentsRequest> call) throws IOException {
+        return parts.listings().agents(call);
+    }
+
+    @Override
+    public ProjectsAnswer projects(final Call<ProjectsRequest> call) throws IOException {
+        return parts.listings().projects(call);
+    }
+
+    @Override
+    public InfoAnswer info(final Call<InfoRequest> call) {
+        return DaemonInfo.answer(parts.contracts());
+    }
+
+    @Override
+    public DescribeAnswer describe(final Call<DescribeRequest> call) {
+        return Offers.answer(parts.contracts().routes(), parts.context(), parts.kept());
+    }
+
+    @Override
+    public ListAnswer list(final Call<ListRequest> call) {
+        // The same question 'porelo task list' asks, answered by the same code. A second
+        // implementation is how the two come to disagree about what is running.
+        return TaskLifecycleMethods.list(parts.context(), parts.inventory());
+    }
+
+    @Override
+    public void watch(final Call<WatchRequest> call, final Answers<? super WatchAnswer> answers)
+            throws IOException {
+        TaskLifecycleMethods.watch(parts.context(), parts.inventory(), answers);
+    }
+
+    @Override
+    public ShowAnswer show(final Call<ShowRequest> call) {
+        return TaskLifecycleMethods.show(parts.context(), call);
+    }
+
+    @Override
+    public ResultAnswer result(final Call<ResultRequest> call) throws IOException {
+        final ResultRequest request = call.request();
+        return TaskLifecycleMethods.result(
+                parts.context(), request.task(), TaskRequestMapper.on(request.now()));
+    }
+
+    @Override
+    public StopAnswer stop(final Call<StopRequest> call) {
+        return TaskLifecycleMethods.stop(parts.control(), parts.reviews(), call.request().task());
+    }
+
+    @Override
+    public RemoveAnswer remove(final Call<RemoveRequest> call) {
+        return TaskLifecycleMethods.remove(parts.control(), parts.reviews(), call.request());
+    }
+
+    @Override
+    public void tail(final Call<TailRequest> call, final Answers<? super TailAnswer> answers)
+            throws IOException {
+        TaskLogMethods.tail(parts.context(), call.request(), answers);
+    }
+
+    @Override
+    public ScreenAnswer screen(final Call<ScreenRequest> call) {
+        return TaskLogMethods.screen(parts.context(), call.request());
+    }
+
+    @Override
+    public CanStartAnswer canStart(final Call<CanStartRequest> call) throws IOException {
+        return TaskStartMethods.canStart(parts.context(), call);
+    }
+
+    @Override
+    public void start(final Call<StartRequest> call, final Answers<? super StartAnswer> answers)
+            throws IOException {
+        TaskStartMethods.start(starting, call, answers);
+    }
+}

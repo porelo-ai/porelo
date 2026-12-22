@@ -18,8 +18,8 @@ import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.app.taskstate.TaskRunner;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.Json;
 
 /**
  * The part of a task's state that is knowledge about the task, kept where a reboot does not reach

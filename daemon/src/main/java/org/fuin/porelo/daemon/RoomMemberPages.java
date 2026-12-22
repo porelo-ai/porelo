@@ -6,8 +6,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.wire.varlink.VarlinkConnection;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.app.kernel.AnswerSize;
+import org.fuin.porelo.contracts.daemon.messaging.RoomMembersAnswer;
+import org.fuin.porelo.contracts.daemon.messaging.RoomMembersPageAnswer;
+import org.fuin.porelo.contracts.daemon.messaging.RoomMembersReadingGone;
+import org.fuin.porelo.contracts.http.InvalidParameter;
 
 /**
  * Answers a project's room members in replies of one message each: the first members with the
@@ -52,15 +55,15 @@ final class RoomMemberPages {
      * @param members The members, as the wire has them.
      * @return The reply.
      */
-    Map<String, Object> first(
+    RoomMembersAnswer first(
             final String project, final String room, final List<Map<String, Object>> members) {
-        final int limit = VarlinkConnection.MAX_MESSAGE;
+        final int limit = AnswerSize.MOST;
         final Map<String, Object> whole = new LinkedHashMap<>();
         whole.put("room", room);
         whole.put("members", members);
         final long size = ReviewCut.bytes(whole);
         if (size <= limit) {
-            return whole;
+            return RoomMembersAnswer.read(whole).orThrow();
         }
         final String name = KeptReadings.name();
         final Map<String, Object> paged = new LinkedHashMap<>();
@@ -79,7 +82,7 @@ final class RoomMemberPages {
         paged.put("next", count);
         reply.put("members", new ArrayList<>(members.subList(0, count)));
         readings.keep(name, new Reading(project, List.copyOf(members)), size);
-        return MessagePages.checked(reply, limit);
+        return RoomMembersAnswer.read(MessagePages.checked(reply, limit)).orThrow();
     }
 
     /**
@@ -89,17 +92,18 @@ final class RoomMemberPages {
      * @param reading The reading's name.
      * @param from Where the page starts.
      * @return {@code members}, and {@code next}, absent at the reading's end.
-     * @throws VarlinkException {@code RoomMembersReadingGone} for a reading not kept or of another
-     *     project; InvalidParameter naming {@code from} for a position outside the reading.
+     * @throws org.fuin.porelo.contracts.http.ContractException {@code RoomMembersReadingGone} for a
+     *     reading not kept or of another project; InvalidParameter naming {@code from} for a
+     *     position outside the reading.
      */
-    Map<String, Object> page(final String project, final String reading, final long from) {
-        final int limit = VarlinkConnection.MAX_MESSAGE;
+    RoomMembersPageAnswer page(final String project, final String reading, final long from) {
+        final int limit = AnswerSize.MOST;
         final Reading kept = readings.get(reading);
         if (kept == null || !kept.project().equals(project)) {
-            throw MessagingRefusals.readingGone(project, reading);
+            throw new RoomMembersReadingGone(project, reading);
         }
         if (from < 0 || from >= kept.members().size()) {
-            throw MessagePages.invalid("from");
+            throw new InvalidParameter("from");
         }
         final int start = (int) from;
         final Map<String, Object> reply = new LinkedHashMap<>();
@@ -116,7 +120,7 @@ final class RoomMemberPages {
         } else {
             reply.remove("next");
         }
-        return MessagePages.checked(reply, limit);
+        return RoomMembersPageAnswer.read(MessagePages.checked(reply, limit)).orThrow();
     }
 
     /**

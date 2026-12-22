@@ -3,7 +3,7 @@ package org.fuin.porelo.clearance;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.fuin.porelo.wire.varlink.Caller;
+import org.fuin.porelo.contracts.http.Caller;
 import org.jspecify.annotations.Nullable;
 
 /**

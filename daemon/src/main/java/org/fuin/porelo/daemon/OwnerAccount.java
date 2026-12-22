@@ -4,8 +4,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import org.fuin.porelo.wire.varlink.Caller;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.contracts.http.Caller;
+import org.fuin.porelo.contracts.http.HttpServer;
 
 /**
  * The account the daemon runs as, named once at its start as a server without a source names it: by
@@ -34,7 +34,7 @@ final class OwnerAccount {
     static Caller.Owner of(final Path socket, final long uid) throws IOException {
         // Not followed, as the server's own check of its directory is not: a link stops here.
         final LinkOption here = LinkOption.NOFOLLOW_LINKS;
-        Path directory = VarlinkServer.directoryOf(socket);
+        Path directory = HttpServer.directoryOf(socket);
         while (!Files.exists(directory, here)) {
             final Path above = directory.getParent();
             if (above == null) {

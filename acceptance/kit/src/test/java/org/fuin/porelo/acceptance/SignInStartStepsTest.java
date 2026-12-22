@@ -87,9 +87,9 @@ class SignInStartStepsTest {
     }
 
     @Test
-    void aCallWaitsLongerThanVarlinkctlsOwnDefaultReplyLimit() {
-        // varlinkctl alone gives up after 45 seconds; a waiting start takes longer by design.
-        assertThat(SignInStartSteps.call("Start", java.util.Map.of("task", "waiting")))
-                .contains(" call --timeout=600 ");
+    void aCallWaitsAsLongAsAWaitingStartMayTakeAndFailsOnAnErrorsAnswer() {
+        assertThat(SignInStartSteps.call("TaskControl/Start", java.util.Map.of("task", "waiting")))
+                .contains(" --max-time 600 ")
+                .contains(" --fail-with-body");
     }
 }

@@ -13,11 +13,10 @@ import java.util.Map;
 import org.fuin.porelo.app.PersonsClientPort;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -52,21 +51,21 @@ class MachineRequestsPinTest {
     }
 
     private interface Calls {
-        void with(VarlinkClient client) throws Exception;
+        void with(DaemonClient client) throws Exception;
     }
 
     private void serving(final Calls calls) throws Exception {
-        try (VarlinkServer server = PoreloDaemon.serving(context(), dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context(), dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 calls.with(client);
             }
         }
     }
 
     private static Map<String, Object> call(
-            final VarlinkClient client, final String method, final Map<String, Object> parameters) {
-        return client.call(PoreloDaemon.INTERFACE + "." + method, parameters);
+            final DaemonClient client, final String method, final Map<String, Object> parameters) {
+        return client.answer(method, parameters);
     }
 
     /** A file under the data root whose mode others can read, which Tighten takes away. */
@@ -93,12 +92,10 @@ class MachineRequestsPinTest {
                         assertThatThrownBy(() -> call(client, "Tighten", call))
                                 .as("Tighten %s", call)
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         ex -> {
-                                            assertThat(ex.getErrorName())
-                                                    .isEqualTo(
-                                                            "org.varlink.service.InvalidParameter");
-                                            assertThat(ex.getParameters())
+                                            assertThat(ex.error()).isEqualTo("InvalidParameter");
+                                            assertThat(ex.parameters())
                                                     .isEqualTo(Map.of("parameter", "dryRun"));
                                         });
                     }
@@ -214,13 +211,10 @@ class MachineRequestsPinTest {
                 client ->
                         assertThatThrownBy(() -> call(client, "Installation", Map.of()))
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         ex -> {
-                                            assertThat(ex.getErrorName())
-                                                    .isEqualTo(
-                                                            PoreloDaemon.INTERFACE
-                                                                    + ".InstallationUnread");
-                                            assertThat(ex.getParameters().get("reason"))
+                                            assertThat(ex.error()).isEqualTo("InstallationUnread");
+                                            assertThat(ex.parameters().get("reason"))
                                                     .asString()
                                                     .contains(file.toString());
                                         }));
@@ -233,34 +227,32 @@ class MachineRequestsPinTest {
         return file;
     }
 
+    /** A path's attributes as a file or directory root alone can change has them. */
+    private static Map<String, Object> rootsOwn(final Path path) throws java.io.IOException {
+        final boolean directory =
+                Files.readAttributes(path, BasicFileAttributes.class).isDirectory();
+        return Map.of("uid", 0, "mode", directory ? 0040755 : 0100644);
+    }
+
     /** Node over the socket, its record's directories and file given as root's. */
     private void servingNodeWithRootsRecord(final String login, final Calls calls)
             throws Exception {
         final PoreloContext context = context();
         final Path file = context.paths().hostDirectory().resolve("local.json");
-        try (VarlinkServer server =
-                new VarlinkServer(dir.resolve("node.sock"), PoreloDaemon.INTERFACE)) {
-            MachineMethods.registerNode(
-                    server,
-                    context,
-                    () ->
-                            PersonsClientPort.read(
-                                    file,
-                                    path ->
-                                            Map.of(
-                                                    "uid",
-                                                    0,
-                                                    "mode",
-                                                    Files.readAttributes(
-                                                                            path,
-                                                                            BasicFileAttributes
-                                                                                    .class)
-                                                                    .isDirectory()
-                                                            ? 0040755
-                                                            : 0100644),
-                                    login));
+        try (TestServer server =
+                TestServer.of(
+                        dir.resolve("node.sock"),
+                        contracts ->
+                                MachineMethods.add(
+                                        contracts,
+                                        context,
+                                        () ->
+                                                PersonsClientPort.read(
+                                                        file,
+                                                        MachineRequestsPinTest::rootsOwn,
+                                                        login)))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 calls.with(client);
             }
         }

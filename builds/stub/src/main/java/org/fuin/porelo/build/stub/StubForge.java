@@ -22,7 +22,7 @@ import org.fuin.porelo.build.api.ReachableRepository;
 import org.fuin.porelo.build.api.Repository;
 import org.fuin.porelo.build.api.RepositoryPage;
 import org.fuin.porelo.build.api.TokenReach;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.jspecify.annotations.Nullable;
 

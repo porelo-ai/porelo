@@ -23,7 +23,7 @@ import org.fuin.porelo.build.api.PullRequestOpening;
 import org.fuin.porelo.build.api.PullRequestRow;
 import org.fuin.porelo.build.api.RepositoryCreated;
 import org.fuin.porelo.build.api.ReviewFacts;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

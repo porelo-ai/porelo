@@ -15,8 +15,8 @@ import java.util.Objects;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.machines.Ssh;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -941,7 +941,8 @@ public final class PullRequestReviewSteps {
                 JsonAnswer.ask(
                         world,
                         SignInStartSteps.call(
-                                "StockLeft", Map.of("project", project, "purpose", "acceptance")));
+                                "TaskCertificates/StockLeft",
+                                Map.of("project", project, "purpose", "acceptance")));
         return left.entries("left").stream().map(each -> each.text("name")).toList();
     }
 

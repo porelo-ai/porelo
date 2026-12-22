@@ -25,14 +25,13 @@ Feature: A task whose work order says to push lands its work
                 >/dev/null 2>&1; echo "approve exit $?"
             git -C ~/ordered log --format='upstream %s' -1 porelo/authored
             for i in $(seq 30); do
-                landed=$(printf '%s\0' '{"method":"org.fuin.porelo.Tasks1.List","parameters":{}}' \
-                    | timeout 60 porelo daemon connect 2>/dev/null | tr '\0' '\n' | python3 -c '
+                landed=$(ask_daemon 60 TaskControl/List 2>/dev/null | python3 -c '
             import json, sys
             for line in sys.stdin:
                 line = line.strip()
                 if not line:
                     continue
-                for row in json.loads(line).get("parameters", {}).get("tasks", []):
+                for row in json.loads(line).get("tasks", []):
                     if any(str(row.get(key, "")).endswith("authored") for key in ("name", "container")):
                         for each in row.get("landed") or []:
                             print("landed on " + each.get("branch", ""))

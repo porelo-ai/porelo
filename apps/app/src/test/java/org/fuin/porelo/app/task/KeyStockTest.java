@@ -938,7 +938,7 @@ class KeyStockTest {
         }
         final String record = Files.readString(file);
         final String key =
-                (String) ((Map<?, ?>) org.fuin.porelo.wire.Json.parse(record)).get("key");
+                (String) ((Map<?, ?>) org.fuin.porelo.contracts.base.Json.parse(record)).get("key");
         final String elsewhere =
                 signAs(
                         "certifier",
@@ -949,7 +949,9 @@ class KeyStockTest {
                         stamp(until),
                         "=" + new KeyRelease(PURPOSE, "", List.of("web"), false).value());
         final String old =
-                (String) ((Map<?, ?>) org.fuin.porelo.wire.Json.parse(record)).get("certificate");
+                (String)
+                        ((Map<?, ?>) org.fuin.porelo.contracts.base.Json.parse(record))
+                                .get("certificate");
         Files.writeString(file, record.replace(old, elsewhere));
 
         assertThat(stock.draw(PROJECT, PURPOSE, listed.name(), "c-1", NEED))

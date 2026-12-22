@@ -129,7 +129,7 @@ if [ "$TEST_ACCOUNT" != yes ]; then
     exit 64
 fi
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH="$HOME/.local/bin:$PATH" ;; esac
-for tool in porelo podman git timeout python3 awk; do
+for tool in porelo podman git timeout python3 awk curl; do
     command -v "$tool" >/dev/null || {
         echo "st39: refused: '$tool' is not installed" >&2
         exit 64
@@ -547,10 +547,10 @@ point "$(yes_if test "$DELIVERED" = 0 -a -n "$at_forge" -a "$at_forge" = "$in_ta
 
 # ---------------------------------------------------------------- a message not delivered
 
-# ask <method> <parameters as JSON>: the daemon's answer, one line, as an interface gets it.
+# ask <Contract>/<Method> <request as JSON>: the daemon's answer, one line, as an interface gets it.
 ask() {
-    printf '{"method":"org.fuin.porelo.Tasks1.%s","parameters":%s}\0' "$1" "$2" |
-        timeout 60 porelo daemon connect 2>/dev/null | tr '\0' '\n' | head -n 1
+    curl -sS --max-time 60 --unix-socket "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/porelo/porelod.sock" \
+        -H 'Content-Type: application/json' --data-binary "$2" "http://localhost/$1" 2>/dev/null
 }
 field() {
     python3 -I -c 'import json, sys
@@ -558,7 +558,7 @@ try:
     answer = json.loads(sys.argv[1])
 except Exception:
     answer = {}
-print((answer.get("parameters") or {}).get(sys.argv[2]) or answer.get("error") or "")' "$1" "$2"
+print((answer.get("parameters") or answer).get(sys.argv[2]) or answer.get("error") or "")' "$1" "$2"
 }
 
 step "Have the task's agent write a message to nobody, which is held, and pass it"
@@ -591,7 +591,7 @@ if [ -n "$MESSAGE" ]; then
     step "Ask the daemon for the same release, as an interface does, and read its code"
     params=$(python3 -I -c 'import json, sys; print(json.dumps({"task": sys.argv[1], "id": sys.argv[2]}))' \
         "$CONTAINER" "$MESSAGE")
-    answer=$(ask Release "$params")
+    answer=$(ask Messaging/Release "$params")
     outcome=$(field "$answer" outcome)
     code=$(field "$answer" code)
     detail=$(field "$answer" detail)

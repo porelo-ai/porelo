@@ -20,9 +20,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * A vault request that carries a secret - a share, an entry's value, a sealed entry, a host's
- * private keys - never prints it: a request record ends up in a log line or an exception's message
- * as its {@code toString}.
+ * A vault request that carries a secret - a share, an entry's value - never prints it: a request
+ * record ends up in a log line or an exception's message as its {@code toString}.
  *
  * <p>The records are found in the package's compiled classes, main and test output both, since only
  * the class files say exactly which types are records, which components they have and which records
@@ -38,33 +37,11 @@ class VaultRequestSecretsTest {
     /** The records that carry a secret, each with the components that hold it. */
     private static final Map<Class<?>, Set<String>> CARRY_A_SECRET =
             Map.of(
-                    KeepHostVaultShareRequest.class, Set.of("share"),
-                    EnrollDeviceRequest.class, Set.of("share"),
-                    UnlockWithShareRequest.class, Set.of("share"),
-                    CredentialReplaceRequest.class, Set.of("value"),
-                    ReceiveCredentialRequest.class, Set.of("sealed"),
-                    HostIdentityKeepRequest.class, Set.of("identity"),
-                    HostIdentityKeepRequest.Offered.class, Set.of("value"),
                     VaultPutting.Request.class, Set.of("value", "settings"),
                     HostVaultSharing.Request.class, Set.of("share"));
 
     /** The records that carry none. */
-    private static final Set<Class<?>> CARRY_NONE =
-            Set.of(
-                    AuthorizeRequest.class,
-                    CredentialCheckRequest.class,
-                    CredentialDeclareRequest.class,
-                    CredentialForgetRequest.class,
-                    CredentialRemoveRequest.class,
-                    DestinationRequest.class,
-                    HostIdentityRequest.class,
-                    HostVaultRequest.class,
-                    ImportCredentialRequest.class,
-                    RevokeKeyslotRequest.class,
-                    SealCredentialRequest.class,
-                    VaultClearRequest.class,
-                    WriteDestinationRequest.class,
-                    CredentialDeclaring.Request.class);
+    private static final Set<Class<?>> CARRY_NONE = Set.of(CredentialDeclaring.Request.class);
 
     @Test
     void everyRequestRecordIsJudgedOnceWhetherItCarriesASecret() throws Exception {
@@ -100,22 +77,15 @@ class VaultRequestSecretsTest {
 
     @Test
     void theSecretIsStillWhatTheHandlerReads() {
-        assertThat(CredentialReplaceRequest.from(Map.of("name", "forge", "value", MARKER)).value())
+        assertThat(new HostVaultSharing.Request(Path.of("/v"), MARKER).share())
                 .as("only the printing leaves it out")
                 .isEqualTo(MARKER);
-        assertThat(
-                        KeepHostVaultShareRequest.from(Map.of("vault", "/v", "share", MARKER))
-                                .toString())
-                .as("what is not secret is still named")
-                .contains("/v");
     }
 
     private static Set<Class<?>> requestRecords() throws IOException, URISyntaxException {
         final Set<Class<?>> records = new LinkedHashSet<>();
         for (final Path output :
-                List.of(
-                        outputOf(CredentialReplaceRequest.class),
-                        outputOf(VaultRequestSecretsTest.class))) {
+                List.of(outputOf(VaultPutting.class), outputOf(VaultRequestSecretsTest.class))) {
             try (Stream<Path> files = Files.list(output.resolve(PACKAGE.replace('.', '/')))) {
                 for (final Path file : files.toList()) {
                     final String name = file.getFileName().toString();

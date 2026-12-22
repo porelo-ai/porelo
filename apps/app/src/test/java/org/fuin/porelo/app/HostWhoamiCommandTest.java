@@ -7,14 +7,20 @@ import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.daemon.taskcontrol.InfoAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlRoutes;
+import org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlServer;
+import org.fuin.porelo.contracts.http.Allowed;
+import org.fuin.porelo.contracts.http.Guard;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.testing.TestDaemon;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
@@ -63,9 +69,23 @@ class HostWhoamiCommandTest {
         final PoreloContext context = context();
         final Path socket = context.paths().daemonSocket();
         Files.createDirectories(socket.getParent());
-        try (VarlinkServer daemon = new VarlinkServer(socket, "org.example.Test")) {
-            Thread.ofVirtual().start(daemon);
-
+        final TaskControlServer answers =
+                TestDaemon.answering(
+                        TaskControlServer.class,
+                        Map.of(
+                                "info",
+                                (call, stream) ->
+                                        InfoAnswer.builder()
+                                                .vendor("fuin.org")
+                                                .product("Porelo")
+                                                .version("1.2.3")
+                                                .url("https://example.org")
+                                                .contracts(List.of())
+                                                .build()));
+        try (TestDaemon daemon =
+                TestDaemon.serving(
+                        socket,
+                        TaskControlRoutes.of(answers, call -> Allowed.OWNER, Guard.none()))) {
             assertThat(whoami(context)).as(err.toString()).isZero();
         }
 

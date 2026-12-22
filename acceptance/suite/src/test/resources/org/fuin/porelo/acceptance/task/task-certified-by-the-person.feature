@@ -32,29 +32,9 @@ Feature: A start through the daemon has the person's own computer certify its ta
                                          "valid_until": "2999-01-01", "revoked_since": None}]},
                       open(sys.argv[2], "w"))
             PY
-            cat > "$work/start.py" <<'PY'
-            import datetime, json, os, subprocess, sys
+            { daemon_python; cat <<'PY'; } > "$work/start.py"
+            import datetime, subprocess, sys
             task, answer, work = sys.argv[1], sys.argv[2], sys.argv[3]
-            def call(method, parameters, more=False):
-                message = {"method": "org.fuin.porelo.Tasks1." + method, "parameters": parameters}
-                if more:
-                    message["more"] = True
-                connection = subprocess.Popen(["porelo", "daemon", "connect"], stdin=subprocess.PIPE,
-                                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-                connection.stdin.write(json.dumps(message).encode() + b"\0")
-                connection.stdin.flush()
-                return connection
-            def replies(connection):
-                buffer = b""
-                while True:
-                    byte = connection.stdout.read(1)
-                    if not byte:
-                        return
-                    if byte == b"\0":
-                        yield json.loads(buffer)
-                        buffer = b""
-                    else:
-                        buffer += byte
             def sign(asked):
                 public = os.path.join(work, task + ".pub")
                 open(public, "w").write(asked["key"] + "\n")
@@ -65,16 +45,15 @@ Feature: A start through the daemon has the person's own computer certify its ta
                                 "-V", now.strftime("%Y%m%d%H%M%SZ") + ":" + end.strftime("%Y%m%d%H%M%SZ"), public],
                                check=True)
                 return open(os.path.join(work, task + "-cert.pub")).read().strip()
-            start = call("Start", {"task": task, "project": "certifying", "agent": "stub", "repository": "certifying",
-                                   "clearance": "deny", "keep": True, "certify": True}, more=True)
             asked = 0
-            for reply in replies(start):
-                parameters = reply.get("parameters", {})
-                if "error" in reply:
+            for event, reply in daemon_stream("TaskControl/Start", {
+                    "task": task, "project": "certifying", "agent": "stub", "repository": "certifying",
+                    "clearance": "deny", "keep": True, "certify": True}):
+                if event == "error":
                     print("error:", json.dumps(reply))
-                if "certify" in parameters:
+                if "certify" in reply:
                     asked += 1
-                    wanted = parameters["certify"]
+                    wanted = reply["certify"]
                     print("asked for:", wanted["principal"])
                     print("certifiers:", len(wanted["certifiers"]))
                     answering = {"start": wanted["start"]}
@@ -82,17 +61,15 @@ Feature: A start through the daemon has the person's own computer certify its ta
                         answering["certificate"] = sign(wanted)
                     else:
                         answering["refused"] = answer
-                    answered = next(replies(call("Certify", answering)))
+                    answered = daemon_ask("TaskCertificates/Certify", answering)
                     print("certify answered:", "error" not in answered)
-                    spent = next(replies(call("Certify", answering)))
+                    spent = daemon_ask("TaskCertificates/Certify", answering)
                     print("answered again:", spent.get("error", "accepted"))
-                for line in [parameters.get("line")] if parameters.get("line") else []:
-                    print("line:", line)
-                if not reply.get("continues"):
-                    print("exit code:", parameters.get("exitCode"))
-                    print("action:", parameters.get("action"))
-                    break
-            start.terminate()
+                if reply.get("line"):
+                    print("line:", reply["line"])
+                if event != "more":
+                    print("exit code:", reply.get("exitCode"))
+                    print("action:", reply.get("action"))
             print("asked:", asked)
             PY
             """
@@ -112,10 +89,9 @@ Feature: A start through the daemon has the person's own computer certify its ta
         When a script runs:
             """
             timeout 900 python3 ~/certifying/.git/person/start.py signed sign ~/certifying/.git/person
-            printf '%s\0' '{"method":"org.fuin.porelo.Tasks1.List","parameters":{}}' \
-                | timeout 60 porelo daemon connect 2>/dev/null | tr '\0' '\n' | head -1 | python3 -c '
+            ask_daemon 60 TaskControl/List 2>/dev/null | python3 -c '
             import json, sys
-            for row in json.loads(sys.stdin.readline())["parameters"]["tasks"]:
+            for row in json.loads(sys.stdin.readline())["tasks"]:
                 if row.get("name", "").endswith("certifying_signed"):
                     print("certified:", row.get("certified"))
                     print("certified until set:", bool(row.get("certifiedUntil")))'
@@ -153,40 +129,23 @@ Feature: A start through the daemon has the person's own computer certify its ta
             git -C "$base/seed" push -q "$base/$repo.git" HEAD:main
             porelo project default add "$base/$repo.git" --name "$repo" > /dev/null
             echo "added exit $?"
-            cat > "$base/start.py" <<'PY'
-            import json, subprocess, sys
-            connection = subprocess.Popen(["porelo", "daemon", "connect"], stdin=subprocess.PIPE,
-                                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-            connection.stdin.write(json.dumps({"method": "org.fuin.porelo.Tasks1.Start", "more": True, "parameters": {
-                "task": sys.argv[1], "project": "default", "agent": "stub", "repository": sys.argv[1],
-                "clearance": "deny", "keep": True, "certify": True}}).encode() + b"\0")
-            connection.stdin.flush()
+            { daemon_python; cat <<'PY'; } > "$base/start.py"
+            import sys
             asked = 0
-            buffer = b""
-            while True:
-                byte = connection.stdout.read(1)
-                if not byte:
-                    print("closed")
-                    break
-                if byte != b"\0":
-                    buffer += byte
-                    continue
-                reply = json.loads(buffer)
-                buffer = b""
-                parameters = reply.get("parameters", {})
-                if "error" in reply:
+            for event, reply in daemon_stream("TaskControl/Start", {
+                    "task": sys.argv[1], "project": "default", "agent": "stub", "repository": sys.argv[1],
+                    "clearance": "deny", "keep": True, "certify": True}):
+                if event == "error":
                     print("error:", json.dumps(reply))
-                if "certify" in parameters:
+                if "certify" in reply:
                     asked += 1
-                    print("asked for:", parameters["certify"]["principal"])
-                    print("certifiers:", len(parameters["certify"]["certifiers"]))
+                    print("asked for:", reply["certify"]["principal"])
+                    print("certifiers:", len(reply["certify"]["certifiers"]))
                     break
-                if parameters.get("line"):
-                    print("line:", parameters["line"])
-                if not reply.get("continues"):
-                    print("exit code:", parameters.get("exitCode"))
-                    break
-            connection.terminate()
+                if reply.get("line"):
+                    print("line:", reply["line"])
+                if event != "more":
+                    print("exit code:", reply.get("exitCode"))
             print("asked:", asked)
             PY
             timeout 600 python3 "$base/start.py" "$repo"

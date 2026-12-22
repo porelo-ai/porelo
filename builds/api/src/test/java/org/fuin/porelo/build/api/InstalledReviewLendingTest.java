@@ -14,11 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
-import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
-import org.fuin.porelo.wire.adapter.AdapterProtocol;
-import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -304,62 +300,38 @@ class InstalledReviewLendingTest {
         }
 
         /**
-         * Serves the recording stand-in.
+         * Serves.
          *
-         * @param arguments The adapter arguments; the socket comes last.
+         * @param arguments {@code --limits <line> serve <socket>}: the socket comes last.
+         * @throws IOException When the socket cannot be served.
          */
-        public static void main(final String[] arguments) {
-            if (arguments[arguments.length - 1].equals("describe")) {
-                System.out.println(Json.write(description().asMap()));
-                return;
-            }
-            final Path socket = Path.of(arguments[arguments.length - 1]);
-            try (VarlinkServer server = new VarlinkServer(socket, AdapterProtocol.INTERFACE)) {
-                server.method(
-                        "Describe",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) -> replies.last(description().asMap()));
-                server.serving(ReviewProtocol.INTERFACE, "interface " + ReviewProtocol.INTERFACE);
-                for (String method :
-                        List.of(
-                                "Account",
-                                "OpenPullRequest",
-                                "Approve",
-                                "Merge",
-                                "PullRequest",
-                                "PullRequestOf",
-                                "Comments",
-                                "Post",
-                                "Resolve",
-                                "PullRequests",
-                                "Close",
-                                "Fork")) {
-                    server.method(
-                            ReviewProtocol.INTERFACE,
-                            method,
-                            Allowed.OWNER,
-                            (caller, parameters, replies) -> {
-                                final boolean held = Files.exists(socket.resolveSibling("held"));
-                                try {
-                                    Files.writeString(
-                                            socket.resolveSibling("called"),
-                                            method + (held ? " held" : "") + "\n",
-                                            StandardOpenOption.CREATE,
-                                            StandardOpenOption.APPEND);
-                                } catch (IOException ex) {
-                                    throw new UncheckedIOException(ex);
-                                }
-                                if ("refused".equals(parameters.get("token")))
-                                    throw new org.fuin.porelo.wire.varlink.VarlinkException(
-                                            ReviewProtocol.INTERFACE + ".CredentialRefused",
-                                            Map.of());
-                                else replies.last(Map.of("id", "1", "login", "person"));
-                            });
-                }
-                System.out.println("ready " + socket);
-                System.out.flush();
-                server.run();
-            }
+        public static void main(final String[] arguments) throws IOException {
+            final Path folder =
+                    Path.of(arguments[arguments.length - 1]).toAbsolutePath().getParent();
+            ScriptedAdapter.run(
+                    arguments,
+                    description(),
+                    server ->
+                            server.otherwise(
+                                    (received, answering) -> {
+                                        final boolean held = Files.exists(folder.resolve("held"));
+                                        final String call =
+                                                received.target()
+                                                        .substring(
+                                                                received.target().lastIndexOf('/')
+                                                                        + 1);
+                                        Files.writeString(
+                                                folder.resolve("called"),
+                                                call + (held ? " held" : "") + "\n",
+                                                StandardOpenOption.CREATE,
+                                                StandardOpenOption.APPEND);
+                                        if ("refused".equals(received.document().get("token"))) {
+                                            answering.error("CredentialRefused", 403, Map.of());
+                                        } else {
+                                            answering.document(
+                                                    Map.of("id", "1", "login", "person"));
+                                        }
+                                    }));
         }
     }
 }

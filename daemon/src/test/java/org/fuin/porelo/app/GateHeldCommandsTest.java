@@ -9,8 +9,8 @@ import static org.fuin.porelo.app.gate.HeldStandIns.outgoing;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.gate.HeldStandIns;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.gate.review.Held;
-import org.fuin.porelo.wire.Json;
 import org.junit.jupiter.api.Test;
 
 /** {@code porelo gate held} and {@code porelo gate decide}, over a stand-in store. */

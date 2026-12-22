@@ -245,7 +245,8 @@ class CliErrorsTest {
         assertThat(command.execute(args)).isEqualTo(exit);
 
         assertThat(out.toString().strip().lines()).as("one line on standard output").hasSize(1);
-        final Map<?, ?> answer = (Map<?, ?>) org.fuin.porelo.wire.Json.parse(out.toString());
+        final Map<?, ?> answer =
+                (Map<?, ?>) org.fuin.porelo.contracts.base.Json.parse(out.toString());
         assertThat(answer.get("reason")).isEqualTo("usage");
         assertThat(err.toString())
                 .as("its words there as well")

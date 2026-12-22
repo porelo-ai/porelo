@@ -11,10 +11,10 @@ import java.util.Map;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.Mailbox;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.gate.GateMode;
 import org.fuin.porelo.gate.GitGate;
-import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.Sidecar;
 import org.fuin.porelo.wire.TaskProfile;
 

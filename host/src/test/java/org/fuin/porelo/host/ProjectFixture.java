@@ -12,7 +12,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.*;
 import org.fuin.porelo.build.api.*;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 
 /**
  * A request-level forge and checked command stand-ins; no account or external service is reached.

@@ -7,8 +7,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.machines.Ssh;
-import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.jspecify.annotations.Nullable;
 

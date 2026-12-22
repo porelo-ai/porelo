@@ -1,12 +1,14 @@
 package org.fuin.porelo.daemon;
 
 import java.nio.charset.StandardCharsets;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.base.WireRecord;
+import org.fuin.porelo.contracts.daemon.gate.ReviewAnswer;
+import org.fuin.porelo.contracts.daemon.gate.ReviewTooLarge;
 import org.fuin.porelo.gate.PatchFiles;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Fits a review into one reply: the whole review when it fits; else the diff cut at a file boundary
@@ -39,11 +41,10 @@ final class ReviewCut {
      * @return The reply, unchanged when it fits; otherwise with a shorter {@code diff}, a {@code
      *     cut} saying what is not in it and {@code paged}; otherwise each part's first page and
      *     {@code paged}.
-     * @throws VarlinkException {@code ReviewTooLarge} when the review does not fit even with every
-     *     part empty.
+     * @throws ReviewTooLarge When the review does not fit even with every part empty.
      */
-    static Map<String, Object> fitted(
-            final Map<String, Object> reply,
+    static ReviewAnswer fitted(
+            final ReviewAnswer reply,
             final String name,
             final String base,
             final List<String> command,
@@ -51,7 +52,7 @@ final class ReviewCut {
         if (bytes(reply) <= limit) {
             return reply;
         }
-        final PatchFiles.Split split = PatchFiles.split(String.valueOf(reply.get("diff")));
+        final PatchFiles.Split split = PatchFiles.split(reply.diff());
         final List<PatchFiles.Part> parts = split.parts();
         if (parts.isEmpty()) {
             return ReviewPages.first(reply, name, base, command, limit);
@@ -73,7 +74,7 @@ final class ReviewCut {
             estimate = next;
             shown++;
         }
-        Map<String, Object> fitted = cut(reply, split, shown, base, command);
+        ReviewAnswer fitted = cut(reply, split, shown, base, command);
         while (shown > 0 && bytes(fitted) > limit) {
             shown--;
             fitted = cut(reply, split, shown, base, command);
@@ -82,8 +83,8 @@ final class ReviewCut {
     }
 
     /** The reply with only the first files' patch, and the cut that says so. */
-    private static Map<String, Object> cut(
-            final Map<String, Object> reply,
+    private static ReviewAnswer cut(
+            final ReviewAnswer reply,
             final PatchFiles.Split split,
             final int shown,
             final String base,
@@ -94,25 +95,32 @@ final class ReviewCut {
             diff.append(part.text());
         }
         final String sent = diff.toString();
-        final Map<String, Object> cut = new LinkedHashMap<>();
-        cut.put("shownFiles", shown);
-        cut.put("omittedFiles", parts.size() - shown);
-        cut.put(
-                "omitted",
-                parts.subList(shown, parts.size()).stream().map(PatchFiles.Part::path).toList());
-        cut.put("command", command);
-        final Map<String, Object> fitted = new LinkedHashMap<>(reply);
-        fitted.put("diff", sent);
-        fitted.put("cut", cut);
-        fitted.put(
-                "paged",
-                ReviewPages.diffPaged(reply, base, sent.getBytes(StandardCharsets.UTF_8).length));
-        return fitted;
+        return reply.toBuilder()
+                .diff(sent)
+                .cut(
+                        org.fuin.porelo.contracts.daemon.gate.ReviewCut.builder()
+                                .shownFiles(shown)
+                                .omittedFiles(parts.size() - shown)
+                                .omitted(
+                                        parts.subList(shown, parts.size()).stream()
+                                                .map(PatchFiles.Part::path)
+                                                .toList())
+                                .command(command)
+                                .build())
+                .paged(
+                        ReviewPages.diffPaged(
+                                reply, base, sent.getBytes(StandardCharsets.UTF_8).length))
+                .build();
     }
 
     /** What a reply takes on the wire, as the server frames it, without the NUL after it. */
-    static int bytes(final Map<String, Object> reply) {
+    static int bytes(final Map<String, ? extends @Nullable Object> reply) {
         return Json.write(Map.of("parameters", reply)).getBytes(StandardCharsets.UTF_8).length;
+    }
+
+    /** What an answer takes on the wire, framed as {@link #bytes(Map)} measures a reply. */
+    static int bytes(final WireRecord answer) {
+        return bytes(answer.toDocument());
     }
 
     /** What a string takes as JSON, quotes and escapes included. */

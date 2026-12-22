@@ -195,7 +195,7 @@ class GateRejectingTest {
                                                         false,
                                                         "why",
                                                         GateCaller.TERMINAL,
-                                                        new org.fuin.porelo.wire.varlink.Caller
+                                                        new org.fuin.porelo.contracts.http.Caller
                                                                 .Owner("person"))))
                 .isInstanceOf(org.fuin.porelo.gate.GateException.class)
                 .hasMessageContaining("in full");
@@ -260,7 +260,7 @@ class GateRejectingTest {
                                                         false,
                                                         "why",
                                                         GateCaller.TERMINAL,
-                                                        new org.fuin.porelo.wire.varlink.Caller
+                                                        new org.fuin.porelo.contracts.http.Caller
                                                                 .Owner("person"))))
                 .isInstanceOf(org.fuin.porelo.gate.GateException.NewerPushWaits.class)
                 .hasMessageContaining(read)
@@ -319,7 +319,7 @@ class GateRejectingTest {
                                                         false,
                                                         "why",
                                                         GateCaller.TERMINAL,
-                                                        new org.fuin.porelo.wire.varlink.Caller
+                                                        new org.fuin.porelo.contracts.http.Caller
                                                                 .Owner("person"))))
                 .isInstanceOf(org.fuin.porelo.gate.GateException.class)
                 .isNotInstanceOf(org.fuin.porelo.gate.GateException.NewerPushWaits.class);
@@ -371,7 +371,7 @@ class GateRejectingTest {
                 force,
                 "why",
                 through,
-                new org.fuin.porelo.wire.varlink.Caller.Owner("person"));
+                new org.fuin.porelo.contracts.http.Caller.Owner("person"));
     }
 
     /** Records every call in order; the upstream's answer and the review are set by each test. */
@@ -440,7 +440,7 @@ class GateRejectingTest {
                 final String detail,
                 final PersonNote.Rejected rejected,
                 final @Nullable String reason,
-                final org.fuin.porelo.wire.varlink.Caller by) {
+                final org.fuin.porelo.contracts.http.Caller by) {
             calls.add(
                     "kept "
                             + name

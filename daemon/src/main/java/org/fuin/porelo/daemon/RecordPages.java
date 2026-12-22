@@ -1,7 +1,5 @@
 package org.fuin.porelo.daemon;
 
-import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
-
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -9,7 +7,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.contracts.daemon.taskhistory.RecordChanged;
+import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.contracts.http.InvalidParameter;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -35,7 +35,7 @@ final class RecordPages {
      * @param from Where the page starts, or {@code null} for the first page.
      * @param limit The most bytes a message may have.
      * @return {@code records}, and {@code next} when more follow.
-     * @throws VarlinkException {@code RecordChanged} when the record {@code from} names is no
+     * @throws ContractException {@code RecordChanged} when the record {@code from} names is no
      *     longer stored.
      */
     static Map<String, Object> records(
@@ -102,7 +102,7 @@ final class RecordPages {
      * @param from The first call's position.
      * @param limit The most bytes a message may have.
      * @return {@code toolCalls}, and {@code next} when more follow.
-     * @throws VarlinkException {@code RecordChanged} when the record was written since;
+     * @throws ContractException {@code RecordChanged} when the record was written since;
      *     InvalidParameter naming {@code from} for a position outside its calls.
      */
     static Map<String, Object> calls(
@@ -116,7 +116,7 @@ final class RecordPages {
         }
         final List<?> calls = record.get("toolCalls") instanceof List<?> list ? list : List.of();
         if (from < 0 || from >= calls.size()) {
-            throw MessagePages.invalid("from");
+            throw new InvalidParameter("from");
         }
         final int start = (int) from;
         final Map<String, Object> reply = new LinkedHashMap<>();
@@ -142,8 +142,8 @@ final class RecordPages {
      * @param task The record's task.
      * @return The error.
      */
-    static VarlinkException changed(final String task) {
-        return new VarlinkException(INTERFACE + ".RecordChanged", Map.of("task", task));
+    static ContractException changed(final String task) {
+        return new RecordChanged(task);
     }
 
     /** A record too large alone: its first calls that fit, and where the rest start. */

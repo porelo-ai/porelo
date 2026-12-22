@@ -164,7 +164,7 @@ public class ProjectInitCommand extends OrgReading {
                 line(
                         (field.equals("plugins") ? "adapters" : field)
                                 + ": "
-                                + org.fuin.porelo.wire.Json.write(answer.get(field)));
+                                + org.fuin.porelo.contracts.base.Json.write(answer.get(field)));
         if (answer.get("entry") instanceof String entry) {
             line("entry: add this to the project.yml of the project's own repository:");
             for (final String each : entry.stripTrailing().split("\n", -1)) line(each);

@@ -199,7 +199,7 @@ public final class TaskIdentities {
             } catch (IOException
                     | java.io.UncheckedIOException
                     | IllegalArgumentException
-                    | org.fuin.porelo.wire.JsonException ex) {
+                    | org.fuin.porelo.contracts.base.JsonException ex) {
                 return new Refused(
                         Reason.INVALID_RECORD,
                         given,
@@ -311,7 +311,9 @@ public final class TaskIdentities {
                     identityRecord = sidecar;
                 }
             }
-        } catch (IOException | IllegalArgumentException | org.fuin.porelo.wire.JsonException ex) {
+        } catch (IOException
+                | IllegalArgumentException
+                | org.fuin.porelo.contracts.base.JsonException ex) {
             return new Refused(
                     Reason.INVALID_RECORD,
                     name,

@@ -18,6 +18,7 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartParts;
 import org.fuin.porelo.app.taskstate.TaskRunner;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.review.CommentReading;
@@ -26,7 +27,6 @@ import org.fuin.porelo.gate.review.ForgeInstance;
 import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -125,16 +125,16 @@ class RunPlacesTest {
     @Test
     void aStartNamingRoleOrReadsIsRefusedAsAnUnknownParameter() {
         for (final String gone : List.of("role", "reads")) {
-            final VarlinkException refused =
+            final ContractException refused =
                     refused(Map.of(gone, "role".equals(gone) ? "AUTHOR" : List.of("other")));
 
-            assertThat(refused.getErrorName())
+            assertThat(refused.error())
                     .as("%s is no member of Start", gone)
-                    .isEqualTo("org.varlink.service.InvalidParameter");
-            assertThat(refused.getParameters()).as("named").isEqualTo(Map.of("parameter", gone));
+                    .isEqualTo("InvalidParameter");
+            assertThat(refused.parameters()).as("named").isEqualTo(Map.of("parameter", gone));
             assertThat(
                             canStartRefused(Map.of("project", "demo", "task", "fix", gone, "x"))
-                                    .getParameters())
+                                    .parameters())
                     .as("%s refused by CanStart too", gone)
                     .isEqualTo(Map.of("parameter", gone));
         }
@@ -162,9 +162,9 @@ class RunPlacesTest {
                         Map.of("rights", "push"),
                         Map.of("projectServices", "yes"),
                         Map.of("readLanded", List.of("../other")))) {
-            assertThat(refused(parameters).getParameters())
+            assertThat(String.valueOf(refused(parameters).parameters().get("parameter")))
                     .as("%s", parameters)
-                    .isEqualTo(Map.of("parameter", parameters.keySet().iterator().next()));
+                    .startsWith(parameters.keySet().iterator().next());
         }
     }
 
@@ -178,12 +178,10 @@ class RunPlacesTest {
                         Map.of("writeAs", "author", "place", push(null, "fix")),
                         Map.of("writeAs", "review", "place", Map.of("pullRequest", PULL_REQUEST)),
                         Map.of("writeAs", "review", "place", OWN))) {
-            final VarlinkException refused = refused(parameters);
+            final ContractException refused = refused(parameters);
 
-            assertThat(refused.getErrorName())
-                    .as("%s", parameters)
-                    .isEqualTo("org.varlink.service.InvalidParameter");
-            assertThat(refused.getParameters()).isEqualTo(Map.of("parameter", "writeAs"));
+            assertThat(refused.error()).as("%s", parameters).isEqualTo("InvalidParameter");
+            assertThat(refused.parameters()).isEqualTo(Map.of("parameter", "writeAs"));
         }
         assertThat(started).as("nothing is started").isEmpty();
     }
@@ -194,12 +192,10 @@ class RunPlacesTest {
                 List.<Map<String, Object>>of(
                         Map.of("rights", List.of("reply", "reject")),
                         Map.of("rights", List.of("reject"), "place", push(null, "fix")))) {
-            final VarlinkException refused = refused(parameters);
+            final ContractException refused = refused(parameters);
 
-            assertThat(refused.getErrorName())
-                    .as("%s", parameters)
-                    .isEqualTo(PoreloDaemon.INTERFACE + ".StartRuleBroken");
-            assertThat(refused.getParameters())
+            assertThat(refused.error()).as("%s", parameters).isEqualTo("StartRuleBroken");
+            assertThat(refused.parameters())
                     .as("the rule and the part that breaks it")
                     .isEqualTo(Map.of("rule", "rejectOverOwnWork", "detail", "own"));
         }
@@ -207,13 +203,13 @@ class RunPlacesTest {
 
     @Test
     void pushWithoutAGateIsStartRuleBroken() {
-        final VarlinkException refused =
+        final ContractException refused =
                 refused(Map.of("readOnly", true, "rights", List.of("push")));
 
-        assertThat(refused.getErrorName())
+        assertThat(refused.error())
                 .as("push named for a task that only reads")
-                .isEqualTo(PoreloDaemon.INTERFACE + ".StartRuleBroken");
-        assertThat(refused.getParameters())
+                .isEqualTo("StartRuleBroken");
+        assertThat(refused.parameters())
                 .isEqualTo(Map.of("rule", "pushWithoutOwnWork", "detail", "readOnly"));
     }
 
@@ -237,13 +233,13 @@ class RunPlacesTest {
         Files.createDirectories(dir.resolve("data/mirrors/demo.git"));
         runner.answering("--format=%H%n%s", HEAD + "\nother work\n");
 
-        final VarlinkException refused =
+        final ContractException refused =
                 refused(Map.of("noGate", true, "place", push(null, "other")));
 
-        assertThat(refused.getErrorName())
+        assertThat(refused.error())
                 .as("another task's push, for a task with no push of its own")
-                .isEqualTo(PoreloDaemon.INTERFACE + ".NotTheTasksPush");
-        assertThat(refused.getParameters())
+                .isEqualTo("NotTheTasksPush");
+        assertThat(refused.parameters())
                 .as("the head that waits there")
                 .isEqualTo(Map.of("head", HEAD));
     }
@@ -254,7 +250,7 @@ class RunPlacesTest {
         runner.answering("--format=%H%n%s", HEAD + "\nother work\n");
         pushedBy("other");
 
-        assertThat(refused(Map.of("place", push(null, "other"))).getParameters())
+        assertThat(refused(Map.of("place", push(null, "other"))).parameters())
                 .as("no default rights there")
                 .isEqualTo(Map.of("rule", "foreignWorkNamesNoRights", "detail", "rights"));
         final StartParts taken =
@@ -290,12 +286,12 @@ class RunPlacesTest {
                                                 List.of("reject", "push"),
                                                 "place",
                                                 push(null, "other")))
-                                .getParameters())
+                                .parameters())
                 .as("reject beside push, at another task's push")
                 .isEqualTo(Map.of("rule", "rejectWithPush", "detail", "push"));
         assertThat(
                         refused(Map.of("rights", List.of("reject"), "place", push(null, "fix")))
-                                .getParameters())
+                                .parameters())
                 .as("reject at its own push")
                 .isEqualTo(Map.of("rule", "rejectOverOwnWork", "detail", "own"));
     }
@@ -310,7 +306,7 @@ class RunPlacesTest {
 
         assertThat(
                         refused(Map.of("rights", List.of("reply"), "place", push(null, "other")))
-                                .getParameters())
+                                .parameters())
                 .as("a push no task is recorded for")
                 .containsEntry("reason", "NoSuchPush");
     }
@@ -319,12 +315,10 @@ class RunPlacesTest {
     void aPushOfAnotherRepositoryOrNoneWaitingHasAnEmptyHead() {
         for (final Map<String, Object> place :
                 List.of(push("web", "fix"), push("nowhere", "fix"), push(null, "other"))) {
-            final VarlinkException refused = refused(Map.of("noGate", true, "place", place));
+            final ContractException refused = refused(Map.of("noGate", true, "place", place));
 
-            assertThat(refused.getErrorName())
-                    .as("%s", place)
-                    .isEqualTo(PoreloDaemon.INTERFACE + ".NotTheTasksPush");
-            assertThat(refused.getParameters())
+            assertThat(refused.error()).as("%s", place).isEqualTo("NotTheTasksPush");
+            assertThat(refused.parameters())
                     .as("nothing waits there: %s", place)
                     .isEqualTo(Map.of("head", ""));
         }
@@ -339,12 +333,12 @@ class RunPlacesTest {
     void anotherTasksPushOfNoRepositoryOfTheProjectOrWithNothingWaitingIsUnreadable() {
         assertThat(
                         refused(Map.of("rights", List.of("reply"), "place", push("nowhere", "fix")))
-                                .getParameters())
+                                .parameters())
                 .as("a repository the project does not name")
                 .containsEntry("reason", "NotInProject");
         assertThat(
                         refused(Map.of("rights", List.of("reply"), "place", push(null, "other")))
-                                .getParameters())
+                                .parameters())
                 .as("a name nothing waits under")
                 .containsEntry("reason", "NoSuchPush");
     }
@@ -381,12 +375,10 @@ class RunPlacesTest {
     void noPullRequestOpenFromItsBranchIsNoPullRequestNamingTheBranch() {
         adapter.open = Optional.empty();
 
-        final VarlinkException refused = ownRefused(Map.of("place", OWN));
+        final ContractException refused = ownRefused(Map.of("place", OWN));
 
-        assertThat(refused.getErrorName())
-                .as("none open")
-                .isEqualTo(PoreloDaemon.INTERFACE + ".NoPullRequest");
-        assertThat(refused.getParameters())
+        assertThat(refused.error()).as("none open").isEqualTo("NoPullRequest");
+        assertThat(refused.parameters())
                 .as("the branch it was looked for from")
                 .isEqualTo(Map.of("branch", "porelo/fix"));
         assertThat(started).as("nothing is started").isEmpty();
@@ -489,14 +481,12 @@ class RunPlacesTest {
         recordedAt("web", true);
         adapter.open = Optional.empty();
 
-        final VarlinkException refused =
-                catchThrowableOfType(() -> ownTaken(null), VarlinkException.class);
+        final ContractException refused =
+                catchThrowableOfType(() -> ownTaken(null), ContractException.class);
 
         assertThat(refused).as("an unnamed repository is the recorded one").isNotNull();
-        assertThat(refused.getErrorName())
-                .as("none open")
-                .isEqualTo(PoreloDaemon.INTERFACE + ".NoPullRequest");
-        assertThat(refused.getParameters())
+        assertThat(refused.error()).as("none open").isEqualTo("NoPullRequest");
+        assertThat(refused.parameters())
                 .as("the branch it was looked for from")
                 .isEqualTo(Map.of("branch", "porelo/fix"));
         assertThat(adapter.asked)
@@ -544,14 +534,12 @@ class RunPlacesTest {
         upstreams();
         runner.failing("ps", 125, "podman is down");
 
-        final VarlinkException refused =
-                catchThrowableOfType(() -> ownTaken("web"), VarlinkException.class);
+        final ContractException refused =
+                catchThrowableOfType(() -> ownTaken("web"), ContractException.class);
 
         assertThat(refused).as("unchecked is refused").isNotNull();
-        assertThat(refused.getErrorName())
-                .as("by the place's own refusal")
-                .isEqualTo(PoreloDaemon.INTERFACE + ".PlaceUnreadable");
-        assertThat(refused.getParameters())
+        assertThat(refused.error()).as("by the place's own refusal").isEqualTo("PlaceUnreadable");
+        assertThat(refused.parameters())
                 .as("with its reason and a short cause")
                 .containsEntry("reason", "Unreachable")
                 .containsKey("detail");
@@ -573,13 +561,13 @@ class RunPlacesTest {
 
     @Test
     void anotherTasksPullRequestNamingNoRightsIsRefusedBeforeTheForgeIsAsked() {
-        final VarlinkException refused =
+        final ContractException refused =
                 refusedAt(Map.of("place", Map.of("pullRequest", PULL_REQUEST)));
 
-        assertThat(refused.getErrorName())
+        assertThat(refused.error())
                 .as("another task's work has no default rights")
-                .isEqualTo(PoreloDaemon.INTERFACE + ".StartRuleBroken");
-        assertThat(refused.getParameters())
+                .isEqualTo("StartRuleBroken");
+        assertThat(refused.parameters())
                 .isEqualTo(Map.of("rule", "foreignWorkNamesNoRights", "detail", "rights"));
         assertThat(forges.asked).as("no entry of the vault is asked for").isEmpty();
         assertThat(started).as("nothing is started").isEmpty();
@@ -601,12 +589,10 @@ class RunPlacesTest {
                                 List.of("push"),
                                 "place",
                                 Map.of("pullRequest", PULL_REQUEST)))) {
-            final VarlinkException refused = refusedAt(parameters);
+            final ContractException refused = refusedAt(parameters);
 
-            assertThat(refused.getErrorName())
-                    .as("%s", parameters)
-                    .isEqualTo(PoreloDaemon.INTERFACE + ".StartRuleBroken");
-            assertThat(refused.getParameters()).containsEntry("rule", "foreignWorkLeadsOut");
+            assertThat(refused.error()).as("%s", parameters).isEqualTo("StartRuleBroken");
+            assertThat(refused.parameters()).containsEntry("rule", "foreignWorkLeadsOut");
         }
         assertThat(forges.asked).as("no entry of the vault is asked for").isEmpty();
         assertThat(started).as("nothing is started").isEmpty();
@@ -614,7 +600,7 @@ class RunPlacesTest {
 
     @Test
     void aPullRequestAtNoRepositoryOfTheProjectIsNotInProjectBeforeAnyTokenIsLent() {
-        final VarlinkException refused =
+        final ContractException refused =
                 refusedAt(
                         Map.of(
                                 "rights",
@@ -624,10 +610,10 @@ class RunPlacesTest {
                                         "pullRequest",
                                         "https://forge.example.org/elsewhere/other/pull/3")));
 
-        assertThat(refused.getErrorName())
+        assertThat(refused.error())
                 .as("a pull request of no repository the project names")
-                .isEqualTo(PoreloDaemon.INTERFACE + ".PlaceUnreadable");
-        assertThat(refused.getParameters()).containsEntry("reason", "NotInProject");
+                .isEqualTo("PlaceUnreadable");
+        assertThat(refused.parameters()).containsEntry("reason", "NotInProject");
         assertThat(forges.asked).as("no entry of the vault is asked for").isEmpty();
         assertThat(started).as("nothing is started").isEmpty();
     }
@@ -644,13 +630,11 @@ class RunPlacesTest {
 
     @Test
     void aJudgmentAtItsOwnPullRequestIsStartRuleBrokenAndTheForgeIsNotAsked() {
-        final VarlinkException refused =
+        final ContractException refused =
                 ownRefused(Map.of("rights", List.of("reply", "reject"), "place", OWN));
 
-        assertThat(refused.getErrorName())
-                .as("a judgment over its own work")
-                .isEqualTo(PoreloDaemon.INTERFACE + ".StartRuleBroken");
-        assertThat(refused.getParameters())
+        assertThat(refused.error()).as("a judgment over its own work").isEqualTo("StartRuleBroken");
+        assertThat(refused.parameters())
                 .as("the rule and the part")
                 .isEqualTo(Map.of("rule", "rejectOverOwnWork", "detail", "own"));
         assertThat(adapter.asked).as("the forge is not asked").isEmpty();
@@ -659,16 +643,16 @@ class RunPlacesTest {
     @Test
     void anOwnPullRequestAtAForgeUnknownOrWithoutItsTokenIsRefusedBeforeTheForgeIsAsked() {
         forges.holds = Optional.of(false);
-        assertThat(ownRefused(Map.of("place", OWN)).getParameters())
+        assertThat(ownRefused(Map.of("place", OWN)).parameters())
                 .as("no token for the upstream's forge")
                 .containsEntry("reason", "MissingForgeToken");
 
         forges.known.clear();
-        final VarlinkException unknown = ownRefused(Map.of("place", OWN));
-        assertThat(unknown.getErrorName())
+        final ContractException unknown = ownRefused(Map.of("place", OWN));
+        assertThat(unknown.error())
                 .as("an upstream at a forge this machine does not know")
-                .isEqualTo(PoreloDaemon.INTERFACE + ".UnknownForge");
-        assertThat(unknown.getParameters())
+                .isEqualTo("UnknownForge");
+        assertThat(unknown.parameters())
                 .as("its host")
                 .isEqualTo(Map.of("host", "forge.example.org"));
         assertThat(adapter.asked).as("the forge is not asked").isEmpty();
@@ -725,11 +709,11 @@ class RunPlacesTest {
         recordedAt("web", true);
         adapter.open = Optional.empty();
 
-        final VarlinkException refused = ownRefused(pullRequest());
+        final ContractException refused = ownRefused(pullRequest());
 
-        assertThat(refused.getErrorName())
+        assertThat(refused.error())
                 .as("a failed lookup is never taken for another task's work")
-                .isEqualTo(PoreloDaemon.INTERFACE + ".NoPullRequest");
+                .isEqualTo("NoPullRequest");
         assertThat(started).as("nothing is started").isEmpty();
     }
 
@@ -737,18 +721,18 @@ class RunPlacesTest {
     void aPullRequestWhoseProjectFileDoesNotReadIsRefusedNeverTakenAsOwnWork() throws IOException {
         Files.writeString(projectFile, "project: [not a project\n");
 
-        final VarlinkException refused =
+        final ContractException refused =
                 ownRefused(Map.of("place", Map.of("pullRequest", PULL_REQUEST)));
 
-        assertThat(refused.getErrorName())
+        assertThat(refused.error())
                 .as("own work and its defaults are never taken from a file that does not read")
-                .isEqualTo(PoreloDaemon.INTERFACE + ".PlaceUnreadable");
+                .isEqualTo("PlaceUnreadable");
         assertThat(started).as("nothing is started").isEmpty();
     }
 
     @Test
     void aPullRequestWhereTheTasksBranchCannotBeSettledIsRefusedNeverTakenAsOwnWork() {
-        final VarlinkException refused =
+        final ContractException refused =
                 ownRefused(
                         Map.of(
                                 "place",
@@ -756,9 +740,9 @@ class RunPlacesTest {
                                 "branch",
                                 "not..a..branch"));
 
-        assertThat(refused.getErrorName())
+        assertThat(refused.error())
                 .as("own work and its defaults are never taken without the branch to tell it by")
-                .isEqualTo(PoreloDaemon.INTERFACE + ".PlaceUnreadable");
+                .isEqualTo("PlaceUnreadable");
         assertThat(adapter.asked).as("the forge is not asked about no branch").isEmpty();
         assertThat(started).as("nothing is started").isEmpty();
     }
@@ -766,20 +750,16 @@ class RunPlacesTest {
     @Test
     void aPullRequestAtAHostThisMachineDoesNotKnowIsUnknownForge() {
         forges.known.clear();
-        final VarlinkException refused = refusedAt(pullRequest());
-        assertThat(refused.getErrorName())
-                .as("an unknown forge host")
-                .isEqualTo(PoreloDaemon.INTERFACE + ".UnknownForge");
-        assertThat(refused.getParameters())
-                .as("its host")
-                .containsEntry("host", "forge.example.org");
+        final ContractException refused = refusedAt(pullRequest());
+        assertThat(refused.error()).as("an unknown forge host").isEqualTo("UnknownForge");
+        assertThat(refused.parameters()).as("its host").containsEntry("host", "forge.example.org");
         assertThat(started).as("what reached the run's start").isEmpty();
     }
 
     @Test
     void aForgeWithoutAnInstalledAdapterIsPlaceUnreadable() {
         forges.installed = false;
-        assertThat(refusedAt(pullRequest()).getParameters())
+        assertThat(refusedAt(pullRequest()).parameters())
                 .as("an adapter that is not installed")
                 .containsEntry("reason", "ForgeAdapterMissing");
         assertThat(started).as("what reached the run's start").isEmpty();
@@ -788,17 +768,17 @@ class RunPlacesTest {
     @Test
     void aForgeWhoseTokenTheVaultLacksOrCannotTellIsPlaceUnreadable() {
         forges.holds = Optional.of(false);
-        assertThat(refusedAt(pullRequest()).getParameters())
+        assertThat(refusedAt(pullRequest()).parameters())
                 .as("no token entry")
                 .containsEntry("reason", "MissingForgeToken");
-        assertThat(String.valueOf(refusedAt(pullRequest()).getParameters().get("detail")))
+        assertThat(String.valueOf(refusedAt(pullRequest()).parameters().get("detail")))
                 .as("names the instance, review function and holder that need a credential")
                 .contains(
                         "review: read",
                         "forge-a@https://forge.example.org/uc/web-app/pull/7",
                         "person");
         forges.holds = Optional.empty();
-        assertThat(refusedAt(pullRequest()).getParameters())
+        assertThat(refusedAt(pullRequest()).parameters())
                 .as("a vault that cannot tell")
                 .containsEntry("reason", "MissingForgeToken");
         assertThat(started).as("what reached the run's start").isEmpty();
@@ -812,9 +792,9 @@ class RunPlacesTest {
                         "http://forge.example.org/a/b/pull/1",
                         "https://user@forge.example.org/a/b/pull/1",
                         "https://forge.example.org/a/b/pull/1?x=1")) {
-            assertThat(refusedAt(Map.of("place", Map.of("pullRequest", address))).getErrorName())
+            assertThat(refusedAt(Map.of("place", Map.of("pullRequest", address))).error())
                     .as("%s", address)
-                    .isEqualTo("org.varlink.service.InvalidParameter");
+                    .isEqualTo("InvalidParameter");
         }
         assertThat(started).as("what reached the run's start").isEmpty();
     }
@@ -835,11 +815,9 @@ class RunPlacesTest {
                         Map.of("place", Map.of("gatePush", Map.of("repository", "demo"))),
                         Map.of("role", "OWNER"),
                         Map.of("rights", List.of("owner")))) {
-            final VarlinkException refused = refused(parameters);
+            final ContractException refused = refused(parameters);
 
-            assertThat(refused.getErrorName())
-                    .as("%s", parameters)
-                    .isEqualTo("org.varlink.service.InvalidParameter");
+            assertThat(refused.error()).as("%s", parameters).isEqualTo("InvalidParameter");
         }
     }
 
@@ -853,13 +831,13 @@ class RunPlacesTest {
         asked.put("repository", "demo");
 
         asked.put("rights", List.of("reject"));
-        assertThat(canStartRefused(asked).getErrorName())
+        assertThat(canStartRefused(asked).error())
                 .as("a judgment over its own work, although it runs")
-                .isEqualTo(PoreloDaemon.INTERFACE + ".StartRuleBroken");
+                .isEqualTo("StartRuleBroken");
 
         asked.remove("rights");
         asked.put("place", push(null, "other"));
-        assertThat(canStartRefused(asked).getParameters())
+        assertThat(canStartRefused(asked).parameters())
                 .as("another task's push naming no rights, although it runs")
                 .containsEntry("rule", "foreignWorkNamesNoRights");
 
@@ -878,7 +856,7 @@ class RunPlacesTest {
         StartCalls.canStartAt(context, asked, projectFile);
 
         asked.put("place", push("web", "shell"));
-        assertThat(canStartRefused(asked).getParameters())
+        assertThat(canStartRefused(asked).parameters())
                 .as("any other name is another task's push, which names its rights")
                 .containsEntry("rule", "foreignWorkNamesNoRights");
     }
@@ -924,9 +902,9 @@ class RunPlacesTest {
                 .containsEntry("workspace", "none")
                 .containsEntry("rights", List.of("report"))
                 .containsEntry("projectServices", Boolean.FALSE);
-        assertThat(refused(Map.of("noGate", true, "place", push(null, "fix"))).getErrorName())
+        assertThat(refused(Map.of("noGate", true, "place", push(null, "fix"))).error())
                 .as("any push it names is another's")
-                .isEqualTo(PoreloDaemon.INTERFACE + ".NotTheTasksPush");
+                .isEqualTo("NotTheTasksPush");
     }
 
     @Test
@@ -937,38 +915,38 @@ class RunPlacesTest {
         asked.put("repository", "demo");
 
         asked.put("rights", List.of("reject"));
-        assertThat(canStartRefused(asked).getErrorName())
+        assertThat(canStartRefused(asked).error())
                 .as("a judgment over its own work, with no place named")
-                .isEqualTo(PoreloDaemon.INTERFACE + ".StartRuleBroken");
+                .isEqualTo("StartRuleBroken");
 
         asked.remove("rights");
         asked.put("writeAs", "author");
-        assertThat(canStartRefused(asked).getParameters())
+        assertThat(canStartRefused(asked).parameters())
                 .as("an account to write as, which no start has")
                 .isEqualTo(Map.of("parameter", "writeAs"));
 
         asked.remove("writeAs");
         asked.put("place", push(null, "other"));
-        assertThat(canStartRefused(asked).getParameters())
+        assertThat(canStartRefused(asked).parameters())
                 .as("another task's push naming no rights")
                 .containsEntry("rule", "foreignWorkNamesNoRights");
 
         asked.put("place", OWN);
-        assertThat(canStartRefused(asked).getErrorName())
+        assertThat(canStartRefused(asked).error())
                 .as("the own pull request of a task whose repository names no upstream")
-                .isEqualTo(PoreloDaemon.INTERFACE + ".NoPullRequest");
+                .isEqualTo("NoPullRequest");
 
         asked.put("place", Map.of("pullRequest", PULL_REQUEST));
         asked.put("rights", List.of("reply"));
-        assertThat(canStartRefused(asked).getErrorName())
+        assertThat(canStartRefused(asked).error())
                 .as("a pull request at a forge this machine was never told of")
-                .isEqualTo(PoreloDaemon.INTERFACE + ".UnknownForge");
+                .isEqualTo("UnknownForge");
 
         asked.remove("rights");
         asked.put("place", Map.of());
-        assertThat(canStartRefused(asked).getErrorName())
+        assertThat(canStartRefused(asked).error())
                 .as("an empty place")
-                .isEqualTo("org.varlink.service.InvalidParameter");
+                .isEqualTo("InvalidParameter");
 
         asked.put("place", push(null, "fix"));
         StartCalls.canStartAt(context, asked, projectFile);
@@ -983,11 +961,11 @@ class RunPlacesTest {
                 "ps", container + "\tUp 4 minutes\t1788500000\t0\tdemo\tguarded\tdemo\t\t\n");
     }
 
-    private VarlinkException canStartRefused(final Map<String, Object> parameters) {
-        final VarlinkException refused =
+    private ContractException canStartRefused(final Map<String, Object> parameters) {
+        final ContractException refused =
                 catchThrowableOfType(
                         () -> StartCalls.canStartAt(context, parameters, projectFile),
-                        VarlinkException.class);
+                        ContractException.class);
         assertThat(refused).as("refused: %s", parameters).isNotNull();
         return refused;
     }
@@ -1044,9 +1022,9 @@ class RunPlacesTest {
         return taken;
     }
 
-    private VarlinkException ownRefused(final Map<String, Object> parameters) {
-        final VarlinkException refused =
-                catchThrowableOfType(() -> ownAt(parameters), VarlinkException.class);
+    private ContractException ownRefused(final Map<String, Object> parameters) {
+        final ContractException refused =
+                catchThrowableOfType(() -> ownAt(parameters), ContractException.class);
         assertThat(refused).as("refused: %s", parameters).isNotNull();
         return refused;
     }
@@ -1073,9 +1051,9 @@ class RunPlacesTest {
         }
     }
 
-    private VarlinkException refusedAt(final Map<String, Object> parameters) {
-        final VarlinkException refused =
-                catchThrowableOfType(() -> takenAt(parameters), VarlinkException.class);
+    private ContractException refusedAt(final Map<String, Object> parameters) {
+        final ContractException refused =
+                catchThrowableOfType(() -> takenAt(parameters), ContractException.class);
         assertThat(refused).as("refused: %s", parameters).isNotNull();
         return refused;
     }
@@ -1126,9 +1104,9 @@ class RunPlacesTest {
         }
     }
 
-    private VarlinkException refused(final Map<String, Object> parameters) {
-        final VarlinkException refused =
-                catchThrowableOfType(() -> taken(parameters), VarlinkException.class);
+    private ContractException refused(final Map<String, Object> parameters) {
+        final ContractException refused =
+                catchThrowableOfType(() -> taken(parameters), ContractException.class);
         assertThat(refused).as("refused: %s", parameters).isNotNull();
         return refused;
     }

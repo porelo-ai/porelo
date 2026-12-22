@@ -14,8 +14,8 @@ import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.app.model.HandIns;
 import org.fuin.porelo.app.model.Rest;
 import org.fuin.porelo.app.taskstate.TaskGuide;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.Json;
 
 /**
  * Wakes an agent at rest at its prompt when a message for it arrived: one fixed line typed into its
@@ -242,17 +242,18 @@ public final class AgentWake {
     }
 
     private static boolean refused(final Map<?, ?> document) {
-        if (document.get("parts") instanceof List<?> parts) {
-            for (final Object part : parts) {
-                if (part instanceof Map<?, ?> each
-                        && each.get("data") instanceof Map<?, ?> data
-                        && ("rejected".equalsIgnoreCase(String.valueOf(data.get("decision")))
-                                || Boolean.TRUE.equals(data.get("wouldReject")))) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        return FilterAnswer.of(document).stream()
+                .anyMatch(
+                        each ->
+                                switch (each) {
+                                    case FilterAnswer.Judged(var said) ->
+                                            "rejected".equalsIgnoreCase(said.decision())
+                                                    || Boolean.TRUE.equals(said.wouldReject());
+                                    case FilterAnswer.Unprocessable _ -> true;
+                                    // It may be a refusal, and its agent would wait for good.
+                                    case FilterAnswer.Unreadable _ -> true;
+                                    case FilterAnswer.Own _ -> false;
+                                });
     }
 
     /** Beside a mailbox's record: messages its agent was told are there, one file name per line. */

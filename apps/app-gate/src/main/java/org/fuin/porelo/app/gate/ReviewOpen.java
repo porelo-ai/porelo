@@ -21,6 +21,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.TrustMark;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.gate.GateException;
@@ -57,7 +58,6 @@ import org.fuin.porelo.gate.review.ReviewThread;
 import org.fuin.porelo.gate.review.Task;
 import org.fuin.porelo.gate.review.TaskRights;
 import org.fuin.porelo.gate.review.ThreadState;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -1077,7 +1077,7 @@ public final class ReviewOpen {
                         branch,
                         project.reviews());
             } catch (RunPlaceCheck.Refused ex) {
-                throw new Refused(ex.refusal().name(), ex.refusal().fields());
+                throw new Refused(ex.refusal().error(), ex.refusal().fields());
             }
         };
     }

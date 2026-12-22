@@ -5,8 +5,26 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.StringReader;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.contracts.adapter.adapter.AdapterClient;
+import org.fuin.porelo.contracts.adapter.adapter.DescribeRequest;
+import org.fuin.porelo.contracts.adapter.agent.AgentClient;
+import org.fuin.porelo.contracts.adapter.agent.BuildCommandRequest;
+import org.fuin.porelo.contracts.adapter.agent.ContainerSetupRequest;
+import org.fuin.porelo.contracts.adapter.agent.ExtractCredentialAnswer;
+import org.fuin.porelo.contracts.adapter.agent.ExtractCredentialRequest;
+import org.fuin.porelo.contracts.adapter.agent.FindAnswer;
+import org.fuin.porelo.contracts.adapter.agent.FindRequest;
+import org.fuin.porelo.contracts.adapter.agent.FormatLogAnswer;
+import org.fuin.porelo.contracts.adapter.agent.FormatLogRequest;
+import org.fuin.porelo.contracts.adapter.common.Failed;
+import org.fuin.porelo.contracts.base.Fault;
+import org.fuin.porelo.contracts.http.HttpClient;
+import org.fuin.porelo.contracts.http.Limits;
+import org.fuin.porelo.wire.adapter.AdapterHttp;
+import org.fuin.porelo.wire.adapter.AdapterRecords;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -18,6 +36,10 @@ import org.junit.jupiter.api.io.TempDir;
  * and a test that skips it would pass while a released Porelo and a released agent failed to talk.
  */
 class AgentProtocolTest {
+
+    private static final Duration LONG = Duration.ofSeconds(10);
+
+    private static final Limits LIMITS = AdapterHttp.within(LONG);
 
     private static final String DEFINITION =
             """
@@ -81,11 +103,12 @@ class AgentProtocolTest {
             final Agent agent, final Path dir, final @Nullable String provider) throws Exception {
         try (AgentServer server = new AgentServer(agent, dir.resolve("a.sock"))) {
             Thread.ofVirtual().start(server::serve);
-            try (var client = new org.fuin.porelo.wire.varlink.VarlinkClient(server.socketPath())) {
+            try (HttpClient http = AdapterHttp.client(server.socketPath(), LONG)) {
                 return InstalledAgent.credentialOf(
-                        client.call(
-                                AgentProtocol.EXTRACT_CREDENTIAL,
-                                InstalledAgent.extractParameters(dir, provider)));
+                        new AgentClient(http)
+                                .extractCredential(
+                                        new ExtractCredentialRequest(dir.toString(), provider),
+                                        LIMITS));
             }
         }
     }
@@ -134,7 +157,7 @@ class AgentProtocolTest {
     @Test
     void noProviderIsSentWhenNoneIsAsked(@TempDir Path dir) {
 
-        assertThat(InstalledAgent.extractParameters(dir, null))
+        assertThat(new ExtractCredentialRequest(dir.toString(), null).toDocument())
                 .as("an agent's own parameter check must see the call it has always seen")
                 .containsOnlyKeys("configDirectory");
     }
@@ -144,12 +167,11 @@ class AgentProtocolTest {
 
         try (AgentServer server = new AgentServer(agent(), dir.resolve("a.sock"))) {
             Thread.ofVirtual().start(server::serve);
-            try (var client = new org.fuin.porelo.wire.varlink.VarlinkClient(server.socketPath())) {
+            try (HttpClient http = AdapterHttp.client(server.socketPath(), LONG)) {
                 assertThat(
-                                InstalledAgent.findings(
-                                        client.call(
-                                                AgentProtocol.FIND,
-                                                Map.of("configDirectory", dir.toString()))))
+                                AgentRecords.findings(
+                                        new AgentClient(http)
+                                                .find(new FindRequest(dir.toString()), LIMITS)))
                         .as("cannot say, never not signed in")
                         .containsExactly(Finding.cannotSay());
             }
@@ -185,12 +207,11 @@ class AgentProtocolTest {
 
         try (AgentServer server = new AgentServer(finding, dir.resolve("a.sock"))) {
             Thread.ofVirtual().start(server::serve);
-            try (var client = new org.fuin.porelo.wire.varlink.VarlinkClient(server.socketPath())) {
+            try (HttpClient http = AdapterHttp.client(server.socketPath(), LONG)) {
                 assertThat(
-                                InstalledAgent.findings(
-                                        client.call(
-                                                AgentProtocol.FIND,
-                                                Map.of("configDirectory", dir.toString()))))
+                                AgentRecords.findings(
+                                        new AgentClient(http)
+                                                .find(new FindRequest(dir.toString()), LIMITS)))
                         .isEqualTo(sent);
             }
         }
@@ -220,21 +241,31 @@ class AgentProtocolTest {
 
         try (AgentServer server = new AgentServer(failing, dir.resolve("a.sock"))) {
             Thread.ofVirtual().start(server::serve);
-            try (var client = new org.fuin.porelo.wire.varlink.VarlinkClient(server.socketPath())) {
+            try (HttpClient http = AdapterHttp.client(server.socketPath(), LONG)) {
                 assertThatThrownBy(
                                 () ->
-                                        client.call(
-                                                AgentProtocol.FIND,
-                                                Map.of("configDirectory", dir.toString())))
+                                        new AgentClient(http)
+                                                .find(new FindRequest(dir.toString()), LIMITS))
                         .as("a failure, never an empty answer read as nothing found")
-                        .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class)
-                        .hasMessageNotContaining("the-value-in-a-path");
+                        .isInstanceOfSatisfying(
+                                Failed.class,
+                                failed ->
+                                        assertThat(failed.parameters().toString())
+                                                .contains("Find could not read")
+                                                .doesNotContain("the-value-in-a-path"));
 
-                assertThat(client.call(AgentProtocol.DESCRIBE, Map.of()))
+                assertThat(
+                                new AdapterClient(http)
+                                        .describe(new DescribeRequest(), LIMITS)
+                                        .services())
                         .as("the same connection still answers")
-                        .containsKey("services");
+                        .isNotEmpty();
             }
         }
+    }
+
+    private static List<Finding> found(final Map<String, Object> answer) {
+        return AgentRecords.findings(FindAnswer.read(answer).orThrow());
     }
 
     private static Map<String, Object> answering(final Map<String, Object> finding) {
@@ -245,7 +276,7 @@ class AgentProtocolTest {
     void theReaderKeepsNoFieldBeyondTheContractSoNoValueTravels() {
 
         final List<Finding> kept =
-                InstalledAgent.findings(
+                found(
                         answering(
                                 Map.of(
                                         "what",
@@ -273,7 +304,7 @@ class AgentProtocolTest {
                         "/home/u/../../etc/x",
                         "/" + "x".repeat(Finding.LONGEST_PATH))) {
             assertThat(
-                            InstalledAgent.findings(
+                            found(
                                     answering(
                                             Map.of(
                                                     "what",
@@ -291,7 +322,7 @@ class AgentProtocolTest {
     void anUnknownStateCountsAsCannotSayAndAnUnknownKindDecidesNothing() {
 
         final Finding read =
-                InstalledAgent.findings(
+                found(
                                 answering(
                                         Map.of(
                                                 "what",
@@ -309,10 +340,67 @@ class AgentProtocolTest {
     @Test
     void aCommandFromAnAdapterIsIgnoredSinceOnlyPoreloCanSayThat() {
 
-        assertThat(
-                        InstalledAgent.findings(
-                                answering(Map.of("what", "command", "path", "/usr/bin/tool"))))
-                .isEmpty();
+        assertThat(found(answering(Map.of("what", "command", "path", "/usr/bin/tool")))).isEmpty();
+    }
+
+    @Test
+    void oneFindingOutOfShapeIsLeftOutAlone() {
+        // Harm: one finding an adapter got wrong hides a sign-in the others report.
+        final List<Finding> kept =
+                found(
+                        Map.of(
+                                "findings",
+                                List.of(
+                                        Map.of("path", "/home/x"),
+                                        Map.of("what", "sign-in", "path", "relative"),
+                                        Map.of("what", "configuration", "path", "/home/x"),
+                                        Map.of("what", "sign-in", "importable", "maybe"))));
+
+        assertThat(kept)
+                .containsExactly(
+                        new Finding(Finding.What.CONFIGURATION, "/home/x", null, null, null, null),
+                        new Finding(
+                                Finding.What.SIGN_IN,
+                                null,
+                                Finding.SignedIn.CANNOT_SAY,
+                                null,
+                                null,
+                                null));
+    }
+
+    @Test
+    void aDefinitionWithAMemberOfAWrongTypeIsRefusedByThatMembersName() {
+        // Harm: a member of a wrong type is passed over, and a task starts under a rule its agent
+        // never declared.
+        for (final String member :
+                List.of(
+                        "name",
+                        "supportsResume",
+                        "tokenEnvironment",
+                        "allowedDomains",
+                        "models",
+                        "waiting",
+                        "readyWithinSeconds",
+                        "artifacts",
+                        "usage")) {
+            final Map<String, Object> sent = DefinitionDocuments.write(agent().definition());
+            sent.put(member, new java.math.BigDecimal("4711.5"));
+            assertThatThrownBy(() -> DefinitionDocuments.read(sent))
+                    .as(member)
+                    .isInstanceOf(AgentException.class)
+                    .hasMessageContaining(member)
+                    .hasMessageNotContaining("4711");
+        }
+        final Map<String, Object> sent = DefinitionDocuments.write(agent().definition());
+        sent.remove("binary");
+        assertThatThrownBy(() -> DefinitionDocuments.read(sent))
+                .isInstanceOf(AgentException.class)
+                .hasMessageContaining("binary is missing");
+        final Map<String, Object> nested = DefinitionDocuments.write(agent().definition());
+        nested.put("gitIdentity", Map.of("name", "Example", "email", true));
+        assertThatThrownBy(() -> DefinitionDocuments.read(nested))
+                .isInstanceOf(AgentException.class)
+                .hasMessageContaining("gitIdentity.email");
     }
 
     @Test
@@ -323,7 +411,7 @@ class AgentProtocolTest {
 
             final AgentDefinition sent = agent().definition();
             final AgentDefinition received =
-                    AgentDefinitionJson.read(AgentDefinitionJson.write(sent));
+                    DefinitionDocuments.read(DefinitionDocuments.write(sent));
 
             // Every field, not just the ones a caller happens to read first: a field lost in
             // translation is behavior nobody declared.
@@ -355,7 +443,7 @@ class AgentProtocolTest {
                                         .formatted("a".repeat(64))),
                         "t.yaml");
 
-        final AgentDefinition round = AgentDefinitionJson.read(AgentDefinitionJson.write(pinned));
+        final AgentDefinition round = DefinitionDocuments.read(DefinitionDocuments.write(pinned));
 
         assertThat(round.artifacts())
                 .singleElement()
@@ -390,7 +478,7 @@ class AgentProtocolTest {
                                         .formatted("b".repeat(64))),
                         "t.yaml");
 
-        assertThat(AgentDefinitionJson.read(AgentDefinitionJson.write(pinned)).artifacts())
+        assertThat(DefinitionDocuments.read(DefinitionDocuments.write(pinned)).artifacts())
                 .singleElement()
                 .extracting(InstallArtifact::license)
                 .isNull();
@@ -413,7 +501,7 @@ class AgentProtocolTest {
                 """),
                         "t.yaml");
 
-        final AgentDefinition round = AgentDefinitionJson.read(AgentDefinitionJson.write(minimal));
+        final AgentDefinition round = DefinitionDocuments.read(DefinitionDocuments.write(minimal));
 
         assertThat(round.headless().modelFlag()).isNull();
         assertThat(round.resumeFlag()).isNull();
@@ -427,10 +515,12 @@ class AgentProtocolTest {
         try (AgentServer server = new AgentServer(agent(), dir.resolve("a.sock"))) {
             Thread.ofVirtual().start(server::serve);
 
-            try (var client = new org.fuin.porelo.wire.varlink.VarlinkClient(server.socketPath())) {
-                final Map<String, Object> answer = client.call(AgentProtocol.DESCRIBE, Map.of());
-
-                assertThat(org.fuin.porelo.wire.adapter.AdapterDescription.parse(answer, "example"))
+            try (HttpClient http = AdapterHttp.client(server.socketPath(), LONG)) {
+                assertThat(
+                                AdapterRecords.description(
+                                        new AdapterClient(http)
+                                                .describe(new DescribeRequest(), LIMITS),
+                                        "example"))
                         .isEqualTo(agent().describe());
             }
         }
@@ -442,15 +532,14 @@ class AgentProtocolTest {
         try (AgentServer server = new AgentServer(agent(), dir.resolve("a.sock"))) {
             Thread.ofVirtual().start(server::serve);
 
-            try (var client = new org.fuin.porelo.wire.varlink.VarlinkClient(server.socketPath())) {
-                final Object command =
-                        client.call(
-                                        AgentProtocol.BUILD_COMMAND,
-                                        Map.of("prompt", "go", "model", "big"))
-                                .get("command");
-
-                assertThat((List<?>) command)
-                        .map(String::valueOf)
+            try (HttpClient http = AdapterHttp.client(server.socketPath(), LONG)) {
+                assertThat(
+                                new AgentClient(http)
+                                        .buildCommand(
+                                                new BuildCommandRequest(
+                                                        "go", "big", null, null, null, null, null),
+                                                LIMITS)
+                                        .command())
                         .containsExactly("example-cli", "--model", "big", "-p", "go");
             }
         }
@@ -489,38 +578,35 @@ class AgentProtocolTest {
         try (AgentServer server = new AgentServer(echoingSubagents(), dir.resolve("a.sock"))) {
             Thread.ofVirtual().start(server::serve);
 
-            try (var client = new org.fuin.porelo.wire.varlink.VarlinkClient(server.socketPath())) {
-                final Map<String, Object> plain = InstalledAgent.parameters(RunRequest.of("go"));
-                assertThat(plain)
+            try (HttpClient http = AdapterHttp.client(server.socketPath(), LONG)) {
+                assertThat(AgentRecords.request(RunRequest.of("go")).toDocument())
                         .as("the client sends none as a number")
-                        .containsEntry("subagents", 0);
-                assertThat((List<?>) client.call(AgentProtocol.BUILD_COMMAND, plain).get("command"))
+                        .containsEntry("subagents", 0L);
+                assertThat(command(http, AgentRecords.request(RunRequest.of("go"))))
                         .as("the adapter is told none")
-                        .map(String::valueOf)
                         .containsExactly("go", "subagents=0");
                 assertThat(
-                                (List<?>)
-                                        client.call(
-                                                        AgentProtocol.BUILD_COMMAND,
-                                                        InstalledAgent.parameters(
-                                                                new RunRequest(
-                                                                        "go", null, null, null,
-                                                                        false, false, 3)))
-                                                .get("command"))
+                                command(
+                                        http,
+                                        AgentRecords.request(
+                                                new RunRequest(
+                                                        "go", null, null, null, false, false, 3))))
                         .as("the adapter is told the task's number")
-                        .map(String::valueOf)
                         .containsExactly("go", "subagents=3");
-                assertThat(
-                                (List<?>)
-                                        client.call(
-                                                        AgentProtocol.BUILD_COMMAND,
-                                                        Map.of("prompt", "go"))
-                                                .get("command"))
-                        .as("an older Porelo that sends nothing is read as none")
-                        .map(String::valueOf)
+                assertThat(command(http, running(null)))
+                        .as("a caller that sends nothing is read as none")
                         .containsExactly("go", "subagents=0");
             }
         }
+    }
+
+    private static List<String> command(final HttpClient http, final BuildCommandRequest request)
+            throws Exception {
+        return new AgentClient(http).buildCommand(request, LIMITS).command();
+    }
+
+    private static BuildCommandRequest running(final @Nullable Long subagents) {
+        return new BuildCommandRequest("go", null, null, null, null, null, subagents);
     }
 
     @Test
@@ -531,7 +617,7 @@ class AgentProtocolTest {
         try (AgentServer server = new AgentServer(echoingSubagents(), dir.resolve("a.sock"))) {
             Thread.ofVirtual().start(server::serve);
 
-            try (var client = new org.fuin.porelo.wire.varlink.VarlinkClient(server.socketPath())) {
+            try (HttpClient http = AdapterHttp.client(server.socketPath(), LONG)) {
                 for (final var told :
                         Map.of(
                                         new SetupContext("t", "api-key", "/workspace", "", "p"),
@@ -540,14 +626,13 @@ class AgentProtocolTest {
                                         "2")
                                 .entrySet()) {
                     assertThat(
-                                    (List<?>)
-                                            client.call(
-                                                            AgentProtocol.CONTAINER_SETUP,
-                                                            told.getKey().parameters())
-                                                    .get("files"))
+                                    new AgentClient(http)
+                                            .containerSetup(
+                                                    AgentRecords.request(told.getKey()), LIMITS)
+                                            .files())
                             .as("the adapter is told %s", told.getValue())
                             .singleElement()
-                            .extracting(file -> ((Map<?, ?>) file).get("content"))
+                            .extracting(file -> file.content())
                             .isEqualTo(told.getValue());
                 }
             }
@@ -562,41 +647,49 @@ class AgentProtocolTest {
         try (AgentServer server = new AgentServer(echoingSubagents(), dir.resolve("a.sock"))) {
             Thread.ofVirtual().start(server::serve);
 
-            try (var client = new org.fuin.porelo.wire.varlink.VarlinkClient(server.socketPath())) {
-                for (final Object given : List.<Object>of(-0.5, 2.7, 1e11, -1, "2", true)) {
-                    assertThatThrownBy(
-                                    () ->
-                                            client.call(
-                                                    AgentProtocol.BUILD_COMMAND,
-                                                    Map.of("prompt", "go", "subagents", given)))
+            try (HttpClient http = AdapterHttp.client(server.socketPath(), LONG)) {
+                for (final long given : new long[] {-1, 100_000_000_000L}) {
+                    assertThatThrownBy(() -> command(http, running(given)))
                             .as("a run asking %s is refused", given)
-                            .hasMessageContaining("subagents takes a whole number from 0");
+                            .isInstanceOfSatisfying(
+                                    Failed.class, AgentProtocolTest::saysWhatSubagentsTakes);
                     assertThatThrownBy(
                                     () ->
-                                            client.call(
-                                                    AgentProtocol.CONTAINER_SETUP,
-                                                    Map.of(
-                                                            "token",
-                                                            "t",
-                                                            "credentialType",
-                                                            "api-key",
-                                                            "workspace",
-                                                            "/workspace",
-                                                            "subagents",
-                                                            given)))
+                                            new AgentClient(http)
+                                                    .containerSetup(
+                                                            new ContainerSetupRequest(
+                                                                    "t",
+                                                                    "api-key",
+                                                                    "/workspace",
+                                                                    null,
+                                                                    null,
+                                                                    given),
+                                                            LIMITS))
                             .as("a setup asking %s is refused", given)
-                            .hasMessageContaining("subagents takes a whole number from 0");
+                            .isInstanceOfSatisfying(
+                                    Failed.class, AgentProtocolTest::saysWhatSubagentsTakes);
                 }
-                assertThat(
-                                (List<?>)
-                                        client.call(
-                                                        AgentProtocol.BUILD_COMMAND,
-                                                        Map.of("prompt", "go", "subagents", 4))
-                                                .get("command"))
+                assertThat(command(http, running(4L)))
                         .as("a whole number is taken as it is")
-                        .map(String::valueOf)
                         .containsExactly("go", "subagents=4");
             }
+        }
+    }
+
+    private static void saysWhatSubagentsTakes(final Failed failed) {
+        assertThat(failed.parameters().toString())
+                .contains("subagents takes a whole number from 0");
+    }
+
+    @Test
+    void subagentsThatAreNoWholeNumberAreAFaultOfTheRequestAndNeverRounded() {
+        for (final Object given : List.<Object>of(-0.5, 2.7, "2", true)) {
+            assertThat(
+                            BuildCommandRequest.read(Map.of("prompt", "go", "subagents", given))
+                                    .faults())
+                    .as("a run asking %s", given)
+                    .extracting(Fault::place)
+                    .containsExactly("subagents");
         }
     }
 
@@ -607,7 +700,7 @@ class AgentProtocolTest {
         // is quietly told nothing.
         final RunRequest request = new RunRequest("go", "big", 5, "abc", true, true, 2);
 
-        assertThat(InstalledAgent.parameters(request).keySet())
+        assertThat(AgentRecords.request(request).toDocument().keySet())
                 .containsExactlyInAnyOrderElementsOf(
                         java.util.Arrays.stream(RunRequest.class.getRecordComponents())
                                 .map(java.lang.reflect.RecordComponent::getName)
@@ -644,6 +737,9 @@ class AgentProtocolTest {
                                 .map(java.lang.reflect.RecordComponent::getName)
                                 .toList());
         assertThat(context.parameters().values()).doesNotContainNull();
+        assertThat(AgentRecords.request(context).toDocument().keySet())
+                .as("what is sent")
+                .isEqualTo(context.parameters().keySet());
     }
 
     @Test
@@ -680,26 +776,21 @@ class AgentProtocolTest {
         try (AgentServer server = new AgentServer(echoing, dir.resolve("a.sock"))) {
             Thread.ofVirtual().start(server::serve);
 
-            try (var client = new org.fuin.porelo.wire.varlink.VarlinkClient(server.socketPath())) {
-                final Object files =
-                        client.call(
-                                        AgentProtocol.CONTAINER_SETUP,
-                                        Map.of(
-                                                "token",
-                                                "porelo_pt_x",
-                                                "credentialType",
-                                                "api-key",
-                                                "workspace",
-                                                "/workspace",
-                                                "endpoint",
-                                                "http://127.0.0.1:9419/api/v1",
-                                                "provider",
-                                                "openrouter"))
-                                .get("files");
-
-                assertThat((List<?>) files)
+            try (HttpClient http = AdapterHttp.client(server.socketPath(), LONG)) {
+                assertThat(
+                                new AgentClient(http)
+                                        .containerSetup(
+                                                new ContainerSetupRequest(
+                                                        "porelo_pt_x",
+                                                        "api-key",
+                                                        "/workspace",
+                                                        "http://127.0.0.1:9419/api/v1",
+                                                        "openrouter",
+                                                        null),
+                                                LIMITS)
+                                        .files())
                         .singleElement()
-                        .extracting(f -> ((Map<?, ?>) f).get("content"))
+                        .extracting(file -> file.content())
                         .isEqualTo(
                                 "porelo_pt_x|api-key|/workspace|"
                                         + "http://127.0.0.1:9419/api/v1|openrouter");
@@ -715,15 +806,15 @@ class AgentProtocolTest {
         try (AgentServer server = new AgentServer(agent(), dir.resolve("a.sock"))) {
             Thread.ofVirtual().start(server::serve);
 
-            try (var client = new org.fuin.porelo.wire.varlink.VarlinkClient(server.socketPath())) {
-                final Map<String, Object> answer =
-                        client.call(
-                                AgentProtocol.EXTRACT_CREDENTIAL,
-                                Map.of("configDirectory", dir.toString()));
+            try (HttpClient http = AdapterHttp.client(server.socketPath(), LONG)) {
+                final ExtractCredentialAnswer answer =
+                        new AgentClient(http)
+                                .extractCredential(
+                                        new ExtractCredentialRequest(dir.toString(), null), LIMITS);
 
-                assertThat(answer.get("found")).isEqualTo(Boolean.TRUE);
-                assertThat(answer.get("secret")).isEqualTo("sk-example");
-                assertThat(answer.get("type")).isEqualTo("api-key");
+                assertThat(answer.found()).isTrue();
+                assertThat(answer.secret()).isEqualTo("sk-example");
+                assertThat(answer.type()).isEqualTo("api-key");
             }
         }
     }
@@ -734,14 +825,16 @@ class AgentProtocolTest {
         try (AgentServer server = new AgentServer(agent(), dir.resolve("a.sock"))) {
             Thread.ofVirtual().start(server::serve);
 
-            try (var client = new org.fuin.porelo.wire.varlink.VarlinkClient(server.socketPath())) {
-                final Map<String, Object> answer =
-                        client.call(
-                                AgentProtocol.EXTRACT_CREDENTIAL,
-                                Map.of("configDirectory", dir.resolve("nowhere").toString()));
+            try (HttpClient http = AdapterHttp.client(server.socketPath(), LONG)) {
+                final ExtractCredentialAnswer answer =
+                        new AgentClient(http)
+                                .extractCredential(
+                                        new ExtractCredentialRequest(
+                                                dir.resolve("nowhere").toString(), null),
+                                        LIMITS);
 
-                assertThat(answer.get("found")).isEqualTo(Boolean.FALSE);
-                assertThat(answer).doesNotContainKey("secret");
+                assertThat(answer.found()).isFalse();
+                assertThat(answer.secret()).isNull();
             }
         }
     }
@@ -756,29 +849,26 @@ class AgentProtocolTest {
             Thread.ofVirtual().start(server::serve);
 
             final List<String> lines = new java.util.ArrayList<>();
-            try (var client = new org.fuin.porelo.wire.varlink.VarlinkClient(server.socketPath())) {
-                client.callMore(
-                        AgentProtocol.FORMAT_LOG,
-                        Map.of("source", dir.resolve("raw.log").toString()),
-                        reply -> {
-                            lines.add(String.valueOf(reply.get("line")));
-                            return true;
-                        });
+            try (HttpClient http = AdapterHttp.client(server.socketPath(), LONG)) {
+                final FormatLogAnswer last =
+                        new AgentClient(http)
+                                .formatLog(
+                                        new FormatLogRequest(dir.resolve("raw.log").toString()),
+                                        AdapterHttp.stream(),
+                                        each -> {
+                                            lines.add(each.value().line());
+                                            return true;
+                                        });
+                lines.add(last.line());
             }
             assertThat(lines).containsExactly("ONE", "TWO", "THREE");
         }
     }
 
     @Test
-    void refusesACallItCannotHonour(@TempDir Path dir) throws Exception {
-
-        try (AgentServer server = new AgentServer(agent(), dir.resolve("a.sock"))) {
-            Thread.ofVirtual().start(server::serve);
-
-            try (var client = new org.fuin.porelo.wire.varlink.VarlinkClient(server.socketPath())) {
-                assertThatThrownBy(() -> client.call(AgentProtocol.BUILD_COMMAND, Map.of()))
-                        .hasMessageContaining("needs a prompt");
-            }
-        }
+    void aRunWithoutAPromptIsAFaultOfTheRequest() {
+        assertThat(BuildCommandRequest.read(Map.of()).faults())
+                .extracting(Fault::place)
+                .containsExactly("prompt");
     }
 }

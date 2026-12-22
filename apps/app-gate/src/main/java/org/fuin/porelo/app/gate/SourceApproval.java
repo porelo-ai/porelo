@@ -11,13 +11,13 @@ import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.SourceBuilds;
 import org.fuin.porelo.app.model.SourceReleases;
 import org.fuin.porelo.app.model.TaskSources;
+import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.GateMode;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.gate.GitHttpServer;
-import org.fuin.porelo.wire.varlink.Caller;
 import org.jspecify.annotations.Nullable;
 
 /**

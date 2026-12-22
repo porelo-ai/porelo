@@ -722,21 +722,20 @@ class StartCheckTest {
 
         // The same rule as the rest of this contract: "" and never the four characters "null",
         // which would render as a credential name somebody could go looking for.
-        assertThat(
-                        StartCheck.check(
-                                        context(dir),
-                                        StartCheckRequest.builder()
-                                                .projectFile(null)
-                                                .agentName(null)
-                                                .providerName(null)
-                                                .credentialType(null)
-                                                .build())
-                                .asMap())
-                .containsEntry("agent", "")
-                .containsEntry("provider", "")
-                .containsEntry("credential", "")
-                .containsEntry("ready", false)
-                .containsKey("detail");
+        final StartCheck.Result checked =
+                StartCheck.check(
+                        context(dir),
+                        StartCheckRequest.builder()
+                                .projectFile(null)
+                                .agentName(null)
+                                .providerName(null)
+                                .credentialType(null)
+                                .build());
+        assertThat(checked.agent()).isEmpty();
+        assertThat(checked.provider()).isEmpty();
+        assertThat(checked.credential()).isEmpty();
+        assertThat(checked.ready()).isFalse();
+        assertThat(checked.detail()).isNotNull();
     }
 
     /** A project with two repositories beside its own. */
@@ -1185,7 +1184,6 @@ class StartCheckTest {
         assertThat(result.outcome()).isEqualTo(StartCheck.Outcome.UNKNOWN_HOST_KEY);
         assertThat(result.host()).isEqualTo("forge.example.org");
         assertThat(result.detail()).contains("trust-host forge.example.org");
-        assertThat(result.asMap()).containsEntry("host", "forge.example.org");
     }
 
     @Test

@@ -3,7 +3,6 @@ package org.fuin.porelo.app.project;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
 
-import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -25,7 +24,6 @@ import org.fuin.porelo.build.api.ReachableRepository;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
-import org.fuin.porelo.wire.varlink.VarlinkTimeoutException;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -160,16 +158,8 @@ class ForgeRepositoriesTest {
         assertThat(refusalOf(failing(new FunctionNotSupported("reachable"))).reason())
                 .as("an adapter without the function")
                 .isEqualTo(Reason.NOT_SUPPORTED);
-        assertThat(
-                        refusalOf(
-                                        failing(
-                                                new VarlinkTimeoutException(
-                                                        "Reachable", Duration.ofSeconds(1))))
-                                .reason())
-                .as("no answer in time")
-                .isEqualTo(Reason.UNREACHABLE);
-        assertThat(refusalOf(failing(new BuildReaderException("lost", new IOException()))).reason())
-                .as("a connection that broke off")
+        assertThat(refusalOf(failing(new BuildReaderException("lost", true))).reason())
+                .as("no answer in time, or a connection that broke off")
                 .isEqualTo(Reason.UNREACHABLE);
         final ForgeRefusal unread =
                 refusalOf(failing(new BuildReaderException("adapter said " + TOKEN)));
@@ -265,22 +255,18 @@ class ForgeRepositoriesTest {
         final ForgeRepositories.Answer answer = repositories.read(null);
 
         assertThat(answer.refused()).as("the refused").isEmpty();
-        assertThat(answer.repositories().getFirst().asMap())
-                .as("the row as the wire has it, absent fields left out")
-                .isEqualTo(
-                        Map.of(
-                                "instance",
+        assertThat(answer.repositories())
+                .as("the row, absent fields left out")
+                .containsExactly(
+                        new ForgeRepository(
                                 ONE,
-                                "adapter",
                                 "forge-a",
-                                "fullName",
                                 "acme/shop",
-                                "https",
                                 SHOP,
-                                "ssh",
                                 "git@ssh.one.example:acme/shop.git",
-                                "private",
-                                true));
+                                null,
+                                true,
+                                null));
     }
 
     // Harm: forges together fill the daemon's memory, each of them inside its own bound.

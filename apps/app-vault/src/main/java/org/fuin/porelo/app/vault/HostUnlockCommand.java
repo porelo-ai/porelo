@@ -265,7 +265,9 @@ public class HostUnlockCommand implements Callable<Integer>, PoreloFactory.Conte
         final var out = spec.commandLine().getOut();
         final var err = spec.commandLine().getErr();
         if (json)
-            out.println(org.fuin.porelo.wire.Json.write(java.util.Map.of("vault", status.value)));
+            out.println(
+                    org.fuin.porelo.contracts.base.Json.write(
+                            java.util.Map.of("vault", status.value)));
         else if (status == RemoteVault.OPEN) out.println("unlocked  host vault held by porelod");
         if (status == RemoteVault.NOT_HOST)
             err.println("porelo: This is not a host vault; it has passphrase or other slots");
@@ -327,8 +329,8 @@ public class HostUnlockCommand implements Callable<Integer>, PoreloFactory.Conte
             if (!output.matches("[^\\r\\n]+\\r?\\n?")) return false;
             final Object parsed;
             try {
-                parsed = org.fuin.porelo.wire.Json.parse(output);
-            } catch (org.fuin.porelo.wire.JsonException ex) {
+                parsed = org.fuin.porelo.contracts.base.Json.parse(output);
+            } catch (org.fuin.porelo.contracts.base.JsonException ex) {
                 return false;
             }
             return parsed instanceof java.util.Map<?, ?> answer

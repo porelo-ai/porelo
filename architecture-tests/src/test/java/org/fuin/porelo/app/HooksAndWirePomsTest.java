@@ -14,9 +14,9 @@ import org.w3c.dom.Element;
 import org.xml.sax.InputSource;
 
 /**
- * Keeps the statically linked hooks on porelo-wire alone of Porelo's artifacts, porelo-wire and
- * porelo-tasks-contract on no dependency outside tests, profiles included, porelo-wire-varlink and
- * porelo-wire-adapter on the wire modules below them alone, and the stub agent on what an agent may
+ * Keeps the statically linked hooks on porelo-wire and porelo-contracts-base alone of Porelo's
+ * artifacts, porelo-wire on porelo-contracts-base alone and porelo-wire-adapter on porelo-wire and
+ * the contracts alone outside tests, profiles included, and the stub agent on what an agent may
  * build against; a group named through a property counts as Porelo's, since the project's own group
  * is the usual one. Harm: the hooks take a module that may use the Foreign Function API, or
  * porelo-wire takes a dependency every agent then resolves.
@@ -24,31 +24,23 @@ import org.xml.sax.InputSource;
 class HooksAndWirePomsTest {
 
     @Test
-    void theHooksNamePoreloWireAloneOfPorelosArtifacts() throws Exception {
+    void theHooksNamePoreloWireAndTheContractsBaseAloneOfPorelosArtifacts() throws Exception {
         assertHooks(project("hooks/pom.xml"));
     }
 
     @Test
-    void wireNamesNoDependencyOutsideTests() throws Exception {
+    void wireNamesTheContractsBaseAloneOutsideTests() throws Exception {
         assertWire(project("wire/pom.xml"));
     }
 
     @Test
-    void theTasksContractNamesNoDependencyOutsideTests() throws Exception {
-        assertExactly(project("tasks-contract/pom.xml"));
-    }
-
-    @Test
-    void wireVarlinkNamesPoreloWireAloneOutsideTests() throws Exception {
-        assertExactly(project("wire-varlink/pom.xml"), "org.fuin.porelo:porelo-wire");
-    }
-
-    @Test
-    void wireAdapterNamesWireAndWireVarlinkAloneOutsideTests() throws Exception {
+    void wireAdapterNamesWireAndTheContractsAloneOutsideTests() throws Exception {
         assertExactly(
                 project("wire-adapter/pom.xml"),
-                "org.fuin.porelo:porelo-wire",
-                "org.fuin.porelo:porelo-wire-varlink");
+                "org.fuin.porelo:porelo-contracts-adapter",
+                "org.fuin.porelo:porelo-contracts-base",
+                "org.fuin.porelo:porelo-contracts-http",
+                "org.fuin.porelo:porelo-wire");
     }
 
     @Test
@@ -57,6 +49,7 @@ class HooksAndWirePomsTest {
                 .as("the agent rule of AGENTS.md")
                 .isSubsetOf(
                         "org.fuin.porelo:porelo-agent-api",
+                        "org.fuin.porelo:porelo-contracts-base",
                         "org.fuin.porelo:porelo-wire",
                         "org.fuin.porelo:porelo-wire-adapter",
                         "org.fuin.porelo:porelo-agent-support",
@@ -84,6 +77,7 @@ class HooksAndWirePomsTest {
         final Element planted =
                 parse(
                         "<project><dependencies>"
+                                + dependency("org.fuin.porelo", "porelo-contracts-base", "")
                                 + dependency("org.fuin.porelo", "porelo-wire", "")
                                 + "</dependencies><profiles><profile><dependencies>"
                                 + dependency("org.fuin.porelo", "porelo-core-process", "")
@@ -115,6 +109,7 @@ class HooksAndWirePomsTest {
         final Element planted =
                 parse(
                         "<project><dependencies>"
+                                + dependency("org.fuin.porelo", "porelo-contracts-base", "")
                                 + dependency("org.fuin.porelo", "porelo-wire", "")
                                 + "</dependencies><profiles><profile><dependencies>"
                                 + dependency("${project.groupId}", "porelo-core-process", "")
@@ -145,7 +140,8 @@ class HooksAndWirePomsTest {
                                                         || id.startsWith("${"))
                                 .toList())
                 .as("Porelo artifacts the hooks name outside tests")
-                .containsExactly("org.fuin.porelo:porelo-wire");
+                .containsExactlyInAnyOrder(
+                        "org.fuin.porelo:porelo-contracts-base", "org.fuin.porelo:porelo-wire");
     }
 
     /**
@@ -158,7 +154,9 @@ class HooksAndWirePomsTest {
     }
 
     private static void assertWire(final Element project) {
-        assertThat(outsideTests(project)).as("dependencies wire names outside tests").isEmpty();
+        assertThat(outsideTests(project))
+                .as("dependencies wire names outside tests")
+                .containsExactly("org.fuin.porelo:porelo-contracts-base");
     }
 
     /**

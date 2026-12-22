@@ -7,6 +7,9 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Function;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.base.JsonException;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.Ecosystem;
 import org.fuin.porelo.ecosystem.api.EcosystemContracts;
@@ -19,8 +22,7 @@ import org.fuin.porelo.ecosystem.api.Offer;
 import org.fuin.porelo.ecosystem.api.OfferGone;
 import org.fuin.porelo.ecosystem.api.Offers;
 import org.fuin.porelo.ecosystem.api.Repository;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.JsonException;
+import org.fuin.porelo.ecosystem.api.Unplaced;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.jspecify.annotations.Nullable;
@@ -126,7 +128,9 @@ public final class StubEcosystem implements Ecosystem {
             throw new EcosystemRefused(EcosystemRefused.Reason.NOT_RECOGNIZED, "");
         }
         try {
-            return Detection.of(detect);
+            return new Detection(
+                    listed(detect, "findings", StubEcosystem::finding),
+                    listed(detect, "unplaced", StubEcosystem::unplaced));
         } catch (IllegalArgumentException ex) {
             throw unreadable(ex.getMessage());
         }
@@ -138,12 +142,8 @@ public final class StubEcosystem implements Ecosystem {
         if (!(read().get("resolve") instanceof Map<?, ?> resolve)) {
             throw new FunctionNotSupported("resolve");
         }
-        final Object listed = resolve.get("findings");
-        if (listed == null) {
-            throw unreadable("resolve holds no findings");
-        }
         try {
-            return Detection.of(Map.of("findings", listed, "unplaced", List.of())).findings();
+            return listed(resolve, "findings", StubEcosystem::finding);
         } catch (IllegalArgumentException ex) {
             throw unreadable(ex.getMessage());
         }
@@ -155,7 +155,7 @@ public final class StubEcosystem implements Ecosystem {
             return List.of();
         }
         try {
-            return File.of(configure);
+            return listed(configure, "files", StubEcosystem::file);
         } catch (IllegalArgumentException ex) {
             throw unreadable(ex.getMessage());
         }
@@ -219,6 +219,60 @@ public final class StubEcosystem implements Ecosystem {
             return secret;
         }
         throw new OfferGone(id);
+    }
+
+    private static Finding finding(final Map<?, ?> one) {
+        return new Finding(
+                Finding.Part.valueOf(held(one, "part", String.class)),
+                held(one, "key", String.class),
+                held(one, "value", String.class),
+                held(one, "file", String.class),
+                line(one),
+                Finding.Origin.valueOf(held(one, "origin", String.class)),
+                held(one, "unknown", Boolean.class),
+                held(one, "note", String.class));
+    }
+
+    private static Unplaced unplaced(final Map<?, ?> one) {
+        return new Unplaced(
+                held(one, "file", String.class), line(one), held(one, "note", String.class));
+    }
+
+    private static File file(final Map<?, ?> one) {
+        return new File(
+                held(one, "path", String.class),
+                held(one, "content", String.class),
+                held(one, "ownerOnly", Boolean.class));
+    }
+
+    private static int line(final Map<?, ?> one) {
+        final Number line = held(one, "line", Number.class);
+        if (line.intValue() != line.doubleValue()) {
+            throw new IllegalArgumentException("no int line");
+        }
+        return line.intValue();
+    }
+
+    /** Reads a list of objects, refusing one that is missing or holds anything else. */
+    private static <T> List<T> listed(
+            final Map<?, ?> from, final String name, final Function<Map<?, ?>, T> read) {
+        final List<T> all = new java.util.ArrayList<>();
+        for (final Object each : held(from, name, List.class)) {
+            if (!(each instanceof Map<?, ?> one)) {
+                throw new IllegalArgumentException(name + " holds a non-object");
+            }
+            all.add(read.apply(one));
+        }
+        return all;
+    }
+
+    /** Returns a field a test must write, refusing one that is missing or of another type. */
+    private static <T> T held(final Map<?, ?> from, final String name, final Class<T> type) {
+        final Object value = from.get(name);
+        if (!type.isInstance(value)) {
+            throw new IllegalArgumentException("no " + type.getSimpleName() + " " + name);
+        }
+        return type.cast(value);
     }
 
     private List<Map<?, ?>> objects(final Map<?, ?> from, final String name) {

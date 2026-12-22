@@ -15,10 +15,10 @@ import java.util.stream.Stream;
 import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.mailbox.MessageFile;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.base.JsonException;
 import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.gate.review.ProfileRefused;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.JsonException;
 
 /**
  * Decides which transport carries an accepted message, and queues it for that one.

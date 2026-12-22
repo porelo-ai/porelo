@@ -69,7 +69,7 @@ public final class GrantRecord {
             line.put("project", project);
             line.put("credential", name);
             line.putAll(who);
-            lines.append(org.fuin.porelo.wire.Json.write(line)).append('\n');
+            lines.append(org.fuin.porelo.contracts.base.Json.write(line)).append('\n');
         }
         if (given.isEmpty()) {
             return;
@@ -80,7 +80,7 @@ public final class GrantRecord {
                             .tasks()
                             .containerState(container)
                             .resolve(TaskInventory.GRANTS_FILE),
-                    org.fuin.porelo.wire.Json.write(given),
+                    org.fuin.porelo.contracts.base.Json.write(given),
                     StandardCharsets.UTF_8);
             final Path log = context.paths().xdg().state().resolve(LOG);
             Directories.create(log.getParent());

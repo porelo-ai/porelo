@@ -8,10 +8,10 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * What a task of a project may do through its MCP endpoint, as the project's signed file allows it
- * in its {@code mcp} section and its top-level {@code signed} list: which Tasks1 methods the
+ * in its {@code mcp} section and its top-level {@code signed} list: which of the daemon's calls the
  * endpoint carries, and the limits on a task started through it.
  *
- * @param methods The methods the endpoint carries, by name without the interface, in the order
+ * @param methods The methods the endpoint carries, by name without the contract, in the order
  *     written.
  * @param agents Each agent a task started through it may use, to the models it may be asked for; an
  *     empty list allows any model.

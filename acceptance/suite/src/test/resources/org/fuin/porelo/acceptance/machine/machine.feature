@@ -118,7 +118,7 @@ Feature: The commands a machine answers about itself
         When a script runs:
             """
             unit=porelo-acceptance-porelod
-            answer=$(printf '%s\0' '{"method":"org.fuin.porelo.Tasks1.Process"}' | timeout 30 porelo daemon connect 2>&1 | tr -d '\0')
+            answer=$(ask_daemon 30 Machine/Process 2>&1)
             pid=$(printf '%s' "$answer" | grep -oE '"pid": *[0-9]+' | grep -oE '[0-9]+$')
             main=$(systemctl --user show -p MainPID --value "$unit")
             [ -n "$pid" ] && [ "$pid" = "$main" ] || { echo "the socket's process is not the unit's ($main): $answer"; exit 1; }
@@ -140,7 +140,7 @@ Feature: The commands a machine answers about itself
         Given a daemon of this scenario's own
         When a script runs:
             """
-            answer=$(printf '%s\0' '{"method":"org.fuin.porelo.Tasks1.Describe"}' | timeout 60 porelo daemon connect 2>&1 | tr -d '\0')
+            answer=$(ask_daemon 60 TaskControl/Describe 2>&1)
             for word in TaskControl TaskFiles TaskReports TaskHistory TaskCertificates TaskCare Projects Egress Vault \
                 Gate Agents Messaging Machine Events keeps_work_over_stop no_new_privileges capabilities_dropped \
                 private_network reaping_init memory_limit processor_limit process_limit egress_enforced \
@@ -208,14 +208,16 @@ Feature: The commands a machine answers about itself
             watch=$!
             # Held open by this shell, so the bridge's standard input does not end before the watch is done with.
             exec 3> "$dir/asked"
-            printf '%s\0' '{"method":"org.fuin.porelo.Tasks1.Watch","more":true}' >&3
+            printf '%s\r\n' 'POST /TaskControl/Watch HTTP/1.1' 'Host: localhost' 'Content-Type: application/json' \
+                'Accept: text/event-stream' 'Connection: close' 'Content-Length: 2' '' >&3
+            printf '{}' >&3
             timeout 600 porelo task start --project hop --repository hop --agent stub --detach --json --clearance deny > "$dir/started" 2> "$dir/said"
             task=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["task"])' "$dir/started")
             [ -n "$task" ] || { echo "no task started"; cat "$dir/started"; tail -5 "$dir/said"; exit 1; }
             for i in $(seq 60); do grep -qF "\"$task\"" "$dir/watched" && break; sleep 1; done
             grep -qF "\"$task\"" "$dir/watched" && echo "the watch over ssh saw the task start"
             porelo task remove "$task" --force >/dev/null 2>&1
-            last() { tr '\0' '\n' < "$dir/watched" | grep . | tail -1; }
+            last() { grep '^data: ' "$dir/watched" | tail -1; }
             for i in $(seq 60); do last | grep -qF "\"$task\"" || break; sleep 1; done
             last | grep -q '"tasks"' && ! last | grep -qF "\"$task\"" && echo "the watch over ssh saw it go"
             # The forward: the daemon's socket put on a path of the client's own, and asked there. Under an enforcing
@@ -228,9 +230,9 @@ Feature: The commands a machine answers about itself
             # that would be a crash this hides.
             before=$(systemctl --user show -p MainPID --value porelo-acceptance-porelod)
             for i in $(seq 5); do
-                printf '%s\0' '{"method":"org.fuin.porelo.Tasks1.List"}' \
-                    | timeout 30 porelo daemon connect --socket "$dir/forwarded.sock" 2>>"$dir/forward.log" \
-                    | tr '\0' '\n' | head -1 | grep -q '"tasks"' && { answered=yes; break; }
+                curl -sS --max-time 30 --unix-socket "$dir/forwarded.sock" -H 'Content-Type: application/json' \
+                    --data-binary '{}' http://localhost/TaskControl/List 2>>"$dir/forward.log" \
+                    | grep -q '"tasks"' && { answered=yes; break; }
                 sleep 2
             done
             after=$(systemctl --user show -p MainPID --value porelo-acceptance-porelod)

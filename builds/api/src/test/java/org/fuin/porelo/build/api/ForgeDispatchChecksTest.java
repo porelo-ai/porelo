@@ -10,9 +10,8 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -31,7 +30,7 @@ class ForgeDispatchChecksTest {
 
     private static final String KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMarker+/0123456789";
 
-    private static final String INVALID = "org.varlink.service.InvalidParameter";
+    private static final String INVALID = "InvalidParameter";
 
     @TempDir Path directory;
 
@@ -354,10 +353,10 @@ class ForgeDispatchChecksTest {
                         assertThatThrownBy(() -> client.call(call.getKey(), call.getValue()))
                                 .as(call.getKey())
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         refused -> {
-                                            assertThat(refused.getErrorName()).endsWith(".Failed");
-                                            assertThat(String.valueOf(refused.getParameters()))
+                                            assertThat(refused.error()).isEqualTo("Failed");
+                                            assertThat(String.valueOf(refused.parameters()))
                                                     .contains("broke while asking")
                                                     .doesNotContain(TOKEN);
                                         });
@@ -367,51 +366,49 @@ class ForgeDispatchChecksTest {
 
     @Test
     void theAdministrationContractKnowsNoAccountRefusal() {
-        assertThat(BuildServer.idl(AdminProtocol.INTERFACE)).doesNotContain("NoSuchAccount");
+        final ContractException answered = new ContractException("NoSuchAccount", 404, Map.of());
+        assertThat(org.fuin.porelo.contracts.adapter.admin.AdminErrors.typed(answered))
+                .as("no error of the contract")
+                .isSameAs(answered);
         assertThat(Arrays.stream(ForgeAdminRefused.Reason.values()).map(Enum::name))
                 .doesNotContain("NO_SUCH_ACCOUNT");
     }
 
     private interface Calls {
-        void with(VarlinkClient client) throws IOException;
+        void with(SocketClient client) throws IOException;
     }
 
     private void serve(final Everything adapter, final Calls calls) throws IOException {
         try (BuildServer server = new BuildServer(adapter, directory.resolve("c.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
                 calls.with(client);
             }
         }
     }
 
     private static void assertInvalid(
-            final VarlinkClient client,
+            final SocketClient client,
             final String method,
             final Map<String, Object> parameters,
             final String parameter) {
         assertThatThrownBy(() -> client.call(method, parameters))
                 .as("%s with %s", method, parameters.keySet())
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         refused -> {
-                            assertThat(refused.getErrorName()).isEqualTo(INVALID);
-                            assertThat(refused.getParameters())
-                                    .containsEntry("parameter", parameter);
+                            assertThat(refused.error()).isEqualTo(INVALID);
+                            assertThat(refused.parameters()).containsEntry("parameter", parameter);
                         });
     }
 
     private static void assertFailed(
-            final VarlinkClient client, final String method, final Map<String, Object> parameters) {
+            final SocketClient client, final String method, final Map<String, Object> parameters) {
         assertThatThrownBy(() -> client.call(method, parameters))
                 .as("%s with %s", method, parameters)
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        refused ->
-                                assertThat(refused.getErrorName())
-                                        .isEqualTo(
-                                                method.substring(0, method.lastIndexOf('.'))
-                                                        + ".Failed"));
+                        ContractException.class,
+                        refused -> assertThat(refused.error()).isEqualTo("Failed"));
     }
 
     private static Map<String, Object> lent(final Map<String, Object> parameters) {

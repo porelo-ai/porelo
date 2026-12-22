@@ -12,11 +12,11 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.daemon.common.NoSuchLog;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -57,8 +57,8 @@ class LogPagingTest {
 
     private void serving(final Body body) throws Exception {
         final Path socket = dir.resolve("porelod.sock");
-        try (VarlinkServer server = PoreloDaemon.serving(context(), socket);
-                VarlinkClient client = new VarlinkClient(socket)) {
+        try (DaemonSocket server = PoreloDaemon.serving(context(), socket);
+                DaemonClient client = new DaemonClient(socket)) {
             final Thread thread = Thread.ofVirtual().start(server);
             try {
                 body.accept(client);
@@ -71,7 +71,7 @@ class LogPagingTest {
 
     @FunctionalInterface
     private interface Body {
-        void accept(VarlinkClient client) throws Exception;
+        void accept(DaemonClient client) throws Exception;
     }
 
     /** The log's identity now, as Tail gives it; any name for a log that is not there. */
@@ -85,19 +85,21 @@ class LogPagingTest {
     }
 
     private Map<String, Object> before(
-            final VarlinkClient client,
+            final DaemonClient client,
             final long before,
             final int lines,
-            final @Nullable Boolean formatted) {
+            final @Nullable Boolean formatted)
+            throws java.io.IOException {
         return before(client, of(), before, lines, formatted);
     }
 
     private static Map<String, Object> before(
-            final VarlinkClient client,
+            final DaemonClient client,
             final String of,
             final long before,
             final int lines,
-            final @Nullable Boolean formatted) {
+            final @Nullable Boolean formatted)
+            throws java.io.IOException {
         final Map<String, Object> parameters = new LinkedHashMap<>();
         parameters.put("task", TASK);
         parameters.put("log", "task.log");
@@ -107,7 +109,7 @@ class LogPagingTest {
         if (formatted != null) {
             parameters.put("formatted", formatted);
         }
-        return client.call(PoreloDaemon.INTERFACE + ".LogBefore", parameters);
+        return client.call("LogBefore", parameters);
     }
 
     private static List<String> lines(final Map<String, Object> reply) {
@@ -132,9 +134,7 @@ class LogPagingTest {
         serving(
                 client -> {
                     final Map<String, Object> tail =
-                            client.call(
-                                    PoreloDaemon.INTERFACE + ".Tail",
-                                    Map.of("task", TASK, "log", "task.log", "last", 3));
+                            client.call("Tail", Map.of("task", TASK, "log", "task.log", "last", 3));
                     final List<String> joined = new ArrayList<>(lines(tail));
                     long position = offset(tail);
                     int pages = 0;
@@ -175,12 +175,10 @@ class LogPagingTest {
                         assertThatThrownBy(() -> before(client, position, 5, null))
                                 .as("before %d", position)
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         ex -> {
-                                            assertThat(ex.getErrorName())
-                                                    .isEqualTo(
-                                                            "org.varlink.service.InvalidParameter");
-                                            assertThat(ex.getParameters())
+                                            assertThat(ex.error()).isEqualTo("InvalidParameter");
+                                            assertThat(ex.parameters())
                                                     .containsEntry("parameter", "before");
                                         });
                     }
@@ -201,12 +199,10 @@ class LogPagingTest {
                         assertThatThrownBy(() -> before(client, 8, count, null))
                                 .as("lines %d", count)
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         ex -> {
-                                            assertThat(ex.getErrorName())
-                                                    .isEqualTo(
-                                                            "org.varlink.service.InvalidParameter");
-                                            assertThat(ex.getParameters())
+                                            assertThat(ex.error()).isEqualTo("InvalidParameter");
+                                            assertThat(ex.parameters())
                                                     .containsEntry("parameter", "lines");
                                         });
                     }
@@ -228,19 +224,13 @@ class LogPagingTest {
                     Files.writeString(log, "new\n");
                     assertThatThrownBy(() -> before(client, end, 5, null))
                             .isInstanceOfSatisfying(
-                                    VarlinkException.class,
-                                    ex ->
-                                            assertThat(ex.getErrorName())
-                                                    .isEqualTo(
-                                                            PoreloDaemon.INTERFACE + ".NoSuchLog"));
+                                    ContractException.class,
+                                    ex -> assertThat(ex.error()).isEqualTo("NoSuchLog"));
                     Files.delete(log);
                     assertThatThrownBy(() -> before(client, 4, 5, null))
                             .isInstanceOfSatisfying(
-                                    VarlinkException.class,
-                                    ex ->
-                                            assertThat(ex.getErrorName())
-                                                    .isEqualTo(
-                                                            PoreloDaemon.INTERFACE + ".NoSuchLog"));
+                                    ContractException.class,
+                                    ex -> assertThat(ex.error()).isEqualTo("NoSuchLog"));
                 });
     }
 
@@ -254,9 +244,7 @@ class LogPagingTest {
         serving(
                 client -> {
                     final Map<String, Object> tail =
-                            client.call(
-                                    PoreloDaemon.INTERFACE + ".Tail",
-                                    Map.of("task", TASK, "log", "task.log", "last", 1));
+                            client.call("Tail", Map.of("task", TASK, "log", "task.log", "last", 1));
                     final Object of = tail.get("of");
                     assertThat(of).as("Tail names the log").isEqualTo(of());
                     assertThat(lines(before(client, String.valueOf(of), 8, 5, null)))
@@ -268,11 +256,8 @@ class LogPagingTest {
                     assertThatThrownBy(() -> before(client, String.valueOf(of), 8, 5, null))
                             .as("a page of the log made anew, asked with the old one's name")
                             .isInstanceOfSatisfying(
-                                    VarlinkException.class,
-                                    ex ->
-                                            assertThat(ex.getErrorName())
-                                                    .isEqualTo(
-                                                            PoreloDaemon.INTERFACE + ".NoSuchLog"));
+                                    ContractException.class,
+                                    ex -> assertThat(ex.error()).isEqualTo("NoSuchLog"));
                 });
     }
 
@@ -295,17 +280,22 @@ class LogPagingTest {
                 log("shown one\nhidden\nshown two\nlast\n".getBytes(StandardCharsets.UTF_8));
 
         final Map<String, Object> page =
-                TaskHistoryMethods.logBefore(
-                        log,
-                        LogIdentity.of(log),
-                        "shown one\nhidden\nshown two\n".length(),
-                        5,
-                        raw ->
-                                raw.stream()
-                                        .map(line -> line.equals("hidden") ? null : "> " + line)
-                                        .toList(),
-                        TASK,
-                        "task.log");
+                ContractCalls.document(
+                        TaskHistoryMethods.logBefore(
+                                log,
+                                LogIdentity.of(log),
+                                "shown one\nhidden\nshown two\n".length(),
+                                5,
+                                raw ->
+                                        raw.stream()
+                                                .map(
+                                                        line ->
+                                                                line.equals("hidden")
+                                                                        ? null
+                                                                        : "> " + line)
+                                                .toList(),
+                                TASK,
+                                "task.log"));
 
         assertThat(page.get("lines")).isEqualTo(List.of("> shown one", "> shown two"));
         assertThat(page).containsEntry("offset", 0L).containsEntry("atStart", true);
@@ -313,7 +303,7 @@ class LogPagingTest {
 
     /** The size of a reply as it goes on the wire, without the NUL that ends it. */
     private static int encoded(final Map<String, Object> reply) {
-        return org.fuin.porelo.wire.Json.write(Map.of("parameters", reply))
+        return org.fuin.porelo.contracts.base.Json.write(Map.of("parameters", reply))
                 .getBytes(StandardCharsets.UTF_8)
                 .length;
     }
@@ -417,8 +407,8 @@ class LogPagingTest {
         // for where the line begins: the scan is bounded by the page.
         final long size = 256L * 1024 * 1024;
         final OneLongLine log = new OneLongLine(size, true);
-        final java.util.function.Supplier<VarlinkException> gone =
-                () -> new VarlinkException(PoreloDaemon.INTERFACE + ".NoSuchLog", Map.of());
+        final java.util.function.Supplier<ContractException> gone =
+                () -> new NoSuchLog(TASK, "task.log");
 
         final LogPages.Page page = LogPages.before(log, size, 1000, gone);
 
@@ -458,8 +448,8 @@ class LogPagingTest {
         assertThat(LogPages.startOfLast(unended, 20)).isEqualTo(size - LogPages.PIECE);
         assertThat(unended.read.get()).as("bytes read").isLessThanOrEqualTo(bound);
 
-        final java.util.function.Supplier<VarlinkException> gone =
-                () -> new VarlinkException(PoreloDaemon.INTERFACE + ".NoSuchLog", Map.of());
+        final java.util.function.Supplier<ContractException> gone =
+                () -> new NoSuchLog(TASK, "task.log");
         assertThat(LogPages.before(ended, size - 1 - LogPages.PIECE, 1, gone).offset())
                 .as("a position paging back goes on from")
                 .isEqualTo(size - 1 - 2L * LogPages.PIECE);
@@ -478,8 +468,15 @@ class LogPagingTest {
         int pages = 0;
         while (position > 0) {
             final Map<String, Object> page =
-                    TaskHistoryMethods.logBefore(
-                            log, LogIdentity.of(log), position, 1000, null, TASK, "task.log");
+                    ContractCalls.document(
+                            TaskHistoryMethods.logBefore(
+                                    log,
+                                    LogIdentity.of(log),
+                                    position,
+                                    1000,
+                                    null,
+                                    TASK,
+                                    "task.log"));
             assertThat(lines(page)).hasSize(1);
             joined.insert(0, lines(page).getFirst());
             assertThat(offset(page)).isLessThan(position);
@@ -508,12 +505,18 @@ class LogPagingTest {
         int pages = 0;
         while (position > 0) {
             final Map<String, Object> page =
-                    TaskHistoryMethods.logBefore(
-                            log, LogIdentity.of(log), position, 1000, eightfold, TASK, "task.log");
+                    ContractCalls.document(
+                            TaskHistoryMethods.logBefore(
+                                    log,
+                                    LogIdentity.of(log),
+                                    position,
+                                    1000,
+                                    eightfold,
+                                    TASK,
+                                    "task.log"));
             assertThat(encoded(page))
                     .as("the reply as sent")
-                    .isLessThanOrEqualTo(
-                            org.fuin.porelo.wire.varlink.VarlinkConnection.MAX_MESSAGE);
+                    .isLessThanOrEqualTo(org.fuin.porelo.app.kernel.AnswerSize.MOST);
             joined.addAll(0, lines(page));
             assertThat(offset(page)).isLessThan(position);
             position = offset(page);
@@ -551,8 +554,7 @@ class LogPagingTest {
                                             "of",
                                             "0".repeat(32))))
                     .as("reply %d as sent", replies)
-                    .isLessThanOrEqualTo(
-                            org.fuin.porelo.wire.varlink.VarlinkConnection.MAX_MESSAGE);
+                    .isLessThanOrEqualTo(org.fuin.porelo.app.kernel.AnswerSize.MOST);
             assertThat(tailed.offset())
                     .as("the reply starts where the last one ended")
                     .isEqualTo(position);
@@ -575,14 +577,12 @@ class LogPagingTest {
                     client ->
                             assertThatThrownBy(() -> before(client, 4, 5, null))
                                     .isInstanceOfSatisfying(
-                                            VarlinkException.class,
+                                            ContractException.class,
                                             ex -> {
-                                                assertThat(ex.getErrorName())
-                                                        .isEqualTo(
-                                                                PoreloDaemon.INTERFACE + ".Failed");
+                                                assertThat(ex.error()).isEqualTo("Failed");
                                                 assertThat(
                                                                 String.valueOf(
-                                                                        ex.getParameters()
+                                                                        ex.parameters()
                                                                                 .get("message")))
                                                         .isNotBlank()
                                                         .doesNotContain(dir.toString())
@@ -624,16 +624,11 @@ class LogPagingTest {
                                         shortened,
                                         50,
                                         5,
-                                        () ->
-                                                new VarlinkException(
-                                                        PoreloDaemon.INTERFACE + ".NoSuchLog",
-                                                        Map.of()),
+                                        () -> new NoSuchLog(TASK, "task.log"),
                                         "The log could not be read"))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        ex ->
-                                assertThat(ex.getErrorName())
-                                        .isEqualTo(PoreloDaemon.INTERFACE + ".NoSuchLog"));
+                        ContractException.class,
+                        ex -> assertThat(ex.error()).isEqualTo("NoSuchLog"));
     }
 
     @Test
@@ -648,22 +643,16 @@ class LogPagingTest {
                 client -> {
                     assertThatThrownBy(() -> before(client, 7, 5, null))
                             .isInstanceOfSatisfying(
-                                    VarlinkException.class,
-                                    ex ->
-                                            assertThat(ex.getErrorName())
-                                                    .isEqualTo(
-                                                            PoreloDaemon.INTERFACE + ".NoSuchLog"));
+                                    ContractException.class,
+                                    ex -> assertThat(ex.error()).isEqualTo("NoSuchLog"));
                     assertThatThrownBy(
                                     () ->
                                             client.call(
-                                                    PoreloDaemon.INTERFACE + ".Tail",
+                                                    "Tail",
                                                     Map.of("task", TASK, "log", "task.log")))
                             .isInstanceOfSatisfying(
-                                    VarlinkException.class,
-                                    ex ->
-                                            assertThat(ex.getErrorName())
-                                                    .isEqualTo(
-                                                            PoreloDaemon.INTERFACE + ".NoSuchLog"));
+                                    ContractException.class,
+                                    ex -> assertThat(ex.error()).isEqualTo("NoSuchLog"));
                 });
     }
 }

@@ -596,7 +596,7 @@ public class TaskRunner {
     /**
      * Runs an agent inside a running container.
      *
-     * <p>The command is built by the agent itself, over varlink, from its own declared flags -
+     * <p>The command is built by the agent itself, over its socket, from its own declared flags -
      * Porelo does not know how to invoke it and should not learn. The output is written to a file
      * so the same agent can be asked to render it afterwards.
      *

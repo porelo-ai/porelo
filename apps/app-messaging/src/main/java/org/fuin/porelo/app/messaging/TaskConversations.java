@@ -15,6 +15,10 @@ import org.fuin.porelo.app.model.StartStep;
 import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.app.taskstate.TaskReservations;
+import org.fuin.porelo.contracts.base.Reading;
+import org.fuin.porelo.contracts.messaging.transport.JoinAnswer;
+import org.fuin.porelo.contracts.messaging.transport.PartAnswer;
+import org.fuin.porelo.contracts.messaging.transport.Where;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
 import org.jspecify.annotations.Nullable;
@@ -712,7 +716,11 @@ public final class TaskConversations {
                     "the "
                             + scheme
                             + " transport answered join without a user, a room and the server"
-                            + " they are on; nobody was listed",
+                            + " they are on"
+                            + AnswerMembers.wrongType(JoinAnswer.read(said))
+                                    .map(why -> ": " + why)
+                                    .orElse("")
+                            + "; nobody was listed",
                     76);
         }
         final String user = java.util.Objects.requireNonNull(login.get("user"), "checked above");
@@ -735,27 +743,22 @@ public final class TaskConversations {
      *     {@code null} when the answer lacks any of them, or names a port no server listens on.
      */
     public static @Nullable Map<String, String> joinLogin(final Map<?, ?> said) {
-        if (!(said.get("where") instanceof Map<?, ?> where)
-                || !(where.get("homeserver") instanceof String homeserver)
-                || !(said.get("user") instanceof String user)
-                || user.isBlank()
-                || !(said.get("room") instanceof String room)
-                || room.isBlank()) {
+        final JoinAnswer answer = JoinAnswer.read(said).value();
+        if (answer == null || answer.user().isBlank() || answer.room().isBlank()) {
             return null;
         }
+        final Where where = answer.where();
         final Map<String, String> login = new java.util.LinkedHashMap<>();
-        login.put("homeserver", homeserver);
-        if (Boolean.TRUE.equals(where.get("loopback"))) {
-            if (!(where.get("port") instanceof Number port)
-                    || port.doubleValue() != port.longValue()
-                    || port.longValue() < 1
-                    || port.longValue() > 65_535) {
+        login.put("homeserver", where.homeserver());
+        if (Boolean.TRUE.equals(where.loopback())) {
+            final Long port = where.port();
+            if (port == null || port < 1 || port > 65_535) {
                 return null;
             }
-            login.put("port", String.valueOf(port.longValue()));
+            login.put("port", String.valueOf(port));
         }
-        login.put("user", user);
-        login.put("room", room);
+        login.put("user", answer.user());
+        login.put("room", answer.room());
         return login;
     }
 
@@ -804,13 +807,21 @@ public final class TaskConversations {
             throw new Conversations.Refused(String.valueOf(ex.getMessage()), ex.code(), null);
         }
         final Conversations.Removal removed;
-        if (said.get("removed") instanceof String user) {
+        final Reading<PartAnswer> reading = PartAnswer.read(said);
+        final PartAnswer answer = reading.value();
+        final String user = answer == null ? null : answer.removed();
+        if (user != null) {
             removed = new Conversations.Removal(user);
         } else if (said.isEmpty()) {
             removed = new Conversations.Removal("");
         } else {
             throw new Conversations.Refused(
-                    "the " + scheme + " transport answered part with no removal outcome", 76, null);
+                    "the "
+                            + scheme
+                            + " transport answered part with no removal outcome"
+                            + AnswerMembers.wrongType(reading).map(why -> ": " + why).orElse(""),
+                    76,
+                    null);
         }
         try {
             member(context, project, chat, scheme, person, null);
@@ -850,7 +861,7 @@ public final class TaskConversations {
                     try {
                         java.nio.file.Files.writeString(
                                 staged,
-                                org.fuin.porelo.wire.Json.write(members),
+                                org.fuin.porelo.contracts.base.Json.write(members),
                                 java.nio.charset.StandardCharsets.UTF_8);
                         java.nio.file.Files.move(
                                 staged,
@@ -896,7 +907,7 @@ public final class TaskConversations {
             return Map.of();
         }
         try {
-            if (org.fuin.porelo.wire.Json.parse(
+            if (org.fuin.porelo.contracts.base.Json.parse(
                             java.nio.file.Files.readString(
                                     file, java.nio.charset.StandardCharsets.UTF_8))
                     instanceof Map<?, ?> read) {

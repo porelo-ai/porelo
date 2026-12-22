@@ -14,10 +14,10 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.fuin.porelo.app.kernel.AnswerSize;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.VarlinkConnection;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -54,8 +54,8 @@ public record TaskGiven(PoreloPaths paths) {
      * Says why these files cannot be given, or {@code null} when they can.
      *
      * <p>Each name as a result file's is held to; at most {@link #MOST_FILES} files, each at most
-     * {@link #MOST} bytes of UTF-8; and all of them, written as JSON, under the most one varlink
-     * message carries, leaving {@link #MESSAGE_MARGIN} bytes for the rest of the start.
+     * {@link #MOST} bytes of UTF-8; and all of them, written as JSON, under the most one call
+     * carries, leaving {@link #MESSAGE_MARGIN} bytes for the rest of the start.
      *
      * @param files File name to text, or {@code null} for none.
      * @return The refusal, a sentence.
@@ -79,7 +79,7 @@ public record TaskGiven(PoreloPaths paths) {
             }
         }
         final int encoded = Json.write(files).getBytes(StandardCharsets.UTF_8).length;
-        if (encoded >= VarlinkConnection.MAX_MESSAGE - MESSAGE_MARGIN) {
+        if (encoded >= AnswerSize.MOST - MESSAGE_MARGIN) {
             return "the given files together are "
                     + encoded
                     + " bytes as JSON, leaving too little of the 4 MiB one message carries for the"

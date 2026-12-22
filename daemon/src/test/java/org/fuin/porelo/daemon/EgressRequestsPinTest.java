@@ -13,13 +13,12 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.clearance.ClearanceHub;
 import org.fuin.porelo.clearance.ClearanceService;
 import org.fuin.porelo.clearance.Verdict;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.runtime.recording.RecordingRuntime;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.GrantedNames;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -62,26 +61,27 @@ class EgressRequestsPinTest {
     }
 
     private interface Calls {
-        void with(VarlinkClient client) throws Exception;
+        void with(DaemonClient client) throws Exception;
     }
 
     private void serving(final Calls calls) throws Exception {
-        try (VarlinkServer server = PoreloDaemon.serving(context(), dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context(), dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 calls.with(client);
             }
         }
     }
 
     private static Map<String, Object> call(
-            final VarlinkClient client, final String method, final Map<String, Object> parameters) {
-        return client.call(PoreloDaemon.INTERFACE + "." + method, parameters);
+            final DaemonClient client, final String method, final Map<String, Object> parameters)
+            throws Exception {
+        return client.call(method, parameters);
     }
 
     /** Fails unless the call is refused with the contract's error and exactly these fields. */
     private static void refused(
-            final VarlinkClient client,
+            final DaemonClient client,
             final String method,
             final Map<String, Object> parameters,
             final String error,
@@ -89,11 +89,10 @@ class EgressRequestsPinTest {
         assertThatThrownBy(() -> call(client, method, parameters))
                 .as("%s with %s", method, parameters)
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
-                                    .isEqualTo(PoreloDaemon.INTERFACE + "." + error);
-                            assertThat(ex.getParameters())
+                            assertThat(ex.error()).isEqualTo(error);
+                            assertThat(ex.parameters())
                                     .as("the fields of %s", error)
                                     .isEqualTo(fields);
                         });
@@ -101,18 +100,17 @@ class EgressRequestsPinTest {
 
     /** Fails unless the call is refused as malformed, naming the field. */
     private static void invalid(
-            final VarlinkClient client,
+            final DaemonClient client,
             final String method,
             final Map<String, Object> parameters,
             final String field) {
         assertThatThrownBy(() -> call(client, method, parameters))
                 .as("%s with %s", method, parameters)
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
-                                    .isEqualTo("org.varlink.service.InvalidParameter");
-                            assertThat(ex.getParameters()).isEqualTo(Map.of("parameter", field));
+                            assertThat(ex.error()).isEqualTo("InvalidParameter");
+                            assertThat(ex.parameters()).isEqualTo(Map.of("parameter", field));
                         });
     }
 
@@ -303,7 +301,7 @@ class EgressRequestsPinTest {
                         // An empty scope is never chosen for the caller.
                         refused(client, method, with(call, "scope", ""), "ScopeRequired", Map.of());
                         invalid(client, method, with(call, "scope", 7), "scope");
-                        invalid(client, method, Map.of("scope", true, "dryRun", true), "scope");
+                        invalid(client, method, with(call, "scope", true), "scope");
                         invalid(client, method, with(call, "scope", "anything"), "scope");
                     }
                 });
@@ -353,8 +351,7 @@ class EgressRequestsPinTest {
     }
 
     @Test
-    void wideningAndNarrowingRefuseADryRunOrScopeTheyCannotReadAndReadAScopeInAnyCase()
-            throws Exception {
+    void wideningAndNarrowingRefuseADryRunOrScopeTheyCannotRead() throws Exception {
         final Path state = running();
         serving(
                 client -> {
@@ -400,20 +397,21 @@ class EgressRequestsPinTest {
                                                     "domains",
                                                     List.of("lower.example.test"),
                                                     "scope",
-                                                    "run_and_project")))
-                            .as("the scope's name is read without regard to case")
+                                                    "RUN_AND_PROJECT")))
                             .containsEntry("outcome", "NO_PROJECT_FILE");
-                    invalid(
-                            client,
-                            "WidenTask",
-                            Map.of(
-                                    "task",
-                                    TASK,
-                                    "domains",
-                                    List.of("other.example.test"),
-                                    "scope",
-                                    "anything"),
-                            "scope");
+                    for (final String scope : List.of("anything", "run")) {
+                        invalid(
+                                client,
+                                "WidenTask",
+                                Map.of(
+                                        "task",
+                                        TASK,
+                                        "domains",
+                                        List.of("other.example.test"),
+                                        "scope",
+                                        scope),
+                                "scope");
+                    }
 
                     final Map<String, Object> narrow =
                             Map.of(

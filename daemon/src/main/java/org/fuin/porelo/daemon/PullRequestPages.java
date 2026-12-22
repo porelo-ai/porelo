@@ -1,16 +1,21 @@
 package org.fuin.porelo.daemon;
 
-import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
-
 import java.time.Duration;
 import java.time.InstantSource;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
+import org.fuin.porelo.app.kernel.AnswerSize;
 import org.fuin.porelo.app.model.HostPullRequestReader;
-import org.fuin.porelo.wire.varlink.VarlinkConnection;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.contracts.base.WireRecord;
+import org.fuin.porelo.contracts.daemon.common.Failed;
+import org.fuin.porelo.contracts.daemon.gate.HostPullRequest;
+import org.fuin.porelo.contracts.daemon.gate.HostPullRequestRefusal;
+import org.fuin.porelo.contracts.daemon.gate.HostPullRequestsRefused;
+import org.fuin.porelo.contracts.daemon.gate.PullRequestsAnswer;
+import org.fuin.porelo.contracts.daemon.gate.PullRequestsPageAnswer;
+import org.fuin.porelo.contracts.daemon.gate.PullRequestsPaged;
+import org.fuin.porelo.contracts.daemon.gate.PullRequestsReadingGone;
+import org.fuin.porelo.contracts.http.InvalidParameter;
 
 /**
  * Answers a project's open reviews in replies of one message each: the first rows with the
@@ -33,7 +38,7 @@ final class PullRequestPages {
     private final KeptReadings<String, Reading> readings;
 
     /** The rows of one forge read, open first, and how many of them are open. */
-    private record Reading(String project, List<Map<String, Object>> rows, int open) {}
+    private record Reading(String project, List<HostPullRequest> rows, int open) {}
 
     /**
      * Creates the readings of one daemon.
@@ -54,9 +59,9 @@ final class PullRequestPages {
      * @param refused The refused repositories, empty when every repository answered.
      */
     record Snapshot(
-            List<Map<String, Object>> open,
-            List<Map<String, Object>> ended,
-            List<Map<String, Object>> refused) {
+            List<HostPullRequest> open,
+            List<HostPullRequest> ended,
+            List<HostPullRequestRefusal> refused) {
 
         /**
          * Returns what a reading answers.
@@ -66,9 +71,33 @@ final class PullRequestPages {
          */
         static Snapshot of(final HostPullRequestReader.Round round) {
             return new Snapshot(
-                    round.open().stream().map(HostPullRequestReader.Pull::asMap).toList(),
-                    round.ended().stream().map(HostPullRequestReader.Pull::asMap).toList(),
-                    round.refused().stream().map(HostPullRequestReader.Refusal::asMap).toList());
+                    round.open().stream().map(Snapshot::row).toList(),
+                    round.ended().stream().map(Snapshot::row).toList(),
+                    round.refused().stream().map(Snapshot::refusal).toList());
+        }
+
+        private static HostPullRequest row(final HostPullRequestReader.Pull pull) {
+            return HostPullRequest.builder()
+                    .repository(pull.repository())
+                    .number(pull.number())
+                    .title(pull.title())
+                    .head(pull.head())
+                    .author(pull.author())
+                    .committer(pull.committer())
+                    .trailers(pull.trailers())
+                    .state(pull.state())
+                    .build();
+        }
+
+        private static HostPullRequestRefusal refusal(final HostPullRequestReader.Refusal refusal) {
+            final Integer status = refusal.status();
+            return HostPullRequestRefusal.builder()
+                    .repository(refusal.repository())
+                    .reason(refusal.reason())
+                    .status(status == null ? null : (Long) status.longValue())
+                    .path(refusal.path())
+                    .message(refusal.message())
+                    .build();
         }
     }
 
@@ -79,10 +108,10 @@ final class PullRequestPages {
      * @param project The project read.
      * @param round The reading.
      * @return The reply.
-     * @throws VarlinkException {@code HostPullRequestsRefused} with reason {@code bounds} when the
-     *     refused repositories and one row do not fit one message.
+     * @throws HostPullRequestsRefused With reason {@code bounds} when the refused repositories and
+     *     one row do not fit one message.
      */
-    Map<String, Object> first(final String project, final HostPullRequestReader.Round round) {
+    PullRequestsAnswer first(final String project, final HostPullRequestReader.Round round) {
         return first(project, Snapshot.of(round));
     }
 
@@ -93,50 +122,63 @@ final class PullRequestPages {
      * @param project The project read.
      * @param snapshot What the reading answers.
      * @return The reply.
-     * @throws VarlinkException {@code HostPullRequestsRefused} with reason {@code bounds} when the
-     *     refused repositories and one row do not fit one message.
+     * @throws HostPullRequestsRefused With reason {@code bounds} when the refused repositories and
+     *     one row do not fit one message.
      */
-    Map<String, Object> first(final String project, final Snapshot snapshot) {
-        final int limit = VarlinkConnection.MAX_MESSAGE;
-        final List<Map<String, Object>> open = snapshot.open();
-        final List<Map<String, Object>> ended = snapshot.ended();
-        final Map<String, Object> whole = new LinkedHashMap<>();
-        whole.put("pullRequests", open);
-        whole.put("ended", ended);
-        // Absent when every repository answered.
-        if (!snapshot.refused().isEmpty()) {
-            whole.put("refused", snapshot.refused());
-        }
+    PullRequestsAnswer first(final String project, final Snapshot snapshot) {
+        final int limit = AnswerSize.MOST;
+        final List<HostPullRequest> open = snapshot.open();
+        final List<HostPullRequest> ended = snapshot.ended();
+        final PullRequestsAnswer whole =
+                PullRequestsAnswer.builder()
+                        .pullRequests(open)
+                        .ended(ended)
+                        // Absent when every repository answered.
+                        .refused(snapshot.refused().isEmpty() ? null : snapshot.refused())
+                        .build();
         if (ReviewCut.bytes(whole) <= limit) {
             return whole;
         }
-        final List<Map<String, Object>> rows = new ArrayList<>(open);
+        final List<HostPullRequest> rows = new ArrayList<>(open);
         rows.addAll(ended);
         final String name = KeptReadings.name();
-        final Map<String, Object> paged = new LinkedHashMap<>();
-        paged.put("reading", name);
-        paged.put("pullRequests", open.size());
-        paged.put("ended", ended.size());
-        paged.put("next", Integer.MAX_VALUE);
-        final Map<String, Object> reply = new LinkedHashMap<>(whole);
-        reply.put("pullRequests", List.of());
-        reply.put("ended", List.of());
-        reply.put("paged", paged);
-        final long room = limit - MessagePages.ENVELOPE - ReviewCut.bytes(reply);
-        final int count = MessagePages.fitting(rows, 0, room);
+        final PullRequestsAnswer empty =
+                paged(whole, List.of(), List.of(), name, Integer.MAX_VALUE);
+        final long room = limit - MessagePages.ENVELOPE - ReviewCut.bytes(empty);
+        final int count = MessagePages.fitting(documents(rows), 0, room);
         if (count == 0) {
-            throw new VarlinkException(
-                    INTERFACE + ".HostPullRequestsRefused",
-                    Map.of(
-                            "reason",
-                            "bounds",
-                            "message",
-                            "the refused repositories and one review do not fit one message"));
+            throw new HostPullRequestsRefused(
+                    "bounds", "the refused repositories and one review do not fit one message");
         }
-        paged.put("next", count);
-        split(reply, rows, open.size(), 0, count);
+        final PullRequestsAnswer reply =
+                paged(
+                        whole,
+                        openOf(rows, open.size(), 0, count),
+                        endedOf(rows, open.size(), 0, count),
+                        name,
+                        count);
         readings.keep(name, new Reading(project, List.copyOf(rows), open.size()), 0);
-        return MessagePages.checked(reply, limit);
+        return checked(reply, limit);
+    }
+
+    /** A reading's first reply: these rows, and how many the reading has and where it goes on. */
+    private static PullRequestsAnswer paged(
+            final PullRequestsAnswer whole,
+            final List<HostPullRequest> open,
+            final List<HostPullRequest> ended,
+            final String reading,
+            final int next) {
+        return whole.toBuilder()
+                .pullRequests(open)
+                .ended(ended)
+                .paged(
+                        PullRequestsPaged.builder()
+                                .reading(reading)
+                                .pullRequests(whole.pullRequests().size())
+                                .ended(whole.ended().size())
+                                .next(next)
+                                .build())
+                .build();
     }
 
     /**
@@ -146,37 +188,39 @@ final class PullRequestPages {
      * @param reading The reading's name.
      * @param from Where the page starts.
      * @return {@code pullRequests}, {@code ended} and {@code next}, absent at the reading's end.
-     * @throws VarlinkException {@code PullRequestsReadingGone} for a reading not kept or of another
-     *     project; InvalidParameter naming {@code from} for a position outside the reading.
+     * @throws PullRequestsReadingGone For a reading not kept or of another project.
+     * @throws InvalidParameter Naming {@code from} for a position outside the reading.
      */
-    Map<String, Object> page(final String project, final String reading, final long from) {
-        final int limit = VarlinkConnection.MAX_MESSAGE;
+    PullRequestsPageAnswer page(final String project, final String reading, final long from) {
+        final int limit = AnswerSize.MOST;
         final Reading kept = readings.get(reading);
         if (kept == null || !kept.project().equals(project)) {
-            throw new VarlinkException(
-                    INTERFACE + ".PullRequestsReadingGone",
-                    Map.of("project", project, "reading", reading));
+            throw new PullRequestsReadingGone(project, reading);
         }
         if (from < 0 || from >= kept.rows().size()) {
-            throw MessagePages.invalid("from");
+            throw new InvalidParameter("from");
         }
         final int start = (int) from;
-        final Map<String, Object> reply = new LinkedHashMap<>();
-        reply.put("pullRequests", List.of());
-        reply.put("ended", List.of());
-        reply.put("next", Integer.MAX_VALUE);
-        final long room = limit - MessagePages.ENVELOPE - ReviewCut.bytes(reply);
-        final int count = MessagePages.fitting(kept.rows(), start, room);
+        final List<HostPullRequest> rows = kept.rows();
+        final long room =
+                limit
+                        - MessagePages.ENVELOPE
+                        - ReviewCut.bytes(
+                                new PullRequestsPageAnswer(
+                                        List.of(), List.of(), (long) Integer.MAX_VALUE));
+        final int count =
+                MessagePages.fitting(documents(rows.subList(start, rows.size())), 0, room);
         if (count == 0) {
-            throw LogPages.failed("A review does not fit one message");
+            throw new Failed("A review does not fit one message");
         }
-        split(reply, kept.rows(), kept.open(), start, count);
-        if (start + count < kept.rows().size()) {
-            reply.put("next", start + count);
-        } else {
-            reply.remove("next");
-        }
-        return MessagePages.checked(reply, limit);
+        final int next = start + count;
+        return checked(
+                PullRequestsPageAnswer.builder()
+                        .pullRequests(openOf(rows, kept.open(), start, count))
+                        .ended(endedOf(rows, kept.open(), start, count))
+                        .next(next < rows.size() ? (Long) (long) next : null)
+                        .build(),
+                limit);
     }
 
     /**
@@ -193,18 +237,27 @@ final class PullRequestPages {
         readings.release();
     }
 
-    /** Puts the rows of a page into the two lists, the open ones first. */
-    private static void split(
-            final Map<String, Object> reply,
-            final List<Map<String, Object>> rows,
-            final int open,
-            final int from,
-            final int count) {
-        final int end = from + count;
-        reply.put(
-                "pullRequests",
-                new ArrayList<>(rows.subList(Math.min(from, open), Math.min(end, open))));
-        reply.put(
-                "ended", new ArrayList<>(rows.subList(Math.max(from, open), Math.max(end, open))));
+    /** The open rows of a page: a reading's rows are the open ones and then the ended ones. */
+    private static List<HostPullRequest> openOf(
+            final List<HostPullRequest> rows, final int open, final int from, final int count) {
+        return rows.subList(Math.min(from, open), Math.min(from + count, open));
+    }
+
+    /** The ended rows of a page. */
+    private static List<HostPullRequest> endedOf(
+            final List<HostPullRequest> rows, final int open, final int from, final int count) {
+        return rows.subList(Math.max(from, open), Math.max(from + count, open));
+    }
+
+    private static List<?> documents(final List<HostPullRequest> rows) {
+        return rows.stream().map(HostPullRequest::toDocument).toList();
+    }
+
+    /** An answer measured whole; an estimate never lets one be larger than a message. */
+    private static <A extends WireRecord> A checked(final A answer, final int limit) {
+        if (ReviewCut.bytes(answer) > limit) {
+            throw new Failed("A page did not fit one message");
+        }
+        return answer;
     }
 }

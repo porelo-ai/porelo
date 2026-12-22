@@ -1,7 +1,5 @@
 package org.fuin.porelo.daemon;
 
-import static org.fuin.porelo.daemon.PoreloDaemon.opened;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;

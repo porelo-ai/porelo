@@ -437,7 +437,7 @@ public class DoctorCommand implements Callable<Integer>, PoreloFactory.ContextAw
         } catch (final RuntimeException ex) {
             // Said in the text's line; the JSON carries neither key.
         }
-        out.println(org.fuin.porelo.wire.Json.write(report));
+        out.println(org.fuin.porelo.contracts.base.Json.write(report));
         out.flush();
         return exit(probes);
     }

@@ -751,7 +751,7 @@ class RemoteStartTest {
             final String answered = underJson(answeringHost(request, 3, lines), err);
             assertThat(answered).as(String.join("|", lines)).endsWith("exit 69");
             final Object answer =
-                    org.fuin.porelo.wire.Json.parseExact(
+                    org.fuin.porelo.contracts.base.Json.parseExact(
                             answered.substring(0, answered.lastIndexOf("exit")).strip());
             assertThat(answer)
                     .as(String.join("|", lines))

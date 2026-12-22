@@ -14,6 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.fuin.porelo.app.base.AdapterRows;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.EcosystemDetector;
@@ -562,7 +563,9 @@ public final class FirstStart {
         map.put("name", plugin.name());
         map.put("executable", printable(plugin.executable().toString()));
         if (plugin.description() != null) {
-            map.putAll(org.fuin.porelo.wire.AdapterWords.shownMap(plugin.description().asMap()));
+            map.putAll(
+                    org.fuin.porelo.wire.AdapterWords.shownMap(
+                            AdapterRows.of(plugin.description())));
         }
         if (plugin.refusal() != null) {
             map.put("refusal", printable(plugin.refusal()));

@@ -22,14 +22,13 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.testing.DaemonClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -60,9 +59,9 @@ class MachineFoldersTest {
 
     private Path home;
 
-    private VarlinkServer server;
+    private DaemonSocket server;
 
-    private VarlinkClient client;
+    private DaemonClient client;
 
     @BeforeEach
     void aHomeAndADaemon() throws IOException {
@@ -82,7 +81,7 @@ class MachineFoldersTest {
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"));
         Thread.ofVirtual().start(server);
-        client = new VarlinkClient(server.socketPath());
+        client = new DaemonClient(server.socket());
         ran.clear();
     }
 
@@ -194,19 +193,23 @@ class MachineFoldersTest {
 
         for (int i = 0; i < 20; i++) {
             try (SocketChannel leaving =
-                    SocketChannel.open(UnixDomainSocketAddress.of(server.socketPath()))) {
+                    SocketChannel.open(UnixDomainSocketAddress.of(server.socket()))) {
                 leaving.write(
                         ByteBuffer.wrap(
-                                ("{\"method\":\"" + PoreloDaemon.INTERFACE + ".Folder\"}\0")
+                                ("POST /"
+                                                + DaemonClient.path("Folder")
+                                                + " HTTP/1.1\r\nHost: localhost\r\n"
+                                                + "Content-Type: application/json\r\n"
+                                                + "Accept: application/json\r\n"
+                                                + "Content-Length: 2\r\n\r\n{}")
                                         .getBytes(StandardCharsets.UTF_8)));
             }
         }
 
         // Connections are accepted in turn: once a later one is answered, each of those has its
         // thread.
-        try (VarlinkClient later = new VarlinkClient(server.socketPath())) {
-            assertThat(names(later.call(PoreloDaemon.INTERFACE + ".Folder", Map.of())))
-                    .hasSize(1000);
+        try (DaemonClient later = new DaemonClient(server.socket())) {
+            assertThat(names(later.call("Folder", Map.of()))).hasSize(1000);
         }
         final Set<Thread> left = serving();
         left.removeAll(before);
@@ -219,7 +222,7 @@ class MachineFoldersTest {
 
     private static Set<Thread> serving() {
         return Thread.getAllStackTraces().keySet().stream()
-                .filter(thread -> thread.getName().startsWith("varlink-connection"))
+                .filter(thread -> thread.getName().startsWith("porelo-http-connection"))
                 .collect(Collectors.toCollection(HashSet::new));
     }
 
@@ -332,7 +335,7 @@ class MachineFoldersTest {
     }
 
     private Map<String, Object> call(final String method, final Map<String, Object> fields) {
-        return client.call(PoreloDaemon.INTERFACE + "." + method, fields);
+        return client.answer(method, fields);
     }
 
     private Map<String, Object> entry(
@@ -354,11 +357,10 @@ class MachineFoldersTest {
         assertThatThrownBy(() -> call(method, Map.of("path", path.toString())))
                 .as("%s of %s", method, path)
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".FolderRefused");
-                            assertThat(ex.getParameters())
+                            assertThat(ex.error()).isEqualTo("FolderRefused");
+                            assertThat(ex.parameters())
                                     .isEqualTo(Map.of("path", path.toString(), "reason", reason));
                         });
     }
@@ -367,11 +369,10 @@ class MachineFoldersTest {
             final String method, final Map<String, Object> fields, final String parameter) {
         assertThatThrownBy(() -> call(method, fields))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName()).isEqualTo(TypedMethods.INVALID_PARAMETER);
-                            assertThat(ex.getParameters())
-                                    .isEqualTo(Map.of("parameter", parameter));
+                            assertThat(ex.error()).isEqualTo("InvalidParameter");
+                            assertThat(ex.parameters()).isEqualTo(Map.of("parameter", parameter));
                         });
     }
 

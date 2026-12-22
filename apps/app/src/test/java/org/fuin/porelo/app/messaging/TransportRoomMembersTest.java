@@ -16,6 +16,7 @@ import org.fuin.porelo.app.TransportFixture;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.OrganizationProjects;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
@@ -23,7 +24,6 @@ import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
-import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.Sidecar;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -118,7 +118,7 @@ class TransportRoomMembersTest {
         runner.answering(
                 "describe",
                 ("{" + TransportFixture.SERVICES + "\"scheme\":\"room\"}")
-                        .replace("\"version\":1", "\"version\":2"));
+                        .replace("\"version\":\"1.0\"", "\"version\":\"2.0\""));
 
         assertThatThrownBy(() -> read(context, project()))
                 .isInstanceOfSatisfying(

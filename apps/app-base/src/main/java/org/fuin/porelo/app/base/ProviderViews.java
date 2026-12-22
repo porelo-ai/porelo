@@ -5,11 +5,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.agent.api.ProviderDefinition;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.core.credential.CredentialRegistry;
 import org.fuin.porelo.vault.VaultEntry;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**

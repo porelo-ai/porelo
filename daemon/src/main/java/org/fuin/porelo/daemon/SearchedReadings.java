@@ -1,15 +1,15 @@
 package org.fuin.porelo.daemon;
 
-import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
-
 import java.time.Duration;
 import java.time.InstantSource;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import org.fuin.porelo.wire.varlink.VarlinkConnection;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.app.kernel.AnswerSize;
+import org.fuin.porelo.contracts.daemon.common.Failed;
+import org.fuin.porelo.contracts.daemon.projects.ForgeReadingGone;
+import org.fuin.porelo.contracts.http.InvalidParameter;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -104,47 +104,47 @@ final class SearchedReadings {
      * @param of What it must be a reading of.
      * @param search What a row must hold, case ignored, or {@code null} for every row.
      * @return The reply.
-     * @throws VarlinkException {@code ForgeReadingGone} when it is not kept or is of another thing.
+     * @throws ForgeReadingGone When it is not kept or is of another thing.
      */
     Map<String, Object> again(final String name, final String of, final @Nullable String search) {
         final Reading reading = whole.use(name);
         if (reading == null || !reading.of().equals(of)) {
-            throw gone(name);
+            throw new ForgeReadingGone(name);
         }
         return reply(name, reading, search);
     }
 
     private Map<String, Object> reply(
             final String name, final Reading reading, final @Nullable String search) {
-        final int limit = VarlinkConnection.MAX_MESSAGE;
+        final int limit = AnswerSize.MOST;
         final List<Map<String, Object>> rows =
                 search == null ? reading.rows() : matching(reading.rows(), search);
         final Map<String, Object> reply = new LinkedHashMap<>();
         reply.put(list, rows);
         reply.putAll(reading.beside());
         reply.put("reading", name);
-        if (ReviewCut.bytes(reply) <= limit) {
+        if (MessagePages.sent(reply) <= limit) {
             return reply;
         }
         final String own = name + "-" + (search == null ? ALL : KeptReadings.name());
         final Map<String, Object> paged = new LinkedHashMap<>();
         paged.put("reading", own);
-        paged.put("total", rows.size());
-        paged.put("next", Integer.MAX_VALUE);
+        paged.put("total", (long) rows.size());
+        paged.put("next", Long.MAX_VALUE);
         reply.put(list, List.of());
         reply.put("paged", paged);
         final int count =
                 MessagePages.fitting(
-                        rows, 0, limit - MessagePages.ENVELOPE - ReviewCut.bytes(reply));
+                        rows, 0, limit - MessagePages.ENVELOPE - MessagePages.sent(reply));
         if (count == 0) {
-            throw LogPages.failed("What is beside the rows leaves no room for one in a message");
+            throw new Failed("What is beside the rows leaves no room for one in a message");
         }
-        paged.put("next", count);
+        paged.put("next", (long) count);
         reply.put(list, rows.subList(0, count));
         if (search != null) {
             found.keep(name, new Found(own, rows), MessagePages.sent(rows));
         }
-        return MessagePages.checked(reply, limit);
+        return checked(reply);
     }
 
     /**
@@ -153,52 +153,52 @@ final class SearchedReadings {
      * @param name What {@code paged} named.
      * @param from Where the page starts.
      * @return The rows and {@code next}, absent at their end.
-     * @throws VarlinkException {@code ForgeReadingGone} for rows no longer kept; InvalidParameter
-     *     naming {@code from} for a position outside them.
+     * @throws ForgeReadingGone For rows no longer kept.
+     * @throws InvalidParameter Naming {@code from}, for a position outside them.
      */
     Map<String, Object> page(final String name, final long from) {
-        final int limit = VarlinkConnection.MAX_MESSAGE;
+        final int limit = AnswerSize.MOST;
         final List<Map<String, Object>> rows = paged(name);
         if (from < 0 || from >= rows.size()) {
-            throw MessagePages.invalid("from");
+            throw new InvalidParameter("from");
         }
         final int start = (int) from;
         final Map<String, Object> reply = new LinkedHashMap<>();
         reply.put(list, List.of());
-        reply.put("next", Integer.MAX_VALUE);
+        reply.put("next", Long.MAX_VALUE);
         final int count =
                 MessagePages.fitting(
-                        rows, start, limit - MessagePages.ENVELOPE - ReviewCut.bytes(reply));
+                        rows, start, limit - MessagePages.ENVELOPE - MessagePages.sent(reply));
         if (count == 0) {
-            throw LogPages.failed("A row does not fit one message");
+            throw new Failed("A row does not fit one message");
         }
         final int end = start + count;
         reply.put(list, rows.subList(start, end));
         if (end < rows.size()) {
-            reply.put("next", end);
+            reply.put("next", (long) end);
         } else {
             reply.remove("next");
         }
-        return MessagePages.checked(reply, limit);
+        return checked(reply);
     }
 
     private List<Map<String, Object>> paged(final String name) {
         final int dash = name.indexOf('-');
         if (dash < 0) {
-            throw gone(name);
+            throw new ForgeReadingGone(name);
         }
         final String of = name.substring(0, dash);
         // Paging what a search found is a use of the reading it came from too.
         final Reading reading = whole.use(of);
         if (name.substring(dash + 1).equals(ALL)) {
             if (reading == null) {
-                throw gone(name);
+                throw new ForgeReadingGone(name);
             }
             return reading.rows();
         }
         final Found kept = found.use(of);
         if (kept == null || !kept.name().equals(name)) {
-            throw gone(name);
+            throw new ForgeReadingGone(name);
         }
         return kept.rows();
     }
@@ -221,7 +221,11 @@ final class SearchedReadings {
                 .toList();
     }
 
-    private static VarlinkException gone(final String name) {
-        return new VarlinkException(INTERFACE + ".ForgeReadingGone", Map.of("reading", name));
+    /** Measures a reply whole before it is sent: an estimate never lets one be too large. */
+    private static Map<String, Object> checked(final Map<String, Object> reply) {
+        if (MessagePages.sent(reply) > AnswerSize.MOST) {
+            throw new Failed("A page did not fit one message");
+        }
+        return reply;
     }
 }

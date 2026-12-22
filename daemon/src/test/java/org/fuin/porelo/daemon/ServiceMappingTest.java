@@ -13,20 +13,18 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.project.BackupDeleting;
 import org.fuin.porelo.app.vault.CredentialDeclaring;
 import org.fuin.porelo.app.vault.HostVaultSharing;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.NotAHostVaultException;
 import org.fuin.porelo.vault.OtherVaultKeyException;
 import org.fuin.porelo.vault.VaultException;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /** How the daemon says what its services refused or found, without a socket. */
 class ServiceMappingTest {
-    private static final String API = "org.fuin.porelo.Tasks1.";
-
     @TempDir Path dir;
 
     private PoreloContext context() {
@@ -36,10 +34,10 @@ class ServiceMappingTest {
                 args -> 0);
     }
 
-    private static VarlinkException refused(Runnable call) {
+    private static ContractException refused(Runnable call) {
         final Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(call::run);
-        assertThat(thrown).isInstanceOf(VarlinkException.class);
-        return (VarlinkException) thrown;
+        assertThat(thrown).isInstanceOf(ContractException.class);
+        return (ContractException) thrown;
     }
 
     @Test
@@ -48,14 +46,15 @@ class ServiceMappingTest {
 
         assertThat(
                         GateMethods.pendingBundle(
-                                request -> new PendingBundling.Result(bytes, 3), "task"))
+                                        request -> new PendingBundling.Result(bytes, 3), "task")
+                                .toDocument())
                 .containsEntry("bundle", java.util.Base64.getEncoder().encodeToString(bytes))
                 .containsEntry("bytes", 3L);
     }
 
     @Test
     void anOversizedBundleIsBundleTooLargeWithItsSizeAndTheLimit() {
-        final VarlinkException ex =
+        final ContractException ex =
                 refused(
                         () ->
                                 GateMethods.pendingBundle(
@@ -65,8 +64,8 @@ class ServiceMappingTest {
                                         },
                                         "task"));
 
-        assertThat(ex.getErrorName()).isEqualTo(API + "BundleTooLarge");
-        assertThat(ex.getParameters())
+        assertThat(ex.error()).isEqualTo("BundleTooLarge");
+        assertThat(ex.parameters())
                 .containsEntry("bytes", GitGate.BUNDLE_LIMIT + 1)
                 .containsEntry("limit", GitGate.BUNDLE_LIMIT)
                 .hasSize(2);
@@ -75,7 +74,7 @@ class ServiceMappingTest {
     @Test
     void noScratchSpaceIsFailedWithTheCauseSaid() {
         final IOException cause = new IOException("no space left");
-        final VarlinkException ex =
+        final ContractException ex =
                 refused(
                         () ->
                                 GateMethods.pendingBundle(
@@ -84,8 +83,8 @@ class ServiceMappingTest {
                                         },
                                         "task"));
 
-        assertThat(ex.getErrorName()).isEqualTo(API + "Failed");
-        assertThat(ex.getParameters())
+        assertThat(ex.error()).isEqualTo("Failed");
+        assertThat(ex.parameters())
                 .containsEntry(
                         "message",
                         FileFailure.said(
@@ -95,7 +94,7 @@ class ServiceMappingTest {
     @Test
     void anyOtherFailureIsFailedAndNamesThePendingWork() {
         final IOException cause = new IOException("git failed");
-        final VarlinkException ex =
+        final ContractException ex =
                 refused(
                         () ->
                                 GateMethods.pendingBundle(
@@ -104,8 +103,8 @@ class ServiceMappingTest {
                                         },
                                         "task"));
 
-        assertThat(ex.getErrorName()).isEqualTo(API + "Failed");
-        assertThat(ex.getParameters())
+        assertThat(ex.error()).isEqualTo("Failed");
+        assertThat(ex.parameters())
                 .containsEntry(
                         "message",
                         FileFailure.said("the pending work of task cannot be bundled", cause));
@@ -113,7 +112,7 @@ class ServiceMappingTest {
 
     @Test
     void aShareThatIsNotBase64IsFailedWithItsReason() {
-        final VarlinkException ex =
+        final ContractException ex =
                 refused(
                         () ->
                                 VaultMethods.keeping(
@@ -121,13 +120,13 @@ class ServiceMappingTest {
                                             throw new HostVaultSharing.InvalidShare();
                                         }));
 
-        assertThat(ex.getErrorName()).isEqualTo(API + "Failed");
-        assertThat(ex.getParameters()).containsEntry("message", "A share must be base64");
+        assertThat(ex.error()).isEqualTo("Failed");
+        assertThat(ex.parameters()).containsEntry("message", "A share must be base64");
     }
 
     @Test
     void aVaultThatIsNotAHostVaultIsNotAHostVault() {
-        final VarlinkException ex =
+        final ContractException ex =
                 refused(
                         () ->
                                 VaultMethods.keeping(
@@ -135,13 +134,13 @@ class ServiceMappingTest {
                                             throw new NotAHostVaultException();
                                         }));
 
-        assertThat(ex.getErrorName()).isEqualTo(API + "NotAHostVault");
-        assertThat(ex.getParameters()).isEmpty();
+        assertThat(ex.error()).isEqualTo("NotAHostVault");
+        assertThat(ex.parameters()).isEmpty();
     }
 
     @Test
     void aShareNoKeyslotTakesIsOtherVaultKey() {
-        final VarlinkException ex =
+        final ContractException ex =
                 refused(
                         () ->
                                 VaultMethods.keeping(
@@ -149,8 +148,8 @@ class ServiceMappingTest {
                                             throw new OtherVaultKeyException("no slot");
                                         }));
 
-        assertThat(ex.getErrorName()).isEqualTo(API + "OtherVaultKey");
-        assertThat(ex.getParameters()).isEmpty();
+        assertThat(ex.error()).isEqualTo("OtherVaultKey");
+        assertThat(ex.parameters()).isEmpty();
     }
 
     @Test
@@ -159,7 +158,10 @@ class ServiceMappingTest {
                         () ->
                                 VaultMethods.keepHostVaultShare(
                                         context(),
-                                        org.fuin.porelo.app.vault.KeepHostVaultShareRequest.from(
+                                        ContractCalls.read(
+                                                org.fuin.porelo.contracts.daemon.vault
+                                                                .KeepHostVaultShareRequest
+                                                        ::read,
                                                 Map.of("vault", "a\0b", "share", "AAAA"))))
                 .isInstanceOf(VaultException.class)
                 .hasMessageContaining("porelod owns a different vault");
@@ -167,28 +169,31 @@ class ServiceMappingTest {
 
     @Test
     void theBuiltInProjectIsNotAllowedToBeRemoved() {
-        final VarlinkException ex =
+        final ContractException ex =
                 refused(
                         () -> {
                             try {
                                 ProjectMethods.removeProject(
                                         context(),
-                                        org.fuin.porelo.app.project.RemoveProjectRequest.from(
-                                                Map.of("name", "default")));
+                                        org.fuin.porelo.contracts.daemon.projects
+                                                .RemoveProjectRequest.builder()
+                                                .name("default")
+                                                .build());
                             } catch (IOException io) {
                                 throw new UncheckedIOException(io);
                             }
                         });
 
-        assertThat(ex.getErrorName()).isEqualTo(API + "NotAllowed");
-        assertThat(ex.getParameters())
+        assertThat(ex.error()).isEqualTo("NotAllowed");
+        assertThat(ex.parameters())
                 .containsEntry("message", "'default' is always there and is never removed");
     }
 
     private static Map<String, Object> deleted(Exception failure, String detail) {
         return ProjectMethods.backupDeleted(
-                new BackupDeleting.Result(
-                        BackupDeleting.Outcome.FAILED, false, 2, detail, failure));
+                        new BackupDeleting.Result(
+                                BackupDeleting.Outcome.FAILED, false, 2, detail, failure))
+                .toDocument();
     }
 
     @Test
@@ -198,7 +203,7 @@ class ServiceMappingTest {
         assertThat(deleted(denied, "ignored"))
                 .containsEntry("outcome", "FAILED")
                 .containsEntry("fileRemoved", false)
-                .containsEntry("refs", 2)
+                .containsEntry("refs", 2L)
                 .containsEntry("detail", FileFailure.said("the backup cannot be removed", denied));
         assertThat(deleted(new UncheckedIOException(denied), "ignored"))
                 .containsEntry("detail", FileFailure.said("the backup cannot be removed", denied));
@@ -210,12 +215,13 @@ class ServiceMappingTest {
     void aBackupWithoutAFailureKeepsTheServicesDetail() {
         assertThat(
                         ProjectMethods.backupDeleted(
-                                new BackupDeleting.Result(
-                                        BackupDeleting.Outcome.NO_SUCH_BACKUP,
-                                        false,
-                                        0,
-                                        "no backup of 'p' at /b",
-                                        null)))
+                                        new BackupDeleting.Result(
+                                                BackupDeleting.Outcome.NO_SUCH_BACKUP,
+                                                false,
+                                                0,
+                                                "no backup of 'p' at /b",
+                                                null))
+                                .toDocument())
                 .containsEntry("outcome", "NO_SUCH_BACKUP")
                 .containsEntry("detail", "no backup of 'p' at /b");
     }
@@ -248,7 +254,8 @@ class ServiceMappingTest {
 
     @Test
     void aDeclarationIsAnsweredWithItsRecordItsOutcomeAndTheCommandThatStoresIt() {
-        final Map<String, Object> answer = VaultMethods.declared(context(), declaration(false));
+        final Map<String, Object> answer =
+                ContractCalls.document(VaultMethods.declared(context(), declaration(false)));
         assertThat(answer)
                 .containsEntry("outcome", "READY")
                 .containsEntry("recorded", false)
@@ -256,7 +263,7 @@ class ServiceMappingTest {
         assertThat(answer.get("storeCommand"))
                 .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
                 .startsWith("porelo", "credentials", "declare");
-        assertThat(VaultMethods.declared(context(), declaration(true)))
+        assertThat(ContractCalls.document(VaultMethods.declared(context(), declaration(true))))
                 .containsEntry("recorded", true)
                 .containsEntry("detail", "the detail");
     }

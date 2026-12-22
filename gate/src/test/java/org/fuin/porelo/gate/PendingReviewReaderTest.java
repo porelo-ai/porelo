@@ -163,7 +163,8 @@ class PendingReviewReaderTest extends GitGateFixture {
         assertThat(gate.madeHead("task-1")).isNull();
     }
 
-    // One huge subject, name or trailer block made the Pending reply outgrow what varlink carries,
+    // One huge subject, name or trailer block made the Pending reply outgrow what one answer
+    // carries,
     // and Pending then failed for every task, not just the one that pushed it.
     @Test
     void aHugeSubjectNameAndTrailerBlockAreCapped() {

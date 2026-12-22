@@ -12,10 +12,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.PrivateDirectory;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /** Keeps the original leave across a lost push reply or interrupted local cleanup. */

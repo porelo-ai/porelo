@@ -21,8 +21,10 @@ class EcosystemDescribeTest {
                                 "detect"));
         assertThatThrownBy(
                         () ->
-                                InstalledEcosystem.handshake(
-                                        Path.of("/program/example"), description.asMap()))
+                                InstalledEcosystem.checked(
+                                        Path.of("/program/example"),
+                                        description,
+                                        EcosystemContracts.KNOWN))
                 .as("a plugin unable to configure repositories must be refused at describe")
                 .isInstanceOf(EcosystemException.class)
                 .hasMessageContaining("example")

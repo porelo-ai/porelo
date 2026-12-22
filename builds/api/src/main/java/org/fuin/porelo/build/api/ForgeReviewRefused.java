@@ -52,7 +52,7 @@ public final class ForgeReviewRefused extends RuntimeException {
         }
 
         /**
-         * Returns the error's name on the wire, without the interface.
+         * Returns the error's name in the contract.
          *
          * @return It.
          */
@@ -63,12 +63,12 @@ public final class ForgeReviewRefused extends RuntimeException {
         /**
          * Returns the reason a wire name stands for.
          *
-         * @param wire A fully qualified error name.
+         * @param wire An error's name.
          * @return It, or {@code null} when the name is none of these.
          */
         static @Nullable Reason of(final @Nullable String wire) {
             for (final Reason reason : values()) {
-                if (ReviewProtocol.error(reason).equals(wire)) {
+                if (reason.wire().equals(wire)) {
                     return reason;
                 }
             }

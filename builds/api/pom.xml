@@ -27,17 +27,32 @@
 
         <!-- compile -->
 
-        <!-- Json, the varlink client and server, and the describe types. Both halves of the build
-             protocol live here, so Porelo and every reader agree on the wire by construction. -->
+        <!-- Json, the HTTP client and server, the generated contracts and the describe types. Both
+             halves of the build protocol live here, so Porelo and every reader agree on the wire by construction. -->
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-wire</artifactId>
+            <artifactId>porelo-contracts-base</artifactId>
         </dependency>
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-wire-varlink</artifactId>
+            <artifactId>porelo-contracts-http</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-adapter</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-messaging</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-wire</artifactId>
         </dependency>
 
         <dependency>
@@ -75,6 +90,12 @@
         </dependency>
 
         <!-- test -->
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-http-stand-in</artifactId>
+            <scope>test</scope>
+        </dependency>
 
         <!-- A provider for the tests alone: a published API leaves the choice of one to the application. -->
 

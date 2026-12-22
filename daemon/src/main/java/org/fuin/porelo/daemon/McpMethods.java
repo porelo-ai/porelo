@@ -1,12 +1,9 @@
 package org.fuin.porelo.daemon;
 
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.contracts.daemon.machine.McpMethodsAnswer;
 
 /**
  * The methods an MCP client is never offered as tools, as {@code porelo-mcp} asks for them, beside
@@ -122,35 +119,9 @@ final class McpMethods {
     /**
      * Answers the methods never offered.
      *
-     * @return The reply's fields.
+     * @return The answer, sorted by name.
      */
-    static Map<String, Object> answer() {
-        final Map<String, Object> reply = new LinkedHashMap<>();
-        reply.put("never", List.copyOf(new TreeSet<>(NEVER)));
-        return reply;
-    }
-
-    /**
-     * The methods the interface description names, which are the methods this daemon serves.
-     *
-     * @return Their names.
-     */
-    static Set<String> described() {
-        final Set<String> names = new TreeSet<>();
-        final java.util.regex.Matcher matcher =
-                java.util.regex.Pattern.compile("(?m)^method\\s+([A-Za-z][A-Za-z0-9]*)\\s*\\(")
-                        .matcher(PoreloDaemon.description());
-        while (matcher.find()) {
-            names.add(matcher.group(1));
-        }
-        return names;
-    }
-
-    static void register(final VarlinkServer server) {
-        TypedMethods.register(
-                server,
-                MachineRequests.MCP_METHODS,
-                Allowed.OWNER_OR_TASK,
-                (caller, request, replies) -> replies.last(answer()));
+    static McpMethodsAnswer answer() {
+        return McpMethodsAnswer.builder().never(List.copyOf(new TreeSet<>(NEVER))).build();
     }
 }

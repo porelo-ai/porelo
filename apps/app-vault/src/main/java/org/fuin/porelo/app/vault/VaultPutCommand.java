@@ -426,7 +426,7 @@ public class VaultPutCommand implements Callable<Integer>, PoreloFactory.Context
             final java.util.Map<String, Object> said = new java.util.LinkedHashMap<>();
             said.put("name", name);
             said.put("stored", written);
-            answer.println(org.fuin.porelo.wire.Json.write(said));
+            answer.println(org.fuin.porelo.contracts.base.Json.write(said));
             answer.flush();
         }
         if (written) {

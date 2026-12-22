@@ -559,7 +559,7 @@ class HostTaskAccountsTest {
                                         "project",
                                         "alpha"));
                 answer.put(response, "different");
-                host.judgement = org.fuin.porelo.wire.Json.write(answer);
+                host.judgement = org.fuin.porelo.contracts.base.Json.write(answer);
             }
         }
         final var refused = start(certificate);

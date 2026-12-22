@@ -8,7 +8,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
-import org.fuin.porelo.wire.varlink.Caller;
+import org.fuin.porelo.contracts.http.Caller;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -436,8 +436,8 @@ public class ClearanceHub {
     /**
      * Records a verdict that came from somewhere other than this hub's own prompt.
      *
-     * <p>Used by the varlink {@code Verdict} method, so an operator can answer from a client that
-     * is not the notification Porelo raised. It may arrive for a destination this hub never asked
+     * <p>Used by the daemon's {@code Verdict} call, so an operator can answer from a client that is
+     * not the notification Porelo raised. It may arrive for a destination this hub never asked
      * about - the event reaches subscribers before the answer is waited for - and it may arrive
      * after a prompt ran out, which is the only way an expired question is ever answered.
      *

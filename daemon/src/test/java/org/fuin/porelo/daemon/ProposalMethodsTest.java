@@ -6,13 +6,22 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.DefaultProject;
-import org.fuin.porelo.app.organization.ProposalClient;
+import org.fuin.porelo.contracts.daemon.projects.NotProposable;
+import org.fuin.porelo.contracts.daemon.projects.ProjectsClient;
+import org.fuin.porelo.contracts.daemon.projects.ProposalAdapter;
+import org.fuin.porelo.contracts.daemon.projects.ProposeProjectAnswer;
+import org.fuin.porelo.contracts.daemon.projects.ProposeProjectRequest;
+import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.contracts.http.HttpClient;
+import org.fuin.porelo.contracts.http.Limits;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.Ecosystem;
@@ -20,10 +29,8 @@ import org.fuin.porelo.ecosystem.api.EcosystemMain;
 import org.fuin.porelo.ecosystem.api.File;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.api.Repository;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -159,13 +166,13 @@ class ProposalMethodsTest {
     }
 
     private interface Calls {
-        void with(VarlinkClient client) throws Exception;
+        void with(DaemonClient client) throws Exception;
     }
 
     private void serving(final Calls calls) throws Exception {
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 calls.with(client);
             }
         }
@@ -180,8 +187,8 @@ class ProposalMethodsTest {
         return Map.of("project", project, "repository", repository);
     }
 
-    private static String proposalOf(final VarlinkClient client, final String repository) {
-        final var reply = client.call(PoreloDaemon.INTERFACE + ".DefaultRepositories", Map.of());
+    private static String proposalOf(final DaemonClient client, final String repository) {
+        final var reply = client.answer("DefaultRepositories", Map.of());
         for (final Object each : (List<?>) reply.get("repositories")) {
             final Map<?, ?> row = (Map<?, ?>) each;
             if (repository.equals(row.get("name"))) {
@@ -197,7 +204,7 @@ class ProposalMethodsTest {
                 client -> {
                     final List<Map<String, Object>> replies = new ArrayList<>();
                     client.callMore(
-                            PoreloDaemon.INTERFACE + ".ProposeProject",
+                            "ProposeProject",
                             proposal("default", "shop"),
                             reply -> replies.add(reply));
                     assertThat(replies).as("one per adapter, then the proposal").hasSize(3);
@@ -237,15 +244,13 @@ class ProposalMethodsTest {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".ProposeProject",
+                                                        "ProposeProject",
                                                         proposal("default", "shop")))
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         refused ->
-                                                assertThat(refused.getErrorName())
-                                                        .isEqualTo(
-                                                                PoreloDaemon.INTERFACE
-                                                                        + ".StreamRequired")));
+                                                assertThat(refused.error())
+                                                        .isEqualTo("StreamRequired")));
     }
 
     @Test
@@ -255,7 +260,7 @@ class ProposalMethodsTest {
                     assertThat(proposalOf(client, "shop")).isEqualTo("UNASKED");
                     final var reply =
                             client.call(
-                                    PoreloDaemon.INTERFACE + ".TakeProposal",
+                                    "TakeProposal",
                                     Map.of(
                                             "project",
                                             "default",
@@ -285,7 +290,7 @@ class ProposalMethodsTest {
                 client -> {
                     final var reply =
                             client.call(
-                                    PoreloDaemon.INTERFACE + ".TakeProposal",
+                                    "TakeProposal",
                                     Map.of(
                                             "project",
                                             "default",
@@ -293,7 +298,7 @@ class ProposalMethodsTest {
                                             "shop",
                                             "choice",
                                             "TOOLS_AND_DRAFT"),
-                                    java.time.Duration.ofMinutes(2));
+                                    Duration.ofMinutes(2));
                     assertThat(String.valueOf(reply.get("draft"))).contains("shop");
                     assertThat(String.valueOf(reply)).doesNotContain(SECRET);
                     assertThat(proposalOf(client, "shop"))
@@ -309,7 +314,7 @@ class ProposalMethodsTest {
                 client -> {
                     final var reply =
                             client.call(
-                                    PoreloDaemon.INTERFACE + ".TakeProposal",
+                                    "TakeProposal",
                                     Map.of(
                                             "project",
                                             "default",
@@ -317,7 +322,7 @@ class ProposalMethodsTest {
                                             "shop",
                                             "choice",
                                             "TOOLS"),
-                                    java.time.Duration.ofMinutes(2));
+                                    Duration.ofMinutes(2));
                     assertThat(reply).doesNotContainKey("draft");
                     assertThat(row(reply.get("repository")))
                             .as("its own file is there now")
@@ -344,7 +349,7 @@ class ProposalMethodsTest {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".TakeProposal",
+                                                        "TakeProposal",
                                                         Map.of(
                                                                 "project",
                                                                 "default",
@@ -352,15 +357,12 @@ class ProposalMethodsTest {
                                                                 "shop",
                                                                 "choice",
                                                                 "TOOLS_AND_DRAFT"),
-                                                        java.time.Duration.ofMinutes(2)))
+                                                        Duration.ofMinutes(2)))
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         refused -> {
-                                            assertThat(refused.getErrorName())
-                                                    .isEqualTo(
-                                                            PoreloDaemon.INTERFACE
-                                                                    + ".NotProposable");
-                                            assertThat(refused.getParameters())
+                                            assertThat(refused.error()).isEqualTo("NotProposable");
+                                            assertThat(refused.parameters())
                                                     .containsEntry("reason", "configured");
                                         }));
         assertThat(Files.readString(checkout.resolve(".porelo.yml")))
@@ -384,24 +386,21 @@ class ProposalMethodsTest {
                         assertThatThrownBy(
                                         () ->
                                                 client.callMore(
-                                                        PoreloDaemon.INTERFACE + ".ProposeProject",
+                                                        "ProposeProject",
                                                         call.getKey(),
                                                         reply -> true))
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         refused -> {
-                                            assertThat(refused.getErrorName())
-                                                    .isEqualTo(
-                                                            PoreloDaemon.INTERFACE
-                                                                    + ".NotProposable");
-                                            assertThat(refused.getParameters())
+                                            assertThat(refused.error()).isEqualTo("NotProposable");
+                                            assertThat(refused.parameters())
                                                     .containsEntry("reason", call.getValue());
                                         });
                     }
                     assertThatThrownBy(
                                     () ->
                                             client.call(
-                                                    PoreloDaemon.INTERFACE + ".TakeProposal",
+                                                    "TakeProposal",
                                                     Map.of(
                                                             "project",
                                                             "default",
@@ -410,12 +409,9 @@ class ProposalMethodsTest {
                                                             "choice",
                                                             "NONE")))
                             .isInstanceOfSatisfying(
-                                    VarlinkException.class,
+                                    ContractException.class,
                                     refused ->
-                                            assertThat(refused.getErrorName())
-                                                    .isEqualTo(
-                                                            PoreloDaemon.INTERFACE
-                                                                    + ".NotProposable"));
+                                            assertThat(refused.error()).isEqualTo("NotProposable"));
                     assertThat(proposalOf(client, "far")).isEqualTo("UNASKED");
                 });
     }
@@ -465,7 +461,7 @@ class ProposalMethodsTest {
                 client -> {
                     final List<Map<String, Object>> replies = new ArrayList<>();
                     client.callMore(
-                            PoreloDaemon.INTERFACE + ".ProposeProject",
+                            "ProposeProject",
                             proposal("default", "far"),
                             reply -> replies.add(reply));
                     final Map<?, ?> last = (Map<?, ?>) replies.getLast().get("proposal");
@@ -478,7 +474,7 @@ class ProposalMethodsTest {
                             .doesNotContain("value=99");
                     final var taken =
                             client.call(
-                                    PoreloDaemon.INTERFACE + ".TakeProposal",
+                                    "TakeProposal",
                                     Map.of(
                                             "project",
                                             "default",
@@ -486,7 +482,7 @@ class ProposalMethodsTest {
                                             "far",
                                             "choice",
                                             "TOOLS_AND_DRAFT"),
-                                    java.time.Duration.ofMinutes(2));
+                                    Duration.ofMinutes(2));
                     assertThat(String.valueOf(taken.get("draft"))).contains("far");
                     assertThat(proposalOf(client, "far"))
                             .as("its tools draft is there now")
@@ -508,7 +504,7 @@ class ProposalMethodsTest {
                 client -> {
                     final var reply =
                             client.call(
-                                    PoreloDaemon.INTERFACE + ".TakeProposal",
+                                    "TakeProposal",
                                     Map.of(
                                             "project",
                                             "default",
@@ -516,7 +512,7 @@ class ProposalMethodsTest {
                                             "far",
                                             "choice",
                                             "TOOLS"),
-                                    java.time.Duration.ofMinutes(2));
+                                    Duration.ofMinutes(2));
                     assertThat(reply).doesNotContainKey("draft");
                 });
         final Path written =
@@ -547,7 +543,7 @@ class ProposalMethodsTest {
                 client -> {
                     assertThat(proposalOf(client, "shop")).isEqualTo("CONFIGURED");
                     client.call(
-                            PoreloDaemon.INTERFACE + ".TakeProposal",
+                            "TakeProposal",
                             Map.of("project", "default", "repository", "shop", "choice", "NONE"));
                     assertThat(proposalOf(client, "shop")).isEqualTo("CONFIGURED");
                 });
@@ -560,38 +556,43 @@ class ProposalMethodsTest {
     }
 
     @Test
-    void aClientReadsAnOlderDaemonsMethodNotFoundAsCannotPropose() throws Exception {
-        try (VarlinkServer older =
-                new VarlinkServer(dir.resolve("older.sock"), PoreloDaemon.INTERFACE)) {
-            Thread.ofVirtual().start(older);
-            try (VarlinkClient client = new VarlinkClient(older.socketPath())) {
-                final List<Map<String, Object>> adapters = new ArrayList<>();
-                assertThat(ProposalClient.propose(client, "default", "shop", adapters::add))
-                        .as("an older daemon cannot propose, and that is no error")
-                        .isInstanceOf(ProposalClient.CannotPropose.class);
-                assertThat(adapters).isEmpty();
-                assertThat(ProposalClient.take(client, "default", "shop", "NONE"))
-                        .isInstanceOf(ProposalClient.CannotPropose.class);
+    void aClientHasTheProposalAndEachAdapterFromThisDaemon() throws Exception {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+            Thread.ofVirtual().start(server);
+            final Duration within = Duration.ofMinutes(2);
+            try (HttpClient http =
+                    HttpClient.of(new HttpClient.Settings(server.socket(), within, null))) {
+                final ProjectsClient client = new ProjectsClient(http);
+                final List<ProposalAdapter> adapters = new ArrayList<>();
+                final Predicate<HttpClient.Answered<ProposeProjectAnswer>> each =
+                        answered -> {
+                            final ProposalAdapter adapter = answered.value().adapter();
+                            if (adapter != null) {
+                                adapters.add(adapter);
+                            }
+                            return true;
+                        };
+
+                final ProposeProjectAnswer last =
+                        client.proposeProject(
+                                new ProposeProjectRequest("default", "shop"),
+                                Limits.within(within),
+                                each);
+
+                assertThat(adapters).hasSize(2);
+                assertThat(last).isNotNull();
+                assertThat(last.proposal()).isNotNull();
+                assertThat(last.proposal().repository()).isEqualTo("shop");
+                assertThatThrownBy(
+                                () ->
+                                        client.proposeProject(
+                                                new ProposeProjectRequest("default", "far"),
+                                                Limits.within(within),
+                                                each))
+                        .isInstanceOfSatisfying(
+                                NotProposable.class,
+                                refused -> assertThat(refused.reason()).isEqualTo("no-checkout"));
             }
         }
-    }
-
-    @Test
-    void aClientHasTheProposalAndEachAdapterFromThisDaemon() throws Exception {
-        serving(
-                client -> {
-                    final List<Map<String, Object>> adapters = new ArrayList<>();
-                    final ProposalClient.Answer answer =
-                            ProposalClient.propose(client, "default", "shop", adapters::add);
-                    assertThat(adapters).hasSize(2);
-                    assertThat(answer)
-                            .isInstanceOfSatisfying(
-                                    ProposalClient.Proposed.class,
-                                    proposed ->
-                                            assertThat(proposed.proposal())
-                                                    .containsEntry("repository", "shop"));
-                    assertThat(ProposalClient.propose(client, "default", "far", adapters::add))
-                            .isEqualTo(new ProposalClient.NotProposable("no-checkout"));
-                });
     }
 }

@@ -56,14 +56,14 @@ Feature: The builds of each repository an online task pushed to
             sources() {
                 python3 -I -c '
             import json, sys
-            method, directory, address, build = (sys.argv[1:] + ["", ""])[:4]
+            directory, address, build = (sys.argv[1:] + ["", ""])[:3]
             asked = {"project": "source-builds", "repository": "source-builds", "directory": directory}
             if address:
                 asked.update(address=address, branch="main")
             if build:
                 asked["build"] = json.loads(build)
-            sys.stdout.write(json.dumps({"method": "org.fuin.porelo.Tasks1." + method, "parameters": asked}) + "\0")
-            ' "$@" | timeout 120 porelo daemon connect | tr '\0' '\n' | head -1 \
+            print(json.dumps(asked))
+            ' "${@:2}" | ask_daemon 120 "Projects/$1" @- \
                     | python3 -I -c 'import json, sys; print(sys.argv[1] + " " + sys.argv[2] + ":", json.load(sys.stdin).get("error") or "done")' "$1" "$2"
             }
             # seen <container>: what the listing says of the task and of each of its sources
@@ -99,6 +99,7 @@ Feature: The builds of each repository an online task pushed to
             released() { git --git-dir="$held/$1.git" for-each-ref --format='%(objectname)' refs/heads/ | grep -v "$(git --git-dir="$held/$1.git" rev-parse main)"; }
             branch_of() { git --git-dir="$held/$1.git" for-each-ref --format='%(refname:lstrip=2)' refs/heads/ | grep -vx main; }
             SH
+            declare -f ask_daemon >> ~/source-builds/.git/helpers.sh
             . ~/source-builds/.git/helpers.sh
             set -e
             mkdir -p "$held" "$forge/served/shop"

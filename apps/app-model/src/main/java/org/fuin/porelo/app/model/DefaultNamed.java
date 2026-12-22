@@ -3,9 +3,7 @@ package org.fuin.porelo.app.model;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.jspecify.annotations.Nullable;
 
@@ -55,21 +53,6 @@ public final class DefaultNamed {
                     + "' takes it out of '"
                     + DefaultProject.NAME
                     + "'";
-        }
-
-        /**
-         * Returns this as plain values, for a wire.
-         *
-         * @return The row.
-         */
-        public Map<String, Object> asMap() {
-            final Map<String, Object> map = new LinkedHashMap<>();
-            map.put("name", repository);
-            map.put("upstream", upstream);
-            map.put("project", project);
-            map.put("projectRepository", projectRepository);
-            map.put("removal", removal());
-            return map;
         }
     }
 

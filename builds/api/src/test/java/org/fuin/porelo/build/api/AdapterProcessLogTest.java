@@ -15,9 +15,8 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import org.fuin.porelo.contracts.http.HttpServer;
 import org.fuin.porelo.wire.LimitFactors;
-import org.fuin.porelo.wire.adapter.AdapterProtocol;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -196,11 +195,11 @@ class AdapterProcessLogTest {
          * Serves.
          *
          * @param arguments {@code --limits <line> serve <socket>}: the socket comes last.
+         * @throws IOException When the socket cannot be created.
          */
-        public static void main(final String[] arguments) {
-            try (VarlinkServer server =
-                    new VarlinkServer(
-                            Path.of(arguments[arguments.length - 1]), AdapterProtocol.INTERFACE)) {
+        public static void main(final String[] arguments) throws IOException {
+            final Path socket = Path.of(arguments[arguments.length - 1]);
+            try (HttpServer server = HttpServer.bind(HttpServer.Settings.of(socket, List.of()))) {
                 System.out.println("ready " + arguments[arguments.length - 1]);
                 System.out.flush();
                 System.err.println(MEASURED);

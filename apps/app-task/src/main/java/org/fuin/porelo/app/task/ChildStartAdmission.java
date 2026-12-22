@@ -10,12 +10,13 @@ import java.util.TreeSet;
 import org.fuin.porelo.app.model.StartParts;
 import org.fuin.porelo.app.model.StartRules;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.contracts.daemon.taskcontrol.Mode;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
+import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.core.project.McpEndpoint;
 import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.runtime.ContainerName;
-import org.fuin.porelo.wire.TaskMode;
-import org.fuin.porelo.wire.varlink.Caller;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -160,10 +161,13 @@ public final class ChildStartAdmission {
     /**
      * The start may run, as the request says, while it holds its reservation.
      *
-     * @param request What the start is called with: its name, its note and its agent settled.
+     * @param request What the start is called with: its name and its agent settled.
+     * @param told What the start is told beside it: the note about its name, and whether Porelo
+     *     chose that.
      * @param reservation Its place among the caller's children, released once it ends.
      */
-    public record Admitted(StartRequest request, Reservation reservation) implements Answer {}
+    public record Admitted(StartRequest request, StartTold told, Reservation reservation)
+            implements Answer {}
 
     /**
      * The start may not run.
@@ -268,6 +272,8 @@ public final class ChildStartAdmission {
         final String caller = task.task();
         final String project = task.project();
         screen(task, carried);
+        // A malformed member before any other refusal.
+        final StartAsked start = StartAsked.of(asked);
         final TaskParts parent = records.parts(caller);
         if (parent == null || !parent.holds(Right.START)) {
             throw new Denied(new ChildStartRefusal.NoRightToStart());
@@ -277,7 +283,7 @@ public final class ChildStartAdmission {
         final StartParts taken = launch.taken(asked);
         refuseBeyond(taken.parts(), parent);
         refuseProjectModeAndPrompt(project, asked);
-        refuseMinutes(asked, endpoint);
+        refuseMinutes(asked, start, endpoint);
         // Chosen once, here: the name the request carries, the one moved on below and the note a
         // task is told are one value.
         final Naming naming = launch.naming(asked);
@@ -311,20 +317,13 @@ public final class ChildStartAdmission {
 
     /** The project, the mode and the prompt a task's start may carry. */
     private static void refuseProjectModeAndPrompt(final String project, final StartRequest asked) {
-        final String named = asked.projectNamed();
+        final String named = StartNames.text(asked.project());
         if (!project.equals(named)) {
             throw new Denied(new ChildStartRefusal.ProjectNotItsOwn(named, project));
         }
-        // The value as it was sent: the request keeps one its mode's own name does not spell.
-        final @Nullable TaskMode read = asked.mode();
-        final @Nullable Object mode =
-                asked.unread().containsKey("mode")
-                        ? asked.unread().get("mode")
-                        : read == null ? null : read.name();
-        if (mode != null
-                && !(mode instanceof String text
-                        && TaskMode.parse(text, TaskMode.SHELL) == TaskMode.UNATTENDED)) {
-            throw new Denied(new ChildStartRefusal.UnattendedOnly(String.valueOf(mode)));
+        final Mode mode = asked.mode();
+        if (mode != null && mode != Mode.UNATTENDED) {
+            throw new Denied(new ChildStartRefusal.UnattendedOnly(mode.text()));
         }
         final @Nullable String prompt = asked.prompt();
         if (prompt == null || prompt.isBlank()) {
@@ -334,17 +333,15 @@ public final class ChildStartAdmission {
     }
 
     /** The minutes a start asks for, within what the endpoint allows. */
-    private static void refuseMinutes(final StartRequest asked, final McpEndpoint endpoint) {
+    private static void refuseMinutes(
+            final StartRequest asked, final StartAsked start, final McpEndpoint endpoint) {
         // Read as the daemon's own Start reads it, so both refuse the same values; a whole number
         // below one is this endpoint's own, shorter refusal.
-        final @Nullable Object sent =
-                asked.unread().containsKey("minutes")
-                        ? asked.unread().get("minutes")
-                        : asked.minutes();
-        final java.util.OptionalInt whole =
-                org.fuin.porelo.wire.varlink.VarlinkNumbers.wholeInt(sent);
+        final Long sent = asked.minutes();
         final int minutes =
-                whole.isPresent() && whole.getAsInt() < 1 ? whole.getAsInt() : asked.minutesAsked();
+                sent != null && sent < 1 && sent >= Integer.MIN_VALUE
+                        ? sent.intValue()
+                        : start.minutesAsked();
         if (minutes < 1) {
             // Over before it began, the run would leave its container up.
             throw new Denied(new ChildStartRefusal.RunTooShort(minutes));
@@ -370,7 +367,7 @@ public final class ChildStartAdmission {
             final TaskParts parent,
             final StartParts taken)
             throws IOException {
-        final boolean unnamed = asked.named().isEmpty();
+        final boolean unnamed = StartNames.named(asked).isEmpty();
         // As the launch names it: a task given by its container name is the same task.
         final TaskIdentities.Result selected = records.lookup(naming.task(), project);
         if (selected instanceof TaskIdentities.Refused refused
@@ -387,13 +384,14 @@ public final class ChildStartAdmission {
         // The name settled once: the start would otherwise pick an unnamed task's again, and
         // another than the one counted here once a task of that name exists.
         final StartRequest named =
-                asked.settled(
-                        !unnamed && place.found() ? place.container() : place.name(), unnamed);
+                asked.toBuilder()
+                        .task(!unnamed && place.found() ? place.container() : place.name())
+                        .build();
         final String said = place.said();
         final StartRequest made =
                 madeWith(caller, endpoint, asked, named, selected, place, parent, taken);
         final Reservation reservation = countAndReserve(caller, endpoint, place.container());
-        return new Admitted(said == null ? made : made.withNameNote(said), reservation);
+        return new Admitted(made, new StartTold(said, unnamed), reservation);
     }
 
     private Place placeOf(
@@ -466,8 +464,8 @@ public final class ChildStartAdmission {
             final Place place,
             final TaskParts parent,
             final StartParts taken) {
-        final String agent = StartFields.text(asked.agent());
-        final String model = StartFields.text(asked.model());
+        final String agent = StartNames.text(asked.agent());
+        final String model = StartNames.text(asked.model());
         String runs = agent;
         @Nullable String asks = model.isEmpty() ? null : model;
         final Made existing = records.made(place.container());
@@ -501,7 +499,8 @@ public final class ChildStartAdmission {
                     new ChildStartRefusal.AgentNotAllowed(
                             runs, asks == null ? "" : asks, endpoint.allowed()));
         }
-        return named.withAgent(runs, asks);
+        final StartRequest.Builder settled = named.toBuilder().agent(runs);
+        return asks == null ? settled.build() : settled.model(asks).build();
     }
 
     /** Brought back with the parts it recorded, which stay within its parent's. */

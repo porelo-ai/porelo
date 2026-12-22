@@ -8,8 +8,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.wire.varlink.VarlinkConnection;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.app.kernel.AnswerSize;
+import org.fuin.porelo.contracts.daemon.gate.ReviewAnswer;
+import org.fuin.porelo.contracts.daemon.gate.ReviewCommit;
+import org.fuin.porelo.contracts.daemon.gate.ReviewFile;
+import org.fuin.porelo.contracts.daemon.gate.ReviewPageAnswer;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -18,7 +22,7 @@ import org.junit.jupiter.api.Test;
  */
 class ReviewPagesTest {
 
-    private static final int LIMIT = VarlinkConnection.MAX_MESSAGE;
+    private static final int LIMIT = AnswerSize.MOST;
 
     private static final String BASE = "b".repeat(40);
 
@@ -40,35 +44,47 @@ class ReviewPagesTest {
                 + ("+" + line + "\n").repeat(lines);
     }
 
-    private static Map<String, Object> file(int i) {
-        final Map<String, Object> row = new LinkedHashMap<>();
-        row.put("path", "src/a-rather-long-directory-name/file-%06d.txt".formatted(i));
-        row.put("status", "A");
-        row.put("added", i);
-        row.put("removed", 0);
-        row.put("rank", "ORDINARY");
-        row.put("reason", "\u0001 escaped \"reason\" " + i);
-        return row;
+    private static ReviewFile file(int i) {
+        return RecordOf.of(
+                ReviewFile.class,
+                Map.of(
+                        "path",
+                        "src/a-rather-long-directory-name/file-%06d.txt".formatted(i),
+                        "status",
+                        "A",
+                        "added",
+                        (long) i,
+                        "rank",
+                        "ORDINARY",
+                        "reason",
+                        "\u0001 escaped \"reason\" " + i));
     }
 
-    private static Map<String, Object> commit(int i) {
-        final Map<String, Object> row = new LinkedHashMap<>();
-        row.put("commit", "%040x".formatted(i));
-        row.put("subject", "commit " + i);
-        row.put("author", "A <a@example.com>");
-        row.put("committer", "A <a@example.com>");
-        row.put("trailers", List.of("Assisted-by: x"));
-        row.put("message", "commit " + i + "\n\n" + "\"".repeat(1_000));
-        return row;
+    private static ReviewCommit commit(int i) {
+        return RecordOf.of(
+                ReviewCommit.class,
+                Map.of(
+                        "commit",
+                        "%040x".formatted(i),
+                        "subject",
+                        "commit " + i,
+                        "author",
+                        "A <a@example.com>",
+                        "committer",
+                        "A <a@example.com>",
+                        "trailers",
+                        List.of("Assisted-by: x"),
+                        "message",
+                        "commit " + i + "\n\n" + "\"".repeat(1_000)));
     }
 
     /** A review over the limit in every part: files, commits, log and an escape-heavy diff. */
-    private static Map<String, Object> large() {
-        final List<Map<String, Object>> files = new ArrayList<>();
+    private static ReviewAnswer large() {
+        final List<ReviewFile> files = new ArrayList<>();
         for (int i = 0; i < 40_000; i++) {
             files.add(file(i));
         }
-        final List<Map<String, Object>> commits = new ArrayList<>();
+        final List<ReviewCommit> commits = new ArrayList<>();
         for (int i = 0; i < 3_000; i++) {
             commits.add(commit(i));
         }
@@ -80,14 +96,32 @@ class ReviewPagesTest {
         for (int i = 0; i < 300; i++) {
             diff.append(part("escaped-%03d.txt".formatted(i), "\u0001\"\\".repeat(20), 300));
         }
-        final Map<String, Object> reply = new LinkedHashMap<>();
-        reply.put("commit", "f".repeat(40));
-        reply.put("diff", diff.toString());
-        reply.put("log", log.toString());
-        reply.put("commits", commits);
-        reply.put("files", files);
-        reply.put("asked", "what the task was asked");
-        return reply;
+        return RecordOf.of(
+                ReviewAnswer.class,
+                Map.of(
+                        "commit",
+                        "f".repeat(40),
+                        "diff",
+                        diff.toString(),
+                        "log",
+                        log.toString(),
+                        "commits",
+                        commits,
+                        "files",
+                        files,
+                        "asked",
+                        "what the task was asked"));
+    }
+
+    /** One page of a part, asked as the daemon asks it. */
+    @SuppressWarnings("unchecked")
+    private static ReviewPageAnswer page(final String part, final Object whole, final long from) {
+        return switch (ReviewPages.Part.of(part)) {
+            case FILES -> ReviewPages.files((List<ReviewFile>) whole, from);
+            case COMMITS -> ReviewPages.commits((List<ReviewCommit>) whole, from);
+            case LOG -> ReviewPages.log((String) whole, from);
+            case DIFF -> ReviewPages.diff((String) whole, from);
+        };
     }
 
     /** The reply's paged, keyed by name; {@code null} when it has none. */
@@ -100,12 +134,21 @@ class ReviewPagesTest {
         return named;
     }
 
-    private static int utf8(Object text) {
+    private static long utf8(Object text) {
         return String.valueOf(text).getBytes(StandardCharsets.UTF_8).length;
     }
 
+    private static Object typed(final ReviewAnswer reply, final String part) {
+        return switch (ReviewPages.Part.of(part)) {
+            case FILES -> reply.files();
+            case COMMITS -> reply.commits();
+            case LOG -> reply.log();
+            case DIFF -> reply.diff();
+        };
+    }
+
     /** Walks one part from a position to its end, each page within one message. */
-    private static Object walk(String part, Object whole, Object first, Integer from) {
+    private static Object walk(String part, Object whole, Object first, Number from) {
         final List<Object> entries = new ArrayList<>();
         final StringBuilder text = new StringBuilder();
         if (first instanceof List<?> list) {
@@ -113,10 +156,10 @@ class ReviewPagesTest {
         } else {
             text.append(first);
         }
-        Integer next = from;
+        Integer next = from == null ? null : from.intValue();
         int pages = 0;
         while (next != null) {
-            final Map<String, Object> page = ReviewPages.page(part, whole, next);
+            final Map<String, Object> page = page(part, whole, next).toDocument();
             assertThat(ReviewCut.bytes(page))
                     .as("page %d of %s", pages, part)
                     .isLessThanOrEqualTo(LIMIT);
@@ -141,21 +184,23 @@ class ReviewPagesTest {
 
     @Test
     void aReviewLargerThanOneMessageAnswersItsFirstPagesAndEachPartWalksToItsEnd() {
-        final Map<String, Object> reply = large();
+        final ReviewAnswer reply = large();
 
-        final Map<String, Object> fitted = ReviewCut.fitted(reply, "t", BASE, COMMAND, LIMIT);
+        final Map<String, Object> fitted =
+                ReviewCut.fitted(reply, "t", BASE, COMMAND, LIMIT).toDocument();
 
+        final Map<String, Object> whole = reply.toDocument();
         assertThat(ReviewCut.bytes(fitted)).isLessThanOrEqualTo(LIMIT);
-        assertThat(fitted).containsEntry("commit", reply.get("commit"));
-        assertThat(fitted).containsEntry("asked", reply.get("asked"));
+        assertThat(fitted).containsEntry("commit", reply.commit());
+        assertThat(fitted).containsEntry("asked", reply.asked());
         final Map<String, Object> paged = paged(fitted);
         assertThat(paged).as("paged says how much there is").isNotNull();
-        assertThat(paged.get("files")).isEqualTo(40_000);
-        assertThat(paged.get("commits")).isEqualTo(3_000);
-        assertThat(paged.get("logBytes")).isEqualTo(utf8(reply.get("log")));
-        assertThat(paged.get("diffBytes")).isEqualTo(utf8(reply.get("diff")));
+        assertThat(paged.get("files")).isEqualTo(40_000L);
+        assertThat(paged.get("commits")).isEqualTo(3_000L);
+        assertThat(paged.get("logBytes")).isEqualTo(utf8(reply.log()));
+        assertThat(paged.get("diffBytes")).isEqualTo(utf8(reply.diff()));
         assertThat(paged.get("base")).as("the base the pages are read against").isEqualTo(BASE);
-        for (final String part : org.fuin.porelo.app.gate.ReviewPageRequest.PARTS) {
+        for (final String part : List.of("files", "commits", "log", "diff")) {
             final String key =
                     switch (part) {
                         case "log" -> "logNext";
@@ -163,34 +208,41 @@ class ReviewPagesTest {
                         default -> part + "Next";
                     };
             assertThat(paged.get(key)).as("%s is paged", part).isNotNull();
-            assertThat(walk(part, reply.get(part), fitted.get(part), (Integer) paged.get(key)))
+            assertThat(walk(part, typed(reply, part), fitted.get(part), (Number) paged.get(key)))
                     .as("%s put together is the whole, nothing skipped or repeated", part)
-                    .isEqualTo(reply.get(part));
+                    .isEqualTo(whole.get(part));
         }
     }
 
     @Test
     void aPartThatFitsItsShareIsSentWholeWithoutANextPosition() {
-        final Map<String, Object> reply = large();
-        reply.put("commits", List.of(commit(1)));
+        final ReviewAnswer reply = large().toBuilder().commits(List.of(commit(1))).build();
 
-        final Map<String, Object> fitted = ReviewCut.fitted(reply, "t", BASE, COMMAND, LIMIT);
+        final Map<String, Object> fitted =
+                ReviewCut.fitted(reply, "t", BASE, COMMAND, LIMIT).toDocument();
 
         final Map<String, Object> paged = paged(fitted);
-        assertThat(paged).containsEntry("commits", 1).doesNotContainKey("commitsNext");
-        assertThat(fitted.get("commits")).isEqualTo(List.of(commit(1)));
+        assertThat(paged).containsEntry("commits", 1L).doesNotContainKey("commitsNext");
+        assertThat(fitted.get("commits")).isEqualTo(List.of(commit(1).toDocument()));
     }
 
     @Test
     void aDiffCutAtAFileBoundaryNamesWhereItsNextPageStarts() {
         final String a = part("a.txt", "x".repeat(100), 20_000);
         final String b = part("b.txt", "\u0001".repeat(100), 20_000);
-        final Map<String, Object> reply = new LinkedHashMap<>();
-        reply.put("diff", a + b);
-        reply.put("log", "abc first\n");
-        reply.put("files", List.of(Map.of("path", "a.txt"), Map.of("path", "b.txt")));
+        final ReviewAnswer reply =
+                RecordOf.of(
+                        ReviewAnswer.class,
+                        Map.of(
+                                "diff",
+                                a + b,
+                                "log",
+                                "abc first\n",
+                                "files",
+                                List.of(file(1), file(2))));
 
-        final Map<String, Object> fitted = ReviewCut.fitted(reply, "t", BASE, COMMAND, LIMIT);
+        final Map<String, Object> fitted =
+                ReviewCut.fitted(reply, "t", BASE, COMMAND, LIMIT).toDocument();
 
         assertThat(fitted.get("diff")).isEqualTo(a);
         assertThat(fitted.get("cut")).as("the cut is still said").isNotNull();
@@ -198,19 +250,24 @@ class ReviewPagesTest {
         assertThat(paged.get("diffNext")).isEqualTo(utf8(a));
         assertThat(paged.get("base")).isEqualTo(BASE);
         assertThat(paged).doesNotContainKeys("filesNext", "commitsNext", "logNext");
-        assertThat(walk("diff", a + b, a, (Integer) paged.get("diffNext"))).isEqualTo(a + b);
+        assertThat(walk("diff", a + b, a, (Number) paged.get("diffNext"))).isEqualTo(a + b);
     }
 
     @Test
     void aReviewThatFitsSendsNoPaged() {
-        final Map<String, Object> reply = new LinkedHashMap<>();
-        reply.put("diff", part("a.txt", "x", 3));
-        reply.put("log", "abc first\n");
-        reply.put("files", List.of(Map.of("path", "a.txt")));
+        final ReviewAnswer reply =
+                RecordOf.of(
+                        ReviewAnswer.class,
+                        Map.of(
+                                "diff",
+                                part("a.txt", "x", 3),
+                                "log",
+                                "abc first\n",
+                                "files",
+                                List.of(file(1))));
 
-        assertThat(ReviewCut.fitted(reply, "t", BASE, COMMAND, LIMIT))
-                .isSameAs(reply)
-                .doesNotContainKeys("paged", "cut");
+        assertThat(ReviewCut.fitted(reply, "t", BASE, COMMAND, LIMIT)).isSameAs(reply);
+        assertThat(reply.toDocument()).doesNotContainKeys("paged", "cut");
     }
 
     @Test
@@ -227,14 +284,13 @@ class ReviewPagesTest {
     }
 
     private static void refusedNaming(String parameter, String part, Object whole, int from) {
-        assertThatThrownBy(() -> ReviewPages.page(part, whole, from))
+        assertThatThrownBy(() -> page(part, whole, from))
                 .as("%s from %d", part, from)
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
-                                    .isEqualTo("org.varlink.service.InvalidParameter");
-                            assertThat(ex.getParameters()).containsEntry("parameter", parameter);
+                            assertThat(ex.error()).isEqualTo("InvalidParameter");
+                            assertThat(ex.parameters()).containsEntry("parameter", parameter);
                         });
     }
 
@@ -242,7 +298,7 @@ class ReviewPagesTest {
     void aPositionNoPageGaveIsRefusedNamingFrom() {
         final String diff = part("a.txt", "x", 3) + part("b.txt", "y", 3);
         final String log = "abc first\ndef second\n";
-        final List<Map<String, Object>> files = List.of(file(0), file(1));
+        final List<ReviewFile> files = List.of(file(0), file(1));
 
         refusedNaming("from", "diff", diff, part("a.txt", "x", 3).length() - 2);
         refusedNaming("from", "diff", diff, "diff --git a/a.txt".length() + 1);
@@ -269,14 +325,14 @@ class ReviewPagesTest {
         final String diff = part("a.txt", "x", 3) + part("b.txt", "y", 3);
         final String log = "abc first\ndef second\n";
 
-        assertThat(ReviewPages.page("diff", diff, part("a.txt", "x", 3).length()))
+        assertThat(page("diff", diff, part("a.txt", "x", 3).length()).toDocument())
                 .containsEntry("text", part("b.txt", "y", 3))
                 .doesNotContainKey("next");
-        assertThat(ReviewPages.page("log", log, 10))
+        assertThat(page("log", log, 10).toDocument())
                 .containsEntry("text", "def second\n")
                 .doesNotContainKey("next");
-        assertThat(ReviewPages.page("files", List.of(file(0), file(1)), 1))
-                .containsEntry("files", List.of(file(1)))
+        assertThat(page("files", List.of(file(0), file(1)), 1).toDocument())
+                .containsEntry("files", List.of(file(1).toDocument()))
                 .doesNotContainKey("next");
     }
 }

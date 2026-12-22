@@ -176,8 +176,7 @@ Feature: Work waiting at the gate, reviewed, backed up and restored
             """
             mirror="${XDG_DATA_HOME:-$HOME/.local/share}/porelo/mirrors/carried.git"
             git --git-dir "$mirror" push -q "$HOME/carried/.git/upstream.git" refs/porelo/incoming/past:refs/heads/main
-            printf '%s\0' '{"method":"org.fuin.porelo.Tasks1.SyncUpstream","parameters":{"project":"carried"}}' \
-                | timeout 120 porelo daemon connect | tr -d '\0'
+            ask_daemon 120 Projects/SyncUpstream '{"project":"carried"}'
             """
         Then its output contains "MEASURED"
         When a script runs "porelo gate pending --project carried"
@@ -211,13 +210,12 @@ Feature: Work waiting at the gate, reviewed, backed up and restored
         When a script runs:
             """
             porelo gate reject twice --project stale --commit "$(cat "$HOME/stale-reviewed")"; echo "exit $?"
-            printf '%s\0' "{\"method\":\"org.fuin.porelo.Tasks1.Reject\",\"parameters\":{\"project\":\"stale\",\"name\":\"twice\",\"reviewed\":\"$(cat "$HOME/stale-reviewed")\"}}" \
-                | timeout 120 porelo daemon connect | tr -d '\0' > "$HOME/stale-answer"
+            ask_daemon 120 Gate/Reject "{\"project\":\"stale\",\"name\":\"twice\",\"reviewed\":\"$(cat "$HOME/stale-reviewed")\"}" > "$HOME/stale-answer"
             cat "$HOME/stale-answer"
             grep -q "\"now\":\"$(cat "$HOME/stale-newer")\"" "$HOME/stale-answer" && echo "NOW IS THE NEWER PUSH"
             """
         Then its output contains "exit 70"
-        And its output contains "org.fuin.porelo.Tasks1.NewerPushWaits"
+        And its output contains '"error":"NewerPushWaits"'
         And its output contains "NOW IS THE NEWER PUSH"
         When a script runs "porelo gate pending --project stale"
         Then its output has a line matching "twice .*"
@@ -225,12 +223,11 @@ Feature: Work waiting at the gate, reviewed, backed up and restored
         Then it exits zero
         When a script runs:
             """
-            printf '%s\0' "{\"method\":\"org.fuin.porelo.Tasks1.Reject\",\"parameters\":{\"project\":\"stale\",\"name\":\"twice\",\"reviewed\":\"$(cat "$HOME/stale-newer")\"}}" \
-                | timeout 120 porelo daemon connect | tr -d '\0' > "$HOME/stale-answer"
+            ask_daemon 120 Gate/Reject "{\"project\":\"stale\",\"name\":\"twice\",\"reviewed\":\"$(cat "$HOME/stale-newer")\"}" > "$HOME/stale-answer"
             cat "$HOME/stale-answer"
             grep -q '"now"' "$HOME/stale-answer" || echo "NOTHING WAITS NOW"
             """
-        Then its output contains "org.fuin.porelo.Tasks1.NewerPushWaits"
+        Then its output contains '"error":"NewerPushWaits"'
         And its output contains "NOTHING WAITS NOW"
         And a script runs "porelo task remove {task} --force" about the task
         When a script runs "rm -f $HOME/stale-reviewed $HOME/stale-newer $HOME/stale-answer"

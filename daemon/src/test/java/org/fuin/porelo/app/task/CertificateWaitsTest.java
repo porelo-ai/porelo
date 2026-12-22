@@ -7,9 +7,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import org.fuin.porelo.contracts.daemon.taskcontrol.CertificateAsk;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
 
@@ -22,14 +22,11 @@ class CertificateWaitsTest {
 
     /** Records what a start asked, and says whether anyone is there. */
     private static final class Asked implements CertificateWaits.Asker {
-        final CompletableFuture<Map<String, Object>> request = new CompletableFuture<>();
+        final CompletableFuture<CertificateAsk> request = new CompletableFuture<>();
         volatile boolean open = true;
 
         @Override
-        public void ask(final Map<String, Object> reply) {
-            @SuppressWarnings("unchecked")
-            final Map<String, Object> asked =
-                    (Map<String, Object>) reply.get(StdinCertifier.REQUEST);
+        public void ask(final CertificateAsk asked) {
             request.complete(asked);
         }
 
@@ -39,7 +36,7 @@ class CertificateWaitsTest {
         }
 
         String start() throws Exception {
-            return (String) request.get(5, TimeUnit.SECONDS).get("start");
+            return request.get(5, TimeUnit.SECONDS).start();
         }
     }
 
@@ -56,7 +53,7 @@ class CertificateWaitsTest {
         final CompletableFuture<String> line =
                 CompletableFuture.supplyAsync(() -> certifying(waits, asked));
 
-        assertThat(asked.request.get(5, TimeUnit.SECONDS))
+        assertThat(asked.request.get(5, TimeUnit.SECONDS).toDocument())
                 .containsEntry("key", KEY)
                 .containsEntry("principal", "task:foo:first")
                 .containsEntry("key_id", "porelo task first by alice")

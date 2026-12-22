@@ -13,6 +13,7 @@ import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.RepositoryAddress;
 import org.fuin.porelo.app.model.UnhandedWork;
 import org.fuin.porelo.app.model.WorkOrigin;
+import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.project.Project;
@@ -22,7 +23,6 @@ import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.gate.LocalRepository;
 import org.fuin.porelo.gate.PendingPush;
-import org.fuin.porelo.wire.varlink.Caller;
 import org.jspecify.annotations.Nullable;
 
 /**

@@ -65,8 +65,7 @@ Feature: A task that comes back continues the conversation it was having
         And a daemon of this scenario's own
         When a script runs:
             """
-            ask() { printf '%s\0' "$1" | timeout 600 porelo daemon connect 2>/dev/null | tr '\0' '\n' | head -1; }
-            reply=$(ask '{"method":"org.fuin.porelo.Tasks1.Start","parameters":{"task":"atonce","project":"opened","agent":"stub","repository":"opened","mode":"AGENT","prompt":"say hello","openSession":true,"clearance":"deny"}}')
+            reply=$(ask_daemon 600 TaskControl/Start '{"task":"atonce","project":"opened","agent":"stub","repository":"opened","mode":"AGENT","prompt":"say hello","openSession":true,"clearance":"deny"}' 2>/dev/null)
             container=$(printf '%s' "$reply" | grep -oE '"container":"[^"]*"' | head -1 | cut -d'"' -f4)
             echo "started: ${container:-nothing}"
             printf '%s' "$reply" | grep -oE '"exitCode":[0-9]+' | head -1 | sed 's/^/answered: /'

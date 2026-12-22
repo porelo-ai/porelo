@@ -14,7 +14,7 @@ public final class FunctionNotSupported extends RuntimeException {
 
     @Serial private static final long serialVersionUID = 1L;
 
-    /** The varlink error's short name in every service contract. */
+    /** The error's name in every service contract. */
     public static final String ERROR = "NotSupported";
 
     private final String function;

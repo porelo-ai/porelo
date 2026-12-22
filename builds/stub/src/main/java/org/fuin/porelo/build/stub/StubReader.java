@@ -44,8 +44,8 @@ import org.fuin.porelo.build.api.ReviewProtocol;
 import org.fuin.porelo.build.api.ReviewReader;
 import org.fuin.porelo.build.api.Target;
 import org.fuin.porelo.build.api.TokenReach;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.JsonException;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.base.JsonException;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.jspecify.annotations.Nullable;
 
@@ -536,7 +536,7 @@ public final class StubReader implements BuildReader, ReviewReader, DirectoryRea
                                     text(row.get("title")),
                                     text(row.get("head")),
                                     now,
-                                    PullRequestOpening.of(row)));
+                                    opening(row)));
                 }
             }
         }
@@ -824,7 +824,42 @@ public final class StubReader implements BuildReader, ReviewReader, DirectoryRea
                             "login",
                             text(as.get("porelo/forgeAccountName"))));
         }
-        return ReviewFacts.of(wire);
+        return new ReviewFacts(
+                text(wire.get("repository")),
+                text(wire.get("head")),
+                text(wire.get("base")),
+                text(wire.get("mergeBase")),
+                stateOf(wire),
+                Boolean.TRUE.equals(wire.get("approved")),
+                optional(wire, "mergeCommit"),
+                optional(wire, "mergedHead"),
+                time(wire, "decidedAt"),
+                wire.get("account") instanceof Map<?, ?> account
+                        ? new ReviewFacts.Account(
+                                text(account.get("id")), text(account.get("login")))
+                        : null,
+                opening(wire));
+    }
+
+    /** What the answers say of a pull request's opening. */
+    private static PullRequestOpening opening(final Map<?, ?> row) {
+        return new PullRequestOpening(
+                optional(row, "author"),
+                optional(row, "authorId"),
+                optional(row, "branch"),
+                optional(row, "sourceOwner"),
+                optional(row, "baseBranch"),
+                time(row, "openedAt"));
+    }
+
+    private static @Nullable String optional(final Map<?, ?> map, final String name) {
+        final Object value = map.get(name);
+        return value == null ? null : String.valueOf(value);
+    }
+
+    private static @Nullable Instant time(final Map<?, ?> map, final String name) {
+        final String value = optional(map, name);
+        return value == null ? null : Instant.parse(value);
     }
 
     /** The account the lent token posts as: the one {@code accounts} names, else postedAs's. */

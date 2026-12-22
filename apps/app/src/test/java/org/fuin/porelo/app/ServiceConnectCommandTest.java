@@ -360,7 +360,7 @@ class ServiceConnectCommandTest {
                                         command,
                                         0,
                                         "{\"adapter\":\"room\",\"services\":[{\"name\":\"transport\","
-                                                + "\"contract\":\"Transport\",\"version\":1,"
+                                                + "\"contract\":\"Transport\",\"version\":\"1.0\","
                                                 + "\"functions\":[\"send\"],"
                                                 + "\"credentialKinds\":[\"token\"]}],"
                                                 + "\"sockets\":[{\"role\":\"server\","
@@ -504,7 +504,7 @@ class ServiceConnectCommandTest {
                             + "{\"adapter\":\""
                             + name
                             + "\",\"services\":[{\"name\":\"transport\","
-                            + "\"contract\":\"Transport\",\"version\":1,"
+                            + "\"contract\":\"Transport\",\"version\":\"1.0\","
                             + "\"functions\":[\"send\"],\"credentialKinds\":[\"token\"]}],"
                             + "\"sockets\":[{\"role\":\"server\",\"path\":\"/run/"
                             + name

@@ -15,13 +15,13 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.http.CallFailedException;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.runtime.Podman;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.Sidecar;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,9 +38,9 @@ import org.junit.jupiter.api.io.TempDir;
 class TaskShowMethodsTest {
     private static final String TASK = "porelo-uc-work";
     private static final String OTHER = "porelo-uc-other";
-    private static final String SHOW = PoreloDaemon.INTERFACE + ".Show";
-    private static final String SHOWN = PoreloDaemon.INTERFACE + ".Shown";
-    private static final String CONTENT = PoreloDaemon.INTERFACE + ".ShownContent";
+    private static final String SHOW = "Show";
+    private static final String SHOWN = "Shown";
+    private static final String CONTENT = "ShownContent";
 
     @TempDir Path dir;
     private final FakeCommandRunner runner = new FakeCommandRunner();
@@ -161,9 +161,9 @@ class TaskShowMethodsTest {
     }
 
     private void asThePerson(final PoreloContext context, final Body body) throws Exception {
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("person.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("person.sock"))) {
             final Thread thread = Thread.ofPlatform().daemon().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 body.run(client);
             } finally {
                 server.close();
@@ -176,7 +176,7 @@ class TaskShowMethodsTest {
             throws Exception {
         try (McpTaskSockets sockets = new McpTaskSockets(context)) {
             final Path socket = sockets.open(task, "uc").orElseThrow();
-            try (VarlinkClient client = new VarlinkClient(socket)) {
+            try (DaemonClient client = new DaemonClient(socket)) {
                 body.run(client);
             }
         }
@@ -184,7 +184,7 @@ class TaskShowMethodsTest {
 
     @FunctionalInterface
     private interface Body {
-        void run(VarlinkClient client) throws Exception;
+        void run(DaemonClient client) throws Exception;
     }
 
     private static List<?> drafts(final Map<String, Object> answer) {
@@ -201,11 +201,8 @@ class TaskShowMethodsTest {
         assertThat(thrown)
                 .as("refused as " + error)
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        ex ->
-                                assertThat(ex.getErrorName())
-                                        .as("typed refusal")
-                                        .isEqualTo(PoreloDaemon.INTERFACE + "." + error));
+                        ContractException.class,
+                        ex -> assertThat(ex.error()).as("typed refusal").isEqualTo(error));
     }
 
     @Test
@@ -275,13 +272,11 @@ class TaskShowMethodsTest {
                                                             () -> client.call(SHOW, call)))
                                             .as("%s", call)
                                             .isInstanceOfSatisfying(
-                                                    VarlinkException.class,
+                                                    ContractException.class,
                                                     ex -> {
-                                                        assertThat(ex.getErrorName())
-                                                                .isEqualTo(
-                                                                        "org.varlink.service"
-                                                                                + ".InvalidParameter");
-                                                        assertThat(ex.getParameters())
+                                                        assertThat(ex.error())
+                                                                .isEqualTo("InvalidParameter");
+                                                        assertThat(ex.parameters())
                                                                 .containsEntry("parameter", field);
                                                     }));
                     final Throwable empty =
@@ -310,7 +305,7 @@ class TaskShowMethodsTest {
                             org.assertj.core.api.Assertions.catchThrowable(
                                     () -> client.call(SHOW, show(TASK, "page.png")));
                     refused(html, "NotAPicture");
-                    assertThat(((VarlinkException) html).getParameters())
+                    assertThat(((ContractException) html).parameters())
                             .as("the kind its bytes were read as")
                             .containsEntry("kind", "html");
                     refused(
@@ -331,7 +326,7 @@ class TaskShowMethodsTest {
                             org.assertj.core.api.Assertions.catchThrowable(
                                     () -> client.call(SHOW, show(TASK, "big.png")));
                     refused(big, "PictureTooLarge");
-                    assertThat(((VarlinkException) big).getParameters())
+                    assertThat(((ContractException) big).parameters())
                             .as("the bound")
                             .containsEntry("limit", 1024L);
                 });
@@ -414,7 +409,7 @@ class TaskShowMethodsTest {
                             org.assertj.core.api.Assertions.catchThrowable(
                                     () -> client.call(SHOW, show(TASK, "quotes.svg")));
                     refused(thrown, "PictureTooLarge");
-                    assertThat(((VarlinkException) thrown).getParameters())
+                    assertThat(((ContractException) thrown).parameters())
                             .as("the bound")
                             .containsEntry("limit", 1024L);
                 });
@@ -449,7 +444,7 @@ class TaskShowMethodsTest {
                                 org.assertj.core.api.Assertions.catchThrowable(
                                         () -> client.call(SHOW, show(TASK, file)));
                         refused(thrown, "NotAPicture");
-                        assertThat(((VarlinkException) thrown).getParameters())
+                        assertThat(((ContractException) thrown).parameters())
                                 .as("%s named as an svg", file)
                                 .containsEntry("kind", "svg");
                     }
@@ -484,7 +479,8 @@ class TaskShowMethodsTest {
                             Thread.ofPlatform()
                                     .daemon()
                                     .start(
-                                            () ->
+                                            () -> {
+                                                try {
                                                     client.callMore(
                                                             SHOWN,
                                                             Map.of("task", TASK),
@@ -492,7 +488,12 @@ class TaskShowMethodsTest {
                                                                 seen.add(reply);
                                                                 return seen.size() < 3;
                                                             },
-                                                            java.time.Duration.ofSeconds(20)));
+                                                            java.time.Duration.ofSeconds(20));
+                                                } catch (final CallFailedException ex) {
+                                                    throw new AssertionError(
+                                                            "the watch broke off", ex);
+                                                }
+                                            });
                     final long until = System.nanoTime() + 10_000_000_000L;
                     while (seen.isEmpty() && System.nanoTime() < until) {
                         Thread.sleep(20);
@@ -547,11 +548,11 @@ class TaskShowMethodsTest {
                             "NotItsOwn");
                     assertThatThrownBy(() -> client.call(SHOWN, Map.of("task", TASK)))
                             .as("Shown is never a task's")
-                            .isInstanceOf(VarlinkException.class);
+                            .isInstanceOf(ContractException.class);
                     assertThatThrownBy(
                                     () -> client.call(CONTENT, Map.of("task", TASK, "number", 1)))
                             .as("ShownContent is never a task's")
-                            .isInstanceOf(VarlinkException.class);
+                            .isInstanceOf(ContractException.class);
                 });
     }
 
@@ -570,8 +571,8 @@ class TaskShowMethodsTest {
                     refused(thrown, "NotAllowed");
                     assertThat(
                                     String.valueOf(
-                                            ((VarlinkException) thrown)
-                                                    .getParameters()
+                                            ((ContractException) thrown)
+                                                    .parameters()
                                                     .get("message")))
                             .as("names the bound")
                             .contains("limits.shown");

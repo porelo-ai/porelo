@@ -9,9 +9,9 @@ import java.util.TreeSet;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.ForgeContracts;
 import org.fuin.porelo.build.api.InstalledBuildReader;
+import org.fuin.porelo.contracts.base.Contract;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
-import org.fuin.porelo.wire.adapter.ServiceContract;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -80,7 +80,7 @@ public final class ForgeAdapters {
     private static final Duration DESCRIBE_WAIT = Duration.ofSeconds(10);
 
     /** The forge services whose adapters {@link #names()} and {@link #describe} look among. */
-    private static final List<ServiceContract> FORGE_SERVICES =
+    private static final List<Contract> FORGE_SERVICES =
             List.of(ForgeContracts.REVIEW, ForgeContracts.BUILD);
 
     /**
@@ -108,9 +108,9 @@ public final class ForgeAdapters {
     private static List<AdapterDirectory.Found> forgeServing(
             final List<AdapterDirectory.Found> every) {
         final Map<String, AdapterDirectory.Found> byName = new java.util.TreeMap<>();
-        for (final ServiceContract contract : FORGE_SERVICES) {
+        for (final Contract contract : FORGE_SERVICES) {
             for (final AdapterDirectory.Found each :
-                    AdapterDirectory.serving(every, contract.name(), List.of(contract))) {
+                    AdapterDirectory.serving(every, contract.service(), List.of(contract))) {
                 // A refusal of any of its services is the adapter's refusal.
                 final AdapterDirectory.Found had = byName.get(each.name());
                 if (had == null || (had.usable() && !each.usable())) {
@@ -195,8 +195,8 @@ public final class ForgeAdapters {
             if (builtIn || description == null) {
                 return true;
             }
-            for (final ServiceContract contract : FORGE_SERVICES) {
-                if (description.service(contract.name()).isPresent()) {
+            for (final Contract contract : FORGE_SERVICES) {
+                if (description.service(contract.service()).isPresent()) {
                     return true;
                 }
             }

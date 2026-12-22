@@ -10,9 +10,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -31,7 +30,7 @@ class ReviewListCloseForkServerTest {
         final Lister reader = new Lister(Set.of("read", "list", "close", "fork"));
         try (BuildServer server = new BuildServer(reader, directory.resolve("r.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
                 final Map<String, Object> first =
                         client.call(ReviewProtocol.PULL_REQUESTS, list("merged", null));
                 assertThat(first)
@@ -100,9 +99,9 @@ class ReviewListCloseForkServerTest {
                                                 ReviewProtocol.PULL_REQUESTS, list("other", null)))
                         .as("a state the contract does not know is refused before the reader")
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 refused ->
-                                        assertThat(refused.getParameters())
+                                        assertThat(refused.parameters())
                                                 .containsEntry("parameter", "state"));
             }
         }
@@ -120,7 +119,7 @@ class ReviewListCloseForkServerTest {
         final Lister reader = new Lister(Set.of("read", "open", "list", "close", "fork"));
         try (BuildServer server = new BuildServer(reader, directory.resolve("r.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
                 for (final String elsewhere :
                         List.of(
                                 "https://other.example/owner/name",
@@ -142,11 +141,8 @@ class ReviewListCloseForkServerTest {
                         assertThatThrownBy(() -> client.call(call.getKey(), call.getValue()))
                                 .as("%s for %s", call.getKey(), elsewhere)
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
-                                        refused ->
-                                                assertThat(refused.getErrorName())
-                                                        .isEqualTo(
-                                                                "org.fuin.porelo.Review2.Failed"));
+                                        ContractException.class,
+                                        refused -> assertThat(refused.error()).isEqualTo("Failed"));
                     }
                 }
                 assertThat(
@@ -168,7 +164,7 @@ class ReviewListCloseForkServerTest {
         final String past = "x".repeat(ReviewProtocol.MOST_PAGE_BYTES + 1);
         try (BuildServer server = new BuildServer(reader, directory.resolve("r.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
                 assertThatThrownBy(
                                 () ->
                                         client.call(
@@ -180,9 +176,9 @@ class ReviewListCloseForkServerTest {
                                                                 "comment",
                                                                 past))))
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 refused ->
-                                        assertThat(refused.getParameters())
+                                        assertThat(refused.parameters())
                                                 .containsEntry("parameter", "comment"));
                 assertThatThrownBy(
                                 () ->
@@ -197,9 +193,9 @@ class ReviewListCloseForkServerTest {
                                                                 "body",
                                                                 past))))
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 refused ->
-                                        assertThat(refused.getParameters())
+                                        assertThat(refused.parameters())
                                                 .containsEntry("parameter", "body"));
             }
         }
@@ -212,7 +208,7 @@ class ReviewListCloseForkServerTest {
         final Lister reader = new Lister(Set.of("read"));
         try (BuildServer server = new BuildServer(reader, directory.resolve("r.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
                 final Map<String, Map<String, Object>> calls = new LinkedHashMap<>();
                 calls.put(ReviewProtocol.PULL_REQUESTS, list("open", null));
                 calls.put(ReviewProtocol.CLOSE, access(Map.of("url", UPSTREAM + "/pull/3")));
@@ -224,11 +220,10 @@ class ReviewListCloseForkServerTest {
                     assertThatThrownBy(() -> client.call(call.getKey(), call.getValue()))
                             .as(call.getKey())
                             .isInstanceOfSatisfying(
-                                    VarlinkException.class,
+                                    ContractException.class,
                                     refused -> {
-                                        assertThat(refused.getErrorName())
-                                                .isEqualTo(ReviewProtocol.NOT_SUPPORTED);
-                                        assertThat(refused.getParameters())
+                                        assertThat(refused.error()).isEqualTo("NotSupported");
+                                        assertThat(refused.parameters())
                                                 .containsEntry("function", function);
                                     });
                 }
@@ -245,39 +240,35 @@ class ReviewListCloseForkServerTest {
                         new Lister(Set.of("read", "list", "close", "fork")),
                         directory.resolve("r.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
                 assertThatThrownBy(
                                 () ->
                                         client.call(
                                                 ReviewProtocol.CLOSE,
                                                 access(Map.of("url", UPSTREAM + "/pull/lost"))))
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 refused ->
-                                        assertThat(refused.getErrorName())
-                                                .isEqualTo(
-                                                        "org.fuin.porelo.Review2.WriteOutcomeUnknown"));
+                                        assertThat(refused.error())
+                                                .isEqualTo("WriteOutcomeUnknown"));
                 assertThatThrownBy(
                                 () ->
                                         client.call(
                                                 ReviewProtocol.FORK,
                                                 access(Map.of("upstream", UPSTREAM + "-unknown"))))
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 refused ->
-                                        assertThat(refused.getErrorName())
-                                                .isEqualTo(
-                                                        "org.fuin.porelo.Review2.NoSuchRepository"));
+                                        assertThat(refused.error()).isEqualTo("NoSuchRepository"));
                 assertThatThrownBy(
                                 () ->
                                         client.call(
                                                 ReviewProtocol.FORK,
                                                 access(Map.of("upstream", UPSTREAM + "-limited"))))
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 refused -> {
-                                    assertThat(refused.getErrorName())
-                                            .isEqualTo("org.fuin.porelo.Review2.RateLimited");
+                                    assertThat(refused.error()).isEqualTo("RateLimited");
                                     assertThat(DirectoryServerTest.said(refused))
                                             .isEqualTo(Map.of("retryAfter", 30L));
                                 });
@@ -292,11 +283,9 @@ class ReviewListCloseForkServerTest {
                                                                 "state",
                                                                 "open"))))
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 refused ->
-                                        assertThat(refused.getErrorName())
-                                                .isEqualTo(
-                                                        "org.fuin.porelo.Review2.CredentialRefused"));
+                                        assertThat(refused.error()).isEqualTo("CredentialRefused"));
             }
         }
     }

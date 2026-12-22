@@ -148,8 +148,8 @@ class ClearanceHubTest {
 
     @Test
     void anAnswerAtTheDesktopNamesThePersonWhoClickedIt() {
-        final org.fuin.porelo.wire.varlink.Caller.Owner person =
-                new org.fuin.porelo.wire.varlink.Caller.Owner("person");
+        final org.fuin.porelo.contracts.http.Caller.Owner person =
+                new org.fuin.porelo.contracts.http.Caller.Owner("person");
         final ClearanceHub allowing = hub(Verdict.ALLOW);
         allowing.promptAnsweredBy(person);
         allowing.handle(ONE_ONE_ONE_ONE);
@@ -167,7 +167,7 @@ class ClearanceHubTest {
     @Test
     void aQuestionThatRanOutAtTheDesktopNamesNobody() {
         final ClearanceHub hub = hub(Verdict.TIMEOUT);
-        hub.promptAnsweredBy(new org.fuin.porelo.wire.varlink.Caller.Owner("person"));
+        hub.promptAnsweredBy(new org.fuin.porelo.contracts.http.Caller.Owner("person"));
 
         hub.handle(ONE_ONE_ONE_ONE);
 

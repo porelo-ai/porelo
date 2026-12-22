@@ -336,7 +336,7 @@ class GateApprovingTest {
                 "c0ffee",
                 signed,
                 through,
-                new org.fuin.porelo.wire.varlink.Caller.Owner("person"));
+                new org.fuin.porelo.contracts.http.Caller.Owner("person"));
     }
 
     /** Records every call in order. */
@@ -382,7 +382,7 @@ class GateApprovingTest {
                 final GitGate gate,
                 final String name,
                 final String commit,
-                final org.fuin.porelo.wire.varlink.Caller by) {
+                final org.fuin.porelo.contracts.http.Caller by) {
             return left;
         }
 
@@ -393,7 +393,7 @@ class GateApprovingTest {
                 final String name,
                 final String branch,
                 final String commit,
-                final org.fuin.porelo.wire.varlink.Caller by) {
+                final org.fuin.porelo.contracts.http.Caller by) {
             if (!sources.isEmpty()) {
                 calls.add("sources " + name + " at " + commit);
             }
@@ -420,7 +420,7 @@ class GateApprovingTest {
                 final String project,
                 final String name,
                 final String detail,
-                final org.fuin.porelo.wire.varlink.Caller by) {
+                final org.fuin.porelo.contracts.http.Caller by) {
             calls.add(
                     "recorded "
                             + project

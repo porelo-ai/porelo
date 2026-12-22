@@ -1,67 +1,129 @@
 package org.fuin.porelo.daemon;
 
-import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
-import static org.fuin.porelo.daemon.PoreloDaemon.StreamingWriter;
 import static org.fuin.porelo.daemon.TaskRequestMapper.on;
 
+import java.io.IOException;
 import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.file.Path;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.task.PrepareRequest;
+import org.fuin.porelo.app.base.RuntimeRole;
+import org.fuin.porelo.app.model.ProjectSource;
+import org.fuin.porelo.app.model.UnhandedWork;
+import org.fuin.porelo.app.task.Preparation;
+import org.fuin.porelo.app.task.ProjectTaking;
+import org.fuin.porelo.app.task.StartsHolds;
 import org.fuin.porelo.app.task.TaskControl;
+import org.fuin.porelo.app.task.TaskImageSettings;
 import org.fuin.porelo.app.task.TaskPanic;
-import org.fuin.porelo.app.task.TaskRequest;
+import org.fuin.porelo.app.task.TaskRefresh;
+import org.fuin.porelo.contracts.daemon.common.Failed;
+import org.fuin.porelo.contracts.daemon.common.NoSuchTask;
+import org.fuin.porelo.contracts.daemon.common.NotAllowed;
+import org.fuin.porelo.contracts.daemon.taskcare.ImageSettingsAnswer;
+import org.fuin.porelo.contracts.daemon.taskcare.ImageSettingsRequest;
+import org.fuin.porelo.contracts.daemon.taskcare.LabelAnswer;
+import org.fuin.porelo.contracts.daemon.taskcare.LabelRequest;
+import org.fuin.porelo.contracts.daemon.taskcare.LiftStartsHoldAnswer;
+import org.fuin.porelo.contracts.daemon.taskcare.LiftStartsHoldRequest;
+import org.fuin.porelo.contracts.daemon.taskcare.NotHeld;
+import org.fuin.porelo.contracts.daemon.taskcare.NotLiftable;
+import org.fuin.porelo.contracts.daemon.taskcare.Operation;
+import org.fuin.porelo.contracts.daemon.taskcare.PanicAnswer;
+import org.fuin.porelo.contracts.daemon.taskcare.PanicRequest;
+import org.fuin.porelo.contracts.daemon.taskcare.PanickedTask;
+import org.fuin.porelo.contracts.daemon.taskcare.PrepareAnswer;
+import org.fuin.porelo.contracts.daemon.taskcare.PrepareRequest;
+import org.fuin.porelo.contracts.daemon.taskcare.RefreshTaskAnswer;
+import org.fuin.porelo.contracts.daemon.taskcare.RefreshTaskRequest;
+import org.fuin.porelo.contracts.daemon.taskcare.TaskCareRoutes;
+import org.fuin.porelo.contracts.daemon.taskcare.TaskCareServer;
+import org.fuin.porelo.contracts.daemon.taskcare.UnknownRebuild;
+import org.fuin.porelo.contracts.daemon.taskcare.WorkHeldAnswer;
+import org.fuin.porelo.contracts.daemon.taskcare.WorkHeldRequest;
+import org.fuin.porelo.contracts.http.Allowed;
+import org.fuin.porelo.contracts.http.Answers;
+import org.fuin.porelo.contracts.http.Call;
+import org.fuin.porelo.contracts.http.Caller;
+import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.runtime.ContainerName;
-import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.runtime.NotATaskException;
+import org.fuin.porelo.runtime.container.Rebuild;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Registers and answers the methods of a task's care: its image prepared and its settings read, its
- * refresh, label and held work, the panic that stops every task, and the lift of a hold on starts.
+ * Serves the contract of a task's care: its image prepared and its settings read, its refresh,
+ * label and held work, the panic that stops every task, and the lift of a hold on starts.
  */
-final class TaskCareMethods {
+final class TaskCareMethods implements TaskCareServer {
 
-    private TaskCareMethods() {}
+    private final PoreloContext context;
 
-    /** Answers {@code Prepare}. */
-    static void handlePrepare(
-            PoreloContext context,
-            PrepareRequest request,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
-            throws java.io.IOException {
+    private final TaskControl control;
 
-        final java.io.StringWriter collected = new java.io.StringWriter();
+    private final Runnable afterLift;
+
+    /**
+     * Constructor.
+     *
+     * @param context The machine.
+     * @param control The daemon's one task control.
+     * @param afterLift Starts a pass that brings back what a restart's lift listed, without waiting
+     *     for it; the start's own, which does nothing on a task's socket.
+     */
+    TaskCareMethods(
+            final PoreloContext context, final TaskControl control, final Runnable afterLift) {
+        this.context = context;
+        this.control = control;
+        this.afterLift = afterLift;
+    }
+
+    /**
+     * Adds this contract to a socket's.
+     *
+     * @param contracts The socket's contracts.
+     * @param server What serves it.
+     */
+    static void add(final DaemonContracts contracts, final TaskCareMethods server) {
+        contracts.<Operation>add(
+                guard -> TaskCareRoutes.of(server, TaskCareMethods::allowed, guard));
+    }
+
+    /** Whom each call answers. */
+    private static Allowed allowed(final Operation operation) {
+        return switch (operation) {
+            case IMAGE_SETTINGS, WORK_HELD -> Allowed.OWNER_OR_TASK;
+            case LABEL, LIFT_STARTS_HOLD, PANIC, PREPARE, REFRESH_TASK -> Allowed.OWNER;
+        };
+    }
+
+    @Override
+    public void prepare(
+            final Call<PrepareRequest> call, final Answers<? super PrepareAnswer> answers)
+            throws IOException {
+        final PrepareRequest request = call.request();
+        final Rebuild rebuild = rebuild(request.rebuild());
+        final StringWriter collected = new StringWriter();
         // Streamed as it happens, for the same reason Start is: a build takes minutes.
         final PrintWriter sink =
-                replies.streaming()
-                        ? new PrintWriter(new StreamingWriter(replies), true)
+                answers.streaming()
+                        ? new PrintWriter(
+                                new AnswerLines(
+                                        line ->
+                                                answers.more(
+                                                        PrepareAnswer.builder()
+                                                                .line(line)
+                                                                .build())),
+                                true)
                         : new PrintWriter(collected, true);
-
-        final String asked = java.util.Objects.requireNonNullElse(request.rebuild(), "");
-        final org.fuin.porelo.runtime.container.Rebuild rebuild;
-        try {
-            rebuild =
-                    asked.isEmpty()
-                            ? org.fuin.porelo.runtime.container.Rebuild.CACHED
-                            : org.fuin.porelo.runtime.container.Rebuild.valueOf(asked);
-        } catch (IllegalArgumentException ex) {
-            // Refused rather than defaulted: silently doing the cheapest thing when
-            // somebody asked for the most expensive is the failure this whole feature
-            // exists to avoid.
-            throw new VarlinkException(INTERFACE + ".UnknownRebuild", Map.of("rebuild", asked));
-        }
 
         final String given = request.project();
         final String project = preparedName(context, given);
         if (project == null) {
-            replies.last(
+            answers.last(
                     prepareRefused(
-                            org.fuin.porelo.app.task.Preparation.Outcome.NO_SUCH_PROJECT,
+                            Preparation.Outcome.NO_SUCH_PROJECT,
                             rebuild,
                             "this machine reports no project at " + given));
             return;
@@ -69,71 +131,86 @@ final class TaskCareMethods {
         if (context.images().isEmpty()) {
             // Asked before the project is taken: an organization's is cloned or fetched and
             // recorded there, for an image this runtime could never build.
-            replies.last(
+            answers.last(
                     prepareRefused(
-                            org.fuin.porelo.app.task.Preparation.Outcome.FAILED,
+                            Preparation.Outcome.FAILED,
                             rebuild,
-                            org.fuin.porelo.app.base.RuntimeRole.IMAGES.refusal(
-                                    "building a project's image")));
+                            RuntimeRole.IMAGES.refusal("building a project's image")));
             return;
         }
         // As a start does: read anew, and nothing built on what the last start placed.
         final Path file;
         try {
-            org.fuin.porelo.app.task.ProjectTaking.take(context, project);
-            file = org.fuin.porelo.app.model.ProjectSource.require(context, project);
-        } catch (final org.fuin.porelo.app.task.ProjectTaking.Refused ex) {
-            replies.last(
+            ProjectTaking.take(context, project);
+            file = ProjectSource.require(context, project);
+        } catch (final ProjectTaking.Refused ex) {
+            answers.last(
                     prepareRefused(
-                            org.fuin.porelo.app.task.Preparation.Outcome.FAILED,
+                            Preparation.Outcome.FAILED,
                             rebuild,
                             ex.reason() + ": " + ex.getMessage()));
             return;
-        } catch (final org.fuin.porelo.core.project.ProjectException ex) {
-            replies.last(
+        } catch (final ProjectException ex) {
+            answers.last(
                     prepareRefused(
-                            org.fuin.porelo.app.task.Preparation.Outcome.NO_SUCH_PROJECT,
+                            Preparation.Outcome.NO_SUCH_PROJECT,
                             rebuild,
                             String.valueOf(ex.getMessage())));
             return;
         }
-        final org.fuin.porelo.app.task.Preparation.Result result =
-                org.fuin.porelo.app.task.Preparation.prepare(
-                        context, file, request.agent(), rebuild, on(request.dryRun()), sink);
+        final Preparation.Result result =
+                Preparation.prepare(
+                        context,
+                        file,
+                        agentNamed(request.agent()),
+                        rebuild,
+                        on(request.dryRun()),
+                        sink);
         sink.flush();
-        replies.last(
-                Map.of(
-                        "outcome",
-                        result.outcome().name(),
-                        "image",
-                        result.image(),
-                        "rebuild",
-                        result.rebuild().name(),
-                        "output",
-                        replies.streaming() ? List.of() : collected.toString().lines().toList(),
-                        "detail",
-                        result.detail()));
+        answers.last(
+                PrepareAnswer.builder()
+                        .outcome(result.outcome().name())
+                        .image(result.image())
+                        .rebuild(result.rebuild().name())
+                        .output(
+                                answers.streaming()
+                                        ? List.of()
+                                        : collected.toString().lines().toList())
+                        .detail(result.detail())
+                        .build());
     }
 
-    /** Answers {@code ImageSettings}. */
-    static void handleImageSettings(
-            PoreloContext context,
-            TaskRequest request,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
-            throws java.io.IOException {
-
-        final String task = request.task();
-        if (!ContainerName.isTask(task)
-                || context.containers().poreloTasks().stream()
-                        .noneMatch(each -> each.name().equals(task))) {
-            throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
+    /**
+     * Reads how much to build again.
+     *
+     * <p>Refused rather than defaulted: silently doing the cheapest thing when somebody asked for
+     * the most expensive is the failure this whole feature exists to avoid.
+     */
+    private static Rebuild rebuild(final @Nullable String asked) {
+        if (asked == null || asked.isEmpty()) {
+            return Rebuild.CACHED;
         }
         try {
-            replies.last(org.fuin.porelo.app.task.TaskImageSettings.read(context, task));
-        } catch (org.fuin.porelo.runtime.NotATaskException ex) {
-            // Named like a task, with no id recorded: no method acts on one of those.
-            throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
+            return Rebuild.valueOf(asked);
+        } catch (final IllegalArgumentException ex) {
+            throw new UnknownRebuild(asked);
         }
+    }
+
+    /** The agent an image is prepared for; a blank one names none. */
+    private static @Nullable String agentNamed(final @Nullable String agent) {
+        return agent == null || agent.isBlank() ? null : agent;
+    }
+
+    private static PrepareAnswer prepareRefused(
+            final Preparation.Outcome outcome, final Rebuild rebuild, final String detail) {
+        return PrepareAnswer.builder()
+                .outcome(outcome.name())
+                .image("")
+                .rebuild(rebuild.name())
+                .output(List.of())
+                .detail(detail)
+                .build();
     }
 
     /**
@@ -145,75 +222,59 @@ final class TaskCareMethods {
             return project;
         }
         final Path asked = Path.of(project).normalize();
-        return org.fuin.porelo.app.model.ProjectSource.names(context).stream()
-                .filter(
-                        name ->
-                                asked.equals(
-                                        org.fuin.porelo.app.model.ProjectSource.resolve(
-                                                        context, name)
-                                                .file()))
+        return ProjectSource.names(context).stream()
+                .filter(name -> asked.equals(ProjectSource.resolve(context, name).file()))
                 .findFirst()
                 .orElse(null);
     }
 
-    static Map<String, Object> prepareRefused(
-            final org.fuin.porelo.app.task.Preparation.Outcome outcome,
-            final org.fuin.porelo.runtime.container.Rebuild rebuild,
-            final String detail) {
-        return Map.of(
-                "outcome",
-                outcome.name(),
-                "image",
-                "",
-                "rebuild",
-                rebuild.name(),
-                "output",
-                List.of(),
-                "detail",
-                detail);
-    }
-
-    /** Answers {@code RefreshTask}. */
-    static void handleRefreshTask(
-            PoreloContext context,
-            org.fuin.porelo.app.task.TaskRequest request,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
-            throws java.io.IOException {
-
-        final org.fuin.porelo.app.task.TaskRefresh.Result result =
-                new org.fuin.porelo.app.task.TaskRefresh(context).refresh(request.task());
-        if (result.outcome() == org.fuin.porelo.app.task.TaskRefresh.Outcome.NO_SUCH_TASK) {
-            throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", request.task()));
+    @Override
+    public ImageSettingsAnswer imageSettings(final Call<ImageSettingsRequest> call) {
+        final String task = call.request().task();
+        if (!ContainerName.isTask(task)
+                || context.containers().poreloTasks().stream()
+                        .noneMatch(each -> each.name().equals(task))) {
+            throw new NoSuchTask(task);
         }
-        replies.last(result.asMap());
+        try {
+            return TaskImageSettings.read(context, task);
+        } catch (final NotATaskException ex) {
+            // Named like a task, with no id recorded: no method acts on one of those.
+            throw new NoSuchTask(task);
+        }
     }
 
-    /** Answers {@code Label}. */
-    static void handleLabel(
-            TaskControl control,
-            org.fuin.porelo.app.task.LabelRequest request,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
-            throws java.io.IOException {
+    @Override
+    public RefreshTaskAnswer refreshTask(final Call<RefreshTaskRequest> call) throws IOException {
+        final String task = call.request().task();
+        final TaskRefresh.Result result = new TaskRefresh(context).refresh(task);
+        if (result.outcome() == TaskRefresh.Outcome.NO_SUCH_TASK) {
+            throw new NoSuchTask(task);
+        }
+        return RefreshTaskAnswer.builder()
+                .outcome(result.outcome().name())
+                .moved(result.moved())
+                .detail(result.detail())
+                .told(result.told())
+                .build();
+    }
 
+    @Override
+    public LabelAnswer label(final Call<LabelRequest> call) throws IOException {
+        final LabelRequest request = call.request();
         // Through TaskControl, which is what the CLI drives too. A caption written by
         // one surface and invisible to the other would be worse than none.
-        final String caption = request.caption();
+        // One left out takes a caption away, as "" does.
+        final String caption = request.label() == null ? "" : request.label();
         final TaskControl.Labelled outcome = control.label(request.task(), caption);
-        replies.last(
-                Map.of(
-                        "outcome",
-                        outcome.name(),
-                        "label",
-                        outcome == TaskControl.Labelled.LABELLED ? caption.strip() : ""));
+        return LabelAnswer.builder()
+                .outcome(outcome.name())
+                .label(outcome == TaskControl.Labelled.LABELLED ? caption.strip() : "")
+                .build();
     }
 
-    /** Answers {@code Panic}. */
-    static void handlePanic(
-            PoreloContext context,
-            org.fuin.porelo.app.task.PanicRequest request,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
-            throws java.io.IOException {
-
+    @Override
+    public PanicAnswer panic(final Call<PanicRequest> call) throws IOException {
         // The same operation the CLI runs, not a faster one. Somebody reaches for this
         // when they do not know what is wrong, which is the worst moment for two
         // implementations of "stop everything" to differ - and it is why shelling out
@@ -222,182 +283,88 @@ final class TaskCareMethods {
         // It stops and never removes: every workspace, log and unpushed commit
         // survives, and Start brings a task back with the work it had.
         final TaskPanic.Result result =
-                new TaskPanic(context).panic(request.previewOnly(), "daemon");
-        final Map<String, Object> answer = new LinkedHashMap<>();
-        answer.put("tasks", result.tasks().stream().map(TaskPanic.Stopped::asMap).toList());
-        answer.put("surviving", result.surviving());
-        answer.put("unrecorded", result.unrecorded());
-        answer.put("previewed", result.previewed());
-        answer.put("journalled", result.journalled());
-        if (result.hold() != null) {
-            answer.put("hold", result.hold().asMap());
+                new TaskPanic(context).panic(on(call.request().dryRun()), "daemon");
+        final PanicAnswer.Builder answer =
+                PanicAnswer.builder()
+                        .tasks(result.tasks().stream().map(TaskCareMethods::panicked).toList())
+                        .surviving(result.surviving())
+                        .unrecorded(result.unrecorded())
+                        .previewed(result.previewed())
+                        .journalled(result.journalled());
+        final StartsHolds.Hold hold = result.hold();
+        if (hold != null) {
+            answer.hold(TaskAnswers.startsHold(hold));
         }
-        if (result.holdFailed() != null) {
-            answer.put("holdFailed", result.holdFailed());
+        final String failed = result.holdFailed();
+        if (failed != null) {
+            answer.holdFailed(failed);
         }
-        replies.last(answer);
+        return answer.build();
     }
 
-    /**
-     * Answers {@code LiftStartsHold}: the person's Go on, for this account alone.
-     *
-     * @param context The machine.
-     * @param kind The hold's kind, as a List or Watch answered it.
-     * @param id The hold's id, as a List or Watch answered it.
-     * @param replies Where the answer goes.
-     * @param caller Who asks: the person alone may lift a hold.
-     * @throws java.io.IOException When the answer cannot be sent; a lift that cannot be kept is the
-     *     contract's Failed.
-     */
-    static void handleLiftStartsHold(
-            PoreloContext context,
-            String kind,
-            String id,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies,
-            org.fuin.porelo.wire.varlink.Caller caller)
-            throws java.io.IOException {
-        handleLiftStartsHold(context, kind, id, replies, caller, () -> {});
+    private static PanickedTask panicked(final TaskPanic.Stopped stopped) {
+        return PanickedTask.builder()
+                .name(stopped.name())
+                .helpers(stopped.helpers())
+                .surviving(stopped.surviving())
+                .build();
     }
 
-    /**
-     * Answers {@code LiftStartsHold}, then starts bringing back what the lift listed.
-     *
-     * @param context The machine.
-     * @param kind The hold's kind, as a List or Watch answered it.
-     * @param id The hold's id, as a List or Watch answered it.
-     * @param replies Where the answer goes.
-     * @param caller Who asks: the person alone may lift a hold.
-     * @param afterLift Starts a pass that brings the listed tasks back, without waiting for it;
-     *     after a restart's lift alone.
-     * @throws java.io.IOException When the answer cannot be sent; a lift that cannot be kept is the
-     *     contract's Failed.
-     */
-    static void handleLiftStartsHold(
-            PoreloContext context,
-            String kind,
-            String id,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies,
-            org.fuin.porelo.wire.varlink.Caller caller,
-            Runnable afterLift)
-            throws java.io.IOException {
-        if (!(caller instanceof org.fuin.porelo.wire.varlink.Caller.Owner)) {
+    /** {@inheritDoc} The person's Go on, for this account alone. */
+    @Override
+    public LiftStartsHoldAnswer liftStartsHold(final Call<LiftStartsHoldRequest> call) {
+        if (!(call.caller() instanceof Caller.Owner)) {
             // The person's word alone: a task's endpoint never offers it, and this says so again.
-            throw new VarlinkException(
-                    INTERFACE + ".NotAllowed",
-                    Map.of("message", "LiftStartsHold is the person's alone"));
+            throw new NotAllowed("LiftStartsHold is the person's alone");
         }
-        final org.fuin.porelo.app.task.StartsHolds holds =
-                new org.fuin.porelo.app.task.StartsHolds(context);
-        final org.fuin.porelo.app.task.StartsHolds.Lifted lifted;
+        final String kind = call.request().kind();
+        final String id = call.request().id();
+        final StartsHolds holds = new StartsHolds(context);
+        final StartsHolds.Lifted lifted;
         try {
             lifted = holds.lift(kind, id, "the person, over the socket");
-        } catch (java.io.IOException ex) {
-            throw new VarlinkException(
-                    INTERFACE + ".Failed",
-                    Map.of("message", "the lift could not be kept: " + ex.getMessage()));
+        } catch (final IOException ex) {
+            throw new Failed("the lift could not be kept: " + ex.getMessage());
         }
-        switch (lifted) {
+        return switch (lifted) {
             case LIFTED -> {
-                replies.last(Map.of("listed", holds.listed()));
                 // A restart's lift brings back what the restart stopped; an emergency stop's
                 // starts nothing it stopped.
-                if (org.fuin.porelo.app.task.StartsHolds.RESTART.equals(kind)) {
-                    afterLift.run();
+                if (StartsHolds.RESTART.equals(kind)) {
+                    call.afterAnswer(afterLift);
                 }
+                yield LiftStartsHoldAnswer.builder().listed(holds.listed()).build();
             }
-            case NOT_HELD ->
-                    throw new VarlinkException(
-                            INTERFACE + ".NotHeld", Map.of("kind", kind, "id", id));
-            case NOT_LIFTABLE ->
-                    throw new VarlinkException(INTERFACE + ".NotLiftable", Map.of("kind", kind));
-        }
+            case NOT_HELD -> throw new NotHeld(kind, id);
+            case NOT_LIFTABLE -> throw new NotLiftable(kind);
+        };
     }
 
-    /** Answers {@code WorkHeld}. */
-    static void handleWorkHeld(
-            PoreloContext context,
-            org.fuin.porelo.app.task.TaskRequest request,
-            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
-            throws java.io.IOException {
-
-        final String task = request.task();
+    @Override
+    public WorkHeldAnswer workHeld(final Call<WorkHeldRequest> call) throws IOException {
+        final String task = call.request().task();
         if (!ContainerName.isTask(task)) {
             // The same refusal as everywhere else that takes a container name: a name
             // Porelo did not create belongs to somebody else, and this one runs git
             // inside it.
-            throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
+            throw new NoSuchTask(task);
         }
         final boolean up =
                 context.containers().poreloTasks().stream()
                         .anyMatch(each -> each.name().equals(task) && each.running());
-        final org.fuin.porelo.app.model.UnhandedWork.Held held =
+        final UnhandedWork.Held held =
                 up
-                        ? new org.fuin.porelo.app.task.TaskControl(context).heldBy(task)
-                        : org.fuin.porelo.app.model.UnhandedWork.read(
-                                context.paths().tasks().containerState(task));
-        final Map<String, Object> answer = new java.util.LinkedHashMap<>();
-        answer.put("readable", Boolean.valueOf(held.readable()));
-        answer.put("changedFiles", Integer.valueOf(held.changedFiles()));
-        answer.put("unpushedCommits", Integer.valueOf(held.unpushedCommits()));
-        if (held.asOf() != null) {
-            answer.put("asOf", held.asOf());
+                        ? new TaskControl(context).heldBy(task)
+                        : UnhandedWork.read(context.paths().tasks().containerState(task));
+        final WorkHeldAnswer.Builder answer =
+                WorkHeldAnswer.builder()
+                        .readable(held.readable())
+                        .changedFiles(held.changedFiles())
+                        .unpushedCommits(held.unpushedCommits());
+        final String asOf = held.asOf();
+        if (asOf != null) {
+            answer.asOf(asOf);
         }
-        replies.last(answer);
-    }
-
-    /**
-     * Registers this function's methods.
-     *
-     * @param server Where.
-     * @param context The machine.
-     * @param control The daemon's one task control.
-     * @param afterLift Starts a pass that brings back what a restart's lift listed, without waiting
-     *     for it; the start's own, which does nothing on a task's socket.
-     */
-    static void register(
-            VarlinkServer server, PoreloContext context, TaskControl control, Runnable afterLift) {
-        TypedMethods.register(
-                server,
-                TaskRequests.PREPARE,
-                Allowed.OWNER,
-                (caller, request, replies) -> handlePrepare(context, request, replies));
-
-        TypedMethods.register(
-                server,
-                TaskRequests.IMAGE_SETTINGS,
-                Allowed.OWNER_OR_TASK,
-                (caller, request, replies) -> handleImageSettings(context, request, replies));
-
-        TypedMethods.register(
-                server,
-                TaskRequests.REFRESH_TASK,
-                Allowed.OWNER,
-                (caller, request, replies) -> handleRefreshTask(context, request, replies));
-
-        TypedMethods.register(
-                server,
-                TaskRequests.LABEL,
-                Allowed.OWNER,
-                (caller, request, replies) -> handleLabel(control, request, replies));
-
-        TypedMethods.register(
-                server,
-                TaskRequests.PANIC,
-                Allowed.OWNER,
-                (caller, request, replies) -> handlePanic(context, request, replies));
-
-        TypedMethods.register(
-                server,
-                TaskRequests.WORK_HELD,
-                Allowed.OWNER_OR_TASK,
-                (caller, request, replies) -> handleWorkHeld(context, request, replies));
-
-        TypedMethods.register(
-                server,
-                TaskRequests.LIFT_STARTS_HOLD,
-                Allowed.OWNER,
-                (caller, request, replies) ->
-                        handleLiftStartsHold(
-                                context, request.kind(), request.id(), replies, caller, afterLift));
+        return answer.build();
     }
 }

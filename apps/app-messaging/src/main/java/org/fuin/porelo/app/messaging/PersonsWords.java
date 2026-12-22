@@ -9,7 +9,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.base.Reading;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -117,11 +118,18 @@ record PersonsWords(
         } catch (final RuntimeException ex) {
             return refused("it is not a person's message that can be read");
         }
-        if (!(parsed instanceof Map<?, ?> said)
-                || !(said.get("sender") instanceof String sender)
-                || !(said.get("body") instanceof String body)) {
+        if (!(parsed instanceof Map<?, ?>)) {
             return refused("it names no sender or no words");
         }
+        final Reading<org.fuin.porelo.contracts.messaging.transport.PersonsWords> reading =
+                org.fuin.porelo.contracts.messaging.transport.PersonsWords.read(parsed);
+        final org.fuin.porelo.contracts.messaging.transport.PersonsWords said = reading.value();
+        if (said == null) {
+            return refused(
+                    AnswerMembers.wrongType(reading).orElse("it names no sender or no words"));
+        }
+        final String sender = said.sender();
+        final String account = said.account();
         String person =
                 people.entrySet().stream()
                         .filter(entry -> entry.getValue().equals(sender))
@@ -134,7 +142,7 @@ record PersonsWords(
         // joined under another account of the room is not taken over.
         // A task's account or this machine's is never a person's, whatever the transport says.
         if (person == null
-                && said.get("account") instanceof String account
+                && account != null
                 && persons.contains(account)
                 && !people.containsKey(account)
                 && !sender.isBlank()
@@ -143,12 +151,12 @@ record PersonsWords(
             person = account;
             learned = sender;
         }
-        if (said.containsKey("direct") && !Boolean.FALSE.equals(said.get("direct"))) {
+        if (Boolean.TRUE.equals(said.direct())) {
             // Porelo has no direct chat: what a transport says was said in one is never read as
             // the room's talk, which every task would get.
             return refused("it was said in a direct chat, which Porelo does not read");
         }
-        if (said.get("via") != null && !VIA_ROOM.equals(said.get("via"))) {
+        if (said.via() != null && !VIA_ROOM.equals(said.via())) {
             // The room is the one route a transport names; the host's is Porelo's own, on its
             // notes alone, and one a transport hands in is never taken for it.
             return refused("it names an unknown via");
@@ -159,21 +167,22 @@ record PersonsWords(
             // in.
             return refused("it is from " + sender + ", who is not in the project's conversation");
         }
-        if (Boolean.TRUE.equals(said.get("helpers"))) {
+        if (Boolean.TRUE.equals(said.helpers())) {
             return new PersonsWords(List.of(), person, null, null, sender, learned);
         }
         final List<String> to = new ArrayList<>();
-        if (said.get("to") instanceof List<?> accountsNamed) {
-            for (final Object account : accountsNamed) {
+        final List<String> accountsNamed = said.to();
+        if (accountsNamed != null) {
+            for (final String named : accountsNamed) {
                 for (final TransportConversations.Member member : members) {
-                    if (String.valueOf(account).equals(accounts.get(member.container()))) {
+                    if (named.equals(accounts.get(member.container()))) {
                         final String task = member.task();
                         to.add(task != null ? task : member.container());
                     }
                 }
                 people.forEach(
                         (who, theirs) -> {
-                            if (theirs.equals(String.valueOf(account)) && !to.contains(who)) {
+                            if (theirs.equals(named) && !to.contains(who)) {
                                 to.add(who);
                             }
                         });
@@ -184,8 +193,8 @@ record PersonsWords(
         metadata.put("to", to);
         // Where it was said, so it is answered there: in the room.
         metadata.put("via", VIA_ROOM);
-        if (Boolean.TRUE.equals(said.get(ALL))
-                && said.get("account") instanceof String account
+        if (Boolean.TRUE.equals(said.all())
+                && account != null
                 && account.equals(person)
                 && persons.contains(account)) {
             // A line headed "All agents:", as the transport marks it: every task is to answer
@@ -193,19 +202,20 @@ record PersonsWords(
             // admitted, by the host account the transport names, asks it of all.
             metadata.put(ALL, true);
         }
+        final String event = said.eventId();
         final Map<String, Object> message = new LinkedHashMap<>();
         message.put(
                 "messageId",
                 messageId(
-                        said.get("eventId") instanceof String event
-                                        && !event.isEmpty()
-                                        && !event.equals("$")
+                        event != null && !event.isEmpty() && !event.equals("$")
                                 ? event
                                 : file.getFileName().toString()));
         message.put("role", MessageSay.ROLE);
         message.put(
                 "parts",
-                List.of(new LinkedHashMap<>(Map.of("text", body, "mediaType", "text/plain"))));
+                List.of(
+                        new LinkedHashMap<>(
+                                Map.of("text", said.body(), "mediaType", "text/plain"))));
         message.put("metadata", metadata);
         return new PersonsWords(
                 members,

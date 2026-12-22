@@ -51,7 +51,7 @@ public class ShieldReadCommand implements Callable<Integer> {
     @Option(
             names = "--report-to",
             paramLabel = "<socket>",
-            description = "Sends each event to a clearance service over varlink instead of stdout.")
+            description = "Sends each event to a clearance service instead of stdout.")
     private java.nio.file.@Nullable Path reportTo;
 
     @Option(
@@ -108,7 +108,7 @@ public class ShieldReadCommand implements Callable<Integer> {
         }
 
         try (NflogReader reader = new NflogReader(group);
-                org.fuin.porelo.wire.varlink.VarlinkClient client = connect()) {
+                org.fuin.porelo.contracts.http.HttpClient client = connect()) {
 
             final int[] seen = {0};
             final org.fuin.porelo.shield.RetryFold fold = new org.fuin.porelo.shield.RetryFold();
@@ -146,26 +146,34 @@ public class ShieldReadCommand implements Callable<Integer> {
         }
     }
 
-    private org.fuin.porelo.wire.varlink.@Nullable VarlinkClient connect() {
-        return reportTo == null ? null : new org.fuin.porelo.wire.varlink.VarlinkClient(reportTo);
+    private org.fuin.porelo.contracts.http.@Nullable HttpClient connect()
+            throws org.fuin.porelo.contracts.http.CallFailedException {
+        return reportTo == null
+                ? null
+                : org.fuin.porelo.contracts.http.HttpClient.of(
+                                new org.fuin.porelo.contracts.http.HttpClient.Settings(
+                                        reportTo, org.fuin.porelo.wire.LimitFactors.CALL, null))
+                        .connect();
     }
 
     private void report(
-            org.fuin.porelo.wire.varlink.VarlinkClient client,
+            org.fuin.porelo.contracts.http.HttpClient client,
             BlockedConnection event,
             PrintWriter err) {
         try {
             // Answered when the operator decides or the watcher's question runs out, which it
             // sets itself (60 s by default): a deadline of the client's own cut that wait off and
             // closed the connection every later report needs.
-            client.callAwaitingAPerson(
-                    org.fuin.porelo.clearance.ClearanceService.INTERFACE + ".Report",
-                    java.util.Map.of(
-                            "prefix", event.prefix(),
-                            "protocol", event.protocolName(),
-                            "destination", event.destination(),
-                            "port", Integer.valueOf(event.port())));
-        } catch (RuntimeException ex) {
+            new org.fuin.porelo.contracts.daemon.clearance.ClearanceClient(client)
+                    .report(
+                            org.fuin.porelo.contracts.daemon.clearance.ReportRequest.builder()
+                                    .prefix(event.prefix())
+                                    .protocol(event.protocolName())
+                                    .destination(event.destination())
+                                    .port((long) event.port())
+                                    .build(),
+                            org.fuin.porelo.contracts.http.Limits.none());
+        } catch (final java.io.IOException | RuntimeException ex) {
             // The hub going away must not stop the reader: the firewall keeps dropping either way,
             // and a reader that exits takes the audit trail with it.
             err.println("porelo: cannot report " + event.describe() + ": " + ex.getMessage());

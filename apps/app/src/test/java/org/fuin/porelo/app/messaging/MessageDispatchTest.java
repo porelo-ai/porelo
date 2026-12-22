@@ -27,8 +27,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 class MessageDispatchTest {
 
     /** The account's owner, who decides about a held message. */
-    private static final org.fuin.porelo.wire.varlink.Caller.Owner PERSON =
-            new org.fuin.porelo.wire.varlink.Caller.Owner("person");
+    private static final org.fuin.porelo.contracts.http.Caller.Owner PERSON =
+            new org.fuin.porelo.contracts.http.Caller.Owner("person");
 
     /** A dispatch told that no task here reads another task's work. */
     private static MessageDispatch atOwnWork(
@@ -361,6 +361,139 @@ class MessageDispatchTest {
                                 .dispatch(mailbox, mail, allowing(mailbox))
                                 .queued())
                 .containsKey("m-8.json");
+    }
+
+    /** The filter's answer to a message, its parts as given. */
+    private static void answered(final Mailbox mailbox, final String id, final String parts)
+            throws IOException {
+        Files.writeString(
+                mailbox.feedback().resolve("receipt-" + id + ".json"),
+                "{\"messageId\":\"r-1\",\"metadata\":{\"inReplyToMessageId\":\""
+                        + id
+                        + "\"},\"parts\":"
+                        + parts
+                        + "}");
+    }
+
+    static Stream<Arguments> unreadableAnswers() {
+        return Stream.of(
+                Arguments.of(
+                        "[{\"data\":{\"decision\":\"approved\",\"wouldReject\":true,"
+                                + "\"decidingRule\":4711}}]",
+                        "decidingRule",
+                        "4711"),
+                Arguments.of(
+                        "[{\"data\":{\"decision\":\"approved\",\"wouldReject\":\"true\"}}]",
+                        "wouldReject",
+                        "\"true\""),
+                Arguments.of("\"a-text\"", "parts", "a-text"),
+                Arguments.of("[{\"data\":\"a-text\"}]", "data", "a-text"));
+    }
+
+    // Harm: a filter that only reports has let the message into accepted/, so an answer read as
+    // clean although a member cannot be read lets a flagged message leave the machine.
+    @ParameterizedTest
+    @MethodSource("unreadableAnswers")
+    void aMessageWhoseAnswerFromTheFilterCannotBeReadWaitsForAPersonWhoMayReleaseIt(
+            final String parts, final String member, final String value, @TempDir final Path dir)
+            throws IOException {
+        final Mailbox mailbox =
+                accepted(
+                        dir,
+                        "m-14.json",
+                        "{\"messageId\":\"m-14\",\"metadata\":{\"to\":\"reviewer\"}}");
+        answered(mailbox, "m-14", parts);
+
+        final MessageDispatch.Outcome outcome =
+                atOwnWork(NO_REVIEW, NO_SUBMISSIONS, NO_TASKS)
+                        .dispatch(mailbox, mail, allowing(mailbox));
+
+        assertThat(outcome.queued()).as("nothing leaves").isEmpty();
+        assertThat(outcome.held())
+                .as("held for a person")
+                .singleElement()
+                .satisfies(
+                        held ->
+                                assertThat(held.reason())
+                                        .as("the member, never its value")
+                                        .contains(
+                                                "the filter's answer to it cannot be read: "
+                                                        + member
+                                                        + ", so it waits for a person")
+                                        .doesNotContain(value));
+
+        final Mailbox released =
+                accepted(
+                        dir.resolve("released"),
+                        "m-14.json",
+                        "{\"messageId\":\"m-14\",\"metadata\":{\"to\":\"reviewer\"}}");
+        answered(released, "m-14", parts);
+        Files.writeString(
+                released.accepted().resolve("m-14.json" + MessageDispatch.RELEASED_SUFFIX), "");
+        assertThat(
+                        atOwnWork(NO_REVIEW, NO_SUBMISSIONS, NO_TASKS)
+                                .dispatch(released, mail, allowing(released))
+                                .queued())
+                .as("a person's release lets it go")
+                .containsKey("m-14.json");
+    }
+
+    // Harm: as above, for the second place that asks: a submission to the project's review.
+    @ParameterizedTest
+    @MethodSource("unreadableAnswers")
+    void aSubmissionWhoseAnswerFromTheFilterCannotBeReadWaitsForAPersonWhoMayReleaseIt(
+            final String parts, final String member, final String value, @TempDir final Path dir)
+            throws IOException {
+        final String message = toReview("", "[{\"data\":" + SUBMISSION + "}]");
+        final Mailbox mailbox = accepted(dir, "m-20.json", message);
+        answered(mailbox, "m-20", parts);
+        final Submissions review = new Submissions(null);
+
+        final MessageDispatch.Outcome outcome =
+                atOwnWork(NO_REVIEW, review, OWNED).dispatch(mailbox, mail, undecided(mailbox));
+
+        assertThat(review.tasks).as("never handed to the review").isEmpty();
+        assertThat(outcome.held())
+                .as("held for a person")
+                .singleElement()
+                .satisfies(
+                        held ->
+                                assertThat(held.reason())
+                                        .as("the member, never its value")
+                                        .contains("cannot be read: " + member + ", so it waits")
+                                        .doesNotContain(value));
+
+        final Mailbox released = accepted(dir.resolve("released"), "m-20.json", message);
+        answered(released, "m-20", parts);
+        Files.writeString(released.accepted().resolve("m-20.json.released"), "");
+        final Submissions afterRelease = new Submissions(null);
+        atOwnWork(NO_REVIEW, afterRelease, OWNED).dispatch(released, mail, undecided(released));
+        assertThat(afterRelease.documents)
+                .as("a person's release hands it to the review")
+                .containsExactly(SUBMISSION);
+    }
+
+    // Harm: two good documents that are no verdict would hold every message they answer.
+    @Test
+    void neitherTheFiltersRefusalOfAFileNorPorelosOwnAnswerCountsAsUnreadable(
+            @TempDir final Path dir) throws IOException {
+        final Mailbox mailbox =
+                accepted(
+                        dir,
+                        "m-15.json",
+                        "{\"messageId\":\"m-15\",\"metadata\":{\"to\":\"reviewer\"}}");
+        answered(
+                mailbox,
+                "m-15",
+                "[{\"text\":\"It could not be read.\"},{\"data\":{\"decision\":\"rejected\","
+                        + "\"rejectionKind\":\"unprocessable\",\"ruleId\":\"JSON/INVALID\","
+                        + "\"reason\":\"no JSON\",\"sourceSizeBytes\":12,"
+                        + "\"tool\":{\"name\":\"a-filter\",\"version\":\"1\"}}}]");
+        new HostBounce()
+                .write(mailbox, mailbox.accepted().resolve("m-15.json"), "peer unknown", true);
+
+        assertThat(MessageLookup.heldBack(mailbox, "m-15")).as("nothing holds it").isEmpty();
+        assertThat(MessageLookup.wouldRefuse(mailbox, "m-15")).as("nothing to say").isEmpty();
     }
 
     @Test

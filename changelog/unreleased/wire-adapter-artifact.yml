@@ -1,0 +1,2 @@
+title: "What every adapter shares (`org.fuin.porelo.wire.adapter`, `AdapterWords`, `ChosenEnvironment`, `BuildFields`) is published as `porelo-wire-adapter`, which `porelo-bom` lists; `porelo-wire` keeps what the hooks read, so an agent names `porelo-agent-api`, `porelo-wire` and `porelo-wire-adapter`, and a build reader or ecosystem adapter its API, `porelo-wire` and `porelo-wire-adapter`"
+type: changed

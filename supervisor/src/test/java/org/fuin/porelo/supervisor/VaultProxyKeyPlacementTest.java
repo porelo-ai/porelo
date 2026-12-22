@@ -142,7 +142,7 @@ class VaultProxyKeyPlacementTest {
         final String body = answer.substring(answer.indexOf("\r\n\r\n") + 4);
 
         assertThat(answer).startsWith("HTTP/1.1 503");
-        assertThat(org.fuin.porelo.wire.Json.parse(body))
+        assertThat(org.fuin.porelo.contracts.base.Json.parse(body))
                 .asString()
                 .contains("the server said \"no\" \\ twice");
     }

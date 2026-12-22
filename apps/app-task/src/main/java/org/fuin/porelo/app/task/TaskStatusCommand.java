@@ -549,7 +549,7 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
         // Left out when there is none, so what a program reads of an absent task stays as it was.
         final var usage = new TaskUsage(context).read(name);
         if (!usage.state().equals("absent")) report.put("usage", usage.asMap());
-        out.println(org.fuin.porelo.wire.Json.write(report));
+        out.println(org.fuin.porelo.contracts.base.Json.write(report));
         out.flush();
         return 0;
     }

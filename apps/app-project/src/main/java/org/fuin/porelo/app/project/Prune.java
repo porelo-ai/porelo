@@ -96,20 +96,6 @@ public final class Prune {
         public Item {
             what = List.copyOf(what);
         }
-
-        /**
-         * Returns this as plain values, for a wire.
-         *
-         * @return The item.
-         */
-        public Map<String, Object> asMap() {
-            final Map<String, Object> map = new LinkedHashMap<>();
-            map.put("kind", kind);
-            map.put("name", name);
-            map.put("what", what);
-            map.put("holds", holds);
-            return map;
-        }
     }
 
     /**
@@ -144,20 +130,6 @@ public final class Prune {
          */
         public boolean found() {
             return !removes.isEmpty() || !keeps.isEmpty();
-        }
-
-        /**
-         * Returns this as plain values, for a wire.
-         *
-         * @return The result.
-         */
-        public Map<String, Object> asMap() {
-            final Map<String, Object> map = new LinkedHashMap<>();
-            map.put("applied", applied);
-            map.put("removes", removes.stream().map(Item::asMap).toList());
-            map.put("keeps", keeps.stream().map(Item::asMap).toList());
-            map.put("unchecked", unchecked);
-            return map;
         }
     }
 

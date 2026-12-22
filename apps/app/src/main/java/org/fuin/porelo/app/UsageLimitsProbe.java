@@ -64,7 +64,7 @@ public final class UsageLimitsProbe {
 
     private static boolean readsUsage(final InstalledAgent agent) {
         return agent.description()
-                .service(AgentContracts.AGENT.name())
+                .service(AgentContracts.AGENT.service())
                 .map(service -> service.functions().contains("read-usage"))
                 .orElse(false);
     }

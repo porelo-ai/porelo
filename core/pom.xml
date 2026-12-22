@@ -21,7 +21,7 @@
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-wire</artifactId>
+            <artifactId>porelo-contracts-base</artifactId>
         </dependency>
 
         <!-- CredentialRegistry reads the credential file. -->

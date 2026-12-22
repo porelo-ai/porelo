@@ -9,13 +9,14 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.contracts.adapter.agent.AgentClient;
+import org.fuin.porelo.contracts.base.Contract;
+import org.fuin.porelo.contracts.base.Function;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.AdapterHttp;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
-import org.fuin.porelo.wire.adapter.ServiceContract;
-import org.fuin.porelo.wire.adapter.ServiceContract.Function;
-import org.fuin.porelo.wire.varlink.Allowed;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -24,16 +25,17 @@ class InstalledAgentTest {
 
     @TempDir Path directory;
 
-    private static final ServiceContract LATER_AGENT =
-            new ServiceContract(
+    private static final Contract LATER_AGENT =
+            new Contract(
                     "agent",
                     "Agent",
                     AgentProtocol.VERSION,
                     2,
                     List.of(
-                            Function.mandatory("definition", "Definition"),
-                            Function.mandatory("build-command", "BuildCommand"),
-                            Function.optionalSince(2, "extract-credential", "ExtractCredential")));
+                            new Function("definition", true, 0, List.of("Definition")),
+                            new Function("build-command", true, 0, List.of("BuildCommand")),
+                            new Function(
+                                    "extract-credential", false, 2, List.of("ExtractCredential"))));
 
     private static Map<String, Object> agentAtMinor(final int minor) {
         return AdapterDescription.of(
@@ -92,16 +94,16 @@ class InstalledAgentTest {
 
         assertThatThrownBy(
                         () ->
-                                InstalledAgent.checkedDescription(
-                                        executable, answer, List.of(LATER_AGENT)))
+                                AdapterDescription.parse(answer, "example")
+                                        .checkedFor("agent", List.of(LATER_AGENT)))
                 .isInstanceOfSatisfying(
                         AdapterRefused.class,
                         refused ->
                                 assertThat(refused.reason())
                                         .isEqualTo(AdapterRefused.Reason.TOO_NEW))
                 .hasMessage(
-                        "The adapter example describes Agent 7.3; this Porelo serves Agent 7.0 to"
-                                + " 7.2");
+                        "The adapter example describes Agent 8.3; this Porelo serves Agent 8.0 to"
+                                + " 8.2");
         assertThatThrownBy(
                         () ->
                                 new InstalledAgent(
@@ -111,8 +113,8 @@ class InstalledAgentTest {
                                         List.of(LATER_AGENT)))
                 .isInstanceOf(AgentException.class)
                 .hasMessageContaining(
-                        "The adapter example describes Agent 7.3; this Porelo serves Agent 7.0 to"
-                                + " 7.2");
+                        "The adapter example describes Agent 8.3; this Porelo serves Agent 8.0 to"
+                                + " 8.2");
         assertThat(Files.readAllLines(directory.resolve("example.calls")))
                 .containsExactly("Describe");
     }
@@ -278,7 +280,7 @@ class InstalledAgentTest {
     void anAdapterThatFailsAfterSayingItIsReadyIsOneFailureAmongTheOthers(
             @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
 
-        // Its connection failed as a VarlinkException, which the list did not catch: one broken
+        // Its connection failed as an exception, which the list did not catch: one broken
         // adapter threw the whole lookup away and left the ones started before it running.
         adapter(dir, "broken", "printf 'ready now\\n'; sleep 30");
 
@@ -308,75 +310,35 @@ class InstalledAgentTest {
         assertThat(InstalledAgent.diagnosis(false, "")).contains("had exited").contains("nothing");
     }
 
-    private static org.fuin.porelo.wire.varlink.VarlinkServer serving(final Path socket) {
-        final org.fuin.porelo.wire.varlink.VarlinkServer server =
-                new org.fuin.porelo.wire.varlink.VarlinkServer(socket, AgentProtocol.INTERFACE);
-        server.method(
-                "Known",
-                Allowed.OWNER,
-                (caller, parameters, replies) -> replies.last(java.util.Map.of("said", "yes")));
-        server.method(
-                "Broken",
-                Allowed.OWNER,
-                (caller, parameters, replies) -> {
-                    throw new AgentException("it broke");
-                });
-        Thread.ofPlatform().daemon().start(server);
-        return server;
+    @Test
+    void aCallTheAgentHasIsAnswered() {
+        assertThat(InstalledAgent.ifThere(() -> "yes")).contains("yes");
     }
 
     @Test
-    void aMethodTheAgentHasIsAnswered(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
-        final Path socket = dir.resolve("s.sock");
-        try (var server = serving(socket);
-                var client = new org.fuin.porelo.wire.varlink.VarlinkClient(socket)) {
-            assertThat(
-                            InstalledAgent.optional(
-                                    client, AgentProtocol.INTERFACE + ".Known", java.util.Map.of()))
-                    .isEqualTo(new InstalledAgent.Answer.Answered(java.util.Map.of("said", "yes")));
-        }
+    void aCallTheAgentLacksCannotSayAndIsNotNothingFound() {
+        assertThat(
+                        InstalledAgent.ifThere(
+                                () -> {
+                                    throw new AgentCallFailed("MethodNotFound", "no such call");
+                                }))
+                .isEmpty();
     }
 
     @Test
-    void aMethodTheAgentLacksCannotSayAndIsNotNothingFound(
-            @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
-        final Path socket = dir.resolve("s.sock");
-        final String method = AgentProtocol.INTERFACE + ".NotThere";
-        try (var server = serving(socket);
-                var client = new org.fuin.porelo.wire.varlink.VarlinkClient(socket)) {
-            assertThat(InstalledAgent.optional(client, method, java.util.Map.of()))
-                    .isEqualTo(new InstalledAgent.Answer.CannotSay(method));
-        }
-    }
-
-    @Test
-    void anyOtherErrorIsAnErrorAndNotAnOldAgent(@org.junit.jupiter.api.io.TempDir Path dir)
-            throws Exception {
-        final Path socket = dir.resolve("s.sock");
-        try (var server = serving(socket);
-                var client = new org.fuin.porelo.wire.varlink.VarlinkClient(socket)) {
-            org.assertj.core.api.Assertions.assertThatThrownBy(
+    void anyOtherErrorIsAnErrorAndNotAnOldAgent() {
+        for (final AgentCallFailed broken :
+                List.of(
+                        new AgentCallFailed("Failed", "it broke"),
+                        new AgentCallFailed("no whole answer"))) {
+            assertThatThrownBy(
                             () ->
-                                    InstalledAgent.optional(
-                                            client,
-                                            AgentProtocol.INTERFACE + ".Broken",
-                                            java.util.Map.of()))
-                    .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class);
+                                    InstalledAgent.ifThere(
+                                            () -> {
+                                                throw broken;
+                                            }))
+                    .isSameAs(broken);
         }
-    }
-
-    /** An agent's server answering what a test gives it; a name not given is a method it lacks. */
-    private static org.fuin.porelo.wire.varlink.VarlinkServer agent(
-            final Path socket,
-            final java.util.Map<String, org.fuin.porelo.wire.varlink.VarlinkServer.Method>
-                    methods) {
-        final org.fuin.porelo.wire.varlink.VarlinkServer server =
-                new org.fuin.porelo.wire.varlink.VarlinkServer(socket, AgentProtocol.INTERFACE);
-        methods.forEach(
-                (name, method) ->
-                        server.method(name, org.fuin.porelo.wire.varlink.Allowed.OWNER, method));
-        Thread.ofPlatform().daemon().start(server);
-        return server;
     }
 
     private static java.util.Map<String, Object> description(Object version) {
@@ -404,7 +366,7 @@ class InstalledAgentTest {
     }
 
     private static java.util.Map<String, Object> definition() {
-        return AgentDefinitionJson.write(
+        return DefinitionDocuments.write(
                 AgentDefinitionReader.read(
                         new java.io.StringReader(
                                 """
@@ -440,7 +402,7 @@ class InstalledAgentTest {
         said.put("Describe", describe);
         said.put("Definition", java.util.Map.of("definition", definition));
         final Path answers = dir.resolve(name + ".json");
-        java.nio.file.Files.writeString(answers, org.fuin.porelo.wire.Json.write(said));
+        java.nio.file.Files.writeString(answers, org.fuin.porelo.contracts.base.Json.write(said));
         final Path folder =
                 java.nio.file.Files.createDirectories(dir.resolve("agents").resolve(name));
         java.nio.file.Files.setPosixFilePermissions(
@@ -450,7 +412,7 @@ class InstalledAgentTest {
                 file,
                 """
                 #!/usr/bin/python3
-                import json, os, socket, sys
+                import http.server, json, os, socketserver, sys, time
                 answers = json.load(open("%s"))
                 if len(sys.argv) > 1 and sys.argv[1] == "describe":
                     print(json.dumps(answers["Describe"]))
@@ -458,27 +420,37 @@ class InstalledAgentTest {
                 path = sys.argv[-1]
                 if os.path.exists(path):
                     os.unlink(path)
-                s = socket.socket(socket.AF_UNIX)
-                s.bind(path)
-                s.listen(4)
+                class Calls(http.server.BaseHTTPRequestHandler):
+                    protocol_version = "HTTP/1.1"
+                    def log_message(self, *said):
+                        pass
+                    def do_POST(self):
+                        self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                        m = self.path.rsplit("/", 1)[1]
+                        with open("%s", "a") as calls:
+                            calls.write(m + "\\n")
+                        status, answer = 200, answers.get(m)
+                        if answer is None:
+                            status, answer = 404, {"error": "MethodNotFound", "parameters": {"method": m}}
+                        elif "failed" in answer:
+                            status, answer = 500, {"error": "Failed", "parameters": {"message": answer["failed"]}}
+                        elif "after" in answer:
+                            time.sleep(answer["after"])
+                            answer = answer["answer"]
+                        body = json.dumps(answer).encode()
+                        self.send_response(status)
+                        self.send_header("Content-Type", "application/json")
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+                    daemon_threads = True
+                    def handle_error(self, request, client):
+                        pass
+                server = Server(path, Calls)
+                os.chmod(path, 0o600)
                 print("ready now", flush=True)
-                while True:
-                    c, _ = s.accept()
-                    buf = b""
-                    while True:
-                        d = c.recv(65536)
-                        if not d:
-                            break
-                        buf += d
-                        while b"\\0" in buf:
-                            raw, buf = buf.split(b"\\0", 1)
-                            m = json.loads(raw)["method"].rsplit(".", 1)[1]
-                            with open("%s", "a") as calls:
-                                calls.write(m + "\\n")
-                            if m in answers:
-                                c.sendall(json.dumps({"parameters": answers[m]}).encode() + b"\\0")
-                            else:
-                                c.sendall(json.dumps({"error": "test.Unanswered", "parameters": {"method": m}}).encode() + b"\\0")
+                server.serve_forever()
                 """
                         .formatted(answers, dir.resolve(name + ".calls")));
         java.nio.file.Files.setPosixFilePermissions(
@@ -496,7 +468,7 @@ class InstalledAgentTest {
     void theStartAcceptsOnlyTheExactServiceVersion(
             final int offset, @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
         final int version = AgentProtocol.VERSION + offset;
-        final Path executable = speaking(dir, "example", description(version), definition());
+        final Path executable = speaking(dir, "example", description(version + ".0"), definition());
 
         final Throwable refusal = startRefusal(dir, executable);
 
@@ -506,16 +478,16 @@ class InstalledAgentTest {
             assertThat(refusal)
                     .as("a version other than the one served is refused")
                     .isInstanceOf(AgentException.class)
-                    .hasMessageContaining("Agent " + version + ".0; this Porelo serves Agent 7.0");
+                    .hasMessageContaining("Agent " + version + ".0; this Porelo serves Agent 8.0");
         }
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(longs = {4_294_967_303L})
+    @org.junit.jupiter.params.provider.ValueSource(longs = {4_294_967_304L})
     void aVersionBeyondAnIntIsRefusedAndNotWrappedAroundToTheOneServed(
             final long version, @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
-        // 2^32 + 7 read as an int by its low bits is 7, the version served: it would start.
-        final Path executable = speaking(dir, "example", description(version), definition());
+        // 2^32 + 8 read as an int by its low bits is 8, the version served: it would start.
+        final Path executable = speaking(dir, "example", description(version + ".0"), definition());
 
         assertThat(startRefusal(dir, executable))
                 .isInstanceOf(AgentException.class)
@@ -548,7 +520,7 @@ class InstalledAgentTest {
             @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
         // Harm: a program's own words steer the terminal or fill a log through the refusal.
         final java.util.Map<String, Object> hostile =
-                new java.util.HashMap<>(description(AgentProtocol.VERSION));
+                new java.util.HashMap<>(description(AgentProtocol.VERSION + ".0"));
         hostile.put("adapter", "\u001b]0;pwned\u0007" + "x".repeat(3000));
         final Path executable = speaking(dir, "example", hostile, definition());
 
@@ -566,7 +538,8 @@ class InstalledAgentTest {
             @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
         final java.util.Map<String, Object> other = new java.util.HashMap<>(definition());
         other.put("name", "\u001b[31m" + "y".repeat(3000));
-        final Path executable = speaking(dir, "example", description(AgentProtocol.VERSION), other);
+        final Path executable =
+                speaking(dir, "example", description(AgentProtocol.VERSION + ".0"), other);
 
         final Throwable refusal = startRefusal(dir, executable);
 
@@ -581,7 +554,7 @@ class InstalledAgentTest {
             @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
         // Harm: FunctionNotSupported reached the task log, the follower and the launch for an
         // agent that never formatted anything.
-        final Path executable = speaking(dir, "example", description(7), definition());
+        final Path executable = speaking(dir, "example", description("8.0"), definition());
         final Path log = dir.resolve("raw.log");
         java.nio.file.Files.writeString(log, "one\ntwo\n");
         final java.util.List<String> shown = new java.util.ArrayList<>();
@@ -597,7 +570,7 @@ class InstalledAgentTest {
     @Test
     void anAgentThatDoesNotServeContainerSetupGetsNoFilesAndStarts(
             @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
-        final Path executable = speaking(dir, "example", description(7), definition());
+        final Path executable = speaking(dir, "example", description("8.0"), definition());
 
         try (var agent = new InstalledAgent(executable, dir.resolve("run"))) {
             assertThat(agent.containerSetup(new SetupContext("t", "api-key", "/w", "", "p", 0)))
@@ -613,7 +586,7 @@ class InstalledAgentTest {
                 speaking(
                         dir,
                         "example",
-                        described(7, "definition", "build-command", "container-setup"),
+                        described("8.0", "definition", "build-command", "container-setup"),
                         definition());
 
         try (var agent = new InstalledAgent(executable, dir.resolve("run"))) {
@@ -633,7 +606,7 @@ class InstalledAgentTest {
                 speaking(
                         dir,
                         "example",
-                        described(7, "definition", "build-command", "extract-credential"),
+                        described("8.0", "definition", "build-command", "extract-credential"),
                         definition(),
                         java.util.Map.of(
                                 "ExtractCredential",
@@ -646,24 +619,39 @@ class InstalledAgentTest {
         }
     }
 
-    @Test
-    void anAgentWithoutFormatShowsItsLinesAsTheyAre(@org.junit.jupiter.api.io.TempDir Path dir)
-            throws Exception {
-        final Path socket = dir.resolve("s.sock");
-        try (var server = agent(socket, java.util.Map.of());
-                var client = new org.fuin.porelo.wire.varlink.VarlinkClient(socket)) {
-            assertThat(InstalledAgent.format(client, java.util.List.of("one", "two")))
-                    .containsExactly("one", "two");
-        }
+    private static java.util.Map<String, Object> answering(
+            final double afterSeconds, final java.util.Map<String, Object> answer) {
+        return java.util.Map.of("after", afterSeconds, "answer", answer);
+    }
+
+    private static java.util.Map<String, Object> failing(final String message) {
+        return java.util.Map.of("failed", message);
     }
 
     @Test
-    void anAgentWithoutEndedSaysNothingAboutItsEnd(@org.junit.jupiter.api.io.TempDir Path dir)
+    void anAgentWithoutACallItsDescribeNamesCannotSay(@org.junit.jupiter.api.io.TempDir Path dir)
             throws Exception {
-        final Path socket = dir.resolve("s.sock");
-        try (var server = agent(socket, java.util.Map.of());
-                var client = new org.fuin.porelo.wire.varlink.VarlinkClient(socket)) {
-            assertThat(InstalledAgent.ended(client, "a line")).isNull();
+        final Path executable =
+                speaking(
+                        dir,
+                        "example",
+                        described(
+                                "8.0",
+                                "definition",
+                                "build-command",
+                                "format-log",
+                                "ended",
+                                "find",
+                                "tool-events"),
+                        definition());
+
+        try (var agent = new InstalledAgent(executable, dir.resolve("run"))) {
+            assertThat(agent.format(List.of("one", "two"))).containsExactly("one", "two");
+            assertThat(agent.ended("a line")).isNull();
+            assertThat(agent.toolEvents(List.of("run 1 ls")))
+                    .as("cannot say, never 'no tool ran'")
+                    .isEmpty();
+            assertThat(agent.find(dir)).containsExactly(Finding.cannotSay());
         }
     }
 
@@ -671,53 +659,145 @@ class InstalledAgentTest {
     void aFailingFormatOrEndedIsAFailureAndNotAnOldAgent(@org.junit.jupiter.api.io.TempDir Path dir)
             throws Exception {
         // Both caught every error once, so a broken agent read exactly like an old one.
-        final Path socket = dir.resolve("s.sock");
-        final org.fuin.porelo.wire.varlink.VarlinkServer.Method broken =
-                (caller, parameters, replies) -> {
-                    throw new AgentException("it broke");
-                };
-        try (var server = agent(socket, java.util.Map.of("Format", broken, "Ended", broken));
-                var client = new org.fuin.porelo.wire.varlink.VarlinkClient(socket)) {
-            org.assertj.core.api.Assertions.assertThatThrownBy(
-                            () -> InstalledAgent.format(client, java.util.List.of("one")))
-                    .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class);
-            org.assertj.core.api.Assertions.assertThatThrownBy(
-                            () -> InstalledAgent.ended(client, "a line"))
-                    .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class);
+        final Path executable =
+                speaking(
+                        dir,
+                        "example",
+                        described("8.0", "definition", "build-command", "format-log", "ended"),
+                        definition(),
+                        Map.of("Format", failing("it broke"), "Ended", failing("it broke")));
+
+        try (var agent = new InstalledAgent(executable, dir.resolve("run"))) {
+            assertThatThrownBy(() -> agent.format(List.of("one")))
+                    .isInstanceOfSatisfying(
+                            AgentCallFailed.class,
+                            failed -> assertThat(failed.errorName()).isEqualTo("Failed"))
+                    .hasMessage("it broke");
+            assertThatThrownBy(() -> agent.ended("a line"))
+                    .isInstanceOf(AgentCallFailed.class)
+                    .hasMessage("it broke");
         }
+    }
+
+    /** Asks an agent of its own, started under the factors. */
+    private static <T> java.util.concurrent.CompletableFuture<T> asking(
+            final Path executable,
+            final Path sockets,
+            final LimitFactors limits,
+            final java.util.function.Function<InstalledAgent, T> question) {
+        return java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> {
+                    try (var agent = new InstalledAgent(executable, sockets, limits)) {
+                        return question.apply(agent);
+                    }
+                },
+                task -> Thread.ofVirtual().start(task));
+    }
+
+    @Test
+    @org.junit.jupiter.api.Timeout(30)
+    void whatMayTakeLongIsWaitedForPastTheLimitOfAnOrdinaryCall(
+            @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        // Harm: a large batch, or a setup, answered rightly but slowly fails the task. The factor
+        // makes an ordinary call's 30 s 3 s, and the 120 s of these two 12 s.
+        final Map<String, Object> files =
+                Map.of(
+                        "files",
+                        List.of(
+                                Map.of(
+                                        "path", "/home/agent/.config",
+                                        "content", "set",
+                                        "ownerOnly", false)));
+        final Path executable =
+                speaking(
+                        dir,
+                        "example",
+                        described(
+                                "8.0",
+                                "definition",
+                                "build-command",
+                                "format-log",
+                                "ended",
+                                "container-setup"),
+                        definition(),
+                        Map.of(
+                                "Format", answering(3.5, Map.of("lines", List.of("shown"))),
+                                "ContainerSetup", answering(3.5, files),
+                                "Ended", answering(3.5, Map.of())));
+        final Path run = dir.resolve("run");
+        final LimitFactors fast = LimitFactors.parse("services=0.1");
+
+        final var formatted = asking(executable, run, fast, agent -> agent.format(List.of("raw")));
+        final var setUp =
+                asking(
+                        executable,
+                        run,
+                        fast,
+                        agent ->
+                                agent.containerSetup(
+                                        new SetupContext("t", "api-key", "/w", "", "p", 0)));
+        final var ended = asking(executable, run, fast, agent -> agent.ended("a line"));
+
+        assertThat(formatted.get()).containsExactly("shown");
+        assertThat(setUp.get()).extracting(ContainerFile::content).containsExactly("set");
+        assertThatThrownBy(ended::get)
+                .cause()
+                .isInstanceOf(AgentCallFailed.class)
+                .hasMessageContaining("Ended")
+                .hasCauseInstanceOf(java.util.concurrent.TimeoutException.class);
     }
 
     @Test
     @org.junit.jupiter.api.Timeout(10)
-    void anAgentThatHangsInContainerSetupFailsTheStartAtTheDeadlineNamingTheMethod(
+    void anAgentThatHangsInContainerSetupIsGivenUpOnAtTheDeadlineNamingTheCall(
             @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
-        // The call waited without a limit: an agent that accepted the question and never
-        // answered held the task's start for ever, and its start had no word of why.
-        final Path socket = dir.resolve("s.sock");
+        // Harm: an agent that accepts the question and never answers holds the task's start for
+        // ever, with no word of why.
         final java.util.concurrent.CountDownLatch released =
                 new java.util.concurrent.CountDownLatch(1);
-        final org.fuin.porelo.wire.varlink.VarlinkServer.Method hangs =
-                (caller, parameters, replies) -> {
-                    try {
-                        released.await();
-                    } catch (InterruptedException ex) {
-                        Thread.currentThread().interrupt();
+        final Agent hangs =
+                new TestAgent() {
+                    @Override
+                    public AgentDefinition definition() {
+                        throw new UnsupportedOperationException();
                     }
-                    replies.last(java.util.Map.of("files", java.util.List.of()));
+
+                    @Override
+                    public ContainerSetup containerSetup() {
+                        return context -> {
+                            try {
+                                released.await();
+                            } catch (InterruptedException ex) {
+                                Thread.currentThread().interrupt();
+                            }
+                            return List.of();
+                        };
+                    }
                 };
-        try (var server = agent(socket, java.util.Map.of("ContainerSetup", hangs));
-                var client = new org.fuin.porelo.wire.varlink.VarlinkClient(socket)) {
+        final java.time.Duration deadline = java.time.Duration.ofMillis(300);
+        try (var server = new AgentServer(hangs, dir.resolve("s.sock"));
+                var http = AdapterHttp.client(server.socketPath(), deadline)) {
+            Thread.ofPlatform().daemon().start(server::serve);
             final long started = System.nanoTime();
 
-            org.assertj.core.api.Assertions.assertThatThrownBy(
+            assertThatThrownBy(
                             () ->
-                                    InstalledAgent.containerSetup(
-                                            client,
-                                            new SetupContext(
-                                                    "t", "api-key", "/workspace", "", "p", 0),
-                                            java.time.Duration.ofMillis(300)))
-                    .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkTimeoutException.class)
-                    .hasMessageContaining(AgentProtocol.CONTAINER_SETUP);
+                                    AgentCalls.asked(
+                                            Path.of("agent"),
+                                            "ContainerSetup",
+                                            deadline,
+                                            () ->
+                                                    new AgentClient(http)
+                                                            .containerSetup(
+                                                                    AgentRecords.request(
+                                                                            new SetupContext(
+                                                                                    "t", "api-key",
+                                                                                    "/w", "", "p",
+                                                                                    0)),
+                                                                    AdapterHttp.within(deadline))))
+                    .isInstanceOf(AgentCallFailed.class)
+                    .hasMessageContaining("ContainerSetup")
+                    .hasCauseInstanceOf(java.util.concurrent.TimeoutException.class);
             assertThat(java.time.Duration.ofNanos(System.nanoTime() - started))
                     .as("given up on at its deadline")
                     .isLessThan(java.time.Duration.ofSeconds(2));
@@ -726,70 +806,31 @@ class InstalledAgentTest {
         }
     }
 
-    /**
-     * A connection to an agent on a stretched clock: each answer comes a given time after its
-     * question, so a call whose deadline is shorter ends as a call that got no answer in time, and
-     * one whose deadline is longer gets the agent's answer, without a test waiting that long.
-     *
-     * @param socket Where the stand-in agent listens.
-     * @param answersAfter When, on the stretched clock, each answer comes.
-     * @return The connection.
-     */
-    private static org.fuin.porelo.wire.varlink.VarlinkClient answeringAfter(
-            final Path socket, final java.time.Duration answersAfter) {
-        return new org.fuin.porelo.wire.varlink.VarlinkClient(socket) {
-            @Override
-            public java.util.Map<String, Object> call(
-                    final String method,
-                    final java.util.Map<String, Object> parameters,
-                    final java.time.Duration deadline) {
-                if (deadline.compareTo(answersAfter) < 0) {
-                    throw new org.fuin.porelo.wire.varlink.VarlinkTimeoutException(
-                            method, deadline);
-                }
-                return super.call(method, parameters, deadline);
-            }
-        };
+    @Test
+    void aDefinitionWithAMemberOfAWrongTypeStopsTheStartByThatMembersName(
+            @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        // Harm: the start says only that the answer is out of shape, and nobody finds the member.
+        final Map<String, Object> wrong = definition();
+        wrong.put("allowedDomains", 4711);
+        final Path executable = speaking(dir, "example", description("8.0"), wrong);
+
+        assertThat(startRefusal(dir, executable))
+                .isInstanceOf(AgentException.class)
+                .hasMessageContaining("description: allowedDomains has a value of a wrong type")
+                .hasMessageNotContaining("4711");
     }
 
     @Test
-    void anAgentAnsweringABatchedFormatAfterThirtyOneSecondsIsWaitedFor(
+    void anAgentOfTheOlderFormIsRefusedByItsContractAndBothVersions(
             @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
-        // Format had the 30 s every call has: a large batch answered rightly but slowly failed,
-        // and lost the connection with it.
-        final Path socket = dir.resolve("s.sock");
-        final org.fuin.porelo.wire.varlink.VarlinkServer.Method formats =
-                (caller, parameters, replies) ->
-                        replies.last(java.util.Map.of("lines", java.util.List.of("shown")));
-        try (var server = agent(socket, java.util.Map.of("Format", formats));
-                var client = answeringAfter(socket, java.time.Duration.ofSeconds(31))) {
-            assertThat(InstalledAgent.format(client, java.util.List.of("raw")))
-                    .containsExactly("shown");
-        }
-    }
+        final Path executable = speaking(dir, "example", description(7), definition());
 
-    @Test
-    void anAgentAnsweringContainerSetupAfterThirtyOneSecondsIsWaitedFor(
-            @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
-        // ContainerSetup had the 30 s every call has, and a start had no way to give it more.
-        final Path socket = dir.resolve("s.sock");
-        final org.fuin.porelo.wire.varlink.VarlinkServer.Method setsUp =
-                (caller, parameters, replies) ->
-                        replies.last(
-                                java.util.Map.of(
-                                        "files",
-                                        java.util.List.of(
-                                                java.util.Map.of(
-                                                        "path", "/home/agent/.config",
-                                                        "content", "set"))));
-        try (var server = agent(socket, java.util.Map.of("ContainerSetup", setsUp));
-                var client = answeringAfter(socket, java.time.Duration.ofSeconds(31))) {
-            assertThat(
-                            InstalledAgent.containerSetup(
-                                    client,
-                                    new SetupContext("t", "api-key", "/workspace", "", "p", 0)))
-                    .extracting(ContainerFile::content)
-                    .containsExactly("set");
-        }
+        assertThat(startRefusal(dir, executable))
+                .isInstanceOf(AgentException.class)
+                .hasMessageContaining("Agent 7.0 in the older form")
+                .hasMessageContaining("this Porelo serves Agent 8.0");
+        assertThat(Files.readAllLines(dir.resolve("example.calls")))
+                .as("before its first call")
+                .containsExactly("Describe");
     }
 }

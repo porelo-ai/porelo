@@ -181,7 +181,7 @@ class RootArtifactTest {
 
         final AgentDefinition definition = read(DEFINITION);
         final AgentDefinition again =
-                AgentDefinitionJson.read(AgentDefinitionJson.write(definition));
+                DefinitionDocuments.read(DefinitionDocuments.write(definition));
 
         assertThat(again.artifacts()).isEqualTo(definition.artifacts());
         assertThat(again.artifacts())

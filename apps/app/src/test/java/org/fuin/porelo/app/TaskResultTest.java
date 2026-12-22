@@ -535,7 +535,6 @@ class TaskResultTest {
         assertThat(missing.content()).isEqualTo("kept");
         assertThat(missing.takenAt()).isEqualTo(kept.takenAt());
         assertThat(missing.found()).isEqualTo(TaskResult.State.MISSING);
-        assertThat(missing.asMap()).containsEntry("found", "missing");
 
         Files.write(file, new byte[TaskResult.MOST + 1]);
         final TaskResult.Answer large = now(result);
@@ -557,7 +556,7 @@ class TaskResultTest {
 
         assertThat(answer.content()).isEqualTo("kept");
         assertThat(answer.found()).isEqualTo(TaskResult.State.UNREADABLE);
-        assertThat(answer.asMap().toString()).doesNotContain("not the agent's");
+        assertThat(answer.toString()).doesNotContain("not the agent's");
     }
 
     @Test
@@ -805,13 +804,13 @@ class TaskResultTest {
                         java.time.Duration.ofSeconds(30), () -> now(result));
         assertThat(pipe.content()).isEqualTo("kept");
         assertThat(pipe.takenAt()).isEqualTo(kept.takenAt());
-        assertThat(pipe.asMap()).containsEntry("found", "unreadable");
+        assertThat(pipe.found()).isEqualTo(TaskResult.State.UNREADABLE);
 
         Files.delete(file);
         Files.createDirectory(file);
         final TaskResult.Answer directory = now(result);
         assertThat(directory.content()).isEqualTo("kept");
         assertThat(directory.takenAt()).isEqualTo(kept.takenAt());
-        assertThat(directory.asMap()).containsEntry("found", "unreadable");
+        assertThat(directory.found()).isEqualTo(TaskResult.State.UNREADABLE);
     }
 }

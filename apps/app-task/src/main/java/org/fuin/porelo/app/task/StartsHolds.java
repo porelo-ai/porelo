@@ -13,8 +13,8 @@ import java.util.Map;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.MachineBoots;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**

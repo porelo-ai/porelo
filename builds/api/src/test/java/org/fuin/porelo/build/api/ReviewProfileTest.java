@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.assertj.core.api.SoftAssertions;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -26,6 +26,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 class ReviewProfileTest {
 
     private static final String REVIEW = "/org/fuin/porelo/build/api/review/";
+
+    private static final String SCHEMAS = "/porelo-contracts/json-schema/review/";
 
     private static final JsonSchema PROFILE_1 = schema("review-profile-1.schema.json");
 
@@ -523,7 +525,7 @@ class ReviewProfileTest {
     }
 
     private static JsonSchema schema(final String name) {
-        try (InputStream in = ReviewProfileTest.class.getResourceAsStream(REVIEW + name)) {
+        try (InputStream in = ReviewProfileTest.class.getResourceAsStream(SCHEMAS + name)) {
             return JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012)
                     .getSchema(Objects.requireNonNull(in, name));
         } catch (final IOException e) {

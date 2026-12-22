@@ -56,7 +56,7 @@ stopped and not touched.
 6. The agent works. By default you are in its session; `--attach shell` gives you a shell instead,
    and `-P "do this and that"` runs it **unattended**, with nobody watching.
 
-An interface that starts an attended task over Tasks1 `Start` (mode `AGENT`) can set `openSession`: the agent's
+An interface that starts an attended task over the daemon's `Start` (mode `AGENT`) can set `openSession`: the agent's
 session then starts at once in the task's own screen, with nobody attached, as a first `porelo task attach` would
 start it. The prompt is its first turn, no time limit applies, and the session stays up: a person attaches to it
 later, and `porelo talk tell` wakes it. `Start` answers once the session stands; a session that cannot be started
@@ -234,16 +234,16 @@ goes to each, and give a task only repositories it may mix.
 ### Reading landed work
 
 A task never sees another task's work, with one named exception: a task started to read it.
-`porelo task start --read-landed foo-1` (Tasks1 Start's `readLanded`) starts a reader whose gate shows it, read
+`porelo task start --read-landed foo-1` (`readLanded` of the daemon's `Start`) starts a reader whose gate shows it, read
 only, where `foo-1`'s work landed once a gate forwarded it: `git ls-remote origin` lists
 `refs/porelo/landed/foo-1/<branch>`, and `git fetch` brings it as `origin/landed/foo-1/<branch>`.
-Tasks1 List and Watch say in a task's row where its work landed, as `landed`: the branch, the ref,
+The daemon's `List` and `Watch` say in a task's row where its work landed, as `landed`: the branch, the ref,
 the name a reader sees and the commit, `[]` while it waits.
 
 ### Starting on landed work
 
 A new task can start on what another task of the same project landed in the same repository, before that work is on
-the starting branch: Tasks1 `Start` and `CanStart` take `fromLanded` with the `task`, the `branch` where it landed on
+the starting branch: the daemon's `Start` and `CanStart` take `fromLanded` with the `task`, the `branch` where it landed on
 several, and the `commit` the caller expects.
 
 - **Only landed work is a base.** In a guarded project that is approved work, in an online one what the task pushed. A
@@ -277,7 +277,7 @@ own endpoint refuses it.
 
 ### Going on in a pull request
 
-A new task can go on in an open pull request whose own task is gone: Tasks1 `Start` and `CanStart` take `goesOnIn`,
+A new task can go on in an open pull request whose own task is gone: the daemon's `Start` and `CanStart` take `goesOnIn`,
 the pull request's address. The task works on that pull request's branch, so no second pull request is made.
 
 - **The pull request is read at its forge**, with the project's read credential. One that is merged or closed is refused
@@ -313,7 +313,7 @@ command line has no option for it, and a task's own endpoint refuses it.
 ### Reading a waiting push
 
 Work still waiting at the gate is seen only by a task started to read exactly that push:
-`porelo task start --right reply --place push:foo-1` (Tasks1 Start's `place.gatePush`), in the
+`porelo task start --right reply --place push:foo-1` (`place.gatePush` of the daemon's `Start`), in the
 same project as `foo-1`. Its gate shows that one push, pinned at its head and the base its review
 compares with, as `refs/porelo/pinned/<task>` alone; it serves the task's own copy holding only
 those two commits, so no other waiting push, not even of another task of the same project, can be

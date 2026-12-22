@@ -4,7 +4,9 @@ import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/** The bounds and printable metadata shared by a build reader and Tasks1's stored build answer. */
+/**
+ * The bounds and printable metadata shared by a build reader and the daemon's stored build answer.
+ */
 public final class BuildFields {
     private BuildFields() {}
 

@@ -6,7 +6,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -115,20 +115,13 @@ public record Extension(Map<String, Object> values) {
     }
 
     /**
-     * Reads the block a call carries.
+     * Returns the block a call carries.
      *
-     * @param parameters The call's parameters.
+     * @param given What the call carries, or {@code null} for none.
      * @return The block; {@link #NONE} when the call carries none.
-     * @throws IllegalArgumentException When it is no object, or not one the contract carries.
+     * @throws IllegalArgumentException When it is not one the contract carries.
      */
-    static Extension of(final Map<?, ?> parameters) {
-        final Object given = parameters.get("extension");
-        if (given == null) {
-            return NONE;
-        }
-        if (!(given instanceof Map<?, ?> block)) {
-            throw new IllegalArgumentException("the extension is no object");
-        }
-        return new Extension(map(block, 1));
+    static Extension of(final @Nullable Map<String, ? extends @Nullable Object> given) {
+        return given == null ? NONE : new Extension(map(given, 1));
     }
 }

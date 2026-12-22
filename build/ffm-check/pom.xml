@@ -29,7 +29,7 @@
         <!-- JSON, rather than a second parser in this repository. -->
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-wire</artifactId>
+            <artifactId>porelo-contracts-base</artifactId>
         </dependency>
 
         <dependency>

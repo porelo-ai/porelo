@@ -284,7 +284,7 @@ class StubLoopbackReviewTest {
     private static JsonSchema profile2() {
         try (InputStream in =
                 StubLoopbackReviewTest.class.getResourceAsStream(
-                        "/org/fuin/porelo/build/api/review/review-profile-2.schema.json")) {
+                        "/porelo-contracts/json-schema/review/review-profile-2.schema.json")) {
             return JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012)
                     .getSchema(Objects.requireNonNull(in, "profile 2's schema"));
         } catch (final IOException e) {

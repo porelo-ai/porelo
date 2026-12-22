@@ -59,14 +59,15 @@ class MailboxGuideTest {
         assertThat(section).as("the section").isNotNegative();
         final int start = text.indexOf("```json\n", section) + "```json\n".length();
         final String example = text.substring(start, text.indexOf("```", start));
-        final Map<?, ?> message = (Map<?, ?>) org.fuin.porelo.wire.Json.parseNumberTypes(example);
+        final Map<?, ?> message =
+                (Map<?, ?>) org.fuin.porelo.contracts.base.Json.parseNumberTypes(example);
         assertThat(((Map<?, ?>) message.get("metadata")).get("to")).isEqualTo(Mail.REVIEW);
         final Object document = ((Map<?, ?>) ((List<?>) message.get("parts")).get(0)).get("data");
 
         final org.fuin.porelo.gate.review.ProfileRead read =
                 new org.fuin.porelo.gate.review.ProfileTranslator()
                         .read(
-                                org.fuin.porelo.wire.Json.write(document)
+                                org.fuin.porelo.contracts.base.Json.write(document)
                                         .getBytes(java.nio.charset.StandardCharsets.UTF_8),
                                 new org.fuin.porelo.gate.review.ProfileChannel.FromTask(
                                         new org.fuin.porelo.gate.review.Task("reader-1")));
@@ -109,13 +110,14 @@ class MailboxGuideTest {
                 text.substring(start, text.indexOf("```", start))
                         .replace("the head commit the conversation names, in full", "a".repeat(40))
                         .replace("the id of a thread you resolve", "1834527690");
-        final Map<?, ?> message = (Map<?, ?>) org.fuin.porelo.wire.Json.parseExact(example);
+        final Map<?, ?> message =
+                (Map<?, ?>) org.fuin.porelo.contracts.base.Json.parseExact(example);
         final Object data = ((Map<?, ?>) ((List<?>) message.get("parts")).getFirst()).get("data");
 
         final List<org.fuin.porelo.gate.review.ProfileItem> items =
                 new org.fuin.porelo.gate.review.ProfileTranslator()
                         .read(
-                                org.fuin.porelo.wire.Json.write(data)
+                                org.fuin.porelo.contracts.base.Json.write(data)
                                         .getBytes(java.nio.charset.StandardCharsets.UTF_8),
                                 new org.fuin.porelo.gate.review.ProfileChannel.FromTask(
                                         new org.fuin.porelo.gate.review.Task("t")))
@@ -133,11 +135,11 @@ class MailboxGuideTest {
         // first try, and a later example would bring the same refusal back.
         final Map<?, ?> profile =
                 (Map<?, ?>)
-                        org.fuin.porelo.wire.Json.parseExact(
+                        org.fuin.porelo.contracts.base.Json.parseExact(
                                 new String(
                                         Objects.requireNonNull(
                                                         MailboxGuideTest.class.getResourceAsStream(
-                                                                "/org/fuin/porelo/build/api/review/review-profile-2.schema.json"),
+                                                                "/porelo-contracts/json-schema/review/review-profile-2.schema.json"),
                                                         "the profile's schema")
                                                 .readAllBytes(),
                                         java.nio.charset.StandardCharsets.UTF_8));
@@ -153,7 +155,8 @@ class MailboxGuideTest {
             if (!example.contains("\"data\"")) {
                 continue;
             }
-            final Map<?, ?> message = (Map<?, ?>) org.fuin.porelo.wire.Json.parseExact(example);
+            final Map<?, ?> message =
+                    (Map<?, ?>) org.fuin.porelo.contracts.base.Json.parseExact(example);
             for (final Object part : (List<?>) message.get("parts")) {
                 final Object data = ((Map<?, ?>) part).get("data");
                 if (data != null) {

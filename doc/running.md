@@ -117,7 +117,9 @@ See [lift](commands-details.md#lift).
 ### The socket
 
 You want to connect a local client to the daemon. Point it at `$XDG_RUNTIME_DIR/porelo/porelod.sock`.
-For a command-line connection, `porelo daemon connect` joins the daemon's stream to your terminal.
+The daemon answers HTTP there: each call is `POST /<Contract>/<Method>` with a JSON request, and `GET /openapi`
+describes every call. `porelo daemon connect` joins its standard input and output to the socket, for a client that
+reaches the daemon through a program instead of a socket file.
 
 See [socket ownership and cleanup](running-details.md#the-socket).
 
@@ -126,7 +128,7 @@ See [socket ownership and cleanup](running-details.md#the-socket).
 You want the daemon's process ID and executable. Ask it directly:
 
 ```
-printf '%s\0' '{"method":"org.fuin.porelo.Tasks1.Process"}' | porelo daemon connect
+curl --unix-socket "$XDG_RUNTIME_DIR/porelo/porelod.sock" --json '{}' http://localhost/Machine/Process
 ss -ltun --cgroup | grep "cgroup:$(systemctl --user show -p ControlGroup --value porelod)"
 ```
 
@@ -138,7 +140,7 @@ and prints nothing. See [process visibility](running-details.md#what-the-daemon-
 You want to know what a daemon can do and what it protects a task with before you rely on it. Ask it:
 
 ```
-printf '%s\0' '{"method":"org.fuin.porelo.Tasks1.Describe"}' | porelo daemon connect
+curl --unix-socket "$XDG_RUNTIME_DIR/porelo/porelod.sock" --json '{}' http://localhost/TaskControl/Describe
 ```
 
 `functions` names each function of its contract whose methods it answers; `protections` names each protection it
@@ -168,7 +170,7 @@ See [thread dumps](running-details.md#a-daemon-that-answers-nothing).
 You want a client on another computer to use this daemon.
 
 1. Run `ssh HOST systemctl --user start porelod` if the service is stopped.
-2. Connect through `ssh HOST porelo daemon connect`. Its input and output carry the daemon's stream.
+2. Connect through `ssh HOST porelo daemon connect`. Its input and output carry the HTTP connection to the daemon.
 
 A client can also use a socket forwarded with `ssh -L`.
 See [connection choices](running-details.md#reaching-it-from-another-computer).

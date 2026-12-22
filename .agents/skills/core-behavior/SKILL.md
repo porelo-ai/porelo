@@ -8,7 +8,7 @@ description: How porelo's parts behave: containers, firewall, credentials, tasks
 ## How the parts behave
 
 - **A change to an adapter contract follows the major and minor rule in `agents/README.md` ("Changing a
-  contract")**; `ContractVersionsTest` in `architecture-tests` holds each contract file to its last release.
+  contract")**; the build of porelo-contracts holds each contract to its last release.
 
 ### Containers and podman
 
@@ -156,20 +156,19 @@ description: How porelo's parts behave: containers, firewall, credentials, tasks
 
 ### The daemon and its contract
 
-- **`porelod` speaks varlink on an owner-only socket and listens nowhere else**; remote access is an ssh forward or
+- **`porelod` speaks HTTP/1.1 on an owner-only Unix socket (`POST /<contract>/<call>`, `GET /openapi`) and listens nowhere else**; remote access is an ssh forward or
   `porelo daemon connect`.
-- **A socket file outlives its process**: a daemon is asked (`org.varlink.service.GetInfo`), never found by its file,
+- **A socket file outlives its process**: a daemon is asked (`TaskControl/Info`), never found by its file,
   and a second daemon on a live socket refuses and names the holder.
 - **`porelo daemon connect` copies bytes and flushes on every read**; one invocation is one connection.
-- **A stream that closes without a final reply was cut short**, never finished.
-- **varlink carries no session**, so an interactive session is ssh with a pty, running Porelo's own verb.
+- **A stream that ends without the event `last` or `error` was cut short**, never finished.
+- **A call carries no session**, so an interactive session is ssh with a pty, running Porelo's own verb.
 - **One question, one implementation** (`TaskInventory`, `TaskControl`, `TaskLaunch`, `GateSupport`), which the CLI
   and the daemon only render.
-- **A field added to a record that crosses varlink is two edits**, and `SetupContext.parameters()` is compared with the
-  record by a test.
-- **`Tasks1`'s `1` is the compatibility promise**: within it the interface only grows, a breaking change is `Tasks2`
-  served beside it, and an added enum value is not breaking.
-- **A parameter name is a varlink identifier** (`credentialType`, never `credential-type`).
+- **A record a contract carries is generated**; where Porelo keeps a checked type of its own beside one, a mapper turns
+  one into the other and a test fails when their members differ.
+- **A contract's major version is the compatibility promise**: within it the contract only grows, and an added value of
+  a closed list in an answer is not breaking. porelo-contracts' build holds each version to it.
 - **A client derives nothing the daemon can send**: a clearance prompt carries its own `key`.
 - **A reply gains a value only where the reader's sentence claims an act** (`Lock`'s `wasCached`).
 - **A listing never reaches the network**: a fetch is its own method.
@@ -180,8 +179,8 @@ description: How porelo's parts behave: containers, firewall, credentials, tasks
   deciding again.
 - **An agent's end is asked only of a log quiet for ten seconds, and once per size**: asking at every pass would
   start every agent for every running task twice a second.
-- **A long-lived background pass runs on a platform thread of its own (`BackgroundPass`), and every `VarlinkServer`
-  serves each connection on a platform thread**, so work pinned in a native call can never take the carriers a call
+- **A long-lived background pass runs on a platform thread of its own (`BackgroundPass`), and every
+  HTTP server on a socket serves each connection on a platform thread**, so work pinned in a native call can never take the carriers a call
   on the socket needs; `BackgroundPassTest` holds the first.
 - **`porelod` is built with `--enable-monitoring=threaddump`**, so `SIGQUIT` dumps its threads to the journal without
   stopping it; keep that flag.

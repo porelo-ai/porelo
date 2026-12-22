@@ -148,7 +148,7 @@ class ColleaguesPullRequestAccountTest {
                 .isInstanceOfSatisfying(
                         RunPlaceCheck.Refused.class,
                         ex ->
-                                assertThat(ex.refusal().name())
+                                assertThat(ex.refusal().error())
                                         .as("the public refusal")
                                         .isEqualTo("UnknownForge"));
     }

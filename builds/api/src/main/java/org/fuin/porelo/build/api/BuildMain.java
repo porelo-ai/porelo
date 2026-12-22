@@ -95,10 +95,8 @@ public final class BuildMain {
             switch (mode) {
                 case "describe" -> {
                     out.println(
-                            org.fuin.porelo.wire.Json.write(
-                                    reader.describe()
-                                            .checked(BuildServer.contracts(extra))
-                                            .asMap()));
+                            org.fuin.porelo.contracts.base.Json.write(
+                                    BuildServer.described(reader, extra).asMap()));
                     return 0;
                 }
                 case "serve" -> {

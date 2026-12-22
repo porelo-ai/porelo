@@ -3,10 +3,11 @@ package org.fuin.porelo.daemon;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.contracts.daemon.gate.ReviewAnswer;
+import org.fuin.porelo.contracts.daemon.gate.ReviewFile;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.junit.jupiter.api.Test;
 
 /** Test for {@link ReviewCut}: a review fitted to a bound, at file boundaries, or refused. */
@@ -32,17 +33,25 @@ class ReviewCutTest {
                 + ("+" + line + "\n").repeat(lines);
     }
 
-    private static Map<String, Object> reply(String diff) {
-        final Map<String, Object> reply = new LinkedHashMap<>();
-        reply.put("diff", diff);
-        reply.put("log", "abc first\n");
-        reply.put("files", List.of(Map.of("path", "a.txt"), Map.of("path", "b.txt")));
-        return reply;
+    private static ReviewAnswer reply(String diff) {
+        return RecordOf.of(
+                ReviewAnswer.class,
+                Map.of(
+                        "diff",
+                        diff,
+                        "log",
+                        "abc first\n",
+                        "files",
+                        List.of(file("a.txt"), file("b.txt"))));
+    }
+
+    private static ReviewFile file(final String path) {
+        return RecordOf.of(ReviewFile.class, Map.of("path", path));
     }
 
     @Test
     void aReplyThatFitsIsSentAsItIs() {
-        final Map<String, Object> reply = reply(part("a.txt", "x", 3));
+        final ReviewAnswer reply = reply(part("a.txt", "x", 3));
 
         assertThat(ReviewCut.fitted(reply, "t", BASE, COMMAND, 1_000_000)).isSameAs(reply);
     }
@@ -54,7 +63,7 @@ class ReviewCutTest {
         final String b = part("b é.txt", "plain", 20);
         final String c = part("c.txt", "\t", 20);
         final String whole = a + b + c;
-        final Map<String, Object> reply = reply(whole);
+        final ReviewAnswer reply = reply(whole);
         final int full = ReviewCut.bytes(reply);
         int refused = 0;
         int cut = 0;
@@ -62,13 +71,13 @@ class ReviewCutTest {
         for (int limit = 100; limit < full; limit += 7) {
             final Map<String, Object> fitted;
             try {
-                fitted = ReviewCut.fitted(reply, "t", BASE, COMMAND, limit);
-            } catch (VarlinkException ex) {
-                assertThat(ex.getErrorName()).isEqualTo(PoreloDaemon.INTERFACE + ".ReviewTooLarge");
-                assertThat(ex.getParameters())
-                        .containsEntry("limit", limit)
+                fitted = ReviewCut.fitted(reply, "t", BASE, COMMAND, limit).toDocument();
+            } catch (ContractException ex) {
+                assertThat(ex.error()).isEqualTo("ReviewTooLarge");
+                assertThat(ex.parameters())
+                        .containsEntry("limit", (long) limit)
                         .containsEntry("command", COMMAND);
-                assertThat((int) ex.getParameters().get("bytes")).isGreaterThan(limit);
+                assertThat((long) ex.parameters().get("bytes")).isGreaterThan(limit);
                 refused++;
                 continue;
             }
@@ -81,39 +90,40 @@ class ReviewCutTest {
                 continue;
             }
             cut++;
-            final int shown = (int) said.get("shownFiles");
-            assertThat(said.get("omittedFiles")).isEqualTo(3 - shown);
+            final int shown = Math.toIntExact((long) said.get("shownFiles"));
+            assertThat(said.get("omittedFiles")).isEqualTo(3L - shown);
             assertThat(said.get("omitted"))
                     .isEqualTo(List.of("a.txt", "b é.txt", "c.txt").subList(shown, 3));
             assertThat(said.get("command")).isEqualTo(COMMAND);
             assertThat(fitted.get("files"))
                     .as("beside a cut, the list is never shortened")
-                    .isEqualTo(reply.get("files"));
-            assertThat(fitted.get("log")).isEqualTo(reply.get("log"));
+                    .isEqualTo(reply.toDocument().get("files"));
+            assertThat(fitted.get("log")).isEqualTo(reply.log());
         }
         assertThat(refused)
                 .as("the smallest limits cannot hold the reply's own fields")
                 .isPositive();
         assertThat(cut).isPositive();
         assertThat(paged).isPositive();
-        assertThat(ReviewCut.fitted(reply, "t", BASE, COMMAND, full))
+        assertThat(ReviewCut.fitted(reply, "t", BASE, COMMAND, full).toDocument())
                 .doesNotContainKeys("cut", "paged");
     }
 
     @Test
     void aSingleFileLargerThanTheLimitIsCutWithNoneShown() {
-        final Map<String, Object> reply = reply(part("a.txt", "x".repeat(100), 100));
+        final ReviewAnswer reply = reply(part("a.txt", "x".repeat(100), 100));
 
-        final Map<String, Object> fitted = ReviewCut.fitted(reply, "t", BASE, COMMAND, 2_000);
+        final Map<String, Object> fitted =
+                ReviewCut.fitted(reply, "t", BASE, COMMAND, 2_000).toDocument();
 
         assertThat(fitted.get("diff")).isEqualTo("");
         assertThat(fitted.get("cut"))
                 .isEqualTo(
                         Map.of(
                                 "shownFiles",
-                                0,
+                                0L,
                                 "omittedFiles",
-                                1,
+                                1L,
                                 "omitted",
                                 List.of("a.txt"),
                                 "command",
@@ -122,10 +132,11 @@ class ReviewCutTest {
 
     @Test
     void aLogThatDoesNotFitBesideTheListIsPagedNotRefused() {
-        final Map<String, Object> reply = reply(part("a.txt", "x", 3));
-        reply.put("log", "y\n".repeat(2_500));
+        final ReviewAnswer reply =
+                reply(part("a.txt", "x", 3)).toBuilder().log("y\n".repeat(2_500)).build();
 
-        final Map<String, Object> fitted = ReviewCut.fitted(reply, "t", BASE, COMMAND, 2_000);
+        final Map<String, Object> fitted =
+                ReviewCut.fitted(reply, "t", BASE, COMMAND, 2_000).toDocument();
 
         assertThat(ReviewCut.bytes(fitted)).isLessThanOrEqualTo(2_000);
         assertThat(fitted).containsKey("paged").doesNotContainKey("cut");
@@ -133,16 +144,15 @@ class ReviewCutTest {
 
     @Test
     void whatDoesNotFitWithEveryPartEmptyIsRefusedByName() {
-        final Map<String, Object> reply = reply(part("a.txt", "x", 3));
-        reply.put("asked", "y".repeat(5_000));
+        final ReviewAnswer reply =
+                reply(part("a.txt", "x", 3)).toBuilder().asked("y".repeat(5_000)).build();
 
         assertThatThrownBy(() -> ReviewCut.fitted(reply, "t", BASE, COMMAND, 2_000))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".ReviewTooLarge");
-                            assertThat(ex.getParameters()).containsEntry("name", "t");
+                            assertThat(ex.error()).isEqualTo("ReviewTooLarge");
+                            assertThat(ex.parameters()).containsEntry("name", "t");
                         });
     }
 }

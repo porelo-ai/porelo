@@ -52,7 +52,7 @@ class ReviewOpenPartsTest {
         Files.writeString(
                 adapter,
                 "#!/bin/sh\ncat <<'DESCRIPTION'\n"
-                        + org.fuin.porelo.wire.Json.write(described.asMap())
+                        + org.fuin.porelo.contracts.base.Json.write(described.asMap())
                         + "\nDESCRIPTION\n");
         Files.setPosixFilePermissions(adapter, PosixFilePermissions.fromString("rwx------"));
     }

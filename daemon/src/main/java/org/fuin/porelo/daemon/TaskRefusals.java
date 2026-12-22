@@ -1,11 +1,25 @@
 package org.fuin.porelo.daemon;
 
-import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
-
-import java.util.Map;
 import org.fuin.porelo.app.task.ChildStartRefusal;
 import org.fuin.porelo.app.task.TaskCallRefusal;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.contracts.daemon.common.NotItsOwn;
+import org.fuin.porelo.contracts.daemon.common.ProjectNotItsOwn;
+import org.fuin.porelo.contracts.daemon.gate.NoSuchPush;
+import org.fuin.porelo.contracts.daemon.taskcontrol.AgentNotAllowed;
+import org.fuin.porelo.contracts.daemon.taskcontrol.AlreadyStarting;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ChildLimitReached;
+import org.fuin.porelo.contracts.daemon.taskcontrol.MadeWithAnother;
+import org.fuin.porelo.contracts.daemon.taskcontrol.Operation;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ParameterNotAllowed;
+import org.fuin.porelo.contracts.daemon.taskcontrol.PromptRequired;
+import org.fuin.porelo.contracts.daemon.taskcontrol.RightsChanged;
+import org.fuin.porelo.contracts.daemon.taskcontrol.RunTooLong;
+import org.fuin.porelo.contracts.daemon.taskcontrol.RunTooShort;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartRuleBroken;
+import org.fuin.porelo.contracts.daemon.taskcontrol.UnattendedOnly;
+import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.contracts.http.InvalidParameter;
+import org.fuin.porelo.contracts.http.MethodNotFound;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -22,56 +36,29 @@ final class TaskRefusals {
      * @param refusal Why.
      * @return The error, with the fields the contract names.
      */
-    static VarlinkException of(final ChildStartRefusal refusal) {
+    static ContractException of(final ChildStartRefusal refusal) {
         return switch (refusal) {
             case ChildStartRefusal.NotItsOwn own -> notItsOwn(own.task(), own.parent());
             case ChildStartRefusal.ParameterNotAllowed named ->
-                    error("ParameterNotAllowed", Map.of("parameter", named.parameter()));
-            case ChildStartRefusal.NoRightToStart _ ->
-                    new VarlinkException(
-                            "org.varlink.service.MethodNotFound",
-                            Map.of("method", INTERFACE + ".Start"));
+                    new ParameterNotAllowed(named.parameter());
+            case ChildStartRefusal.NoRightToStart _ -> MethodNotFound.of(Operation.START);
             case ChildStartRefusal.RuleBroken broken ->
-                    error(
-                            "StartRuleBroken",
-                            Map.of("rule", broken.rule(), "detail", broken.detail()));
+                    new StartRuleBroken(broken.rule(), broken.detail());
             case ChildStartRefusal.ProjectNotItsOwn other ->
-                    error(
-                            "ProjectNotItsOwn",
-                            Map.of("project", other.project(), "own", other.own()));
-            case ChildStartRefusal.UnattendedOnly mode ->
-                    error("UnattendedOnly", Map.of("mode", mode.mode()));
-            case ChildStartRefusal.PromptRequired _ -> error("PromptRequired", Map.of());
-            case ChildStartRefusal.RunTooShort shorter ->
-                    error("RunTooShort", Map.of("minutes", shorter.minutes()));
+                    new ProjectNotItsOwn(other.project(), other.own());
+            case ChildStartRefusal.UnattendedOnly mode -> new UnattendedOnly(mode.mode());
+            case ChildStartRefusal.PromptRequired _ -> new PromptRequired();
+            case ChildStartRefusal.RunTooShort shorter -> new RunTooShort(shorter.minutes());
             case ChildStartRefusal.RunTooLong longer ->
-                    error(
-                            "RunTooLong",
-                            Map.of("minutes", longer.minutes(), "limit", longer.limit()));
-            case ChildStartRefusal.AlreadyStarting starting ->
-                    error("AlreadyStarting", Map.of("task", starting.task()));
+                    new RunTooLong(longer.minutes(), longer.limit());
+            case ChildStartRefusal.AlreadyStarting starting -> new AlreadyStarting(starting.task());
             case ChildStartRefusal.MadeWithAnother made ->
-                    error(
-                            "MadeWithAnother",
-                            Map.of(
-                                    "task", made.task(),
-                                    "agent", made.agent(),
-                                    "model", made.model()));
+                    new MadeWithAnother(made.task(), made.agent(), made.model());
             case ChildStartRefusal.AgentNotAllowed agent ->
-                    error(
-                            "AgentNotAllowed",
-                            Map.of(
-                                    "agent", agent.agent(),
-                                    "model", agent.model(),
-                                    "allowed", agent.allowed()));
-            case ChildStartRefusal.RightsChanged _ -> error("RightsChanged", Map.of());
+                    new AgentNotAllowed(agent.agent(), agent.model(), agent.allowed());
+            case ChildStartRefusal.RightsChanged _ -> new RightsChanged();
             case ChildStartRefusal.ChildLimitReached full ->
-                    error(
-                            "ChildLimitReached",
-                            Map.of(
-                                    "parent", full.parent(),
-                                    "running", full.running(),
-                                    "limit", full.limit()));
+                    new ChildLimitReached(full.parent(), full.running(), full.limit());
         };
     }
 
@@ -81,35 +68,16 @@ final class TaskRefusals {
      * @param refusal Why it is refused.
      * @return Its error.
      */
-    static VarlinkException of(final TaskCallRefusal refusal) {
+    static ContractException of(final TaskCallRefusal refusal) {
         return switch (refusal) {
             case TaskCallRefusal.NotItsOwn own -> notItsOwn(own.task(), own.parent());
             case TaskCallRefusal.ProjectNotItsOwn other ->
-                    error(
-                            "ProjectNotItsOwn",
-                            Map.of("project", other.project(), "own", other.own()));
-            case TaskCallRefusal.NoSuchPush _ -> noSuchPush();
-            case TaskCallRefusal.AgainstRefused _ -> againstRefused();
+                    new ProjectNotItsOwn(other.project(), other.own());
+            // Naming no push that does wait.
+            case TaskCallRefusal.NoSuchPush _ -> new NoSuchPush();
+            // A base outside the caller's own push's history.
+            case TaskCallRefusal.AgainstRefused _ -> new InvalidParameter("against");
         };
-    }
-
-    /**
-     * A push no caller may read under the name, naming no push that does wait.
-     *
-     * @return Its error.
-     */
-    static VarlinkException noSuchPush() {
-        return error("NoSuchPush", Map.of());
-    }
-
-    /**
-     * A base outside the caller's own push's history.
-     *
-     * @return Its error.
-     */
-    static VarlinkException againstRefused() {
-        return new VarlinkException(
-                "org.varlink.service.InvalidParameter", Map.of("parameter", "against"));
     }
 
     /**
@@ -119,11 +87,7 @@ final class TaskRefusals {
      * @param parent Its recorded parent, or {@code null} when none.
      * @return The error.
      */
-    static VarlinkException notItsOwn(final String task, final @Nullable String parent) {
-        return error("NotItsOwn", Map.of("task", task, "parent", parent == null ? "" : parent));
-    }
-
-    private static VarlinkException error(final String name, final Map<String, Object> fields) {
-        return new VarlinkException(INTERFACE + "." + name, fields);
+    static NotItsOwn notItsOwn(final String task, final @Nullable String parent) {
+        return new NotItsOwn(task, parent == null ? "" : parent);
     }
 }

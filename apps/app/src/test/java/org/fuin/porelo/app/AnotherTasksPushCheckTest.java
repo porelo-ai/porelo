@@ -158,7 +158,7 @@ class AnotherTasksPushCheckTest {
                 catchThrowableOfType(RunPlaceCheck.Refused.class, () -> pinned(reviewed));
 
         assertThat(refused).as("a start at a push that moved since its commit").isNotNull();
-        assertThat(refused.refusal().name()).as("the refusal").isEqualTo("PlaceUnreadable");
+        assertThat(refused.refusal().error()).as("the refusal").isEqualTo("PlaceUnreadable");
         assertThat(refused.refusal().fields().get("reason"))
                 .as("why work other than the commit named is not started")
                 .isEqualTo("MovedSinceReview");
@@ -193,7 +193,7 @@ class AnotherTasksPushCheckTest {
     void anotherProjectsPushIsRefusedAsNotInProject() {
         final RunPlaceCheck.Refusal refused = refused("shop", WAITING, READS);
 
-        assertThat(refused.name()).as("the refusal").isEqualTo("PlaceUnreadable");
+        assertThat(refused.error()).as("the refusal").isEqualTo("PlaceUnreadable");
         assertThat(refused.fields().get("reason"))
                 .as("why another project's waiting push is not read")
                 .isEqualTo("NotInProject");
@@ -203,7 +203,7 @@ class AnotherTasksPushCheckTest {
     void aNameNothingWaitsUnderIsRefusedAsNoSuchPush() {
         final RunPlaceCheck.Refusal refused = refused(null, "foo-9", READS);
 
-        assertThat(refused.name()).as("the refusal").isEqualTo("PlaceUnreadable");
+        assertThat(refused.error()).as("the refusal").isEqualTo("PlaceUnreadable");
         assertThat(refused.fields().get("reason"))
                 .as("why a name nothing waits under is not read")
                 .isEqualTo("NoSuchPush");
@@ -253,7 +253,7 @@ class AnotherTasksPushCheckTest {
     void anotherTasksPushNamingNoRightsIsRefusedByTheRuleBeforeTheGateIsAsked() {
         final RunPlaceCheck.Refusal refused = refused(null, "foo-9", TaskParts.Asked.nothing());
 
-        assertThat(refused.name()).as("the refusal").isEqualTo("StartRuleBroken");
+        assertThat(refused.error()).as("the refusal").isEqualTo("StartRuleBroken");
         assertThat(refused.fields())
                 .as("no default rights at another task's work, nothing waits there either")
                 .containsEntry("rule", "foreignWorkNamesNoRights");
@@ -267,7 +267,7 @@ class AnotherTasksPushCheckTest {
                         WAITING,
                         new TaskParts.Asked(null, null, null, true, false, false, false));
 
-        assertThat(refused.name()).as("the refusal").isEqualTo("NotTheTasksPush");
+        assertThat(refused.error()).as("the refusal").isEqualTo("NotTheTasksPush");
         assertThat(refused.fields().get("head")).as("the head that waits").isEqualTo(head);
     }
 
@@ -277,7 +277,7 @@ class AnotherTasksPushCheckTest {
 
         final RunPlaceCheck.Refusal refused = refused(null, WAITING, READS);
 
-        assertThat(refused.name()).as("the refusal").isEqualTo("PlaceUnreadable");
+        assertThat(refused.error()).as("the refusal").isEqualTo("PlaceUnreadable");
         assertThat(refused.fields().get("reason"))
                 .as("a project that does not read knows no waiting push")
                 .isEqualTo("NotInProject");

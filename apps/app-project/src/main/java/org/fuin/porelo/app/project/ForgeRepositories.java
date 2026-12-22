@@ -33,7 +33,6 @@ import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.gate.SourceInputs;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
-import org.fuin.porelo.wire.varlink.VarlinkTimeoutException;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -435,7 +434,7 @@ public final class ForgeRepositories {
                                     null);
             // Only an answer that came is one that could not be read.
             case BuildReaderException ex ->
-                    timedOut(ex) || ex.getCause() instanceof java.io.IOException
+                    ex.unanswered()
                             ? new ForgeRefusal(
                                     address, Reason.UNREACHABLE, "it did not answer in time", null)
                             : unread(address, "its answer could not be read");
@@ -446,15 +445,6 @@ public final class ForgeRepositories {
                             "the adapter " + instance.adapter() + " did not answer",
                             null);
         };
-    }
-
-    private static boolean timedOut(final Throwable failure) {
-        for (Throwable each = failure; each != null; each = each.getCause()) {
-            if (each instanceof VarlinkTimeoutException) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static ForgeRefusal limited(final String address, final long retryAfter) {

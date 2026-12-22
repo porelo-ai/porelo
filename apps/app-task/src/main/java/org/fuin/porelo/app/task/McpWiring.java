@@ -21,9 +21,9 @@ import org.fuin.porelo.app.messaging.TaskGuideText;
 import org.fuin.porelo.app.model.NoAgent;
 import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.app.taskstate.TaskLifecycle;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.HelperPid;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -727,9 +727,7 @@ public final class McpWiring {
         final String said = String.valueOf(record.get("state"));
         final int code;
         try {
-            code =
-                    org.fuin.porelo.wire.varlink.VarlinkNumbers.wholeIntOr(
-                            record.get("code"), "code", -1);
+            code = org.fuin.porelo.wire.WholeNumbers.wholeIntOr(record.get("code"), "code", -1);
         } catch (IllegalArgumentException ex) {
             return "unreadable - its record's " + ex.getMessage();
         }

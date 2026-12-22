@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartAnswer;
 import org.junit.jupiter.api.Test;
 
 /** No answer a task gets says where a source lies, however deep the answer holds it. */
@@ -74,34 +75,14 @@ class SourceAddressesTest {
 
     @Test
     void aStartsLineNamesNoAddressTheStartKnows() throws Exception {
-        final List<Map<String, Object>> sent = new java.util.ArrayList<>();
-        final org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies =
-                new org.fuin.porelo.wire.varlink.VarlinkServer.Replies() {
-                    @Override
-                    public void more(final Map<String, Object> parameters) {
-                        sent.add(parameters);
-                    }
+        final StartAnswer sent =
+                SourceAddresses.hidden(
+                        StartAnswer.builder()
+                                .line("source         lib from /srv/" + SECRET)
+                                .build(),
+                        List.of("/srv/" + SECRET));
 
-                    @Override
-                    public void last(final Map<String, Object> parameters) {
-                        sent.add(parameters);
-                    }
-
-                    @Override
-                    public boolean streaming() {
-                        return true;
-                    }
-
-                    @Override
-                    public boolean open() {
-                        return true;
-                    }
-                };
-
-        SourceAddresses.hidden(replies, () -> List.of("/srv/" + SECRET))
-                .more(Map.of("line", "source         lib from /srv/" + SECRET));
-
-        assertThat(sent).containsExactly(Map.of("line", "source         lib from its address"));
+        assertThat(sent.line()).isEqualTo("source         lib from its address");
     }
 
     @Test

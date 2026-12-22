@@ -75,13 +75,14 @@
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-wire</artifactId>
+            <artifactId>porelo-contracts-base</artifactId>
         </dependency>
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-wire-varlink</artifactId>
+            <artifactId>porelo-wire</artifactId>
         </dependency>
+
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>

@@ -11,13 +11,14 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
-import org.fuin.porelo.app.vault.CredentialNeeds;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.daemon.vault.CredentialCheckRequest;
+import org.fuin.porelo.contracts.daemon.vault.CredentialDeclareRequest;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -56,11 +57,13 @@ class CredentialDeclareMethodsTest {
                 catchThrowableOfType(
                         CredentialRefusal.class,
                         () ->
-                                TypedMethods.read(VaultRequests.CREDENTIAL_DECLARE, parameters)
-                                        .credential());
+                                VaultAsks.credential(
+                                        ContractCalls.read(
+                                                CredentialDeclareRequest::read, parameters)));
         assertThat(refusal).as("the record cannot be built").isNotNull();
-        return VaultMethods.refusedDeclaration(
-                TypedMethods.read(VaultRequests.CREDENTIAL_DECLARE, parameters), refusal);
+        return ContractCalls.document(
+                VaultMethods.refusedDeclaration(
+                        ContractCalls.read(CredentialDeclareRequest::read, parameters), refusal));
     }
 
     @Test
@@ -92,44 +95,60 @@ class CredentialDeclareMethodsTest {
     }
 
     @Test
+    void anEmptyPathOrIdentityIsEchoedAsLeftOut() {
+        final Map<String, Object> parameters = proposal();
+        parameters.put("id", "Not An Id");
+        parameters.put(
+                "instance",
+                Map.of("adapter", "git", "address", "https://forge.example/", "path", ""));
+        parameters.put("holder", Map.of("kind", "PERSON", "identity", ""));
+
+        final Map<String, Object> plain = proposal();
+        plain.put("id", "Not An Id");
+        assertThat(declared(parameters)).isEqualTo(declared(plain));
+    }
+
+    @Test
     void aMissingServiceOrANullValueIsRefusedByNameNeverReadAsTheWordNull() {
-        // A fault inside a nested field names the outer field, as every nested field.
+        // A fault inside a nested field names its place there.
         final Map<String, Object> noService = proposal();
         noService.put("exception", Map.of("functions", List.of("push")));
-        final VarlinkException missing =
+        final ContractException missing =
                 catchThrowableOfType(
-                        VarlinkException.class,
+                        ContractException.class,
                         () ->
-                                TypedMethods.read(VaultRequests.CREDENTIAL_DECLARE, noService)
-                                        .credential());
-        assertThat(missing.getErrorName()).isEqualTo("org.varlink.service.InvalidParameter");
-        assertThat(missing.getParameters()).containsEntry("parameter", "exception");
+                                VaultAsks.credential(
+                                        ContractCalls.read(
+                                                CredentialDeclareRequest::read, noService)));
+        assertThat(missing.error()).isEqualTo("InvalidParameter");
+        assertThat(missing.parameters()).containsEntry("parameter", "exception.service");
 
         final Map<String, Object> nullValue = proposal();
         final Map<String, Object> named = new LinkedHashMap<>();
         named.put("header", null);
         nullValue.put("parameters", named);
-        final VarlinkException nulled =
+        final ContractException nulled =
                 catchThrowableOfType(
-                        VarlinkException.class,
+                        ContractException.class,
                         () ->
-                                TypedMethods.read(VaultRequests.CREDENTIAL_DECLARE, nullValue)
-                                        .credential());
-        assertThat(nulled.getErrorName()).isEqualTo("org.varlink.service.InvalidParameter");
-        assertThat(nulled.getParameters()).containsEntry("parameter", "parameters");
+                                VaultAsks.credential(
+                                        ContractCalls.read(
+                                                CredentialDeclareRequest::read, nullValue)));
+        assertThat(nulled.error()).isEqualTo("InvalidParameter");
+        assertThat(nulled.parameters()).containsEntry("parameter", "parameters");
 
         final Map<String, Object> noAdapter = proposal();
         noAdapter.put("instance", Map.of("address", "https://forge.example/"));
         assertThat(
                         catchThrowableOfType(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         () ->
-                                                TypedMethods.read(
-                                                                VaultRequests.CREDENTIAL_DECLARE,
-                                                                noAdapter)
-                                                        .credential())
-                                .getParameters())
-                .containsEntry("parameter", "instance");
+                                                VaultAsks.credential(
+                                                        ContractCalls.read(
+                                                                CredentialDeclareRequest::read,
+                                                                noAdapter)))
+                                .parameters())
+                .containsEntry("parameter", "instance.adapter");
     }
 
     private static Map<String, Object> need(final String address) {
@@ -145,8 +164,9 @@ class CredentialDeclareMethodsTest {
     }
 
     private Map<String, Object> check(final PoreloContext context, final String address) {
-        return new CredentialNeeds(context)
-                .check(TypedMethods.read(VaultRequests.CREDENTIAL_CHECK, need(address)).need());
+        return ContractCalls.document(
+                VaultMethods.checked(
+                        context, ContractCalls.read(CredentialCheckRequest::read, need(address))));
     }
 
     private void declare(final PoreloContext context, final Credential record) throws IOException {

@@ -18,7 +18,7 @@ class AdapterDescribeContractTimeoutTest {
 
     private static final String ANSWER =
             "{\"adapter\":\"acme\",\"services\":[{\"name\":\"review\",\"contract\":\"Review\","
-                    + "\"version\":2,\"functions\":[\"read\"],\"credentialKinds\":[\"token\"]}]}";
+                    + "\"version\":\"2.0\",\"functions\":[\"read\"],\"credentialKinds\":[\"token\"]}]}";
 
     @TempDir Path directory;
 

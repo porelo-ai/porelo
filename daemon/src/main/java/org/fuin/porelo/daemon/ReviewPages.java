@@ -1,16 +1,18 @@
 package org.fuin.porelo.daemon;
 
-import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
-
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import org.fuin.porelo.app.gate.ReviewPageRequest;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.base.WireRecord;
+import org.fuin.porelo.contracts.daemon.gate.ReviewAnswer;
+import org.fuin.porelo.contracts.daemon.gate.ReviewCommit;
+import org.fuin.porelo.contracts.daemon.gate.ReviewFile;
+import org.fuin.porelo.contracts.daemon.gate.ReviewPageAnswer;
+import org.fuin.porelo.contracts.daemon.gate.ReviewPaged;
+import org.fuin.porelo.contracts.daemon.gate.ReviewTooLarge;
+import org.fuin.porelo.contracts.http.InvalidParameter;
 import org.fuin.porelo.gate.PatchFiles;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -36,43 +38,112 @@ final class ReviewPages {
 
     private ReviewPages() {}
 
+    /** The parts a review is paged in, in the order an answer holds them. */
+    enum Part {
+        /** The changed files, ranked. */
+        FILES("files"),
+        /** The commits, newest first. */
+        COMMITS("commits"),
+        /** The log's text. */
+        LOG("log"),
+        /** The patch's text. */
+        DIFF("diff");
+
+        private final String word;
+
+        Part(final String word) {
+            this.word = word;
+        }
+
+        /**
+         * Returns the part a call names.
+         *
+         * @param word The part's word, or {@code null} when the call sent no text.
+         * @return The part.
+         * @throws InvalidParameter Naming {@code part} for any other word.
+         */
+        static Part of(final @Nullable String word) {
+            for (final Part part : values()) {
+                if (part.word.equals(word)) {
+                    return part;
+                }
+            }
+            throw new InvalidParameter("part");
+        }
+    }
+
     /**
-     * Returns one page of one part of a review, as ReviewPage answers it.
+     * Returns one page of the files, as ReviewPage answers it.
      *
-     * @param part {@code files}, {@code commits}, {@code log} or {@code diff}.
-     * @param whole The whole part: a list for files and commits, the text for log and diff.
+     * @param all Every file.
      * @param from Where the page starts.
-     * @return The reply: the page under the part's name, or under {@code text}, and {@code next}
-     *     when the part goes on.
-     * @throws VarlinkException InvalidParameter naming {@code part} or {@code from}.
+     * @return The page, and {@code next} when the files go on.
+     * @throws InvalidParameter Naming {@code from} for a position no page gave.
      */
-    static Map<String, Object> page(final String part, final Object whole, final int from) {
-        if (!ReviewPageRequest.PARTS.contains(part)) {
-            throw invalid("part");
+    static ReviewPageAnswer files(final List<ReviewFile> all, final long from) {
+        final int next = pageEnd(all, from);
+        return ReviewPageAnswer.builder()
+                .files(all.subList((int) from, next))
+                .next(next < all.size() ? (Long) (long) next : null)
+                .build();
+    }
+
+    /**
+     * Returns one page of the commits, as ReviewPage answers it.
+     *
+     * @param all Every commit.
+     * @param from Where the page starts.
+     * @return The page, and {@code next} when the commits go on.
+     * @throws InvalidParameter Naming {@code from} for a position no page gave.
+     */
+    static ReviewPageAnswer commits(final List<ReviewCommit> all, final long from) {
+        final int next = pageEnd(all, from);
+        return ReviewPageAnswer.builder()
+                .commits(all.subList((int) from, next))
+                .next(next < all.size() ? (Long) (long) next : null)
+                .build();
+    }
+
+    /**
+     * Returns one page of the log, as ReviewPage answers it.
+     *
+     * @param whole The whole log.
+     * @param from Where the page starts, in UTF-8 bytes.
+     * @return The page, and {@code next} when the log goes on.
+     * @throws InvalidParameter Naming {@code from} for a position no page gave.
+     */
+    static ReviewPageAnswer log(final String whole, final long from) {
+        return page(log(whole), from);
+    }
+
+    /**
+     * Returns one page of the diff, as ReviewPage answers it.
+     *
+     * @param whole The whole patch.
+     * @param from Where the page starts, in UTF-8 bytes.
+     * @return The page, and {@code next} when the diff goes on.
+     * @throws InvalidParameter Naming {@code from} for a position no page gave.
+     */
+    static ReviewPageAnswer diff(final String whole, final long from) {
+        return page(diff(whole), from);
+    }
+
+    private static int pageEnd(final List<? extends WireRecord> all, final long from) {
+        if (from < 0 || from >= all.size()) {
+            throw new InvalidParameter("from");
         }
-        final Map<String, Object> reply = new LinkedHashMap<>();
-        final int next;
-        if (whole instanceof List<?> list) {
-            if (from < 0 || from >= list.size()) {
-                throw invalid("from");
-            }
-            next = entries(list, from, ROOM, true);
-            reply.put(part, List.copyOf(list.subList(from, next)));
-            if (next < list.size()) {
-                reply.put("next", next);
-            }
-        } else {
-            final Text text = text(part, String.valueOf(whole));
-            if (!text.valid(from)) {
-                throw invalid("from");
-            }
-            next = text.fill(from, ROOM, false);
-            reply.put("text", text.between(from, next));
-            if (next < text.bytes.length) {
-                reply.put("next", next);
-            }
+        return entries(all, (int) from, ROOM, true);
+    }
+
+    private static ReviewPageAnswer page(final Text text, final long from) {
+        if (from < 0 || from >= text.bytes.length || !text.valid((int) from)) {
+            throw new InvalidParameter("from");
         }
-        return reply;
+        final int next = text.fill((int) from, ROOM, false);
+        return ReviewPageAnswer.builder()
+                .text(text.between((int) from, next))
+                .next(next < text.bytes.length ? (Long) (long) next : null)
+                .build();
     }
 
     /**
@@ -88,20 +159,19 @@ final class ReviewPages {
      * @param command The command that shows the whole review on this machine.
      * @param limit The most bytes a message may have on the wire.
      * @return The fitted reply.
-     * @throws VarlinkException {@code ReviewTooLarge} when the reply does not fit even with every
-     *     part empty.
+     * @throws ReviewTooLarge When the reply does not fit even with every part empty.
      */
-    static Map<String, Object> first(
-            final Map<String, Object> reply,
+    static ReviewAnswer first(
+            final ReviewAnswer reply,
             final String name,
             final String base,
             final List<String> command,
             final int limit) {
-        final List<?> files = list(reply.get("files"));
-        final List<?> commits = list(reply.get("commits"));
-        final Text log = text("log", string(reply.get("log")));
-        final Text diff = text("diff", string(reply.get("diff")));
-        final Map<String, Object> empty =
+        final List<ReviewFile> files = reply.files();
+        final List<ReviewCommit> commits = commits(reply);
+        final Text log = log(reply.log());
+        final Text diff = diff(reply.diff());
+        final ReviewAnswer empty =
                 assembled(
                         reply,
                         List.of(),
@@ -111,13 +181,11 @@ final class ReviewPages {
                         paged(files, commits, log, diff, -1, -1, -1, -1, true, base));
         final int fixed = ReviewCut.bytes(empty);
         if (fixed > limit) {
-            throw new VarlinkException(
-                    INTERFACE + ".ReviewTooLarge",
-                    Map.of("name", name, "bytes", fixed, "limit", limit, "command", command));
+            throw new ReviewTooLarge(name, fixed, limit, command);
         }
         final long[] wholes = {
-            LogPages.sent(Json.write(files)) - 2L,
-            LogPages.sent(Json.write(commits)) - 2L,
+            LogPages.sent(Json.write(documents(files))) - 2L,
+            LogPages.sent(Json.write(documents(commits))) - 2L,
             log.size(0, log.bytes.length),
             diff.size(0, diff.bytes.length)
         };
@@ -128,7 +196,7 @@ final class ReviewPages {
             final int commitsNext = entries(commits, 0, shares[1], false);
             final int logNext = log.fill(0, shares[2], true);
             final int diffNext = diff.fill(0, shares[3], true);
-            final Map<String, Object> fitted =
+            final ReviewAnswer fitted =
                     assembled(
                             reply,
                             files.subList(0, filesNext),
@@ -162,13 +230,12 @@ final class ReviewPages {
      * @param diffNext Where the diff that is sent ends, in UTF-8 bytes.
      * @return The paged field.
      */
-    static Map<String, Object> diffPaged(
-            final Map<String, Object> reply, final String base, final int diffNext) {
+    static ReviewPaged diffPaged(final ReviewAnswer reply, final String base, final int diffNext) {
         return paged(
-                list(reply.get("files")),
-                list(reply.get("commits")),
-                text("log", string(reply.get("log"))),
-                text("diff", string(reply.get("diff"))),
+                reply.files(),
+                commits(reply),
+                log(reply.log()),
+                diff(reply.diff()),
                 -1,
                 -1,
                 -1,
@@ -191,23 +258,21 @@ final class ReviewPages {
         return shares;
     }
 
-    private static Map<String, Object> assembled(
-            final Map<String, Object> reply,
-            final List<?> files,
-            final List<?> commits,
+    private static ReviewAnswer assembled(
+            final ReviewAnswer reply,
+            final List<ReviewFile> files,
+            final List<ReviewCommit> commits,
             final String log,
             final String diff,
-            final Map<String, Object> paged) {
-        final Map<String, Object> fitted = new LinkedHashMap<>(reply);
-        fitted.put("diff", diff);
-        fitted.put("log", log);
-        if (reply.containsKey("commits")) {
-            fitted.put("commits", List.copyOf(commits));
-        }
-        fitted.put("files", List.copyOf(files));
-        fitted.remove("cut");
-        fitted.put("paged", paged);
-        return fitted;
+            final ReviewPaged paged) {
+        return reply.toBuilder()
+                .diff(diff)
+                .log(log)
+                .commits(reply.commits() == null ? null : commits)
+                .files(files)
+                .cut(null)
+                .paged(paged)
+                .build();
     }
 
     /**
@@ -215,9 +280,9 @@ final class ReviewPages {
      * the pages are read against; with {@code widest}, every next as large as it can be, to measure
      * the most it can take.
      */
-    private static Map<String, Object> paged(
-            final List<?> files,
-            final List<?> commits,
+    private static ReviewPaged paged(
+            final List<ReviewFile> files,
+            final List<ReviewCommit> commits,
             final Text log,
             final Text diff,
             final int filesNext,
@@ -226,24 +291,24 @@ final class ReviewPages {
             final int diffNext,
             final boolean widest,
             final String base) {
-        final Map<String, Object> paged = new LinkedHashMap<>();
-        paged.put("files", files.size());
-        paged.put("commits", commits.size());
-        paged.put("logBytes", log.bytes.length);
-        paged.put("diffBytes", diff.bytes.length);
-        next(paged, "filesNext", widest ? Integer.MAX_VALUE : filesNext, files.size());
-        next(paged, "commitsNext", widest ? Integer.MAX_VALUE : commitsNext, commits.size());
-        next(paged, "logNext", widest ? Integer.MAX_VALUE : logNext, log.bytes.length);
-        next(paged, "diffNext", widest ? Integer.MAX_VALUE : diffNext, diff.bytes.length);
-        paged.put("base", base);
-        return paged;
+        return ReviewPaged.builder()
+                .files(files.size())
+                .commits(commits.size())
+                .logBytes(log.bytes.length)
+                .diffBytes(diff.bytes.length)
+                .filesNext(next(widest, filesNext, files.size()))
+                .commitsNext(next(widest, commitsNext, commits.size()))
+                .logNext(next(widest, logNext, log.bytes.length))
+                .diffNext(next(widest, diffNext, diff.bytes.length))
+                .base(base)
+                .build();
     }
 
-    private static void next(
-            final Map<String, Object> paged, final String key, final int next, final int end) {
-        if (next >= 0 && next < end || next == Integer.MAX_VALUE) {
-            paged.put(key, next);
+    private static @Nullable Long next(final boolean widest, final int next, final int end) {
+        if (widest) {
+            return (long) Integer.MAX_VALUE;
         }
+        return next >= 0 && next < end ? (Long) (long) next : null;
     }
 
     /**
@@ -251,11 +316,14 @@ final class ReviewPages {
      * {@code atLeastOne} the first even when it alone does not.
      */
     private static int entries(
-            final List<?> all, final int from, final long room, final boolean atLeastOne) {
+            final List<? extends WireRecord> all,
+            final int from,
+            final long room,
+            final boolean atLeastOne) {
         long used = 0;
         int at = from;
         while (at < all.size()) {
-            final long size = LogPages.sent(Json.write(all.get(at))) - 2L + (at > from ? 1 : 0);
+            final long size = LogPages.sent(all.get(at).toJson()) - 2L + (at > from ? 1 : 0);
             if (used + size > room && !(atLeastOne && at == from)) {
                 break;
             }
@@ -265,19 +333,21 @@ final class ReviewPages {
         return at;
     }
 
-    private static List<?> list(final @Nullable Object value) {
-        return value instanceof List<?> list ? list : List.of();
+    private static List<Object> documents(final List<? extends WireRecord> all) {
+        return List.copyOf(all.stream().map(WireRecord::toDocument).toList());
     }
 
-    private static String string(final @Nullable Object value) {
-        return value == null ? "" : String.valueOf(value);
+    private static List<ReviewCommit> commits(final ReviewAnswer reply) {
+        final List<ReviewCommit> commits = reply.commits();
+        return commits == null ? List.of() : commits;
     }
 
-    private static Text text(final String part, final String text) {
+    private static Text log(final String text) {
+        return new Text(text.getBytes(StandardCharsets.UTF_8), null);
+    }
+
+    private static Text diff(final String text) {
         final byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
-        if (!"diff".equals(part)) {
-            return new Text(bytes, null);
-        }
         final PatchFiles.Split split = PatchFiles.split(text);
         final int[] starts = new int[split.parts().size()];
         int at = split.preamble().getBytes(StandardCharsets.UTF_8).length;
@@ -286,11 +356,6 @@ final class ReviewPages {
             at += split.parts().get(i).text().getBytes(StandardCharsets.UTF_8).length;
         }
         return new Text(bytes, starts);
-    }
-
-    private static VarlinkException invalid(final String parameter) {
-        return new VarlinkException(
-                "org.varlink.service.InvalidParameter", Map.of("parameter", parameter));
     }
 
     /**

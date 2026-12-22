@@ -1,7 +1,5 @@
 package org.fuin.porelo.app.project;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -24,29 +22,4 @@ public record ForgeRepository(
         @Nullable String ssh,
         @Nullable String defaultBranch,
         boolean isPrivate,
-        @Nullable Boolean push) {
-
-    /**
-     * Returns the repository as the wire has it.
-     *
-     * @return Its fields, an absent one left out.
-     */
-    public Map<String, Object> asMap() {
-        final Map<String, Object> map = new LinkedHashMap<>();
-        map.put("instance", instance);
-        map.put("adapter", adapter);
-        map.put("fullName", fullName);
-        map.put("https", https);
-        if (ssh != null) {
-            map.put("ssh", ssh);
-        }
-        if (defaultBranch != null) {
-            map.put("defaultBranch", defaultBranch);
-        }
-        map.put("private", isPrivate);
-        if (push != null) {
-            map.put("push", push);
-        }
-        return map;
-    }
-}
+        @Nullable Boolean push) {}

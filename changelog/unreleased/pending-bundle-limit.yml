@@ -1,0 +1,2 @@
+title: "A pending push's bundle handed to a client holds at most 6,242,304 bytes, where it held 16 MiB; a larger one is refused as `BundleTooLarge` naming its size and the limit"
+type: changed

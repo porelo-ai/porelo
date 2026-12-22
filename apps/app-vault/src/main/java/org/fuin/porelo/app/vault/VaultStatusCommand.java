@@ -96,7 +96,7 @@ public class VaultStatusCommand implements Callable<Integer>, PoreloFactory.Cont
             report.put("exists", exists);
             report.put("open", open);
             report.put("path", context.vault().path().toString());
-            out.println(org.fuin.porelo.wire.Json.write(report));
+            out.println(org.fuin.porelo.contracts.base.Json.write(report));
         } else {
             out.println(line);
         }

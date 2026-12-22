@@ -232,48 +232,6 @@ final class KeywordExceptions {
                             "issue",
                             "issues"),
                     outside(
-                            "architecture-tests/src/test/resources/contract-baselines/Admin.varlink",
-                            "the baseline copy of a contract file, whose comment names the forges it was written against",
-                            "forgejo",
-                            "github"),
-                    outside(
-                            "architecture-tests/src/test/resources/contract-baselines/Build.varlink",
-                            "the baseline copy of a contract file, whose comment names the forges it was written against",
-                            "bitbucket",
-                            "github",
-                            "gitlab"),
-                    outside(
-                            "architecture-tests/src/test/resources/contract-baselines/Directory.varlink",
-                            "the baseline copy of a contract file, whose comment names the forges it was written against",
-                            "forgejo",
-                            "github"),
-                    outside(
-                            "architecture-tests/src/test/resources/contract-baselines/Review.varlink",
-                            "the baseline copy of a contract file, whose comment names the forges it was written against",
-                            "forgejo",
-                            "github"),
-                    outside(
-                            "builds/api/src/main/resources/org/fuin/porelo/build/api/org.fuin.porelo.Admin1.varlink",
-                            "a contract comment that names the forges it was written against",
-                            "forgejo",
-                            "github"),
-                    outside(
-                            "builds/api/src/main/resources/org/fuin/porelo/build/api/org.fuin.porelo.Build3.varlink",
-                            "a contract comment that names the forges it was written against",
-                            "bitbucket",
-                            "github",
-                            "gitlab"),
-                    outside(
-                            "builds/api/src/main/resources/org/fuin/porelo/build/api/org.fuin.porelo.Directory1.varlink",
-                            "a contract comment that names the forges it was written against",
-                            "forgejo",
-                            "github"),
-                    outside(
-                            "builds/api/src/main/resources/org/fuin/porelo/build/api/org.fuin.porelo.Review2.varlink",
-                            "a contract comment that names the forges it was written against",
-                            "forgejo",
-                            "github"),
-                    outside(
                             "changelog/logchange-config.yml",
                             "CI and build environment: GitHub Actions' own variable names and the project's metadata",
                             "github"),
@@ -394,15 +352,25 @@ final class KeywordExceptions {
                             "the japicmp plugin's Maven group id, com.github.siom79.japicmp",
                             "github"),
                     sense(
+                            "builds/api/src/test/java/org/fuin/porelo/build/api/BuildServerExtraServiceTest.java",
+                            "a second generated contract served beside the build one, by its own class names",
+                            "issues"),
+                    sense(
+                            "builds/api/src/test/java/org/fuin/porelo/build/api/AskedFailuresTest.java",
+                            "an error of a second generated contract, by its own class name",
+                            "issues"),
+                    sense(
+                            "builds/api/src/test/java/org/fuin/porelo/build/api/contract/AdapterDescribeContract.java",
+                            "the members the calls of every generated adapter contract require",
+                            "issue",
+                            "issues",
+                            "board"),
+                    sense(
                             "ecosystems/api/pom.xml",
                             "the japicmp plugin's Maven group id, com.github.siom79.japicmp",
                             "github"),
                     sense(
                             "wire-adapter/pom.xml",
-                            "the japicmp plugin's Maven group id, com.github.siom79.japicmp",
-                            "github"),
-                    sense(
-                            "wire-varlink/pom.xml",
                             "the japicmp plugin's Maven group id, com.github.siom79.japicmp",
                             "github"),
                     sense(
@@ -459,10 +427,6 @@ final class KeywordExceptions {
                             "core-file/src/main/java/org/fuin/porelo/core/project/file/Sections.java",
                             "removed and outside keys of the project file, refused by name",
                             "issues"),
-                    sense(
-                            "tasks-contract/src/test/java/org/fuin/porelo/wire/varlink/TasksContractTest.java",
-                            "guards that the contract no longer holds the removed field names",
-                            "issue"),
                     sense(
                             "docs-check/src/test/java/org/fuin/porelo/app/RightsPageTest.java",
                             "the role words a rights page must not hold, listed as a pattern",
@@ -610,15 +574,7 @@ final class KeywordExceptions {
                             "the licence's own text: 'issue' in its legal sense",
                             "issue"),
                     sense(
-                            "wire-varlink/LICENSE",
-                            "the licence's own text: 'issue' in its legal sense",
-                            "issue"),
-                    sense(
                             "wire-adapter/LICENSE",
-                            "the licence's own text: 'issue' in its legal sense",
-                            "issue"),
-                    sense(
-                            "tasks-contract/LICENSE",
                             "the licence's own text: 'issue' in its legal sense",
                             "issue"),
                     sense(
@@ -694,15 +650,15 @@ final class KeywordExceptions {
                             "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
                             "matrix"),
                     sense(
-                            "tasks-contract/src/main/resources/varlink/org.fuin.porelo.Tasks1/50-machine.varlink",
-                            "the installation's feature named matrix by the feature-lock and installation contracts, and the filter's package",
-                            "matrix"),
-                    sense(
                             "apps/app/src/main/java/org/fuin/porelo/app/PersonsClientPort.java",
                             "the agreed member and key that name the person's client port",
                             "matrix"),
                     sense(
                             "apps/app/src/test/java/org/fuin/porelo/app/PersonsClientPortTest.java",
+                            "the agreed member and key that name the person's client port",
+                            "matrix"),
+                    sense(
+                            "daemon/src/main/java/org/fuin/porelo/daemon/MachineMethods.java",
                             "the agreed member and key that name the person's client port",
                             "matrix"),
                     sense(

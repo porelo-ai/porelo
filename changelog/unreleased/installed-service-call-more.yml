@@ -1,2 +1,0 @@
-title: porelo-build-api's `InstalledService.callMore(method, parameters, token, write, eachReply, mostReplies)` asks an installed adapter with varlink `more` and returns at most `mostReplies` replies in order, each bounded by its own deadline, with the caller's token checked and kept out of every message, and a write whose answer was lost or ran past the bound taken as an unknown outcome, as `call` does
-type: added

@@ -9,11 +9,10 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -26,15 +25,15 @@ class RoomMembersTest {
     private final RoomMemberPages pages = new RoomMemberPages(java.time.Instant::now);
 
     /** A call of RoomMembers for project p. */
-    private static final org.fuin.porelo.app.messaging.RoomMembersRequest P =
-            new org.fuin.porelo.app.messaging.RoomMembersRequest("p", "plan-1");
+    private static final org.fuin.porelo.contracts.daemon.messaging.RoomMembersRequest P =
+            new org.fuin.porelo.contracts.daemon.messaging.RoomMembersRequest("p", "plan-1");
 
     @Test
     void theDaemonAdapterReturnsTheJudgedRoomAndMembers() throws Exception {
         // A locally remembered join list cannot show helpers or current invitations.
         final PoreloContext context = context();
 
-        assertThat(MessagingMethods.roomMembers(context, pages, P))
+        assertThat(MessagingMethods.roomMembers(context, pages, P).toDocument())
                 .as("the live answer is projected into the reply")
                 .isEqualTo(
                         Map.of(
@@ -83,7 +82,7 @@ class RoomMembersTest {
         final PoreloContext context = context();
         runner.answering(" members ", "{\"room\":\"!p\",\"members\":[]}");
 
-        assertThat(MessagingMethods.roomMembers(context, pages, P))
+        assertThat(MessagingMethods.roomMembers(context, pages, P).toDocument())
                 .as("the empty room retains its identity")
                 .isEqualTo(Map.of("room", "!p", "members", List.of()));
     }
@@ -98,18 +97,17 @@ class RoomMembersTest {
         assertThatThrownBy(() -> MessagingMethods.roomMembers(context, pages, P))
                 .as("the transport's failure crosses the boundary")
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
+                            assertThat(ex.error())
                                     .as("the typed failure")
                                     .isEqualTo(
-                                            PoreloDaemon.INTERFACE
-                                                    + (code == 75
-                                                            ? ".HomeserverUnreachable"
-                                                            : ".ConversationRefused"));
-                            assertThat(ex.getParameters())
+                                            code == 75
+                                                    ? "HomeserverUnreachable"
+                                                    : "ConversationRefused");
+                            assertThat(ex.parameters())
                                     .as("the transport's exit code is retained")
-                                    .containsEntry("code", code);
+                                    .containsEntry("code", (long) code);
                         });
     }
 
@@ -122,12 +120,12 @@ class RoomMembersTest {
         assertThatThrownBy(() -> MessagingMethods.roomMembers(context, pages, P))
                 .as("the malformed answer is refused")
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
+                            assertThat(ex.error())
                                     .as("malformed output is a typed refusal")
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".ConversationRefused");
-                            assertThat(ex.getParameters().get("message").toString())
+                                    .isEqualTo("ConversationRefused");
+                            assertThat(ex.parameters().get("message").toString())
                                     .as("the answer's problem is named")
                                     .contains("JSON object");
                         });
@@ -142,18 +140,18 @@ class RoomMembersTest {
     }
 
     @Test
-    void theRegisteredMethodAnswersOverVarlink() throws Exception {
+    void theCallAnswersOverTheSocket() throws Exception {
         // An adapter-only implementation leaves every actual daemon client without the method.
         final PoreloContext context = context();
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("room.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("room.sock"))) {
             final Thread serving = Thread.ofPlatform().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 assertThat(
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".RoomMembers",
+                                        "RoomMembers",
                                         Map.of("project", "p", "conversation", "plan-1")))
                         .as("the registered method returns the same snapshot as its adapter")
-                        .isEqualTo(MessagingMethods.roomMembers(context, pages, P));
+                        .isEqualTo(MessagingMethods.roomMembers(context, pages, P).toDocument());
             } finally {
                 server.close();
                 serving.join(java.time.Duration.ofSeconds(5));
@@ -177,13 +175,12 @@ class RoomMembersTest {
                     .append("\",\"state\":\"join\",\"kind\":\"person\"}");
         }
         runner.answering(" members ", answer.append("]}").toString());
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("room.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("room.sock"))) {
             final Thread serving = Thread.ofPlatform().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 final Map<String, Object> first =
                         client.call(
-                                PoreloDaemon.INTERFACE + ".RoomMembers",
-                                Map.of("project", "p", "conversation", "plan-1"));
+                                "RoomMembers", Map.of("project", "p", "conversation", "plan-1"));
                 final List<Object> ids = new java.util.ArrayList<>();
                 ((List<?>) first.get("members"))
                         .forEach(each -> ids.add(((Map<?, ?>) each).get("id")));
@@ -198,7 +195,7 @@ class RoomMembersTest {
                 while (next != null) {
                     final Map<String, Object> page =
                             client.call(
-                                    PoreloDaemon.INTERFACE + ".RoomMembersPage",
+                                    "RoomMembersPage",
                                     Map.of("project", "p", "reading", reading, "from", next));
                     ((List<?>) page.get("members"))
                             .forEach(each -> ids.add(((Map<?, ?>) each).get("id")));
@@ -215,7 +212,7 @@ class RoomMembersTest {
                 assertThatThrownBy(
                                 () ->
                                         client.call(
-                                                PoreloDaemon.INTERFACE + ".RoomMembersPage",
+                                                "RoomMembersPage",
                                                 Map.of(
                                                         "project",
                                                         "p",
@@ -225,12 +222,8 @@ class RoomMembersTest {
                                                         1)))
                         .as("a reading not kept is refused by name")
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
-                                ex ->
-                                        assertThat(ex.getErrorName())
-                                                .isEqualTo(
-                                                        PoreloDaemon.INTERFACE
-                                                                + ".RoomMembersReadingGone"));
+                                ContractException.class,
+                                ex -> assertThat(ex.error()).isEqualTo("RoomMembersReadingGone"));
             } finally {
                 server.close();
                 serving.join(java.time.Duration.ofSeconds(5));
@@ -258,7 +251,8 @@ class RoomMembersTest {
                                                 "kind",
                                                 "person"))
                         .toList();
-        final Map<?, ?> paged = (Map<?, ?>) pages.first("p", "!p", members).get("paged");
+        final Map<?, ?> paged =
+                (Map<?, ?>) pages.first("p", "!p", members).toDocument().get("paged");
         final String reading = String.valueOf(paged.get("reading"));
 
         now.set(now.get().plus(RoomMemberPages.KEPT).plusSeconds(1));
@@ -266,23 +260,16 @@ class RoomMembersTest {
         assertThatThrownBy(() -> pages.page("p", reading, 1))
                 .as("ten minutes after its first reply")
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        ex ->
-                                assertThat(ex.getErrorName())
-                                        .isEqualTo(
-                                                PoreloDaemon.INTERFACE
-                                                        + ".RoomMembersReadingGone"));
+                        ContractException.class,
+                        ex -> assertThat(ex.error()).isEqualTo("RoomMembersReadingGone"));
     }
 
     private void error(PoreloContext context, String name) {
         assertThatThrownBy(() -> MessagingMethods.roomMembers(context, pages, P))
                 .as("the named failure is " + name)
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        ex ->
-                                assertThat(ex.getErrorName())
-                                        .as("the typed failure")
-                                        .isEqualTo(PoreloDaemon.INTERFACE + "." + name));
+                        ContractException.class,
+                        ex -> assertThat(ex.error()).as("the typed failure").isEqualTo(name));
     }
 
     private PoreloContext context() throws Exception {

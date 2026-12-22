@@ -478,6 +478,10 @@ public final class Leg {
         // it can neither run beside a feature nor between two scenarios of one. Which scenarios
         // those are is their tag, in the feature, and not a list kept here.
         final List<List<String>> passes = suitePasses(users);
+        step(
+                "left out: @upgrade, which needs a published predecessor that speaks HTTP, and "
+                        + PACKAGE_ONLY
+                        + ", which needs the machine-wide package");
         suite(repository, address, hostKey, credential, environment, passes.getFirst());
         step("what touches the whole machine, alone");
         suite(repository, address, hostKey, credential, Map.of(), passes.getLast());

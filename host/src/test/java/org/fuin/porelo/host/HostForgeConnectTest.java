@@ -14,7 +14,7 @@ import org.fuin.porelo.build.api.BuildMain;
 import org.fuin.porelo.build.api.DeployKey;
 import org.fuin.porelo.build.api.ForgeAdminRefused;
 import org.fuin.porelo.build.stub.StubReader;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.junit.jupiter.api.Test;

@@ -1,7 +1,5 @@
 package org.fuin.porelo.agent.api;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -85,95 +83,5 @@ public record Finding(
      */
     public static Finding cannotSay() {
         return new Finding(What.SIGN_IN, null, SignedIn.CANNOT_SAY, null, null, null);
-    }
-
-    /**
-     * Returns this as plain values, with only the fields it has.
-     *
-     * @return What goes on the wire.
-     */
-    Map<String, Object> asMap() {
-        final Map<String, Object> map = new LinkedHashMap<>();
-        map.put("what", what.wire());
-        if (path != null) {
-            map.put("path", path);
-        }
-        if (signedIn != null) {
-            map.put("signedIn", signedIn.name());
-        }
-        if (importable != null) {
-            map.put("importable", importable);
-        }
-        if (provider != null) {
-            map.put("provider", provider);
-        }
-        if (kind != null) {
-            map.put("kind", kind.name());
-        }
-        return map;
-    }
-
-    /**
-     * Reads one finding from an agent's answer, keeping only the fields known here.
-     *
-     * <p>What comes from an agent is not trusted to be what the contract says. An unknown field is
-     * dropped unread, a path that is not one refuses the finding, an unknown {@code signedIn}
-     * counts as cannot say, and an unknown {@code what} (a {@code command} included, which is
-     * Porelo's own finding to make) is kept out of any decision.
-     *
-     * @param raw One entry of the answer.
-     * @return The finding, or {@code null} when it is refused.
-     */
-    static @Nullable Finding read(final Object raw) {
-        if (!(raw instanceof Map<?, ?> fields)) {
-            return null;
-        }
-        final What what = what(fields.get("what"));
-        final Object path = fields.get("path");
-        if (what == null || (path != null && !usablePath(path))) {
-            return null;
-        }
-        return new Finding(
-                what,
-                path instanceof String text ? text : null,
-                what == What.SIGN_IN ? signedIn(fields.get("signedIn")) : null,
-                fields.get("importable") instanceof Boolean flag ? flag : null,
-                fields.get("provider") instanceof String named && !named.isBlank() ? named : null,
-                kind(fields.get("kind")));
-    }
-
-    private static @Nullable What what(final @Nullable Object raw) {
-        for (final What what : What.values()) {
-            if (what.wire().equals(raw)) {
-                return what;
-            }
-        }
-        return null;
-    }
-
-    private static SignedIn signedIn(final @Nullable Object raw) {
-        for (final SignedIn state : SignedIn.values()) {
-            if (state.name().equals(raw)) {
-                return state;
-            }
-        }
-        return SignedIn.CANNOT_SAY;
-    }
-
-    private static @Nullable Kind kind(final @Nullable Object raw) {
-        for (final Kind kind : Kind.values()) {
-            if (kind.name().equals(raw)) {
-                return kind;
-            }
-        }
-        return null;
-    }
-
-    private static boolean usablePath(final Object raw) {
-        return raw instanceof String path
-                && path.startsWith("/")
-                && path.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= LONGEST_PATH
-                && path.chars().noneMatch(Character::isISOControl)
-                && !java.util.Arrays.asList(path.split("/")).contains("..");
     }
 }

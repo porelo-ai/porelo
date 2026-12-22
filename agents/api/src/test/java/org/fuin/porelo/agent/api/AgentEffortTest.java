@@ -170,11 +170,11 @@ class AgentEffortTest {
         final AgentDefinition definition = read(CODEX_LIKE);
 
         final AgentDefinition back =
-                AgentDefinitionJson.read(AgentDefinitionJson.write(definition));
+                DefinitionDocuments.read(DefinitionDocuments.write(definition));
 
         assertThat(back.effort()).isEqualTo(definition.effort());
         assertThat(
-                        AgentDefinitionJson.read(AgentDefinitionJson.write(read(BASE)))
+                        DefinitionDocuments.read(DefinitionDocuments.write(read(BASE)))
                                 .effort()
                                 .values())
                 .as("an adapter older than the field describes none")

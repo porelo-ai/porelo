@@ -10,10 +10,10 @@ import org.jspecify.annotations.Nullable;
  * about a forge instance's accounts, keys, organizations and repositories, changing nothing.
  *
  * <p>A reader that also implements this is served by {@link BuildMain#run} on the same socket over
- * {@link DirectoryProtocol#INTERFACE} when its {@link BuildReader#describe()} names the directory
- * service. Every function is optional: one the describe leaves out keeps its default, which answers
- * {@link FunctionNotSupported}, and the server answers a call to it without calling. Each method
- * throws {@link ForgeDirectoryRefused} when the forge would not answer; anything else it throws is
+ * {@link DirectoryProtocol} when its {@link BuildReader#describe()} names the directory service.
+ * Every function is optional: one the describe leaves out keeps its default, which answers {@link
+ * FunctionNotSupported}, and the server answers a call to it without calling. Each method throws
+ * {@link ForgeDirectoryRefused} when the forge would not answer; anything else it throws is
  * answered as the interface's {@code Failed}, so its message never holds the token.
  */
 public interface DirectoryReader {

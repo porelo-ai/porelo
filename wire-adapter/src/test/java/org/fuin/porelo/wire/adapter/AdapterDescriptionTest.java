@@ -5,24 +5,27 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.contracts.base.Contract;
+import org.fuin.porelo.contracts.base.Function;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.adapter.AdapterDescription.Service;
 import org.fuin.porelo.wire.adapter.AdapterRefused.Reason;
-import org.fuin.porelo.wire.adapter.ServiceContract.Function;
 import org.junit.jupiter.api.Test;
 
 /** Tests for {@link AdapterDescription}. */
 class AdapterDescriptionTest {
 
-    private static final ServiceContract REVIEW =
-            new ServiceContract(
+    private static final Contract REVIEW =
+            new Contract(
                     "review",
                     "Review",
                     2,
+                    0,
                     List.of(
-                            Function.mandatory("read", "PullRequest"),
-                            Function.optional("open", "OpenPullRequest")));
+                            new Function("read", true, 0, List.of("PullRequest")),
+                            new Function("open", false, 0, List.of("OpenPullRequest"))));
 
-    private static final List<ServiceContract> KNOWN = List.of(REVIEW);
+    private static final List<Contract> KNOWN = List.of(REVIEW);
 
     private static AdapterDescription describing(final Service service) {
         return new AdapterDescription("acme", List.of(service), List.of());
@@ -169,21 +172,21 @@ class AdapterDescriptionTest {
 
     @Test
     void refusesAnAdapterNameWithAnEscapeSequenceWithoutEchoingIt() {
-        malformed(answer("acme\u001b[2J", service("review", "Review", 2)));
+        malformed(answer("acme\u001b[2J", service("review", "Review", "2.0")));
     }
 
     @Test
     void refusesA60KiBCredentialKindWithoutEchoingIt() {
-        final Map<String, Object> service = service("review", "Review", 2);
+        final Map<String, Object> service = service("review", "Review", "2.0");
         service.put("credentialKinds", List.of("k".repeat(60 * 1024)));
         malformed(answer("acme", service), "acme");
     }
 
     @Test
     void refusesAServiceContractOrFunctionThatIsNoName() {
-        malformed(answer("acme", service("re view", "Review", 2)), "acme");
-        malformed(answer("acme", service("review", "Review\n", 2)), "acme");
-        final Map<String, Object> function = service("review", "Review", 2);
+        malformed(answer("acme", service("re view", "Review", "2.0")), "acme");
+        malformed(answer("acme", service("review", "Review\n", "2.0")), "acme");
+        final Map<String, Object> function = service("review", "Review", "2.0");
         function.put("functions", List.of("read\u001b[1m"));
         malformed(answer("acme", function), "acme");
     }
@@ -197,28 +200,87 @@ class AdapterDescriptionTest {
                         "https://git.acme.example/\u001b/")) {
             final Map<String, Object> answer = new java.util.LinkedHashMap<>();
             answer.put("adapter", "acme");
-            answer.put("services", List.of(service("review", "Review", 2)));
+            answer.put("services", List.of(service("review", "Review", "2.0")));
             answer.put("git", Map.of("addresses", List.of(address)));
             malformed(answer, "acme");
         }
     }
 
     @Test
-    void refusesAVersionThatIsNoWholeNumberWithinAnInt() {
+    void refusesAVersionThatIsNoMajorAndMinor() {
         for (final Object version :
-                new Object[] {2.5, 3_000_000_000L, "2", Double.valueOf(2.0), null}) {
+                new Object[] {
+                    2.5, 3_000_000_000L, -2, "2", "2.x", "02.0", "2.0.0", "9999999999.0", "", null
+                }) {
             malformed(
                     answer("acme", service("review", "Review", version)),
                     "acme",
                     "review",
-                    "whole number");
+                    "without a version that is a major and a minor");
         }
+    }
+
+    /** What an adapter that gives its version as a whole number printed, member for member. */
+    private static final String RECORDED =
+            """
+            {"adapter":"one","services":[{"name":"agent","contract":"Agent","version":7,\
+            "functions":["definition","build-command","extract-credential","find",\
+            "container-setup","format-log","ended","tool-events","image-layer","headless",\
+            "read-usage"],"credentialKinds":["api-key","oauth"]}]}""";
+
+    private static Contract agent(final int major, final int minor) {
+        return new Contract(
+                "agent",
+                "Agent",
+                major,
+                minor,
+                List.of(new Function("definition", true, 0, List.of("Definition"))));
+    }
+
+    @Test
+    void refusesARecordedDescribeInTheOlderFormNamingTheContractAndBothVersions() {
+        // Harm: an adapter not yet updated is called broken, or is started and called in a protocol
+        // it does not speak, instead of being named as the older one it is.
+        final AdapterDescription older =
+                AdapterDescription.parse((Map<?, ?>) Json.parse(RECORDED), "/bin/one");
+
+        assertThatThrownBy(() -> older.checked(List.of(agent(8, 0))))
+                .isInstanceOfSatisfying(
+                        AdapterRefused.class,
+                        refused -> {
+                            assertThat(refused.reason()).isEqualTo(Reason.VERSION_UNKNOWN);
+                            assertThat(refused.getMessage())
+                                    .isEqualTo(
+                                            "The adapter one describes its agent service as Agent"
+                                                    + " 7.0 in the older form, its version a whole"
+                                                    + " number; this Porelo serves Agent 8.0");
+                        });
+        assertThat(older.checkedFor("review", List.of(agent(8, 0))))
+                .as("no fault of another service")
+                .isSameAs(older);
+    }
+
+    @Test
+    void refusesTheOlderFormEvenWhereItsNumbersAreTheOnesServed() {
+        final Map<String, Object> service = service("review", "Review", 2L);
+        service.put("minor", 1L);
+        final AdapterDescription older = AdapterDescription.parse(answer("acme", service), "acme");
+
+        assertThatThrownBy(() -> older.checked(List.of(RANGED)))
+                .isInstanceOfSatisfying(
+                        AdapterRefused.class,
+                        refused -> {
+                            assertThat(refused.reason()).isEqualTo(Reason.VERSION_UNKNOWN);
+                            assertThat(refused.getMessage())
+                                    .contains("Review 2.1 in the older form")
+                                    .endsWith("this Porelo serves Review 2.0 to 2.2");
+                        });
     }
 
     @Test
     void refusesAServiceWithoutANameOrWithoutAContractNamingTheMissingMember() {
-        malformed(answer("acme", service(null, "Review", 2)), "acme", "without a name");
-        malformed(answer("acme", service("review", null, 2)), "acme", "without a contract");
+        malformed(answer("acme", service(null, "Review", "2.0")), "acme", "without a name");
+        malformed(answer("acme", service("review", null, "2.0")), "acme", "without a contract");
     }
 
     private static final Service LEDGER =
@@ -270,10 +332,14 @@ class AdapterDescriptionTest {
 
     @Test
     void anExtraContractThatTheCallerAddsHoldsItsServiceToItsContract() {
-        final ServiceContract ledger =
-                new ServiceContract(
-                        "ledger", "Ledger", 1, List.of(Function.mandatory("tally", "Tally")));
-        final List<ServiceContract> both = List.of(REVIEW, ledger);
+        final Contract ledger =
+                new Contract(
+                        "ledger",
+                        "Ledger",
+                        1,
+                        0,
+                        List.of(new Function("tally", true, 0, List.of("Tally"))));
+        final List<Contract> both = List.of(REVIEW, ledger);
 
         assertThatThrownBy(() -> describing(LEDGER).checked(both))
                 .isInstanceOfSatisfying(
@@ -354,45 +420,17 @@ class AdapterDescriptionTest {
                                 assertThat(refused.reason()).isEqualTo(Reason.DESCRIBE_MALFORMED));
     }
 
-    @Test
-    void theFilterContractIsVersionOneWithThreeMandatoryFunctions() {
-        assertThat(FilterContract.FILTER.name()).isEqualTo("filter");
-        assertThat(FilterContract.FILTER.contract()).isEqualTo("Filter");
-        assertThat(FilterContract.FILTER.version()).isEqualTo(1);
-        assertThat(FilterContract.FILTER.mandatory())
-                .containsExactlyInAnyOrder("mailbox", "inbound", "screen");
-        final List<ServiceContract> known = List.of(FilterContract.FILTER);
-
-        describing(Service.of(FilterContract.FILTER, List.of(), "mailbox", "inbound", "screen"))
-                .checked(known);
-        assertThatThrownBy(
-                        () ->
-                                describing(
-                                                Service.of(
-                                                        FilterContract.FILTER,
-                                                        List.of(),
-                                                        "mailbox",
-                                                        "inbound"))
-                                        .checked(known))
-                .isInstanceOfSatisfying(
-                        AdapterRefused.class,
-                        refused -> {
-                            assertThat(refused.reason()).isEqualTo(Reason.LACKS_FUNCTION);
-                            assertThat(refused.getMessage()).contains("screen");
-                        });
-    }
-
     /** A contract at major 2, minor 2, whose minor 2 added the optional function "fork". */
-    private static final ServiceContract RANGED =
-            new ServiceContract(
+    private static final Contract RANGED =
+            new Contract(
                     "review",
                     "Review",
                     2,
                     2,
                     List.of(
-                            Function.mandatory("read", "PullRequest"),
-                            Function.optional("open", "OpenPullRequest"),
-                            Function.optionalSince(2, "fork", "Fork")));
+                            new Function("read", true, 0, List.of("PullRequest")),
+                            new Function("open", false, 0, List.of("OpenPullRequest")),
+                            new Function("fork", false, 2, List.of("Fork"))));
 
     private static Service ranged(final int minor, final String... functions) {
         return new Service("review", "Review", 2, minor, List.of(functions), List.of("token"));
@@ -474,42 +512,32 @@ class AdapterDescriptionTest {
     }
 
     @Test
-    void readsADescribeWithoutAMinorAsMinorZeroAndWritesNoneForIt() {
-        final Map<String, Object> service =
-                Map.of(
-                        "name",
-                        "review",
-                        "contract",
-                        "Review",
-                        "version",
-                        2,
-                        "functions",
-                        List.of("read"),
-                        "credentialKinds",
-                        List.of("token"));
-        final AdapterDescription read =
-                AdapterDescription.parse(
-                        Map.of("adapter", "acme", "services", List.of(service)), "acme");
+    void writesAndReadsBackAVersionAsOneText() {
+        for (final int minor : List.of(0, 2)) {
+            final AdapterDescription description = describing(ranged(minor, "read"));
 
-        assertThat(read.services().getFirst().minor()).isZero();
-        assertThat(read.checked(List.of(RANGED))).isSameAs(read);
-        assertThat(read.asMap()).isEqualTo(Map.of("adapter", "acme", "services", List.of(service)));
+            final Map<String, Object> written = description.asMap();
+            final AdapterDescription read = AdapterDescription.parse(written, "acme");
+
+            assertThat(((Map<?, ?>) ((List<?>) written.get("services")).getFirst()))
+                    .isEqualTo(
+                            Map.of(
+                                    "name",
+                                    "review",
+                                    "contract",
+                                    "Review",
+                                    "version",
+                                    "2." + minor,
+                                    "functions",
+                                    List.of("read"),
+                                    "credentialKinds",
+                                    List.of("token")));
+            assertThat(read).isEqualTo(description);
+        }
     }
 
     @Test
-    void writesAndReadsBackAMinorAboveZero() {
-        final AdapterDescription description = describing(ranged(2, "read", "fork"));
-
-        final Map<String, Object> written = description.asMap();
-        final AdapterDescription read = AdapterDescription.parse(written, "acme");
-
-        assertThat(((Map<?, ?>) ((List<?>) written.get("services")).getFirst()).get("minor"))
-                .isEqualTo(2);
-        assertThat(read).isEqualTo(description);
-    }
-
-    @Test
-    void refusesAMinorThatIsNoWholeNumberOrIsNegative() {
+    void refusesAnOlderFormsMinorThatIsNoWholeNumberOrIsNegative() {
         for (final Object minor : List.of("1", -1, 1.5, true)) {
             final Map<String, Object> service =
                     Map.of(
@@ -547,21 +575,16 @@ class AdapterDescriptionTest {
     }
 
     @Test
-    void aContractRefusesAMandatoryFunctionOfALaterMinorAndAFunctionAboveItsMinor() {
-        assertThatThrownBy(() -> new Function("read", true, 1, List.of("PullRequest")))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("read");
-        assertThatThrownBy(
-                        () ->
-                                new ServiceContract(
-                                        "review",
-                                        "Review",
-                                        2,
-                                        1,
-                                        List.of(Function.optionalSince(2, "fork", "Fork"))))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("fork");
-        assertThat(REVIEW.minor()).isZero();
-        assertThat(REVIEW.functions()).allSatisfy(f -> assertThat(f.sinceMinor()).isZero());
+    void requiresOfACallThatTheDescribeNamesAFunctionCoveringIt() {
+        final AdapterDescription description = describing(ranged(2, "read"));
+
+        description.requireCall(RANGED, "PullRequest");
+        assertThat(description.serves(RANGED, "Fork")).isFalse();
+        assertThatThrownBy(() -> description.requireCall(RANGED, "Fork"))
+                .isInstanceOfSatisfying(
+                        FunctionNotSupported.class,
+                        refused -> assertThat(refused.function()).isEqualTo("fork"));
+        assertThatThrownBy(() -> description.requireCall(RANGED, "Merge"))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

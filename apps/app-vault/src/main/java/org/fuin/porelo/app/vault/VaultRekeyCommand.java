@@ -80,7 +80,7 @@ public final class VaultRekeyCommand implements Callable<Integer>, PoreloFactory
 
     private int answer(String status, int exit) {
         final var out = spec.commandLine().getOut();
-        if (json) out.println(org.fuin.porelo.wire.Json.write(Map.of("vault", status)));
+        if (json) out.println(org.fuin.porelo.contracts.base.Json.write(Map.of("vault", status)));
         else if (exit == 0) out.println("unlocked  host key changed; all vault entries were kept");
         else if (exit == 66)
             spec.commandLine().getErr().println("porelo: there is no host vault to rekey");

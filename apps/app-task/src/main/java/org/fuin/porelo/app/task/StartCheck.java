@@ -2,7 +2,6 @@ package org.fuin.porelo.app.task;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.agent.api.InstalledAgents;
@@ -1161,47 +1160,17 @@ public final class StartCheck {
         }
 
         /**
-         * Returns this as plain values, for a caller that has to put it on a wire.
+         * Returns what to run on this machine to store the credential that is missing.
          *
-         * @return The result.
+         * <p>Built here rather than joined together by a client out of the providers: a second
+         * place that builds it is a second place it can drift.
+         *
+         * @return The whole command, or empty when no credential is missing.
          */
-        public Map<String, Object> asMap() {
-            final Map<String, Object> map = new LinkedHashMap<>();
-            map.put("ready", ready());
-            map.put("outcome", outcome.name());
-            map.put("agent", agent);
-            map.put("provider", provider);
-            map.put("credential", credential);
-            // What to run on that machine to store it, when that is what is missing. The line is
-            // built here rather than joined together by a client out of Providers(): it is the same
-            // string ProviderInventory already makes, and a second place that builds it is a second
-            // place it can drift.
-            map.put(
-                    "storeCommand",
-                    outcome == Outcome.CREDENTIAL_MISSING && !credential.isEmpty()
-                            ? java.util.List.of("porelo", "vault", "put", credential)
-                            : java.util.List.<String>of());
-            map.put("detail", detail);
-            map.put("host", host);
-            map.put("agentSource", agentSource);
-            map.put("agentFoundIn", agentFoundIn);
-            map.put("signedIn", signedIn);
-            map.put("loginCommand", loginCommand);
-            map.put("importCommand", importCommand);
-            map.put("settingsToAllow", settingsToAllow);
-            map.put("settingsHash", settingsHash);
-            map.put("file", file);
-            map.put("commit", commit);
-            map.put("missing", missing.stream().map(MissingCredential::asMap).toList());
-            map.put(
-                    "sources",
-                    sources.stream()
-                            .map(org.fuin.porelo.app.task.SourceChecks.Check::asMap)
-                            .toList());
-            if (!checkoutReason.isEmpty()) {
-                map.put("checkoutReason", checkoutReason);
-            }
-            return map;
+        public java.util.List<String> storeCommand() {
+            return outcome == Outcome.CREDENTIAL_MISSING && !credential.isEmpty()
+                    ? java.util.List.of("porelo", "vault", "put", credential)
+                    : java.util.List.of();
         }
     }
 

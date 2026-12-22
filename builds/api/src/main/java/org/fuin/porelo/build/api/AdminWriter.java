@@ -8,11 +8,11 @@ import org.fuin.porelo.wire.adapter.FunctionNotSupported;
  * repository's deploy keys and a repository created, written with the forge token.
  *
  * <p>A reader that also implements this is served by {@link BuildMain#run} on the same socket over
- * {@link AdminProtocol#INTERFACE} when its {@link BuildReader#describe()} names the administration
- * service. Every function is optional: one the describe leaves out keeps its default, which answers
- * {@link FunctionNotSupported}, and the server answers a call to it without calling. Every write is
- * sent once; one sent with no answer saying whether it was made throws {@link ForgeAdminRefused}
- * with {@link ForgeAdminRefused.Reason#WRITE_OUTCOME_UNKNOWN}. Each method throws {@link
+ * {@link AdminProtocol} when its {@link BuildReader#describe()} names the administration service.
+ * Every function is optional: one the describe leaves out keeps its default, which answers {@link
+ * FunctionNotSupported}, and the server answers a call to it without calling. Every write is sent
+ * once; one sent with no answer saying whether it was made throws {@link ForgeAdminRefused} with
+ * {@link ForgeAdminRefused.Reason#WRITE_OUTCOME_UNKNOWN}. Each method throws {@link
  * ForgeAdminRefused} when the forge would not answer; anything else it throws is answered as the
  * interface's {@code Failed}, so its message never holds the token or a key.
  */

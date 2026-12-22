@@ -1,11 +1,8 @@
 package org.fuin.porelo.daemon;
 
-import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
-
 import java.nio.file.Path;
-import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.contracts.daemon.common.FirstStartRefused;
 
 /**
  * The readings of a first start, which the projects' {@code FirstStart} and {@code
@@ -39,10 +36,8 @@ final class FirstStartReadings {
         return checkout;
     }
 
-    static VarlinkException firstStartRefused(
+    static FirstStartRefused firstStartRefused(
             final org.fuin.porelo.app.task.FirstStart.Refused refused) {
-        return new VarlinkException(
-                INTERFACE + ".FirstStartRefused",
-                Map.of("reason", refused.reason().name(), "detail", refused.detail()));
+        return new FirstStartRefused(refused.reason().name(), refused.detail());
     }
 }

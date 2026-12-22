@@ -140,7 +140,7 @@ public final class FakeEcosystem implements Ecosystem {
             files.add(
                     new File(
                             ".fake/extension",
-                            org.fuin.porelo.wire.Json.write(extension.values()),
+                            org.fuin.porelo.contracts.base.Json.write(extension.values()),
                             false));
         }
         return files;

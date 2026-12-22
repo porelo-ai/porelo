@@ -1,9 +1,6 @@
 package org.fuin.porelo.agent.api;
 
 import java.util.Arrays;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
@@ -186,9 +183,6 @@ public record ToolEvent(
             @Nullable Long output,
             @Nullable Long reasoning) {
 
-        private static final List<String> KINDS =
-                List.of("input", "cacheRead", "cacheWrite", "output", "reasoning");
-
         /**
          * Checks the counts.
          *
@@ -203,52 +197,6 @@ public record ToolEvent(
                 }
             }
         }
-
-        /**
-         * Returns it as it crosses the wire.
-         *
-         * @return Each kind given; an absent one left out.
-         */
-        public Map<String, Object> asMap() {
-            final List<@Nullable Long> counts =
-                    Arrays.asList(input, cacheRead, cacheWrite, output, reasoning);
-            final Map<String, Object> map = new LinkedHashMap<>();
-            for (int i = 0; i < KINDS.size(); i++) {
-                final Long count = counts.get(i);
-                if (count != null) {
-                    map.put(KINDS.get(i), count);
-                }
-            }
-            return map;
-        }
-
-        /**
-         * Reads one as it crossed the wire.
-         *
-         * @param map The kinds.
-         * @return The usage, or {@code null} when a count is no whole number from 0 up.
-         */
-        static @Nullable Usage of(final Map<?, ?> map) {
-            final Long[] counts = new Long[KINDS.size()];
-            for (int i = 0; i < KINDS.size(); i++) {
-                final Object value = map.get(KINDS.get(i));
-                if (value != null) {
-                    final Long count = whole(value);
-                    if (count == null || count < 0) {
-                        return null;
-                    }
-                    counts[i] = count;
-                }
-            }
-            return new Usage(counts[0], counts[1], counts[2], counts[3], counts[4]);
-        }
-    }
-
-    /** A whole number as the wire carries one, or {@code null} for any other value. */
-    private static @Nullable Long whole(final Object value) {
-        final java.util.OptionalLong whole =
-                org.fuin.porelo.wire.varlink.VarlinkNumbers.whole(value);
-        return whole.isPresent() ? Long.valueOf(whole.getAsLong()) : null;
     }
 
     /** Whether a call starts or ends. */
@@ -330,97 +278,5 @@ public record ToolEvent(
                 parent,
                 durationMs,
                 usage);
-    }
-
-    /**
-     * Returns it as it crosses the wire.
-     *
-     * @return The fields; an absent one left out.
-     */
-    public Map<String, Object> asMap() {
-        final Map<String, Object> map = new LinkedHashMap<>();
-        map.put("line", Integer.valueOf(line));
-        map.put("id", id);
-        map.put("phase", phase.name());
-        map.put("tool", tool);
-        map.put("kind", kind.wire());
-        if (command != null) {
-            map.put("command", command);
-        }
-        map.put("background", Boolean.valueOf(background));
-        if (jobId != null) {
-            map.put("jobId", jobId);
-        }
-        if (at != null) {
-            map.put("at", at);
-        }
-        if (name != null) {
-            map.put("name", name);
-        }
-        if (parent != null) {
-            map.put("parent", parent);
-        }
-        if (durationMs != null) {
-            map.put("durationMs", durationMs);
-        }
-        if (usage != null) {
-            map.put("usage", usage.asMap());
-        }
-        return map;
-    }
-
-    /**
-     * Reads one as it crossed the wire.
-     *
-     * @param map The fields.
-     * @return The event, or {@code null} when the map holds no line, id or phase this Porelo knows,
-     *     or a duration or token count that is no whole number from 0 up.
-     */
-    public static @Nullable ToolEvent of(final Map<?, ?> map) {
-        final java.util.OptionalInt line =
-                org.fuin.porelo.wire.varlink.VarlinkNumbers.wholeInt(map.get("line"));
-        if (line.isEmpty()
-                || !(map.get("id") instanceof String id)
-                || !(map.get("phase") instanceof String phase)) {
-            return null;
-        }
-        final int index = line.getAsInt();
-        final Phase known = phase(phase);
-        if (known == null || index < 0) {
-            return null;
-        }
-        final Object duration = map.get("durationMs");
-        final Long durationMs = duration == null ? null : whole(duration);
-        if (duration != null && (durationMs == null || durationMs < 0)) {
-            return null;
-        }
-        final Object tokens = map.get("usage");
-        final Usage usage = tokens instanceof Map<?, ?> kinds ? Usage.of(kinds) : null;
-        if (tokens != null && usage == null) {
-            return null;
-        }
-        return new ToolEvent(
-                index,
-                id,
-                known,
-                map.get("tool") instanceof String tool ? tool : "",
-                Kind.of(map.get("kind") instanceof String kind ? kind : null),
-                map.get("command") instanceof String command ? command : null,
-                Boolean.TRUE.equals(map.get("background")),
-                map.get("jobId") instanceof String jobId ? jobId : null,
-                map.get("at") instanceof String at ? at : null,
-                map.get("name") instanceof String name ? name : null,
-                map.get("parent") instanceof String parent ? parent : null,
-                durationMs,
-                usage);
-    }
-
-    private static @Nullable Phase phase(final String name) {
-        for (final Phase phase : Phase.values()) {
-            if (phase.name().equals(name)) {
-                return phase;
-            }
-        }
-        return null;
     }
 }

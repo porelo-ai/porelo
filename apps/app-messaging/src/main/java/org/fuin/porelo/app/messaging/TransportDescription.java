@@ -8,15 +8,20 @@ import java.util.regex.Pattern;
 import org.fuin.porelo.app.mailbox.TransportContracts;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.app.model.StartStep;
+import org.fuin.porelo.contracts.base.Contract;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.base.Reading;
+import org.fuin.porelo.contracts.messaging.transport.Credential;
+import org.fuin.porelo.contracts.messaging.transport.DescribeAnswer;
+import org.fuin.porelo.contracts.messaging.transport.Keeps;
+import org.fuin.porelo.contracts.messaging.transport.Socket;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.wire.AdapterWords;
-import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
-import org.fuin.porelo.wire.adapter.ServiceContract;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -214,7 +219,7 @@ public record TransportDescription(
             final CommandRunner runner,
             final Path adapter,
             final org.fuin.porelo.wire.LimitFactors limits,
-            final List<ServiceContract> known) {
+            final List<Contract> known) {
         final String said;
         try {
             said = describeText(runner, adapter, limits);
@@ -268,17 +273,24 @@ public record TransportDescription(
      */
     static Map<String, Path> sockets(final String json) {
         final Map<String, Path> reported = new LinkedHashMap<>();
-        if (Json.parseExact(json) instanceof Map<?, ?> said
-                && said.get("sockets") instanceof List<?> listed) {
-            for (final Object each : listed) {
-                if (each instanceof Map<?, ?> row
-                        && row.get("role") instanceof String role
-                        && row.get("path") instanceof String path) {
-                    reported.putIfAbsent(role, Path.of(path));
-                }
+        if (Json.parseExact(json) instanceof Map<?, ?> said) {
+            final DescribeAnswer answer = own(said).value();
+            final List<Socket> sockets = answer == null ? null : answer.sockets();
+            if (sockets != null) {
+                sockets.forEach(each -> reported.putIfAbsent(each.role(), Path.of(each.path())));
             }
         }
         return reported;
+    }
+
+    /**
+     * Reads the transport's own members. Its services are left to {@link AdapterDescription}, which
+     * reads what every adapter's describe has in common.
+     */
+    private static Reading<DescribeAnswer> own(final Map<?, ?> said) {
+        final Map<Object, Object> own = new LinkedHashMap<>(said);
+        own.put("services", List.of());
+        return DescribeAnswer.read(own);
     }
 
     /** Reads the executable's description before any capability is granted. */
@@ -287,7 +299,7 @@ public record TransportDescription(
     }
 
     /** Reads against the contracts the caller holds, including a later minor in contract tests. */
-    static TransportDescription read(Path adapter, String json, List<ServiceContract> known) {
+    static TransportDescription read(Path adapter, String json, List<Contract> known) {
         try {
             if (Json.parseExact(json) instanceof Map<?, ?> said) {
                 final Map<String, Object> common = new LinkedHashMap<>();
@@ -295,54 +307,41 @@ public record TransportDescription(
                 final AdapterDescription description =
                         AdapterDescription.parse(common, adapter.toString()).checked(known);
                 requireNamedByFile(adapter, description);
-                final List<String> attests =
-                        said.get("attests") instanceof List<?> listed
-                                ? listed.stream().map(String::valueOf).toList()
-                                : List.of();
-                final List<String> lifecycle =
-                        said.get("lifecycle") instanceof List<?> verbs
-                                ? verbs.stream().map(String::valueOf).toList()
-                                : List.of();
-                final List<String> takes =
-                        said.get("takes") instanceof List<?> options
-                                ? new java.util.ArrayList<>(
-                                        options.stream().map(String::valueOf).toList())
-                                : new java.util.ArrayList<>();
+                final Reading<DescribeAnswer> reading = own(said);
+                final DescribeAnswer answer = reading.value();
+                if (answer == null) {
+                    throw malformed(adapter, AnswerMembers.unread(reading));
+                }
+                final List<String> lifecycle = listed(answer.lifecycle());
+                final List<String> takes = new java.util.ArrayList<>(listed(answer.takes()));
                 // Announced as its own field: it shows a person a line of Porelo's, passed as
                 // --shown.
-                if (Boolean.TRUE.equals(said.get(TransportSend.SHOWN))) {
-                    takes.add(TransportSend.SHOWN);
-                }
+                claimed(takes, TransportSend.SHOWN, answer.shown());
                 // Its secrets on its input rather than in its environment.
-                if (TransportInput.ON_INPUT.equals(said.get("secrets"))) {
-                    takes.add(TransportInput.INPUT);
-                }
+                claimed(
+                        takes,
+                        TransportInput.INPUT,
+                        TransportInput.ON_INPUT.equals(answer.secrets()));
                 // And a person's words in the room.
-                for (final String flag :
-                        List.of(
-                                TransportConversations.PERSONS,
-                                TransportSend.MENTION,
-                                TransportConversations.WAITS,
-                                TransportConversations.CONVERSATIONS,
-                                TransportLifecycle.DISPLAY)) {
-                    if (Boolean.TRUE.equals(said.get(flag))) {
-                        takes.add(flag);
-                    }
-                }
-                final boolean polls = Boolean.TRUE.equals(said.get("poll"));
-                final String confirms = said.get("confirms") instanceof String c ? c : "";
+                claimed(takes, TransportConversations.PERSONS, answer.persons());
+                claimed(takes, TransportSend.MENTION, answer.mention());
+                claimed(takes, TransportConversations.WAITS, answer.waits());
+                claimed(takes, TransportConversations.CONVERSATIONS, answer.conversations());
+                claimed(takes, TransportLifecycle.DISPLAY, answer.display());
+                final boolean polls = Boolean.TRUE.equals(answer.poll());
+                final String confirmed = answer.confirms();
+                final String confirms = confirmed == null ? "" : confirmed;
                 requireAgreement(adapter, description, polls, confirms, lifecycle);
-                requireShapes(adapter, said);
+                requireShapes(adapter, answer);
+                final String wait = answer.waitsOn();
                 return new TransportDescription(
                         polls,
-                        attests,
+                        listed(answer.attests()),
                         confirms,
                         lifecycle,
                         takes,
-                        said.get("waitsOn") instanceof String wait
-                                ? StartStep.cleanWaitingOn(wait)
-                                : "",
-                        lent(said.get("credentials")),
+                        wait == null ? "" : StartStep.cleanWaitingOn(wait),
+                        lent(answer.credentials()),
                         description);
             }
         } catch (final AdapterRefused ex) {
@@ -357,52 +356,50 @@ public record TransportDescription(
                 "The transport " + adapter + " did not describe itself as a JSON object");
     }
 
+    private static List<String> listed(final @Nullable List<String> named) {
+        return named == null ? List.of() : named;
+    }
+
+    private static void claimed(
+            final List<String> takes, final String option, final @Nullable Boolean claim) {
+        if (Boolean.TRUE.equals(claim)) {
+            takes.add(option);
+        }
+    }
+
     /**
-     * Refuses a description whose {@code sockets} or {@code keeps} are misshapen. Porelo runs
-     * neither; the host's connect command takes a socket from {@code sockets} and a backup reads
-     * {@code keeps}, so their shape is held here before either is used.
+     * Refuses a description whose {@code sockets} or {@code keeps} hold what Porelo does not take.
+     * Porelo runs neither; the host's connect command takes a socket from {@code sockets} and a
+     * backup reads {@code keeps}, so their values are held here before either is used.
      */
-    private static void requireShapes(final Path adapter, final Map<?, ?> said) {
-        final Object sockets = said.get("sockets");
+    private static void requireShapes(final Path adapter, final DescribeAnswer said) {
+        final List<Socket> sockets = said.sockets();
         if (sockets != null) {
-            boolean shaped = sockets instanceof List<?> listed && listed.size() <= 16;
-            if (shaped) {
-                final java.util.Set<String> roles = new java.util.HashSet<>();
-                for (final Object each : (List<?>) sockets) {
-                    shaped =
-                            shaped
-                                    && each instanceof Map<?, ?> row
-                                    && row.get("role") instanceof String role
-                                    && ROLE.matcher(role).matches()
-                                    && roles.add(role)
-                                    && row.get("path") instanceof String path
-                                    && path.startsWith("/")
-                                    && path.chars().noneMatch(Character::isISOControl)
-                                    && Path.of(path).equals(Path.of(path).normalize());
-                }
-            }
-            if (!shaped) {
+            final java.util.Set<String> roles = new java.util.HashSet<>();
+            if (sockets.size() > 16
+                    || !sockets.stream()
+                            .allMatch(
+                                    each ->
+                                            ROLE.matcher(each.role()).matches()
+                                                    && roles.add(each.role())
+                                                    && plainAbsolute(each.path()))) {
                 throw malformed(adapter, "sockets");
             }
         }
-        final Object keeps = said.get("keeps");
-        if (keeps != null) {
-            boolean shaped = keeps instanceof Map<?, ?> map && map.size() <= 8;
-            if (shaped) {
-                for (final Map.Entry<?, ?> each : ((Map<?, ?>) keeps).entrySet()) {
-                    shaped =
-                            shaped
-                                    && each.getKey() instanceof String
-                                    && each.getValue() instanceof List<?> arguments
-                                    && !arguments.isEmpty()
-                                    && arguments.size() <= 16
-                                    && arguments.stream().allMatch(String.class::isInstance);
-                }
-            }
-            if (!shaped) {
-                throw malformed(adapter, "keeps");
-            }
+        final Keeps keeps = said.keeps();
+        if (keeps != null && !(argumentsOf(keeps.backup()) && argumentsOf(keeps.restore()))) {
+            throw malformed(adapter, "keeps");
         }
+    }
+
+    private static boolean plainAbsolute(final String path) {
+        return path.startsWith("/")
+                && path.chars().noneMatch(Character::isISOControl)
+                && Path.of(path).equals(Path.of(path).normalize());
+    }
+
+    private static boolean argumentsOf(final @Nullable List<String> arguments) {
+        return arguments == null || !arguments.isEmpty() && arguments.size() <= 16;
     }
 
     private static AdapterRefused malformed(final Path adapter, final String member) {
@@ -487,19 +484,17 @@ public record TransportDescription(
     }
 
     /**
-     * Reads which credentials a transport borrows. An entry with no {@code lent}, one that is not a
-     * list of strings, or one whose name is no variable's lends nothing.
+     * Reads which credentials a transport borrows. An entry with no {@code lent}, or one whose name
+     * is no variable's, lends nothing.
      */
-    private static Map<String, List<String>> lent(final @Nullable Object credentials) {
+    private static Map<String, List<String>> lent(final @Nullable List<Credential> credentials) {
         final Map<String, List<String>> lent = new LinkedHashMap<>();
-        if (credentials instanceof List<?> listed) {
-            for (final Object each : listed) {
-                if (each instanceof Map<?, ?> credential
-                        && credential.get("name") instanceof String name
-                        && LENT_NAME.matcher(name).matches()
-                        && credential.get("lent") instanceof List<?> verbs
-                        && verbs.stream().allMatch(String.class::isInstance)) {
-                    lent.put(name, verbs.stream().map(String.class::cast).toList());
+        if (credentials != null) {
+            for (final Credential each : credentials) {
+                final String name = each.name();
+                final List<String> verbs = each.lent();
+                if (name != null && verbs != null && LENT_NAME.matcher(name).matches()) {
+                    lent.put(name, verbs);
                 }
             }
         }

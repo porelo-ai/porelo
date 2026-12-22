@@ -126,15 +126,6 @@
 
         <!-- test -->
 
-        <!-- The CLI's main code uses only TasksContract.INTERFACE, which javac inlines; named in test scope, the
-             contract stays out of the porelo binary and only porelod carries it. -->
-
-        <dependency>
-            <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-tasks-contract</artifactId>
-            <scope>test</scope>
-        </dependency>
-
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-testing</artifactId>
@@ -170,6 +161,12 @@
             <type>test-jar</type>
             <scope>test</scope>
         </dependency>
+        <!-- What RawForgeAdapter of the build API's tests answers with. -->
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-http-stand-in</artifactId>
+            <scope>test</scope>
+        </dependency>
         <!-- The stub adapter answers the forge's directory and deploy keys in the command tests. -->
         <dependency>
             <groupId>org.fuin.porelo</groupId>
@@ -188,13 +185,24 @@
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-wire</artifactId>
+            <artifactId>porelo-contracts-base</artifactId>
         </dependency>
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-wire-varlink</artifactId>
+            <artifactId>porelo-contracts-http</artifactId>
         </dependency>
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-daemon</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-wire</artifactId>
+        </dependency>
+
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>

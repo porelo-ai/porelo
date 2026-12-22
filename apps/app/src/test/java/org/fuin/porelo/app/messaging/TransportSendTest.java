@@ -142,7 +142,7 @@ class TransportSendTest {
                         .answering(
                                 "describe",
                                 ("{" + TransportFixture.SERVICES + "\"scheme\":\"local\"}")
-                                        .replace("\"version\":1", "\"version\":2"))
+                                        .replace("\"version\":\"1.0\"", "\"version\":\"2.0\""))
                         .answering("send", "{}");
 
         final TransportSend.Result first =

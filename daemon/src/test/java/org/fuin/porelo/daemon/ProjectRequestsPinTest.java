@@ -3,8 +3,10 @@ package org.fuin.porelo.daemon;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -13,11 +15,12 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.OrganizationProjects;
+import org.fuin.porelo.contracts.daemon.common.Project;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -40,7 +43,7 @@ class ProjectRequestsPinTest {
     /** Read as an option by git; harmless if it ever ran. */
     private static final String GIT_OPTION = "--upload-pack=echo marker";
 
-    private static final String INVALID = "org.varlink.service.InvalidParameter";
+    private static final String INVALID = "InvalidParameter";
 
     @TempDir Path dir;
 
@@ -88,54 +91,52 @@ class ProjectRequestsPinTest {
     }
 
     private interface Calls {
-        void with(VarlinkClient client) throws Exception;
+        void with(DaemonClient client) throws Exception;
     }
 
     private void serving(final Calls calls) throws Exception {
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 calls.with(client);
             }
         }
     }
 
     private static Map<String, Object> call(
-            final VarlinkClient client, final String method, final Map<String, Object> fields) {
-        return client.call(PoreloDaemon.INTERFACE + "." + method, fields);
+            final DaemonClient client, final String method, final Map<String, Object> fields) {
+        return client.answer(method, fields);
     }
 
-    private static VarlinkException refused(
-            final VarlinkClient client, final String method, final Map<String, Object> fields) {
-        final VarlinkException refused =
-                catchThrowableOfType(VarlinkException.class, () -> call(client, method, fields));
+    private static ContractException refused(
+            final DaemonClient client, final String method, final Map<String, Object> fields) {
+        final ContractException refused =
+                catchThrowableOfType(ContractException.class, () -> call(client, method, fields));
         assertThat(refused).as(method + " " + fields + " is refused").isNotNull();
         return refused;
     }
 
     private static void invalid(
-            final VarlinkClient client,
+            final DaemonClient client,
             final String method,
             final Map<String, Object> fields,
             final String field) {
-        final VarlinkException refused = refused(client, method, fields);
-        assertThat(refused.getErrorName()).as(method + " " + fields).isEqualTo(INVALID);
-        assertThat(refused.getParameters())
+        final ContractException refused = refused(client, method, fields);
+        assertThat(refused.error()).as(method + " " + fields).isEqualTo(INVALID);
+        assertThat(refused.parameters())
                 .as(method + " names the field it cannot read")
                 .isEqualTo(Map.of("parameter", field));
     }
 
     private static void error(
-            final VarlinkClient client,
+            final DaemonClient client,
             final String method,
             final Map<String, Object> fields,
             final String error,
             final Map<String, Object> parameters) {
-        final VarlinkException refused = refused(client, method, fields);
-        assertThat(refused.getErrorName())
-                .as(method + " " + fields)
-                .isEqualTo(PoreloDaemon.INTERFACE + "." + error);
-        assertThat(refused.getParameters()).as(method + " " + fields).isEqualTo(parameters);
+        final ContractException refused = refused(client, method, fields);
+        assertThat(refused.error()).as(method + " " + fields).isEqualTo(error);
+        assertThat(refused.parameters()).as(method + " " + fields).isEqualTo(parameters);
     }
 
     private List<String> defaults() {
@@ -169,7 +170,7 @@ class ProjectRequestsPinTest {
     }
 
     /** The names {@code Projects} lists. */
-    private static List<Object> listed(final VarlinkClient client) {
+    private static List<Object> listed(final DaemonClient client) {
         return ((List<?>) call(client, "Projects", Map.of()).get("projects"))
                 .stream().<Object>map(row -> ((Map<?, ?>) row).get("name")).toList();
     }
@@ -489,21 +490,20 @@ class ProjectRequestsPinTest {
                             "StreamRequired",
                             Map.of("method", "ProposeProject"));
                     final List<Map<String, Object>> replies = new ArrayList<>();
-                    final VarlinkException missing =
+                    final ContractException missing =
                             catchThrowableOfType(
-                                    VarlinkException.class,
+                                    ContractException.class,
                                     () ->
                                             client.callMore(
-                                                    PoreloDaemon.INTERFACE + ".ProposeProject",
+                                                    "ProposeProject",
                                                     Map.of(
                                                             "project",
                                                             "default",
                                                             "repository",
                                                             "nope"),
                                                     replies::add));
-                    assertThat(missing.getErrorName())
-                            .isEqualTo(PoreloDaemon.INTERFACE + ".NoSuchDefaultRepository");
-                    assertThat(missing.getParameters()).isEqualTo(Map.of("name", "nope"));
+                    assertThat(missing.error()).isEqualTo("NoSuchDefaultRepository");
+                    assertThat(missing.parameters()).isEqualTo(Map.of("name", "nope"));
 
                     error(
                             client,
@@ -597,11 +597,10 @@ class ProjectRequestsPinTest {
                             Map.of("name", "nope", "dryRun", "yes", "force", 1),
                             "dryRun");
                     invalid(client, "RemoveProject", Map.of("name", 5), "name");
-                    final VarlinkException organization =
+                    final ContractException organization =
                             refused(client, "RemoveProject", Map.of("name", "acme"));
-                    assertThat(organization.getErrorName())
-                            .isEqualTo(PoreloDaemon.INTERFACE + ".NotAllowed");
-                    assertThat(organization.getParameters()).containsOnlyKeys("message");
+                    assertThat(organization.error()).isEqualTo("NotAllowed");
+                    assertThat(organization.parameters()).containsOnlyKeys("message");
                 });
         assertThat(defaults()).containsExactly("shop", "notes");
     }
@@ -911,11 +910,10 @@ class ProjectRequestsPinTest {
                                             "new",
                                             true),
                                     Map.of("project", "nope"))) {
-                        final VarlinkException refused = refused(client, "DeployKey", fields);
-                        assertThat(refused.getErrorName())
-                                .isEqualTo(PoreloDaemon.INTERFACE + ".DeployKeyRefused");
-                        assertThat(refused.getParameters()).containsOnlyKeys("message");
-                        assertThat(String.valueOf(refused.getParameters().get("message")))
+                        final ContractException refused = refused(client, "DeployKey", fields);
+                        assertThat(refused.error()).isEqualTo("DeployKeyRefused");
+                        assertThat(refused.parameters()).containsOnlyKeys("message");
+                        assertThat(String.valueOf(refused.parameters().get("message")))
                                 .as("DeployKey " + fields)
                                 .endsWith(
                                         fields.get("upstream") instanceof String
@@ -958,7 +956,7 @@ class ProjectRequestsPinTest {
                                                     "storefront",
                                                     "upstream",
                                                     elsewhere))
-                                    .getParameters();
+                                    .parameters();
                     assertThat(String.valueOf(named.get("message")))
                             .as("the repository's own upstream, not the one sent")
                             .endsWith("for forge.example (an https address)");
@@ -968,21 +966,20 @@ class ProjectRequestsPinTest {
                                             client,
                                             "DeployKey",
                                             Map.of("project", "acme", "upstream", elsewhere))
-                                    .getParameters();
+                                    .parameters();
                     assertThat(String.valueOf(own.get("message")))
                             .as("the project's own repository is at the organization's address")
                             .endsWith("for placed.example (an https address)");
 
                     final Map<String, Object> plain =
                             Map.of("project", "acme", "repository", "storefront");
-                    final VarlinkException without = refused(client, "DeployKey", plain);
+                    final ContractException without = refused(client, "DeployKey", plain);
                     final Map<String, Object> flagged = new java.util.HashMap<>(plain);
                     flagged.put("new", "yes");
                     flagged.put("readOnly", 5);
                     invalid(client, "DeployKey", flagged, "readOnly");
-                    assertThat(without.getErrorName())
-                            .isEqualTo(PoreloDaemon.INTERFACE + ".DeployKeyRefused");
-                    assertThat(String.valueOf(without.getParameters().get("message")))
+                    assertThat(without.error()).isEqualTo("DeployKeyRefused");
+                    assertThat(String.valueOf(without.parameters().get("message")))
                             .endsWith("for forge.example (an https address)");
                 });
     }
@@ -1005,15 +1002,68 @@ class ProjectRequestsPinTest {
                             Map.of("project", ""),
                             "ProjectRequired",
                             Map.of());
-                    final VarlinkException unknown =
+                    final ContractException unknown =
                             refused(
                                     client,
                                     "ProviderModels",
                                     Map.of("project", "nope", "repository", "x"));
-                    assertThat(unknown.getErrorName())
-                            .isEqualTo(PoreloDaemon.INTERFACE + ".Failed");
-                    assertThat(unknown.getParameters()).containsOnlyKeys("message");
+                    assertThat(unknown.error()).isEqualTo("Failed");
+                    assertThat(unknown.parameters()).containsOnlyKeys("message");
                 });
+    }
+
+    // Harm: a watching client is sent every project again at each look, or misses a new one.
+    @Test
+    void watchProjectsSendsTheNextAnswerOnlyOnceAProjectChanged() throws Exception {
+        final LimitFactors quick = LimitFactors.parse("polling=0.1");
+        context = context.withLimits(quick);
+        final List<List<String>> answers = new ArrayList<>();
+        serving(
+                client ->
+                        client.callMore(
+                                "WatchProjects",
+                                Map.of(),
+                                answer -> {
+                                    answers.add(names(answer));
+                                    if (answers.size() == 1) {
+                                        added(PoreloDaemon.projectWatchInterval(quick));
+                                    }
+                                    return answers.size() < 2;
+                                },
+                                Duration.ofMinutes(1)));
+
+        assertThat(answers.getFirst()).as("the first answer").doesNotContain("later");
+        assertThat(answers.getLast()).as("the next one").contains("later");
+    }
+
+    private static List<String> names(final Map<String, Object> answer) {
+        return ((List<?>) answer.get("projects"))
+                .stream().map(row -> String.valueOf(((Map<?, ?>) row).get("name"))).toList();
+    }
+
+    /** Writes a project after some looks in which nothing changed. */
+    private void added(final Duration interval) {
+        try {
+            Thread.sleep(interval.multipliedBy(4));
+            final Path file = context.paths().projects().defaultProjectFile("later");
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, "project:\n  name: later\nimage:\n  from: ubuntu:24.04\n");
+        } catch (final IOException | InterruptedException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    // Harm: a project of no host is shown as one whose host is unknown, or the reverse.
+    @Test
+    void projectsAnswersEveryRowWithItsHostWhereItIsKnown() {
+        final List<Project> rows = ProjectMethods.projects(context).projects();
+
+        assertThat(rows).as("the rows").extracting(Project::name).contains("acme", "default");
+        assertThat(rows)
+                .filteredOn(row -> "default".equals(row.name()))
+                .as("the built-in project is on no host")
+                .extracting(Project::host)
+                .containsExactly("");
     }
 
     // Harm: a draft that is no text is checked as if it were one.

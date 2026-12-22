@@ -20,8 +20,8 @@ import java.util.TreeSet;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.machines.Ssh;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -144,22 +144,17 @@ public final class TaskPartsSteps {
             throws IOException {
         final Ssh.Output output =
                 world.run(
-                        "printf '%s\\0' "
-                                + quote(
-                                        startRequest(
-                                                task, project, agent, rights, landed, goesOnIn))
-                                + " | timeout "
-                                + START_SECONDS
-                                + " porelo daemon connect | tr '\\0' '\\n'");
+                        DaemonCalls.ask(
+                                START_SECONDS,
+                                "TaskControl/Start",
+                                startRequest(task, project, agent, rights, landed, goesOnIn)));
         world.output(output);
         final Map<?, ?> reply = lastReply(output.out());
-        final Object parameters = reply.get("parameters");
-        assertThat(reply.get("error") == null && parameters instanceof Map<?, ?>)
+        assertThat(reply.get("error"))
                 .as("the daemon's Start refused %s:%n%s", task, world.redact(output.all()))
-                .isTrue();
-        final Map<?, ?> answered = (Map<?, ?>) java.util.Objects.requireNonNull(parameters);
-        final Object container = answered.get("container");
-        assertThat(container instanceof String && Integer.valueOf(0).equals(exitCode(answered)))
+                .isNull();
+        final Object container = reply.get("container");
+        assertThat(container instanceof String && Integer.valueOf(0).equals(exitCode(reply)))
                 .as("the daemon did not start %s:%n%s", task, world.redact(output.all()))
                 .isTrue();
         started(task, (String) java.util.Objects.requireNonNull(container), output.all());
@@ -175,9 +170,9 @@ public final class TaskPartsSteps {
      * @param rights The rights it names, or {@code null} for none named.
      * @param landed The task whose landed work it starts on, or {@code null} for a branch.
      * @param goesOnIn The address of the pull request it goes on in, or {@code null} for none.
-     * @return The request, one line.
+     * @return The request's members.
      */
-    static String startRequest(
+    static Map<String, Object> startRequest(
             String task,
             String project,
             String agent,
@@ -200,10 +195,7 @@ public final class TaskPartsSteps {
         if (goesOnIn != null) {
             parameters.put("goesOnIn", goesOnIn);
         }
-        final Map<String, Object> request = new LinkedHashMap<>();
-        request.put("method", "org.fuin.porelo.Tasks1.Start");
-        request.put("parameters", parameters);
-        return Json.write(request);
+        return parameters;
     }
 
     /**
@@ -533,11 +525,7 @@ public final class TaskPartsSteps {
     @Then("the daemon lists the task {string} of {string} with these parts:")
     public void listedWith(String task, String project, Map<String, @Nullable String> parts)
             throws IOException {
-        final Ssh.Output output =
-                world.run(
-                        "printf '%s\\0' '{\"method\":\"org.fuin.porelo.Tasks1.List\","
-                                + "\"parameters\":{}}' | timeout 60 porelo daemon connect"
-                                + " | tr '\\0' '\\n' | head -1");
+        final Ssh.Output output = world.run(DaemonCalls.ask(60, "TaskControl/List", Map.of()));
         world.output(output);
         final Map<?, ?> row = row(output.out(), name(project), name(task));
         assertThat(differences(row, parts))
@@ -620,9 +608,7 @@ public final class TaskPartsSteps {
     public void resultReads(int seconds, String task, String project, String expected)
             throws IOException {
         final String command =
-                "printf '%s\\0' "
-                        + quote(resultRequest(project, task))
-                        + " | timeout 60 porelo daemon connect | tr '\\0' '\\n'";
+                DaemonCalls.ask(60, "TaskControl/Result", resultRequest(project, task));
         final long deadline =
                 System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(seconds);
         while (true) {
@@ -657,22 +643,19 @@ public final class TaskPartsSteps {
      *
      * @param project The task's project.
      * @param task The task's name within it.
-     * @return The request, one line.
+     * @return The request's members.
      */
-    static String resultRequest(String project, String task) {
+    static Map<String, Object> resultRequest(String project, String task) {
         final Map<String, Object> parameters = new LinkedHashMap<>();
         parameters.put("task", "porelo-" + name(project) + "_" + name(task));
         parameters.put("now", Boolean.TRUE);
-        final Map<String, Object> request = new LinkedHashMap<>();
-        request.put("method", "org.fuin.porelo.Tasks1.Result");
-        request.put("parameters", parameters);
-        return Json.write(request);
+        return parameters;
     }
 
     /**
      * Returns the content a {@code Result} reply carries.
      *
-     * @param said What {@code porelo daemon connect} printed.
+     * @param said What the call printed.
      * @return The content, or {@code null} when there is no reply, it carries none or is an error.
      */
     static @Nullable String resultContent(String said) {
@@ -682,9 +665,7 @@ public final class TaskPartsSteps {
         } catch (AssertionError none) {
             return null;
         }
-        return reply.get("error") == null
-                        && reply.get("parameters") instanceof Map<?, ?> parameters
-                        && parameters.get("content") instanceof String content
+        return reply.get("error") == null && reply.get("content") instanceof String content
                 ? content
                 : null;
     }
@@ -700,8 +681,7 @@ public final class TaskPartsSteps {
      */
     static Map<?, ?> row(String said, String project, String task) {
         final Map<?, ?> reply = lastReply(said);
-        if (reply.get("parameters") instanceof Map<?, ?> parameters
-                && parameters.get("tasks") instanceof List<?> rows) {
+        if (reply.get("tasks") instanceof List<?> rows) {
             for (final Object each : rows) {
                 if (each instanceof Map<?, ?> row
                         && project.equals(row.get("project"))
@@ -810,7 +790,7 @@ public final class TaskPartsSteps {
             return json.loads(said) if said.strip() else {}
         if verb == "describe":
             print(json.dumps({"adapter": "SCHEME", "services": [{"name": "transport",
-                "contract": "Transport", "version": 1,
+                "contract": "Transport", "version": "1.0",
                 "functions": ["send", "poll", "setup", "enroll", "retire", "close", "clear"],
                 "credentialKinds": ["token"]}], "scheme": "SCHEME", "poll": True,
                 "confirms": "handover", "max_bytes": 1048576, "hosts": [], "attests": [],
@@ -916,7 +896,7 @@ public final class TaskPartsSteps {
                 + "    print(json.dumps({\"adapter\": \""
                 + scheme
                 + "\", \"services\": [{\"name\": \"transport\", \"contract\": \"Transport\","
-                + " \"version\": 1, \"functions\": [\"send\"], \"credentialKinds\": [\"token\"]}],"
+                + " \"version\": \"1.0\", \"functions\": [\"send\"], \"credentialKinds\": [\"token\"]}],"
                 + " \"scheme\": \""
                 + scheme
                 + "\", \"poll\": False, \"confirms\": \"handover\", \"max_bytes\": 1048576,"
@@ -1042,7 +1022,7 @@ public final class TaskPartsSteps {
     }
 
     /**
-     * Returns the last reply a {@code porelo daemon connect} printed, one JSON message a line.
+     * Returns the last reply a call to the daemon printed, one JSON document a line.
      *
      * @param said What it printed.
      * @return The reply.

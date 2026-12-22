@@ -73,14 +73,14 @@ public final class AgentMain {
             switch (mode) {
                 case "describe" -> {
                     out.println(
-                            org.fuin.porelo.wire.Json.write(
+                            org.fuin.porelo.contracts.base.Json.write(
                                     agent.describe().checked(AgentContracts.KNOWN).asMap()));
                     return 0;
                 }
                 case "definition" -> {
                     out.println(
-                            org.fuin.porelo.wire.Json.write(
-                                    AgentDefinitionJson.write(agent.definition())));
+                            org.fuin.porelo.contracts.base.Json.write(
+                                    AgentRecords.definition(agent.definition()).toDocument()));
                     return 0;
                 }
                 case "serve" -> {

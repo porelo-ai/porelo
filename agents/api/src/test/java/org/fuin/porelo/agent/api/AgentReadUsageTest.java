@@ -4,17 +4,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.contracts.adapter.agent.AgentClient;
+import org.fuin.porelo.contracts.adapter.agent.NotSupported;
+import org.fuin.porelo.contracts.adapter.agent.ReadUsageRequest;
+import org.fuin.porelo.contracts.http.HttpClient;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.wire.adapter.AdapterHttp;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /** Tests for the optional function that reads one answer's usage, over a real socket. */
 class AgentReadUsageTest {
+
+    private static final Duration LONG = Duration.ofSeconds(10);
 
     private static final AnswerUsage ANSWER =
             new AnswerUsage(
@@ -106,25 +112,20 @@ class AgentReadUsageTest {
         final Reading agent = new Reading(true);
         try (AgentServer server = new AgentServer(agent, dir.resolve("a.sock"))) {
             Thread.ofVirtual().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
-                final Map<String, Object> answered =
-                        client.call(
-                                AgentProtocol.READ_USAGE,
-                                Map.of(
-                                        "target",
-                                        "/v1/example?x=1",
-                                        "request",
-                                        "{\"a\":1}",
-                                        "stream",
-                                        Boolean.TRUE,
-                                        "events",
-                                        List.of("data: one", "data: two"),
-                                        "status",
-                                        429L,
-                                        "headers",
-                                        Map.of("retry-after", "30")));
-
-                assertThat(AnswerUsage.fromMap((Map<?, ?>) answered.get("usage")))
+            try (HttpClient http = AdapterHttp.client(server.socketPath(), LONG)) {
+                final AgentClient client = new AgentClient(http);
+                assertThat(
+                                AgentRecords.usage(
+                                        client.readUsage(
+                                                        new ReadUsageRequest(
+                                                                "/v1/example?x=1",
+                                                                "{\"a\":1}",
+                                                                true,
+                                                                List.of("data: one", "data: two"),
+                                                                429,
+                                                                Map.of("retry-after", "30")),
+                                                        AdapterHttp.within(LONG))
+                                                .usage()))
                         .as("the agent's own record")
                         .isEqualTo(ANSWER);
                 assertThat(agent.seen)
@@ -132,24 +133,9 @@ class AgentReadUsageTest {
                         .containsExactly(
                                 "/v1/example?x=1|{\"a\":1}|true|[data: one, data: two]|429|{retry-after=30}");
 
-                assertThat(
-                                client.call(
-                                        AgentProtocol.READ_USAGE,
-                                        Map.of(
-                                                "target",
-                                                "/none",
-                                                "request",
-                                                "",
-                                                "stream",
-                                                Boolean.FALSE,
-                                                "events",
-                                                List.of("{}"),
-                                                "status",
-                                                200L,
-                                                "headers",
-                                                Map.of())))
+                assertThat(client.readUsage(asking("/none"), AdapterHttp.within(LONG)).usage())
                         .as("an answer the agent does not read has no usage")
-                        .doesNotContainKey("usage");
+                        .isNull();
             }
         }
     }
@@ -160,25 +146,16 @@ class AgentReadUsageTest {
         final Reading agent = new Reading(false);
         try (AgentServer server = new AgentServer(agent, dir.resolve("a.sock"))) {
             Thread.ofVirtual().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (HttpClient http = AdapterHttp.client(server.socketPath(), LONG)) {
                 assertThatThrownBy(
                                 () ->
-                                        client.call(
-                                                AgentProtocol.READ_USAGE,
-                                                Map.of(
-                                                        "target",
-                                                        "/v1/example",
-                                                        "request",
-                                                        "",
-                                                        "stream",
-                                                        Boolean.FALSE,
-                                                        "events",
-                                                        List.of())))
+                                        new AgentClient(http)
+                                                .readUsage(
+                                                        asking("/v1/example"),
+                                                        AdapterHttp.within(LONG)))
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
-                                refused ->
-                                        assertThat(refused.getErrorName())
-                                                .isEqualTo(AgentProtocol.NOT_SUPPORTED));
+                                NotSupported.class,
+                                refused -> assertThat(refused.function()).isEqualTo("read-usage"));
                 assertThat(agent.seen).as("never called").isEmpty();
             }
         }
@@ -205,7 +182,7 @@ class AgentReadUsageTest {
                         function -> {
                             assertThat(function.name()).isEqualTo("read-usage");
                             assertThat(function.mandatory()).isFalse();
-                            assertThat(function.methods()).containsExactly("ReadUsage");
+                            assertThat(function.calls()).containsExactly("ReadUsage");
                         });
     }
 
@@ -215,31 +192,15 @@ class AgentReadUsageTest {
         final Reading agent = new Reading(true);
         try (AgentServer server = new AgentServer(agent, dir.resolve("a.sock"))) {
             Thread.ofVirtual().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
-                final java.time.Duration deadline = java.time.Duration.ofSeconds(10);
+            try (HttpClient http = AdapterHttp.client(server.socketPath(), LONG)) {
+                final AgentClient client = new AgentClient(http);
                 assertThat(
                                 InstalledAgent.readUsage(
-                                        client,
-                                        Path.of("agent"),
-                                        deadline,
-                                        "/v1/example",
-                                        "{}",
-                                        false,
-                                        List.of("{}"),
-                                        200,
-                                        java.util.Map.of()))
+                                        client, Path.of("agent"), LONG, asking("/v1/example")))
                         .isEqualTo(ANSWER);
                 assertThat(
                                 InstalledAgent.readUsage(
-                                        client,
-                                        Path.of("agent"),
-                                        deadline,
-                                        "/none",
-                                        "{}",
-                                        false,
-                                        List.of("{}"),
-                                        200,
-                                        java.util.Map.of()))
+                                        client, Path.of("agent"), LONG, asking("/none")))
                         .as("an answer the agent does not read")
                         .isNull();
             }
@@ -274,32 +235,21 @@ class AgentReadUsageTest {
             Thread.ofVirtual().start(server::serve);
             try (UsageCaller caller =
                     new UsageCaller(
-                            () -> new VarlinkClient(server.socketPath()),
+                            () -> AdapterHttp.client(server.socketPath(), LONG),
                             Path.of("agent"),
                             java.time.Duration.ofMillis(300))) {
-                assertThatThrownBy(
-                                () ->
-                                        caller.read(
-                                                "/v1/example",
-                                                "{}",
-                                                false,
-                                                List.of("{}"),
-                                                200,
-                                                java.util.Map.of()))
+                assertThatThrownBy(() -> caller.read(asking("/v1/example")))
                         .as("late: a failure, never a hang")
                         .isInstanceOf(AgentException.class);
 
-                assertThat(
-                                caller.read(
-                                        "/v1/example",
-                                        "{}",
-                                        false,
-                                        List.of("{}"),
-                                        200,
-                                        java.util.Map.of()))
+                assertThat(caller.read(asking("/v1/example")))
                         .as("the next question is answered and counted")
                         .isEqualTo(ANSWER);
             }
         }
+    }
+
+    private static ReadUsageRequest asking(final String target) {
+        return new ReadUsageRequest(target, "{}", false, List.of("{}"), 200, Map.of());
     }
 }

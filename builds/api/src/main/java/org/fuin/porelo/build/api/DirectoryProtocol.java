@@ -1,61 +1,39 @@
 package org.fuin.porelo.build.api;
 
-import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.fuin.porelo.contracts.adapter.directory.Operation;
 
 /**
- * The directory contract between Porelo and a forge adapter, served beside {@link
- * BuildProtocol#INTERFACE} on the adapter's one socket: reads about a forge instance's accounts,
- * keys, organizations and repositories, changing nothing.
+ * The directory contract between Porelo and a forge adapter, served beside {@link BuildProtocol} on
+ * the adapter's one socket: reads about a forge instance's accounts, keys, organizations and
+ * repositories, changing nothing.
  */
 public final class DirectoryProtocol {
 
-    /** Varlink interface both sides implement. */
-    public static final String INTERFACE = ForgeContracts.DIRECTORY.varlinkInterface();
-
-    /**
-     * Version of this contract; raised when a change would make an older Porelo misread a newer
-     * adapter, or the reverse.
-     */
-    public static final int VERSION = ForgeContracts.DIRECTORY.version();
-
     /** Returns a person's public profile. */
-    public static final String PROFILE = ForgeContracts.DIRECTORY.wireName("Profile");
+    public static final String PROFILE = Operation.PROFILE.path();
 
     /** Returns a person's public SSH keys of one kind. */
-    public static final String KEYS = ForgeContracts.DIRECTORY.wireName("Keys");
+    public static final String KEYS = Operation.KEYS.path();
 
     /** Returns how a person stands in an organization. */
-    public static final String MEMBERSHIP = ForgeContracts.DIRECTORY.wireName("Membership");
+    public static final String MEMBERSHIP = Operation.MEMBERSHIP.path();
 
     /** Returns how far a token reaches in an organization. */
-    public static final String REACH = ForgeContracts.DIRECTORY.wireName("Reach");
+    public static final String REACH = Operation.REACH.path();
 
     /** Returns one page of an organization's repositories. */
-    public static final String REPOSITORIES = ForgeContracts.DIRECTORY.wireName("Repositories");
+    public static final String REPOSITORIES = Operation.REPOSITORIES.path();
 
     /** Returns whether an installation token sees a repository. */
-    public static final String INSTALLATION = ForgeContracts.DIRECTORY.wireName("Installation");
+    public static final String INSTALLATION = Operation.INSTALLATION.path();
 
     /** Returns the newest commit of a repository's default branch. */
-    public static final String REVISION = ForgeContracts.DIRECTORY.wireName("Revision");
+    public static final String REVISION = Operation.REVISION.path();
 
     /** Returns one page of the repositories the token's account reaches. */
-    public static final String REACHABLE = ForgeContracts.DIRECTORY.wireName("Reachable");
-
-    /** The error of a call needing a function the adapter does not serve. */
-    public static final String NOT_SUPPORTED = INTERFACE + "." + FunctionNotSupported.ERROR;
+    public static final String REACHABLE = Operation.REACHABLE.path();
 
     private DirectoryProtocol() {
         throw new UnsupportedOperationException("Constants");
-    }
-
-    /**
-     * Returns a refusal's fully qualified error name.
-     *
-     * @param reason One of {@link ForgeDirectoryRefused.Reason}.
-     * @return The name on the wire.
-     */
-    static String error(final ForgeDirectoryRefused.Reason reason) {
-        return INTERFACE + "." + reason.wire();
     }
 }

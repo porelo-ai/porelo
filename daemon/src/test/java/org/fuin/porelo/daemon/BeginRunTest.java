@@ -9,9 +9,9 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.gate.HeldRuns;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.RunPlace;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -45,8 +45,8 @@ class BeginRunTest {
         assertThatThrownBy(call::run)
                 .as(said)
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        ex -> assertThat(ex.getErrorName()).as("the error").isEqualTo(error));
+                        ContractException.class,
+                        ex -> assertThat(ex.error()).as("the error").isEqualTo(error));
     }
 
     @Test
@@ -56,14 +56,9 @@ class BeginRunTest {
                 .writeTo(Files.createDirectories(context.paths().tasks().containerState(TASK)));
         final ReviewParts parts = ReviewParts.of(context, new HeldRuns());
 
+        refusedAs(() -> parts.begun(TASK), "InvalidParameter", "a gate push begins no run here");
         refusedAs(
-                () -> parts.begun(TASK),
-                "org.varlink.service.InvalidParameter",
-                "a gate push begins no run here");
-        refusedAs(
-                () -> parts.begun("porelo-uc_other"),
-                "org.varlink.service.InvalidParameter",
-                "a task with no record");
+                () -> parts.begun("porelo-uc_other"), "InvalidParameter", "a task with no record");
     }
 
     @Test
@@ -109,10 +104,7 @@ class BeginRunTest {
         final HeldRuns runs = new HeldRuns();
         final ReviewParts parts = ReviewParts.of(context, runs);
 
-        refusedAs(
-                () -> parts.begun(TASK),
-                "org.fuin.porelo.Tasks1.UnknownForge",
-                "the contract's own refusal");
+        refusedAs(() -> parts.begun(TASK), "UnknownForge", "the contract's own refusal");
         assertThat(runs.of(TASK)).as("no run").isEmpty();
     }
 
@@ -130,12 +122,12 @@ class BeginRunTest {
         assertThatThrownBy(() -> parts.begun(TASK))
                 .as("missing project metadata cannot escape as an untyped exception")
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
+                            assertThat(ex.error())
                                     .as("the contract's refusal")
-                                    .isEqualTo("org.fuin.porelo.Tasks1.PlaceUnreadable");
-                            assertThat(ex.getParameters())
+                                    .isEqualTo("PlaceUnreadable");
+                            assertThat(ex.parameters())
                                     .as("the missing project is named")
                                     .containsEntry("reason", "NotInProject");
                         });

@@ -4,10 +4,20 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
-import java.util.Map;
+import org.fuin.porelo.contracts.daemon.common.Failed;
+import org.fuin.porelo.contracts.daemon.vault.ForgetHostVaultShareRequest;
+import org.fuin.porelo.contracts.daemon.vault.HostVaultShareRequest;
+import org.fuin.porelo.contracts.daemon.vault.KeepHostVaultShareRequest;
+import org.fuin.porelo.contracts.daemon.vault.NotAHostVault;
+import org.fuin.porelo.contracts.daemon.vault.OtherVaultKey;
+import org.fuin.porelo.contracts.daemon.vault.ReadHostVaultShareRequest;
+import org.fuin.porelo.contracts.daemon.vault.VaultClient;
+import org.fuin.porelo.contracts.http.CallFailedException;
+import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.contracts.http.HttpClient;
+import org.fuin.porelo.contracts.http.HttpServer;
+import org.fuin.porelo.contracts.http.Limits;
 import org.fuin.porelo.vault.VaultException;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 
 /** Asks the owner over the account's owner-only daemon socket. */
 public final class HostVaultConnection implements HostVaultAccess {
@@ -77,22 +87,29 @@ public final class HostVaultConnection implements HostVaultAccess {
 
     @Override
     public void keep(byte[] share) {
-        call("KeepHostVaultShare", Map.of("share", Base64.getEncoder().encodeToString(share)));
+        final String encoded = Base64.getEncoder().encodeToString(share);
+        call(
+                (daemon, limits) ->
+                        daemon.keepHostVaultShare(
+                                new KeepHostVaultShareRequest(vault, encoded), limits));
     }
 
     @Override
     public boolean isOpen() {
         refuseLinks();
         return Files.exists(socket, java.nio.file.LinkOption.NOFOLLOW_LINKS)
-                && Boolean.TRUE.equals(call("HostVaultShare", Map.of()).get("open"));
+                && call((daemon, limits) ->
+                                daemon.hostVaultShare(new HostVaultShareRequest(vault), limits))
+                        .open();
     }
 
     @Override
     public byte[] share() {
-        final Object share = call("ReadHostVaultShare", Map.of()).get("share");
-        if (!(share instanceof String encoded)) {
-            throw new VaultException("The daemon did not return a host vault share");
-        }
+        final String encoded =
+                call((daemon, limits) ->
+                                daemon.readHostVaultShare(
+                                        new ReadHostVaultShareRequest(vault), limits))
+                        .share();
         try {
             final byte[] bytes = Base64.getDecoder().decode(encoded);
             if (bytes.length != 32) {
@@ -112,11 +129,23 @@ public final class HostVaultConnection implements HostVaultAccess {
             throw new Unreachable(
                     socket, new IOException("There is no socket at the expected path"));
         }
-        return Boolean.TRUE.equals(call("ForgetHostVaultShare", Map.of()).get("wasHeld"));
+        return call((daemon, limits) ->
+                        daemon.forgetHostVaultShare(new ForgetHostVaultShareRequest(vault), limits))
+                .wasHeld();
     }
 
-    private Map<String, Object> call(String method, Map<String, Object> parameters) {
-        return within(() -> exchange(method, parameters), timeout());
+    /**
+     * One call of the vault's contract.
+     *
+     * @param <T> Its answer.
+     */
+    @FunctionalInterface
+    private interface Call<T> {
+        T ask(VaultClient daemon, Limits limits) throws CallFailedException;
+    }
+
+    private <T> T call(final Call<T> call) {
+        return within(() -> exchange(call), timeout());
     }
 
     static <T> T within(java.util.function.Supplier<T> exchange, java.time.Duration timeout) {
@@ -150,7 +179,7 @@ public final class HostVaultConnection implements HostVaultAccess {
         final Path parent;
         try {
             // Its own name, so a trailing dot cannot have the check look through a link.
-            parent = org.fuin.porelo.wire.varlink.VarlinkServer.directoryOf(socket);
+            parent = HttpServer.directoryOf(socket);
         } catch (IOException ex) {
             throw new VaultException(ex.getMessage() + ": " + socket);
         }
@@ -163,54 +192,57 @@ public final class HostVaultConnection implements HostVaultAccess {
         }
     }
 
-    private Map<String, Object> exchange(String method, Map<String, Object> parameters) {
+    private <T> T exchange(final Call<T> call) {
         refuseLinks();
-        try (VarlinkClient client =
-                new VarlinkClient(
-                        socket,
-                        channel -> {
-                            final boolean matches;
-                            try {
-                                matches = ownUid.test(channel);
-                            } catch (RuntimeException ex) {
-                                throw new VaultException(
-                                        "Cannot establish the server uid at " + socket, ex);
-                            }
-                            if (!matches) {
-                                throw new VaultException(
-                                        "The server uid at "
-                                                + socket
-                                                + " differs from this account; refusing the host vault request");
-                            }
-                        })) {
-            final Map<String, Object> scoped = new java.util.LinkedHashMap<>(parameters);
-            scoped.put("vault", vault);
-            return client.call("org.fuin.porelo.Tasks1." + method, scoped, timeout());
-        } catch (org.fuin.porelo.wire.varlink.VarlinkTimeoutException ex) {
-            // A daemon that accepted and did not answer is there: never read as unreachable.
-            throw new VaultException(
-                    "The host vault owner did not answer; retry after checking porelod", ex);
-        } catch (VarlinkException ex) {
-            if ("org.fuin.porelo.Tasks1.NotAHostVault".equals(ex.getErrorName())) {
-                throw new org.fuin.porelo.vault.NotAHostVaultException();
-            }
-            if ("org.fuin.porelo.Tasks1.OtherVaultKey".equals(ex.getErrorName())) {
-                throw new org.fuin.porelo.vault.OtherVaultKeyException(
-                        "No keyslot takes that share");
-            }
-            final Map<String, Object> detail = ex.getParameters();
-            if ("org.fuin.porelo.Tasks1.Failed".equals(ex.getErrorName())
-                    && detail != null
-                    && detail.get("message") instanceof String message) {
-                throw new VaultException(message, ex);
-            }
-            if (ex.getErrorName() == null) throw new Unreachable(socket, ex);
-            throw new VaultException(
-                    "Cannot ask the host vault owner at " + socket + "; check porelod and retry",
-                    ex);
-        } catch (IOException ex) {
-            throw new Unreachable(socket, ex);
+        final java.time.Duration most = timeout();
+        try (HttpClient http =
+                HttpClient.of(new HttpClient.Settings(socket, most, this::requireOwnUid))) {
+            return call.ask(new VaultClient(http), Limits.within(most));
+        } catch (final NotAHostVault ex) {
+            throw new org.fuin.porelo.vault.NotAHostVaultException();
+        } catch (final OtherVaultKey ex) {
+            throw new org.fuin.porelo.vault.OtherVaultKeyException("No keyslot takes that share");
+        } catch (final Failed ex) {
+            throw new VaultException(ex.message(), ex);
+        } catch (final ContractException ex) {
+            throw notAsked(ex);
+        } catch (final CallFailedException ex) {
+            throw switch (ex.why()) {
+                case WRONG_OWNER ->
+                        ex.getCause() instanceof final VaultException refused
+                                ? refused
+                                : notAsked(ex);
+                case ANSWER_DEADLINE, WHOLE_DEADLINE ->
+                        // A daemon that accepted and did not answer is there: never unreachable.
+                        new VaultException(
+                                "The host vault owner did not answer; retry after checking porelod",
+                                ex);
+                case NOT_CONNECTED, BROKEN_OFF -> new Unreachable(socket, ex);
+                case UNREADABLE, TOO_LARGE, TOO_MANY_ANSWERS, CLOSED -> notAsked(ex);
+            };
         }
+    }
+
+    /** Refuses a server of another account before a byte of the call is written. */
+    private void requireOwnUid(final java.nio.channels.SocketChannel channel) {
+        final boolean matches;
+        try {
+            matches = ownUid.test(channel);
+        } catch (final RuntimeException ex) {
+            throw new VaultException("Cannot establish the server uid at " + socket, ex);
+        }
+        if (!matches) {
+            throw new VaultException(
+                    "The server uid at "
+                            + socket
+                            + " differs from this account; refusing the host vault request");
+        }
+    }
+
+    private VaultException notAsked(final Exception cause) {
+        return new VaultException(
+                "Cannot ask the host vault owner at " + socket + "; check porelod and retry",
+                cause);
     }
 
     /** Public for {@code app.vault}, which uses it from its own package. */

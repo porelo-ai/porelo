@@ -134,8 +134,8 @@ class AgentDefinitionCommitTrailerTest {
         final AgentDefinition declared =
                 read(MINIMAL + "commit_trailer:\n  arguments: [\"/bin/echo\", \"marker\"]\n");
 
-        final Map<String, Object> written = AgentDefinitionJson.write(declared);
-        final AgentDefinition received = AgentDefinitionJson.read(written);
+        final Map<String, Object> written = DefinitionDocuments.write(declared);
+        final AgentDefinition received = DefinitionDocuments.read(written);
 
         assertThat(written)
                 .as("the adapter sends the command under its wire name")
@@ -145,21 +145,21 @@ class AgentDefinitionCommitTrailerTest {
 
     @Test
     void anAdapterThatSendsNothingAddsNoTrailer() {
-        final Map<String, Object> sent = AgentDefinitionJson.write(read(MINIMAL));
+        final Map<String, Object> sent = DefinitionDocuments.write(read(MINIMAL));
 
         assertThat(sent)
                 .as("no command is invented for an agent that declares none")
                 .doesNotContainKey("commitTrailerArguments");
-        assertThat(AgentDefinitionJson.read(sent).commitTrailerArguments()).isNull();
+        assertThat(DefinitionDocuments.read(sent).commitTrailerArguments()).isNull();
     }
 
     @Test
     void refusesARelativeCommandFromAnAdapter() {
         final Map<String, Object> sent =
-                new LinkedHashMap<>(AgentDefinitionJson.write(read(MINIMAL)));
+                new LinkedHashMap<>(DefinitionDocuments.write(read(MINIMAL)));
         sent.put("commitTrailerArguments", List.of("echo", "marker"));
 
-        assertThatThrownBy(() -> AgentDefinitionJson.read(sent))
+        assertThatThrownBy(() -> DefinitionDocuments.read(sent))
                 .as("an adapter's description is checked as a file's is")
                 .isInstanceOf(AgentException.class)
                 .hasMessageContaining("commit_trailer");
@@ -168,10 +168,10 @@ class AgentDefinitionCommitTrailerTest {
     @Test
     void refusesANonTextArgumentFromAnAdapter() {
         final Map<String, Object> sent =
-                new LinkedHashMap<>(AgentDefinitionJson.write(read(MINIMAL)));
+                new LinkedHashMap<>(DefinitionDocuments.write(read(MINIMAL)));
         sent.put("commitTrailerArguments", List.of("/bin/echo", 7));
 
-        assertThatThrownBy(() -> AgentDefinitionJson.read(sent))
+        assertThatThrownBy(() -> DefinitionDocuments.read(sent))
                 .as("a number is not turned into an argument")
                 .isInstanceOf(AgentException.class)
                 .hasMessageContaining("commitTrailerArguments");

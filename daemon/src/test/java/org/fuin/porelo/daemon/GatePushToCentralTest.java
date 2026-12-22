@@ -3,6 +3,8 @@ package org.fuin.porelo.daemon;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import org.fuin.porelo.contracts.base.WireRecord;
+import org.fuin.porelo.contracts.http.Answers;
 import org.junit.jupiter.api.Test;
 
 class GatePushToCentralTest {
@@ -20,7 +22,7 @@ class GatePushToCentralTest {
     @Test
     void mcpNeverOffersThePersonsRelease() {
         // A task must never spend the person's central credential to release its own work.
-        assertThat(McpMethods.answer().get("never").toString()).contains("PushToCentral");
+        assertThat(McpMethods.answer().never()).contains("PushToCentral");
     }
 
     @Test
@@ -51,16 +53,15 @@ class GatePushToCentralTest {
                                         },
                                         new Captured(true)))
                 .isInstanceOfSatisfying(
-                        org.fuin.porelo.wire.varlink.VarlinkException.class,
+                        org.fuin.porelo.contracts.http.ContractException.class,
                         error -> {
-                            assertThat(error.getErrorName())
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".CentralTokenRefused");
-                            assertThat(error.getParameters())
+                            assertThat(error.error()).isEqualTo("CentralTokenRefused");
+                            assertThat(error.parameters())
                                     .containsEntry("credential", "central-example")
                                     .containsEntry("need", NEED)
                                     .containsEntry("forge", "central.example")
-                                    .containsEntry("status", 401);
-                            assertThat(error.getParameters().toString())
+                                    .containsEntry("status", 401L);
+                            assertThat(error.parameters().toString())
                                     .doesNotContain("Username", "secret-fixture");
                         });
     }
@@ -110,11 +111,10 @@ class GatePushToCentralTest {
                                         },
                                         new Captured(true)))
                 .isInstanceOfSatisfying(
-                        org.fuin.porelo.wire.varlink.VarlinkException.class,
+                        org.fuin.porelo.contracts.http.ContractException.class,
                         error -> {
-                            assertThat(error.getErrorName())
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".MissingCentralToken");
-                            assertThat(error.getParameters())
+                            assertThat(error.error()).isEqualTo("MissingCentralToken");
+                            assertThat(error.parameters())
                                     .containsEntry("need", NEED)
                                     .doesNotContainKey("credential");
                         });
@@ -136,12 +136,10 @@ class GatePushToCentralTest {
                                         },
                                         new Captured(true)))
                 .isInstanceOfSatisfying(
-                        org.fuin.porelo.wire.varlink.VarlinkException.class,
+                        org.fuin.porelo.contracts.http.ContractException.class,
                         error -> {
-                            assertThat(error.getErrorName())
-                                    .isEqualTo(
-                                            PoreloDaemon.INTERFACE + ".HostPushTokenUnavailable");
-                            assertThat(error.getParameters())
+                            assertThat(error.error()).isEqualTo("HostPushTokenUnavailable");
+                            assertThat(error.parameters())
                                     .as("the store command carries --if-forge, a no-op off a forge")
                                     .containsEntry(
                                             "storeCommand",
@@ -151,7 +149,7 @@ class GatePushToCentralTest {
 
     @Test
     void unexpectedFailuresCannotSendTheirMessages() {
-        // An unexpected child or callback exception must not reach VarlinkServer's message
+        // An unexpected child or callback exception must not reach the server's message
         // renderer.
         org.assertj.core.api.Assertions.assertThatThrownBy(
                         () ->
@@ -162,11 +160,10 @@ class GatePushToCentralTest {
                                         },
                                         new Captured(true)))
                 .isInstanceOfSatisfying(
-                        org.fuin.porelo.wire.varlink.VarlinkException.class,
+                        org.fuin.porelo.contracts.http.ContractException.class,
                         error -> {
-                            assertThat(error.getErrorName())
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".HostPushRefused");
-                            assertThat(error.getParameters().toString())
+                            assertThat(error.error()).isEqualTo("HostPushRefused");
+                            assertThat(error.parameters().toString())
                                     .doesNotContain("central-secret", "local-secret");
                         });
     }
@@ -224,7 +221,7 @@ class GatePushToCentralTest {
         assertThat(replies.ended).isTrue();
     }
 
-    static final class Captured implements org.fuin.porelo.wire.varlink.VarlinkServer.Replies {
+    static final class Captured implements Answers<WireRecord> {
         final boolean streaming;
         final java.util.List<java.util.Map<String, Object>> events = new java.util.ArrayList<>();
         boolean ended;
@@ -235,13 +232,13 @@ class GatePushToCentralTest {
             this.streaming = streaming;
         }
 
-        public void more(java.util.Map<String, Object> event) {
-            events.add(event);
+        public void more(WireRecord event) {
+            events.add(event.toDocument());
         }
 
-        public void last(java.util.Map<String, Object> event) {
+        public void last(WireRecord event) {
             ended = true;
-            events.add(event);
+            events.add(event.toDocument());
         }
 
         public boolean streaming() {

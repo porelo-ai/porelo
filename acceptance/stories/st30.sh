@@ -102,7 +102,7 @@ if [ "$TEST_ACCOUNT" != yes ]; then
     exit 64
 fi
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH="$HOME/.local/bin:$PATH" ;; esac
-for tool in porelo podman git timeout python3 awk; do
+for tool in porelo podman git timeout python3 awk curl; do
     command -v "$tool" >/dev/null || {
         echo "st30: refused: '$tool' is not installed" >&2
         exit 64
@@ -290,10 +290,10 @@ point "$({ test "$code" != 0 && ! grep -q -i -E '401|authentication|credential|p
 
 # ---------------------------------------------------------------- a followed project
 
-# ask <method> <parameters as JSON>: the daemon's answer, one line, as an interface gets it.
+# ask <Contract>/<Method> <request as JSON>: the daemon's answer, one line, as an interface gets it.
 ask() {
-    printf '{"method":"org.fuin.porelo.Tasks1.%s","parameters":%s}\0' "$1" "$2" |
-        timeout 60 porelo daemon connect 2>/dev/null | tr '\0' '\n' | head -n 1
+    curl -sS --max-time 60 --unix-socket "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/porelo/porelod.sock" \
+        -H 'Content-Type: application/json' --data-binary "$2" "http://localhost/$1" 2>/dev/null
 }
 
 step "Find a project of the organization this account follows, and a repository it names"
@@ -333,13 +333,13 @@ else
     step "Add that repository to 'default' as '$NAMED', and ask the daemon what is offered, as the window does"
     DEFAULT_MADE+=("$NAMED")
     timeout 120 porelo project default add "$ADDRESS" --name "$NAMED" 2>&1 | shown
-    answer=$(ask NamedDefaultRepositories '{}')
+    answer=$(ask Projects/NamedDefaultRepositories '{}')
     offered=$(python3 -I -c 'import json, sys
 try:
     answer = json.loads(sys.argv[1])
 except Exception:
     answer = {}
-for value in (answer.get("parameters") or {}).values():
+for value in answer.values():
     if isinstance(value, list):
         for row in value:
             if isinstance(row, dict) and row.get("name") == sys.argv[2]:

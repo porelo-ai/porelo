@@ -12,31 +12,33 @@ import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
+import org.fuin.porelo.contracts.base.Contract;
+import org.fuin.porelo.contracts.base.Function;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
-import org.fuin.porelo.wire.adapter.ServiceContract;
-import org.fuin.porelo.wire.adapter.ServiceContract.Function;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** A transport is read from its describe, and one Porelo does not understand is refused by name. */
 class TransportDescriptionTest {
 
     private static final Path ADAPTER = Path.of("/usr/libexec/porelo/adapters/room/adapter");
 
-    private static final List<ServiceContract> LATER_TRANSPORT =
+    private static final List<Contract> LATER_TRANSPORT =
             List.of(
-                    new ServiceContract(
+                    new Contract(
                             "transport",
                             "Transport",
                             1,
                             2,
                             List.of(
-                                    Function.mandatory("send", "send"),
-                                    Function.optionalSince(2, "members", "members"))));
+                                    new Function("send", true, 0, List.of()),
+                                    new Function("members", false, 2, List.of()))));
 
     @Test
     void anOlderMinorIsUsedAndItsMissingFunctionIsNeverCalled(
@@ -116,7 +118,7 @@ class TransportDescriptionTest {
         Files.createDirectories(executable.getParent());
         final String json =
                 described("[\"send\"]", "\"secrets\":\"input\",")
-                        .replace("\"version\":1", "\"version\":1,\"minor\":" + minor);
+                        .replace("\"version\":\"1.0\"", "\"version\":\"1." + minor + "\"");
         Files.writeString(
                 executable,
                 "#!/bin/sh\n"
@@ -133,7 +135,7 @@ class TransportDescriptionTest {
 
     private static String described(final String functions, final String own) {
         return "{\"adapter\":\"room\",\"services\":[{\"name\":\"transport\",\"contract\":\"Transport\","
-                + "\"version\":1,\"functions\":"
+                + "\"version\":\"1.0\",\"functions\":"
                 + functions
                 + ",\"credentialKinds\":[\"token\"]}],"
                 + own
@@ -168,7 +170,9 @@ class TransportDescriptionTest {
                                 TransportDescription.read(
                                         ADAPTER,
                                         described("[\"send\"]", "")
-                                                .replace("\"version\":1", "\"version\":2")))
+                                                .replace(
+                                                        "\"version\":\"1.0\"",
+                                                        "\"version\":\"2.0\"")))
                 .isInstanceOfSatisfying(
                         AdapterRefused.class,
                         refused ->
@@ -337,6 +341,50 @@ class TransportDescriptionTest {
                     .isInstanceOf(AdapterRefused.class)
                     .hasMessageContaining("misshapen");
         }
+    }
+
+    // Harm: a member of a wrong type was passed over or made text, so a transport was used with a
+    // claim it did not make.
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            quoteCharacter = '`',
+            value = {
+                "\"attests\":\"zz-1\"|attests",
+                "\"lifecycle\":[\"setup\",7711]|lifecycle",
+                "\"takes\":{\"zz-1\":1}|takes",
+                "\"waitsOn\":7711|waitsOn",
+                "\"confirms\":7711|confirms",
+                "\"persons\":\"zz-1\"|persons",
+                "\"credentials\":\"zz-1\"|credentials",
+                "\"credentials\":[{\"name\":\"PORELO_X\",\"lent\":\"zz-1\"}]|credentials[0].lent",
+                "\"credentials\":[{\"name\":\"PORELO_X\",\"lent\":[\"setup\",7711]}]|credentials[0].lent"
+            })
+    void aMemberOfAWrongTypeRefusesTheDescribeByItsName(final String own, final String member) {
+        assertThatThrownBy(
+                        () ->
+                                TransportDescription.read(
+                                        ADAPTER, described("[\"send\",\"setup\"]", own + ",")))
+                .isInstanceOfSatisfying(
+                        AdapterRefused.class,
+                        refused ->
+                                assertThat(refused.reason())
+                                        .isEqualTo(AdapterRefused.Reason.DESCRIBE_MALFORMED))
+                .hasMessageContaining("The transport " + ADAPTER + " gives a misshapen " + member)
+                .hasMessageNotContainingAny("zz-1", "7711");
+    }
+
+    @Test
+    void aCredentialWithoutLentOrWithNoVariablesNameLendsNothing() {
+        final TransportDescription read =
+                TransportDescription.read(
+                        ADAPTER,
+                        described(
+                                "[\"send\"]",
+                                "\"credentials\":[{\"name\":\"PORELO_X\"},"
+                                        + "{\"name\":\"no variable\",\"lent\":[\"setup\"]}],"));
+
+        assertThat(read.lent()).as("nothing is lent, and the describe is taken").isEmpty();
     }
 
     @Test

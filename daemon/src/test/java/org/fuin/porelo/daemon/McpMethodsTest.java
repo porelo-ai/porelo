@@ -11,9 +11,8 @@ import java.util.TreeSet;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -63,21 +62,13 @@ class McpMethodsTest {
     // A task must be able to request arrivals without gaining another project's history.
     @Test
     void arrivalsAreOfferedScopedToTheTasksOwnProject() {
-        assertThat(McpMarkers.offered("Arrivals")).as("arrivals are offered").isTrue();
-        assertThat(TaskRightsPolicy.takingAProject()).contains("Arrivals");
-    }
-
-    @Test
-    void everyMethodCarriesAMarker() {
-        assertThat(McpMarkers.daemon().keySet())
-                .as("every method of Tasks1, and no other")
-                .isEqualTo(McpMethods.described());
+        assertThat(DaemonDocument.offered("Arrivals")).as("arrivals are offered").isTrue();
     }
 
     @Test
     void theOfferedMethodsAreExactlyThoseNamed() {
         final Set<String> offered = new TreeSet<>();
-        McpMarkers.daemon()
+        DaemonDocument.markers()
                 .forEach(
                         (name, marker) -> {
                             if (marker.isEmpty()) {
@@ -104,7 +95,7 @@ class McpMethodsTest {
                         "EnrollDevice",
                         "UnlockWithShare",
                         "Release")) {
-            assertThat(McpMarkers.withheld(method))
+            assertThat(DaemonDocument.withheld(method))
                     .as(method)
                     .contains("the person's own judgement");
         }
@@ -133,7 +124,7 @@ class McpMethodsTest {
                                 "Tell"))
                 .allSatisfy(
                         method ->
-                                assertThat(McpMarkers.daemon().get(method))
+                                assertThat(DaemonDocument.markers().get(method))
                                         .as(method)
                                         .isNotNull()
                                         .isPresent());
@@ -143,39 +134,36 @@ class McpMethodsTest {
     // destinations and the transports a text would run are not among what a task may ask.
     @Test
     void checkingAProjectFileAndAProjectsReachAreNotMeantForAgents() {
-        assertThat(McpMarkers.withheld("CheckProjectFile"))
+        assertThat(DaemonDocument.withheld("CheckProjectFile"))
                 .hasValueSatisfying(reason -> assertThat(reason).contains("vault entries"));
-        assertThat(McpMarkers.withheld("Egress"))
+        assertThat(DaemonDocument.withheld("Egress"))
                 .hasValueSatisfying(reason -> assertThat(reason).contains("installed agents"));
     }
 
     @Test
     void aMethodWithoutAMarkerIsWithheld() {
-        assertThat(McpMarkers.offered("NoSuchMethod")).isFalse();
-        assertThat(McpMarkers.withheld("NoSuchMethod"))
+        assertThat(DaemonDocument.offered("NoSuchMethod")).isFalse();
+        assertThat(DaemonDocument.withheld("NoSuchMethod"))
                 .contains("it carries no marker saying it is meant for agents");
     }
 
     @Test
-    void onlyAMarkerOfItsFormDirectlyAboveItsMethodCounts() {
-        final String description =
-                String.join(
-                        "\n",
-                        "# x-mcp: true",
-                        "method Marked() -> ()",
-                        "# x-mcp: false the reason",
-                        "method Refused() -> ()",
-                        "method Unmarked() -> ()",
-                        "# x-mcp: true",
-                        "# a comment between",
-                        "method Separated() -> ()",
-                        "# x-mcp: yes",
-                        "method Malformed() -> ()",
-                        "# x-mcp: false " + "r".repeat(201),
-                        "method TooLong() -> ()",
-                        "");
-
-        assertThat(McpMarkers.read(description))
+    void onlyAMarkerOfItsFormOnTheCallItselfCounts() {
+        assertThat(
+                        DaemonDocument.markers(
+                                Map.of(
+                                        "paths",
+                                        Map.of(
+                                                "/C/Marked",
+                                                Map.of("post", Map.of("x-mcp", true)),
+                                                "/C/Refused",
+                                                Map.of("post", Map.of("x-mcp", "false the reason")),
+                                                "/C/Unmarked",
+                                                Map.of("post", Map.of()),
+                                                "/C/OnThePath",
+                                                Map.of("x-mcp", true, "post", Map.of()),
+                                                "/C/AText",
+                                                Map.of("post", Map.of("x-mcp", "true"))))))
                 .containsOnly(
                         Map.entry("Marked", Optional.empty()),
                         Map.entry("Refused", Optional.of("the reason")));
@@ -286,12 +274,9 @@ class McpMethodsTest {
 
     @Test
     void theReplyIsTheNeverListAlone() {
-        final Map<String, Object> reply = McpMethods.answer();
-
-        assertThat(reply).containsOnlyKeys("never");
-        assertThat((List<Object>) reply.get("never"))
+        assertThat(McpMethods.answer().never())
                 .as("sorted, every name of NEVER")
-                .isSortedAccordingTo((x, y) -> ((String) x).compareTo((String) y))
+                .isSortedAccordingTo(String::compareTo)
                 .containsExactlyInAnyOrderElementsOf(McpMethods.NEVER);
     }
 
@@ -300,16 +285,8 @@ class McpMethodsTest {
     void noMethodTheNeverListNamesIsMarkedTrue() {
         assertThat(McpMethods.NEVER)
                 .as("never offered, so never marked true")
-                .noneMatch(McpMarkers::offered)
-                .allSatisfy(name -> assertThat(McpMarkers.daemon()).containsKey(name));
-    }
-
-    @Test
-    void aMarkedTrueMethodTheNeverListNamesIsFound() {
-        final String description = "# Stops everything.\n# x-mcp: true\nmethod Panic() -> ()\n";
-
-        assertThat(McpMarkers.read(description)).containsEntry("Panic", Optional.empty());
-        assertThat(McpMethods.NEVER).contains("Panic");
+                .noneMatch(DaemonDocument::offered)
+                .allSatisfy(name -> assertThat(DaemonDocument.markers()).containsKey(name));
     }
 
     @Test
@@ -331,11 +308,10 @@ class McpMethodsTest {
                                 new PoreloPaths(xdg, dir.resolve("bin")),
                                 arguments -> 0)
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
-                final Map<String, Object> reply =
-                        client.call(PoreloDaemon.INTERFACE + ".McpMethods", Map.of());
+            try (DaemonClient client = new DaemonClient(server.socket())) {
+                final Map<String, Object> reply = client.call("McpMethods", Map.of());
 
                 assertThat(reply).containsOnlyKeys("never");
                 assertThat((List<Object>) reply.get("never")).contains("Panic");

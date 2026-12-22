@@ -121,10 +121,10 @@ the server's display names are read for the operator's room dialog.
 
 ### Membership paging
 
-A transport's answer may hold 16 MiB, a daemon reply one varlink message of 4 MiB. When the members do not fit,
-the reply holds as many as fit and `paged`: the reading's name, how many members it holds and where the next page
+A transport's answer may hold 16 MiB, an answer of the daemon 4 MiB. When the members do not fit,
+the answer holds as many as fit and `paged`: the reading's name, how many members it holds and where the next page
 starts. `RoomMembersPage(project, reading, from)` gives the rest of that same reading, page by page, each fitting
-one message, with `next` until the last; together the pages give every member once, in order.
+one answer, with `next` until the last; together the pages give every member once, in order.
 
 The daemon keeps a
 reading ten minutes, the 16 newest and at most 64 MiB of them together; one no longer kept, or of another project,

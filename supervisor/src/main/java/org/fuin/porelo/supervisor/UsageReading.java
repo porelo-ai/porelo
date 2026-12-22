@@ -24,11 +24,10 @@ final class UsageReading {
     static final int ANSWER_LIMIT = VaultProxy.USAGE_ANSWER_LIMIT;
 
     /**
-     * The most one call to the adapter may carry, encoded, in bytes: the interface's message limit
-     * less a margin for the call's other members and the reply.
+     * The most one call to the adapter may carry, encoded, in bytes: 4 MiB, which an adapter takes
+     * in one call, less a margin for the call's other members and the reply.
      */
-    static final int CALL_LIMIT =
-            org.fuin.porelo.wire.varlink.VarlinkConnection.MAX_MESSAGE - 256 * 1024;
+    static final int CALL_LIMIT = 4 * 1024 * 1024 - 256 * 1024;
 
     private final String adapter;
     private final String target;

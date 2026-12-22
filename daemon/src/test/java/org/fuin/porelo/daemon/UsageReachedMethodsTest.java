@@ -10,6 +10,7 @@ import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.contracts.daemon.taskcontrol.WatchAnswer;
 import org.fuin.porelo.core.UsageLimits;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.runtime.recording.RecordingRuntime;
@@ -27,8 +28,9 @@ class UsageReachedMethodsTest {
         final PoreloContext context = context();
 
         final Map<String, Object> listed =
-                TaskLifecycleMethods.list(
-                        context, new TaskInventory(TaskInventory.Parts.of(context)));
+                ContractCalls.document(
+                        TaskLifecycleMethods.list(
+                                context, new TaskInventory(TaskInventory.Parts.of(context))));
 
         assertThat(listed.get("usageReached"))
                 .as("empty, not absent, where no record was ever written")
@@ -48,8 +50,9 @@ class UsageReachedMethodsTest {
                         now.plusSeconds(600).toString());
 
         final Map<String, Object> listed =
-                TaskLifecycleMethods.list(
-                        context, new TaskInventory(TaskInventory.Parts.of(context)));
+                ContractCalls.document(
+                        TaskLifecycleMethods.list(
+                                context, new TaskInventory(TaskInventory.Parts.of(context))));
 
         assertThat(listed.get("usageReached"))
                 .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
@@ -74,8 +77,9 @@ class UsageReachedMethodsTest {
         Files.writeString(limits, "not a directory");
 
         final Map<String, Object> listed =
-                TaskLifecycleMethods.list(
-                        context, new TaskInventory(TaskInventory.Parts.of(context)));
+                ContractCalls.document(
+                        TaskLifecycleMethods.list(
+                                context, new TaskInventory(TaskInventory.Parts.of(context))));
 
         assertThat(listed).doesNotContainKey("usageReached").containsKey("deputy");
     }
@@ -83,17 +87,14 @@ class UsageReachedMethodsTest {
     @Test
     void watchSendsAgainWhenALimitIsRecorded() throws Exception {
         final PoreloContext context = context();
-        final List<Map<String, Object>> sent = new java.util.ArrayList<>();
         final Instant now = Instant.now();
-
-        TaskLifecycleMethods.handleWatch(
-                context,
-                new TaskInventory(TaskInventory.Parts.of(context)),
-                new org.fuin.porelo.wire.varlink.VarlinkServer.Replies() {
+        final ContractCalls.Sent<WatchAnswer> watching =
+                new ContractCalls.Sent<>(true) {
                     @Override
-                    public void more(final Map<String, Object> reply) {
-                        sent.add(reply);
-                        if (sent.size() == 1) {
+                    public void more(final WatchAnswer answer) {
+                        super.more(answer);
+                        open = records().size() < 2;
+                        if (open) {
                             try {
                                 new UsageLimits(context.paths().tasks().usageLimits())
                                         .reached(
@@ -106,23 +107,12 @@ class UsageReachedMethodsTest {
                             }
                         }
                     }
+                };
 
-                    @Override
-                    public void last(final Map<String, Object> reply) {
-                        sent.add(reply);
-                    }
+        TaskLifecycleMethods.watch(
+                context, new TaskInventory(TaskInventory.Parts.of(context)), watching);
 
-                    @Override
-                    public boolean streaming() {
-                        return true;
-                    }
-
-                    @Override
-                    public boolean open() {
-                        return sent.size() < 2;
-                    }
-                });
-
+        final List<Map<String, Object>> sent = watching.documents();
         assertThat(sent).hasSize(2);
         assertThat(sent.get(0).get("usageReached")).isEqualTo(List.of());
         assertThat(sent.get(1).get("usageReached"))

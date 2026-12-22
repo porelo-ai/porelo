@@ -16,15 +16,14 @@ import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.build.stub.StubReader;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.testing.Adapters;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -178,13 +177,13 @@ class ForgeRepositoriesMethodsTest {
     }
 
     private interface Calls {
-        void with(VarlinkClient client) throws Exception;
+        void with(DaemonClient client) throws Exception;
     }
 
     private void serving(final Calls calls) throws Exception {
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 calls.with(client);
             }
         }
@@ -347,8 +346,9 @@ class ForgeRepositoriesMethodsTest {
     }
 
     private static Map<String, Object> call(
-            final VarlinkClient client, final String method, final Map<String, Object> fields) {
-        return client.call(PoreloDaemon.INTERFACE + "." + method, fields);
+            final DaemonClient client, final String method, final Map<String, Object> fields)
+            throws Exception {
+        return client.call(method, fields);
     }
 
     private static List<Object> field(final Map<String, Object> reply, final String name) {
@@ -429,15 +429,13 @@ class ForgeRepositoriesMethodsTest {
                                             "ForgeRepositoriesPage",
                                                     Map.of("reading", "gone", "from", 1))
                                     .entrySet()) {
-                        final VarlinkException refused =
+                        final ContractException refused =
                                 catchThrowableOfType(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         () -> call(client, each.getKey(), each.getValue()));
                         assertThat(refused).as(each.getKey()).isNotNull();
-                        assertThat(refused.getErrorName())
-                                .as(each.getKey())
-                                .isEqualTo(PoreloDaemon.INTERFACE + ".ForgeReadingGone");
-                        assertThat(refused.getParameters()).isEqualTo(Map.of("reading", "gone"));
+                        assertThat(refused.error()).as(each.getKey()).isEqualTo("ForgeReadingGone");
+                        assertThat(refused.parameters()).isEqualTo(Map.of("reading", "gone"));
                     }
                 });
     }

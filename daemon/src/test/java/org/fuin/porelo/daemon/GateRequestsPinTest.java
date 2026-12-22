@@ -12,17 +12,16 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.taskstate.TaskRunner;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.file.ProjectReader;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.Sidecar;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,7 +38,7 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class GateRequestsPinTest {
 
-    private static final String INVALID = "org.varlink.service.InvalidParameter";
+    private static final String INVALID = "InvalidParameter";
 
     /** Read as an option by git; harmless if it ever ran. */
     private static final String OPTION = "--upload-pack=echo marker";
@@ -174,7 +173,7 @@ class GateRequestsPinTest {
                                             with(asked, Map.of("against", "no-such-base"))))
                             .as("a base that names nothing is refused, never taken as none")
                             .extracting(Outcome::error)
-                            .isEqualTo(PoreloDaemon.INTERFACE + ".Failed");
+                            .isEqualTo("Failed");
                     assertThat(
                                     outcome(
                                             client,
@@ -523,7 +522,7 @@ class GateRequestsPinTest {
                     final Outcome trial = outcome(client, "CredentialTryPush", asked);
                     assertThat(trial.error())
                             .as("a local upstream is no SSH repository")
-                            .isEqualTo(PoreloDaemon.INTERFACE + ".Failed");
+                            .isEqualTo("Failed");
                 });
     }
 
@@ -541,7 +540,7 @@ class GateRequestsPinTest {
      * send as text and name, then one it knows, then an upstream that is no option to git.
      */
     private void gateFields(
-            final VarlinkClient client, final String method, final Map<String, Object> rest) {
+            final DaemonClient client, final String method, final Map<String, Object> rest) {
         final Map<String, Object> named = with(rest, Map.of("repository", "backend"));
         invalid(client, method, named, "project");
         invalid(client, method, with(named, Map.of("project", 5, "upstream", OPTION)), "project");
@@ -553,7 +552,7 @@ class GateRequestsPinTest {
                                 with(named, Map.of("project", "nope", "upstream", OPTION))))
                 .as(method + " of a project nobody knows")
                 .extracting(Outcome::error)
-                .isEqualTo(PoreloDaemon.INTERFACE + ".Failed");
+                .isEqualTo("Failed");
         invalid(
                 client,
                 method,
@@ -593,11 +592,11 @@ class GateRequestsPinTest {
     private record Outcome(@Nullable String error, Map<String, Object> fields) {}
 
     private static Outcome outcome(
-            final VarlinkClient client, final String method, final Map<String, Object> fields) {
+            final DaemonClient client, final String method, final Map<String, Object> fields) {
         try {
             return new Outcome(null, call(client, method, fields));
-        } catch (VarlinkException ex) {
-            return new Outcome(ex.getErrorName(), ex.getParameters());
+        } catch (ContractException ex) {
+            return new Outcome(ex.error(), ex.parameters());
         }
     }
 
@@ -616,52 +615,49 @@ class GateRequestsPinTest {
     }
 
     private static Map<String, Object> call(
-            final VarlinkClient client, final String method, final Map<String, Object> fields) {
-        return client.call(
-                PoreloDaemon.INTERFACE + "." + method, fields, java.time.Duration.ofMinutes(2));
+            final DaemonClient client, final String method, final Map<String, Object> fields) {
+        return client.answer(method, fields, java.time.Duration.ofMinutes(2));
     }
 
-    private static VarlinkException refused(
-            final VarlinkClient client, final String method, final Map<String, Object> fields) {
+    private static ContractException refused(
+            final DaemonClient client, final String method, final Map<String, Object> fields) {
         final Outcome outcome = outcome(client, method, fields);
         assertThat(outcome.error()).as(method + " " + fields + " is refused").isNotNull();
-        return new VarlinkException(
-                java.util.Objects.requireNonNull(outcome.error()), outcome.fields());
+        return new ContractException(
+                java.util.Objects.requireNonNull(outcome.error()), 400, outcome.fields());
     }
 
     private static void invalid(
-            final VarlinkClient client,
+            final DaemonClient client,
             final String method,
             final Map<String, Object> fields,
             final String field) {
-        final VarlinkException refused = refused(client, method, fields);
-        assertThat(refused.getErrorName()).as(method + " " + fields).isEqualTo(INVALID);
-        assertThat(refused.getParameters())
+        final ContractException refused = refused(client, method, fields);
+        assertThat(refused.error()).as(method + " " + fields).isEqualTo(INVALID);
+        assertThat(refused.parameters())
                 .as(method + " " + fields + " names the field it cannot read")
                 .isEqualTo(Map.of("parameter", field));
     }
 
     private static void error(
-            final VarlinkClient client,
+            final DaemonClient client,
             final String method,
             final Map<String, Object> fields,
             final String error,
             final Map<String, Object> parameters) {
-        final VarlinkException refused = refused(client, method, fields);
-        assertThat(refused.getErrorName())
-                .as(method + " " + fields)
-                .isEqualTo(PoreloDaemon.INTERFACE + "." + error);
-        assertThat(refused.getParameters()).as(method + " " + fields).isEqualTo(parameters);
+        final ContractException refused = refused(client, method, fields);
+        assertThat(refused.error()).as(method + " " + fields).isEqualTo(error);
+        assertThat(refused.parameters()).as(method + " " + fields).isEqualTo(parameters);
     }
 
     private interface Calls {
-        void with(VarlinkClient client) throws Exception;
+        void with(DaemonClient client) throws Exception;
     }
 
     private void serving(final Calls calls) throws Exception {
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 calls.with(client);
             }
         }

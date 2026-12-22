@@ -409,7 +409,7 @@ while `taking` is on disk. A non-root admin reading a saved `taking` row receive
 
 ## Open pull requests over the daemon
 
-`org.fuin.porelo.Tasks1.PullRequests(project)` reads the open pull requests this account's person token can
+The daemon's `PullRequests(project)` reads the open pull requests this account's person token can
 see in the project's repositories carried by the host. Each row names the repository key, positive review number,
 title, exact head commit, author, committer, `Assisted-by` and `Co-Authored-By` trailers, and state. Makers come from
 the local mirror or the head fetched from the host's forge into Porelo's own store, never the forge's account
@@ -418,7 +418,7 @@ Titles and makers are bounded plain text for display; clients must render them a
 
 ### Paging and saved readings
 
-A reply is one varlink message (4 MiB). More rows than fit one message do not refuse a project. When the rows do not fit, `pullRequests` and `ended` hold the first of them and `paged` says how many each list holds
+An answer holds at most 4 MiB. More rows than fit one do not refuse a project. When the rows do not fit, `pullRequests` and `ended` hold the first of them and `paged` says how many each list holds
 in all, names the `reading` and gives `next`; `PullRequestsPage(project, reading, from)` with that `next` answers the
 following rows and its own `next`, until a page has none.
 
@@ -444,13 +444,13 @@ naming the known projects, including carried ones.
 
 ### Watching open and ended rows
 
-`WatchPullRequests(project)` with varlink's `more` sends an initial snapshot, then changes, polling five seconds
+`WatchPullRequests(project)`, asked for as a stream (`Accept: text/event-stream`), sends an initial snapshot, then changes, polling five seconds
 after each completed round. `pullRequests` is the complete current open list; `ended` contains confirmed `merged`
 or `closed` rows once per observed transition. These events end individual rows; the watch stays open. A review
-opened and ended entirely between polls can go unseen. Without `more`, the watch answers one snapshot.
+opened and ended entirely between polls can go unseen. Asked without a stream, the watch answers one snapshot.
 
 A snapshot
-that does not fit one message is paged as a `PullRequests` reply is: it carries its first rows and `paged`, it is a
+that does not fit one answer is paged as `PullRequests` is: it carries its first rows and `paged`, it is a
 reading of its own, kept the same way, and `PullRequestsPage` gives its rest while the watch goes on; a snapshot that
 fits carries no `paged`. A newer snapshot's reading may take an older one's place, so a client still paging an older
 snapshot drops it for the newer.
@@ -478,8 +478,8 @@ to read work awaiting human judgment.
 ### Network and process bounds
 
 The host forge is asked through its adapter, over the loopback at the configured port and with the person's
-token lent for each call, never through a request of Porelo's own. Each daemon reply is limited to one varlink message
-(4 MiB), the rest in pages as above.
+token lent for each call, never through a request of Porelo's own. Each answer of the daemon is limited to
+4 MiB, the rest in pages as above.
 
 Every page of open pull requests is read, each asked with the cursor the one before gave, until a page gives none; the
 list is cut at 100 pages, which refuses the read as an unusable answer. A page whose rows are not in the state asked,
@@ -525,7 +525,7 @@ with a named error. Absence alone never means closed. Clients must mark retained
 
 ### Window stream and write authentication
 
-The window offers the same gathered push through Tasks1 `PushToCentral(project, repositories)`. Repository
+The window offers the same gathered push through the daemon's `PushToCentral(project, repositories)`. Repository
 selection accepts project-file keys or forge names and is optional. Its stream names each forge repository and its stage, then lists what was pushed and what was
 already up to date. If everything is unchanged, `NothingToPush` says so. Vault unlock, missing central credentials,
 refused central authentication, untrusted host setup, unavailable local token issuance and central push refusal
@@ -896,7 +896,7 @@ commits and the hook marker privately; the same follow publishes them after admi
 
 ### Daemon reading
 
-Porelod's Tasks1 `Arrivals(project, repository)` reads that file directly, without sudo or a host
+The daemon's `Arrivals(project, repository)` reads that file directly, without sudo or a host
 script. It accepts only a regular root-owned file under root-owned directories, with no symlinks and
 no group or other write permission anywhere in the path, using the same checks as central state. `state: read` carries `entries` in ledger order. Missing, unreadable, unsafe, oversized or malformed
 data yields `state: cannot-say`, a named `why`, and no entries; it never means that nothing arrived.

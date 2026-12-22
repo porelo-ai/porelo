@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
  * one and fork a repository.
  *
  * <p>A reader that also implements this is served by {@link BuildMain#run} on the same socket over
- * {@link ReviewProtocol#INTERFACE}; one that does not serves the build service alone. Its {@link
+ * {@link ReviewProtocol}; one that does not serves the build service alone. Its {@link
  * BuildReader#describe()} names the functions it serves; an optional one it leaves out keeps its
  * default, which answers {@link FunctionNotSupported}, and the server answers a call to it without
  * calling. It reaches no verdict of its own, and nothing of its forge's format crosses: a

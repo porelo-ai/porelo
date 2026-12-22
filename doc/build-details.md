@@ -124,8 +124,7 @@ The entries are recorded with the tracing agent (`-Pnative-test -Dagent=true -Dp
 reaches. Every run of a native test starts with `clean`, since the image takes every test id left in `target/`.
 
 A resource read under a compile-time constant name is found by the builder without an entry, so no native test fails
-for its absence; a JVM test holds such an entry in the jar's metadata instead, as `InterfaceDescriptionMetadataTest`
-does.
+for its absence; a JVM test holds such an entry in the jar's metadata instead, as `DaemonDocumentMetadataTest` does.
 
 ### Packages
 
@@ -240,6 +239,7 @@ that publishes them, and runs no unit test again.
 ### Testing a package upgrade in one account
 
 The package upgrade feature is one real-machine scenario, run alone in a disposable account.
+It is skipped, saying why, while no published predecessor speaks HTTP: the old daemon would answer none of its calls.
 Allow roughly ten minutes on a warm VM; that is an estimate until its first run. It never reboots the machine or
 installs machine-wide packages.
 

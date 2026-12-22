@@ -32,6 +32,7 @@ import org.fuin.porelo.app.messaging.TransportLifecycle;
 import org.fuin.porelo.app.messaging.TransportSettingsCheck;
 import org.fuin.porelo.app.messaging.TransportTestRunner;
 import org.fuin.porelo.app.organization.ProjectShowCommand;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialException;
@@ -41,7 +42,6 @@ import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -669,15 +669,7 @@ class TransportLentTest {
     }
 
     @ParameterizedTest
-    @ValueSource(
-            strings = {
-                "",
-                ",\"lent\":\"setup\"",
-                ",\"lent\":{\"setup\":true}",
-                ",\"lent\":[1,2]",
-                ",\"lent\":[\"setup\",1]",
-                ",\"lent\":[]"
-            })
+    @ValueSource(strings = {"", ",\"lent\":[]"})
     void aTransportThatListsNoLentVerbRunsExactlyAsToday(final String lent) throws Exception {
         final PoreloContext context = open(fake, Map.of(ENTRY, TOKEN));
         transport(context, described(lent));
@@ -690,7 +682,7 @@ class TransportLentTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", ",\"lent\":\"setup\"", ",\"lent\":[\"setup\",1]"})
+    @ValueSource(strings = {"", ",\"lent\":[]"})
     void aTransportThatListsNoLentVerbIsRefusedAShutVaultAsToday(final String lent)
             throws Exception {
         final PoreloContext context = shut(Map.of(ENTRY, TOKEN));

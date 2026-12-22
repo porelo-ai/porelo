@@ -42,12 +42,7 @@ class ForgeUrlScanTest {
                             "host" + MAIN + "org/fuin/porelo/host/ForgeRoutes.java",
                             "no call: the host's own routes to its local forge, paths it refuses to"
                                     + " pass",
-                            "/api/v1/"),
-                    entry(
-                            "builds/api/src/main/resources/org/fuin/porelo/build/api/"
-                                    + "org.fuin.porelo.Review2.varlink",
-                            "no call: the contract's documentation of the base a reader derives",
-                            "api.github.com"));
+                            "/api/v1/"));
 
     /** What a known file holds and what it does with it. */
     private record Known(List<String> marks, String reason) {}

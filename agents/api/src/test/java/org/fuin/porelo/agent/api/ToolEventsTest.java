@@ -3,13 +3,15 @@ package org.fuin.porelo.agent.api;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.contracts.adapter.agent.AgentClient;
+import org.fuin.porelo.contracts.adapter.agent.ToolEventsAnswer;
+import org.fuin.porelo.contracts.adapter.agent.ToolEventsRequest;
+import org.fuin.porelo.contracts.http.HttpClient;
+import org.fuin.porelo.wire.adapter.AdapterHttp;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -18,6 +20,8 @@ class ToolEventsTest {
 
     /** A sub-agent named by an issue id. */
     private static final String ISSUE = "B622"; // not-a-citation
+
+    private static final Duration LONG = Duration.ofSeconds(10);
 
     /** A stand-in adapter: {@code run <id> <command>}, {@code bg <id> <job> <command>}, ... */
     private static final Agent STUB =
@@ -94,9 +98,9 @@ class ToolEventsTest {
         final Path socket = dir.resolve("agent.sock");
         try (AgentServer server = new AgentServer(STUB, socket)) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(socket)) {
-                final Optional<List<ToolEvent>> events =
-                        InstalledAgent.toolEvents(
+            try (HttpClient client = AdapterHttp.client(socket, LONG)) {
+                final List<ToolEvent> events =
+                        asked(
                                 client,
                                 List.of(
                                         "thinking",
@@ -106,7 +110,7 @@ class ToolEventsTest {
 
                 assertThat(events)
                         .as("an agent that has the method answers")
-                        .contains(
+                        .isEqualTo(
                                 List.of(
                                         new ToolEvent(
                                                 1,
@@ -168,28 +172,11 @@ class ToolEventsTest {
         final Path socket = dir.resolve("agent.sock");
         try (AgentServer server = new AgentServer(plain, socket)) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(socket)) {
-                assertThat(InstalledAgent.toolEvents(client, List.of("run 1 ls")))
-                        .as("an agent built at version 5 answers, with no events")
-                        .contains(List.of());
+            try (HttpClient client = AdapterHttp.client(socket, LONG)) {
+                assertThat(asked(client, List.of("run 1 ls")))
+                        .as("an agent that reads none answers, with no events")
+                        .isEmpty();
             }
-        }
-    }
-
-    @Test
-    void anAgentWithoutTheMethodCannotSayAndIsNeverAnEmptyList(@TempDir final Path dir)
-            throws Exception {
-
-        final Path socket = dir.resolve("old.sock");
-        final VarlinkServer old = new VarlinkServer(socket, AgentProtocol.INTERFACE);
-        old.method(
-                "Describe", Allowed.OWNER, (caller, parameters, replies) -> replies.last(Map.of()));
-        Thread.ofPlatform().daemon().start(old);
-        try (old;
-                VarlinkClient client = new VarlinkClient(socket)) {
-            assertThat(InstalledAgent.toolEvents(client, List.of("run 1 ls")))
-                    .as("an adapter built before version 5 cannot say, never 'no tool ran'")
-                    .isEmpty();
         }
     }
 
@@ -234,21 +221,20 @@ class ToolEventsTest {
                         null,
                         null);
 
-        assertThat(full.asMap())
-                .as("the wire's spellings")
-                .containsEntry("phase", "START")
-                .containsEntry("kind", "sub-agent");
-        assertThat(ToolEvent.of(full.asMap())).isEqualTo(full);
-        final Map<String, Object> fraction = new java.util.LinkedHashMap<>(bare.asMap());
+        assertThat(document(full).get("phase")).as("the wire's spelling").isEqualTo("START");
+        assertThat(document(full).get("kind")).as("the wire's spelling").isEqualTo("sub-agent");
+        assertThat(read(document(full))).isEqualTo(full);
+        final Map<String, Object> fraction = new java.util.LinkedHashMap<>();
+        document(bare).forEach((member, value) -> fraction.put(String.valueOf(member), value));
         fraction.put("line", 1.5);
-        assertThat(ToolEvent.of(fraction))
+        assertThat(read(fraction))
                 .as("a plugin's line 1.5 is no event, never read as line 1")
                 .isNull();
-        assertThat(ToolEvent.of(bare.asMap())).isEqualTo(bare);
-        assertThat(bare.asMap())
+        assertThat(read(document(bare))).isEqualTo(bare);
+        assertThat(document(bare).keySet().toString())
                 .as("an absent value is left out")
-                .doesNotContainKeys("command", "jobId", "at");
-        assertThat(ToolEvent.of(Map.of("line", 0, "id", "x", "phase", "LATER")))
+                .doesNotContain("command", "jobId", "at");
+        assertThat(read(Map.of("line", 0, "id", "x", "phase", "LATER")))
                 .as("an event without a phase this Porelo knows is no event")
                 .isNull();
     }
@@ -283,12 +269,12 @@ class ToolEventsTest {
                         null,
                         "toolu_sub");
 
-        assertThat(subAgent.asMap()).as("the name it was given").containsEntry("name", ISSUE);
-        assertThat(underIt.asMap())
+        assertThat(document(subAgent).get("name")).as("the name it was given").isEqualTo(ISSUE);
+        assertThat(document(underIt).get("parent"))
                 .as("the sub-agent call it ran under")
-                .containsEntry("parent", "toolu_sub");
-        assertThat(ToolEvent.of(subAgent.asMap())).isEqualTo(subAgent);
-        assertThat(ToolEvent.of(underIt.asMap())).isEqualTo(underIt);
+                .isEqualTo("toolu_sub");
+        assertThat(read(document(subAgent))).isEqualTo(subAgent);
+        assertThat(read(document(underIt))).isEqualTo(underIt);
 
         final Agent nesting =
                 new TestAgent() {
@@ -305,10 +291,10 @@ class ToolEventsTest {
         final Path socket = dir.resolve("agent.sock");
         try (AgentServer server = new AgentServer(nesting, socket)) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(socket)) {
-                assertThat(InstalledAgent.toolEvents(client, List.of("sub", "shell")))
+            try (HttpClient client = AdapterHttp.client(socket, LONG)) {
+                assertThat(asked(client, List.of("sub", "shell")))
                         .as("both reach Porelo over the agent protocol")
-                        .contains(List.of(subAgent, underIt));
+                        .isEqualTo(List.of(subAgent, underIt));
             }
         }
     }
@@ -331,14 +317,15 @@ class ToolEventsTest {
                         null,
                         Long.valueOf(4_250));
 
-        assertThat(ended.asMap()).as("milliseconds").containsEntry("durationMs", 4_250L);
-        assertThat(ToolEvent.of(ended.asMap())).isEqualTo(ended);
-        assertThat(ToolEvent.of(Map.of("line", 0, "id", "x", "phase", "END", "durationMs", 7)))
+        assertThat(document(ended).get("durationMs")).as("milliseconds").isEqualTo(4_250L);
+        assertThat(read(document(ended))).isEqualTo(ended);
+        assertThat(read(Map.of("line", 0, "id", "x", "phase", "END", "durationMs", 7)))
                 .as("a whole number as a smaller type reads the same")
                 .extracting(ToolEvent::durationMs)
                 .isEqualTo(7L);
         assertThat(
-                        new ToolEvent(
+                        document(
+                                new ToolEvent(
                                         0,
                                         "x",
                                         ToolEvent.Phase.END,
@@ -347,10 +334,9 @@ class ToolEventsTest {
                                         null,
                                         false,
                                         null,
-                                        null)
-                                .asMap())
+                                        null)))
                 .as("absent, left out")
-                .doesNotContainKey("durationMs");
+                .satisfies(sent -> assertThat(sent.containsKey("durationMs")).isFalse());
     }
 
     @Test
@@ -372,14 +358,14 @@ class ToolEventsTest {
                                         Long.valueOf(-1)))
                 .as("a call takes no negative time")
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThat(ToolEvent.of(Map.of("line", 0, "id", "x", "phase", "END", "durationMs", -5)))
+        assertThat(read(Map.of("line", 0, "id", "x", "phase", "END", "durationMs", -5)))
                 .as("a negative duration on the wire is no event")
                 .isNull();
-        assertThat(ToolEvent.of(Map.of("line", 0, "id", "x", "phase", "END", "durationMs", 1.5)))
+        assertThat(read(Map.of("line", 0, "id", "x", "phase", "END", "durationMs", 1.5)))
                 .as("a duration that is no whole number is no event")
                 .isNull();
         assertThat(
-                        ToolEvent.of(
+                        read(
                                 Map.of(
                                         "line",
                                         0,
@@ -392,7 +378,7 @@ class ToolEventsTest {
                 .as("a negative token count is no event")
                 .isNull();
         assertThat(
-                        ToolEvent.of(
+                        read(
                                 Map.of(
                                         "line",
                                         0,
@@ -421,12 +407,68 @@ class ToolEventsTest {
                         "usage",
                         Map.of("input", 1_200L, "cacheRead", 300L, "output", 80L));
 
-        final ToolEvent event = ToolEvent.of(wire);
+        final ToolEvent event = read(wire);
 
         assertThat(event).as("an end with its sub-agent's tokens is an event").isNotNull();
-        assertThat(java.util.Objects.requireNonNull(event).asMap().get("usage"))
+        assertThat(document(event).get("usage"))
                 .as("each kind the agent gave, the others left out")
                 .isEqualTo(Map.of("input", 1_200L, "cacheRead", 300L, "output", 80L));
-        assertThat(ToolEvent.of(event.asMap())).as("read back the same").isEqualTo(event);
+        assertThat(read(document(event))).as("read back the same").isEqualTo(event);
+    }
+
+    @Test
+    void oneEventOutOfShapeIsLeftOutAloneAndAValueThatMayBeAbsentCountsAsAbsent() {
+        // Harm: one event a plugin got wrong hides every tool call of its batch, or names a line
+        // nobody asked about.
+        final Map<String, Object> good = Map.of("line", 1, "id", "good", "phase", "START");
+        final List<ToolEvent> read =
+                read(
+                        List.of(
+                                Map.of("line", 0, "phase", "START"),
+                                Map.of("line", 0, "id", "x", "phase", "START", "usage", "many"),
+                                Map.of("line", -1, "id", "x", "phase", "START"),
+                                Map.of("line", 2, "id", "x", "phase", "START"),
+                                good,
+                                Map.of("line", 0, "id", "y", "phase", "END", "command", 5)),
+                        2);
+
+        assertThat(read).extracting(ToolEvent::id).containsExactly("good", "y");
+        assertThat(read.getFirst())
+                .as("what is absent has its default")
+                .isEqualTo(
+                        new ToolEvent(
+                                1,
+                                "good",
+                                ToolEvent.Phase.START,
+                                "",
+                                ToolEvent.Kind.OTHER,
+                                null,
+                                false,
+                                null,
+                                null));
+        assertThat(read.getLast().command()).isNull();
+    }
+
+    private static List<ToolEvent> asked(final HttpClient client, final List<String> lines)
+            throws Exception {
+        return AgentRecords.toolEvents(
+                new AgentClient(client)
+                        .toolEvents(new ToolEventsRequest(lines), AdapterHttp.within(LONG)),
+                lines.size());
+    }
+
+    private static Map<?, ?> document(final ToolEvent event) {
+        final Map<?, ?> answer = AgentRecords.toolEvents(List.of(event)).toDocument();
+        return (Map<?, ?>) ((List<?>) answer.get("events")).getFirst();
+    }
+
+    private static ToolEvent read(final Map<?, ?> event) {
+        final List<ToolEvent> read = read(List.of(event), 10);
+        return read.isEmpty() ? null : read.getFirst();
+    }
+
+    private static List<ToolEvent> read(final List<Map<?, ?>> events, final int lines) {
+        return AgentRecords.toolEvents(
+                ToolEventsAnswer.read(Map.of("events", events)).orThrow(), lines);
     }
 }

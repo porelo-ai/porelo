@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -595,7 +595,7 @@ class ReviewSarifTest {
     private static JsonSchema schema() {
         try (InputStream in =
                 ReviewSarif.class.getResourceAsStream(
-                        "/org/fuin/porelo/build/api/review/review-profile-1.schema.json")) {
+                        "/porelo-contracts/json-schema/review/review-profile-1.schema.json")) {
             return JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012)
                     .getSchema(Objects.requireNonNull(in, "the bundled schema"));
         } catch (final IOException e) {

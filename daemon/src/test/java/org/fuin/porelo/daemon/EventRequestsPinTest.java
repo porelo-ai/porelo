@@ -9,11 +9,10 @@ import java.util.Map;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -53,20 +52,21 @@ class EventRequestsPinTest {
     }
 
     private interface Calls {
-        void with(VarlinkClient client) throws Exception;
+        void with(DaemonClient client) throws Exception;
     }
 
     private void serving(final Calls calls) throws Exception {
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 calls.with(client);
             }
         }
     }
 
-    private static List<?> events(final VarlinkClient client, final Map<String, Object> asked) {
-        return (List<?>) client.call(PoreloDaemon.INTERFACE + ".Events", asked).get("events");
+    private static List<?> events(final DaemonClient client, final Map<String, Object> asked)
+            throws Exception {
+        return (List<?>) client.call("Events", asked).get("events");
     }
 
     private void twoEvents() {
@@ -109,12 +109,11 @@ class EventRequestsPinTest {
                         assertThatThrownBy(() -> events(client, Map.of("since", 4_102_444_800L)))
                                 .as("a number is no instant, nor a call for every event")
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         refused -> {
-                                            assertThat(refused.getErrorName())
-                                                    .isEqualTo(
-                                                            "org.varlink.service.InvalidParameter");
-                                            assertThat(refused.getParameters())
+                                            assertThat(refused.error())
+                                                    .isEqualTo("InvalidParameter");
+                                            assertThat(refused.parameters())
                                                     .isEqualTo(Map.of("parameter", "since"));
                                         }));
     }
@@ -125,11 +124,10 @@ class EventRequestsPinTest {
                 client ->
                         assertThatThrownBy(() -> events(client, Map.of("since", "yesterday")))
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         failed -> {
-                                            assertThat(failed.getErrorName())
-                                                    .isEqualTo(PoreloDaemon.INTERFACE + ".Failed");
-                                            assertThat(failed.getParameters())
+                                            assertThat(failed.error()).isEqualTo("Failed");
+                                            assertThat(failed.parameters())
                                                     .containsEntry(
                                                             "message",
                                                             "since takes an instant such as"
@@ -151,8 +149,7 @@ class EventRequestsPinTest {
         twoEvents();
         serving(
                 client -> {
-                    final Map<String, Object> plain =
-                            client.call(PoreloDaemon.INTERFACE + ".VerifyEvents", Map.of());
+                    final Map<String, Object> plain = client.call("VerifyEvents", Map.of());
 
                     assertThat(plain)
                             .containsOnlyKeys(
@@ -164,11 +161,7 @@ class EventRequestsPinTest {
                                     "anchorRead",
                                     "beforeAnchor");
                     assertThat(((Number) plain.get("lines")).longValue()).isEqualTo(2L);
-                    assertThat(
-                                    client.call(
-                                            PoreloDaemon.INTERFACE + ".VerifyEvents",
-                                            Map.of("unknown", 7)))
-                            .isEqualTo(plain);
+                    assertThat(client.call("VerifyEvents", Map.of("unknown", 7))).isEqualTo(plain);
                 });
     }
 }

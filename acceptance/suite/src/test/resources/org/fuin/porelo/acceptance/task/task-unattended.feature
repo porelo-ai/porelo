@@ -31,19 +31,18 @@ Feature: An unattended run, started at the terminal and through the daemon
         Given a daemon of this scenario's own
         When a script runs:
             """
-            ask() { printf '%s\0' "$1" | timeout 60 porelo daemon connect 2>/dev/null | tr '\0' '\n' | head -1; }
             # Asked without a repository, it has to answer about everything else first: being told to choose
             # one means nothing else is in the way.
-            ask '{"method":"org.fuin.porelo.Tasks1.CanStart","parameters":{"project":"unattended","agent":"stub"}}' \
+            ask_daemon 60 TaskControl/CanStart '{"project":"unattended","agent":"stub"}' 2>/dev/null \
                 | grep -oE '"outcome":"[A-Z_]+"' | sed 's/^/without a repository: /'
             # The name it looked for is the provider's: a credential belongs to whoever issued it.
-            ask '{"method":"org.fuin.porelo.Tasks1.CanStart","parameters":{"project":"unattended","agent":"stub","repository":"unattended"}}' \
+            ask_daemon 60 TaskControl/CanStart '{"project":"unattended","agent":"stub","repository":"unattended"}' 2>/dev/null \
                 | grep -oE '"(outcome|credential)":"[^"]*"' | sed 's/^/with one: /'
-            ask '{"method":"org.fuin.porelo.Tasks1.CanStart","parameters":{"agent":"not-installed"}}' \
+            ask_daemon 60 TaskControl/CanStart '{"agent":"not-installed"}' 2>/dev/null \
                 | grep -oE '"outcome":"[A-Z_]+"' | sed 's/^/an agent nobody installed: /'
             # A locked vault is not a missing credential: unlocking is the action, storing one is not.
             porelo vault lock >/dev/null
-            ask '{"method":"org.fuin.porelo.Tasks1.CanStart","parameters":{"project":"unattended","agent":"stub","repository":"unattended"}}' \
+            ask_daemon 60 TaskControl/CanStart '{"project":"unattended","agent":"stub","repository":"unattended"}' 2>/dev/null \
                 | grep -oE '"outcome":"[A-Z_]+"' | sed 's/^/locked: /'
             """
         Then it exits zero
@@ -57,10 +56,9 @@ Feature: An unattended run, started at the terminal and through the daemon
         Given a daemon of this scenario's own
         When a script runs:
             """
-            ask() { printf '%s\0' "$1" | timeout 600 porelo daemon connect 2>/dev/null | tr '\0' '\n' | head -1; }
             # The stub declares example.net and is deliberately not given it - the name the resolver refuses.
-            ask '{"method":"org.fuin.porelo.Tasks1.Agents","parameters":{}}' | grep -oE '"refusedDomains":\["example.net"\]'
-            reply=$(ask '{"method":"org.fuin.porelo.Tasks1.Start","parameters":{"task":"viadaemon","project":"unattended","agent":"stub","repository":"unattended","prompt":"say hello and stop","clearance":"deny","keep":true}}')
+            ask_daemon 600 TaskControl/Agents 2>/dev/null | grep -oE '"refusedDomains":\["example.net"\]'
+            reply=$(ask_daemon 600 TaskControl/Start '{"task":"viadaemon","project":"unattended","agent":"stub","repository":"unattended","prompt":"say hello and stop","clearance":"deny","keep":true}' 2>/dev/null)
             # The reply names the container once and again in each of its steps: one name is the path.
             container=$(printf '%s' "$reply" | grep -oE '"container":"[^"]*"' | head -1 | cut -d'"' -f4)
             echo "started: ${container:-nothing}"
@@ -91,12 +89,17 @@ Feature: An unattended run, started at the terminal and through the daemon
             start = {"task": "givenwork", "project": "unattended", "agent": "stub", "repository": "unattended",
                      "prompt": "say hello and stop", "clearance": "deny", "keep": True,
                      "work": {"item": "ITEM-1", "phase": "Implementing"}, "given": {"item.md": item}}
-            open(work + "/start.json", "w").write(json.dumps({"method": "org.fuin.porelo.Tasks1.Start", "parameters": start}))
+            open(work + "/start.json", "w").write(json.dumps(start))
             start["task"] = "givenrefused"
             start["given"] = {"../item.md": "text"}
-            open(work + "/refused.json", "w").write(json.dumps({"method": "org.fuin.porelo.Tasks1.Start", "parameters": start}))
+            open(work + "/refused.json", "w").write(json.dumps(start))
             PY
-            ask() { { cat "$1"; printf '\0'; } | timeout 600 porelo daemon connect 2>/dev/null | tr '\0' '\n' | head -1; }
+            # One whole request through the relay; the answer's document is the last line of what comes back.
+            ask() {
+                { printf '%s\r\n' 'POST /TaskControl/Start HTTP/1.1' 'Host: localhost' 'Content-Type: application/json' \
+                    'Connection: close' "Content-Length: $(wc -c < "$1")" ''; cat "$1"; } \
+                    | timeout 600 porelo daemon connect 2>/dev/null | tail -n 1
+            }
             reply=$(ask "$work/start.json")
             container=$(printf '%s' "$reply" | grep -oE '"container":"[^"]*"' | head -1 | cut -d'"' -f4)
             echo "started: ${container:-nothing}"
@@ -154,8 +157,8 @@ Feature: An unattended run, started at the terminal and through the daemon
         When a script runs:
             """
             # Asked in the background: the run waits in the daemon, and its connection ends with it.
-            (printf '%s\0' '{"method":"org.fuin.porelo.Tasks1.Start","parameters":{"task":"limited","project":"unattended","agent":"stub","repository":"unattended","prompt":"stub sleeps 600","minutes":1,"clearance":"deny","keep":true}}' \
-                | timeout 600 porelo daemon connect >/dev/null 2>&1 &)
+            (ask_daemon 600 TaskControl/Start '{"task":"limited","project":"unattended","agent":"stub","repository":"unattended","prompt":"stub sleeps 600","minutes":1,"clearance":"deny","keep":true}' \
+                >/dev/null 2>&1 &)
             c=porelo-unattended_limited; state="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/porelo/$c"
             for i in $(seq 300); do grep -q '"until"' "$state/run-limit.json" 2>/dev/null && podman top "$c" args 2>/dev/null | grep -q 'sleep 600' && break; sleep 1; done
             grep -q '"until"' "$state/run-limit.json" && echo "the deadline is kept"

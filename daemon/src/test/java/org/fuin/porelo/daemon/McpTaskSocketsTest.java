@@ -21,14 +21,20 @@ import java.util.regex.Pattern;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.RunPlace;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.base.WireRecord;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.TaskParts;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.testing.KeptConnection;
 import org.fuin.porelo.wire.TaskMode;
 import org.fuin.porelo.wire.TaskProfile;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -58,18 +64,20 @@ class McpTaskSocketsTest {
 
     private final FakeCommandRunner runner = new FakeCommandRunner();
 
+    /** What a start the tests run themselves answers. */
+    private static final StartAnswer ENDED = StartAnswer.builder().exitCode(0L).build();
+
     /** Holds preflight at the callback boundary after the start has reserved its place. */
-    private static final class HeldStart
-            implements TypedMethods.Handler<org.fuin.porelo.app.task.StartRequest> {
+    private static final class HeldStart implements TaskStarts.Started {
         private final CountDownLatch release = new CountDownLatch(1);
         private final AtomicInteger held = new AtomicInteger();
         private final CountDownLatch entered = new CountDownLatch(1);
 
         @Override
-        public void call(
-                final org.fuin.porelo.wire.varlink.Caller caller,
-                final org.fuin.porelo.app.task.StartRequest request,
-                final org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+        public void with(
+                final org.fuin.porelo.contracts.http.Caller caller,
+                final StartRequest request,
+                final org.fuin.porelo.contracts.http.Answers<? super WireRecord> replies)
                 throws IOException {
             held.incrementAndGet();
             entered.countDown();
@@ -81,7 +89,7 @@ class McpTaskSocketsTest {
                 Thread.currentThread().interrupt();
                 throw new IOException("the held start was interrupted", ex);
             }
-            replies.last(Map.of("exitCode", 0));
+            replies.last(ENDED);
         }
 
         void letGo() {
@@ -221,8 +229,8 @@ class McpTaskSocketsTest {
     private static Map<String, Object> call(
             final Path socket, final String method, final Map<String, Object> parameters)
             throws IOException {
-        try (VarlinkClient client = new VarlinkClient(socket)) {
-            return client.call(PoreloDaemon.INTERFACE + "." + method, parameters);
+        try (DaemonClient client = new DaemonClient(socket)) {
+            return client.call(method, parameters);
         }
     }
 
@@ -234,17 +242,13 @@ class McpTaskSocketsTest {
             final Map<String, Object> said) {
         assertThatThrownBy(() -> call(socket, method, parameters))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
-                                    .isEqualTo(
-                                            error.contains(".")
-                                                    ? error
-                                                    : PoreloDaemon.INTERFACE + "." + error);
+                            assertThat(ex.error()).isEqualTo(error);
                             // Numbers as text: the wire hands back the kind of number it read.
                             said.forEach(
                                     (key, value) ->
-                                            assertThat(String.valueOf(ex.getParameters().get(key)))
+                                            assertThat(String.valueOf(ex.parameters().get(key)))
                                                     .as(key)
                                                     .isEqualTo(String.valueOf(value)));
                         });
@@ -257,20 +261,15 @@ class McpTaskSocketsTest {
         final var context = context(HEAD + SECTION);
         child(context, "porelo-other-work", LEAD);
         for (boolean reading : List.of(false, true)) {
-            assertThatThrownBy(
-                            () ->
-                                    sockets.own(
-                                            Callers.task(LEAD),
-                                            Map.of("task", "porelo-other-work"),
-                                            reading))
-                    .isInstanceOf(VarlinkException.class)
+            assertThatThrownBy(() -> starts().own(Callers.task(LEAD), "porelo-other-work", reading))
+                    .isInstanceOf(ContractException.class)
                     .hasMessageContaining("NotItsOwn");
         }
         final Path state = context.paths().tasks().containerState(LEAD);
         org.fuin.porelo.wire.Sidecar.recordId(
                 context.paths().tasks().taskRecord(LEAD), "b".repeat(64));
-        assertThatThrownBy(() -> sockets.own(Callers.task(LEAD), Map.of("task", LEAD), true))
-                .isInstanceOf(VarlinkException.class)
+        assertThatThrownBy(() -> starts().own(Callers.task(LEAD), LEAD, true))
+                .isInstanceOf(ContractException.class)
                 .hasMessageContaining("NotItsOwn");
     }
 
@@ -306,15 +305,16 @@ class McpTaskSocketsTest {
                         List.of("Start"), Map.of("alpha", List.of()), 2, 60, List.of());
         assertThatThrownBy(
                         () ->
-                                sockets.start(
-                                        Callers.task(LEAD),
-                                        endpoint,
-                                        named("work", start("alpha", null, 30)),
-                                        null,
-                                        (caller, parameters, replies) -> {
-                                            throw new AssertionError("a sibling was started");
-                                        }))
-                .isInstanceOf(VarlinkException.class)
+                                starts().start(
+                                                Callers.task(LEAD),
+                                                endpoint,
+                                                named("work", start("alpha", null, 30)),
+                                                null,
+                                                (caller, parameters, replies) -> {
+                                                    throw new AssertionError(
+                                                            "a sibling was started");
+                                                }))
+                .isInstanceOf(ContractException.class)
                 .hasMessageContaining("NotItsOwn");
     }
 
@@ -335,15 +335,15 @@ class McpTaskSocketsTest {
                 new org.fuin.porelo.core.project.McpEndpoint(
                         List.of("Start"), Map.of("alpha", List.of()), 2, 60, List.of());
         final var selected = new java.util.ArrayList<String>();
-        sockets.start(
-                Callers.task(LEAD),
-                endpoint,
-                named("work", start("alpha", null, 30)),
-                null,
-                (caller, request, replies) -> selected.add(request.task()));
+        starts().start(
+                        Callers.task(LEAD),
+                        endpoint,
+                        named("work", start("alpha", null, 30)),
+                        null,
+                        (caller, request, replies) -> selected.add(request.task()));
         assertThat(selected).containsExactly(actual);
-        sockets.own(Callers.task(LEAD), Map.of("task", actual), false);
-        sockets.own(Callers.task(LEAD), Map.of("task", actual), true);
+        starts().own(Callers.task(LEAD), actual, false);
+        starts().own(Callers.task(LEAD), actual, true);
     }
 
     @Test
@@ -433,14 +433,8 @@ class McpTaskSocketsTest {
 
     /** Returns the method names a socket's description offers. */
     private static Set<String> offered(final Path socket) throws IOException {
-        try (VarlinkClient client = new VarlinkClient(socket)) {
-            return names(
-                    "method",
-                    String.valueOf(
-                            client.call(
-                                            "org.varlink.service.GetInterfaceDescription",
-                                            Map.of("interface", PoreloDaemon.INTERFACE))
-                                    .get("description")));
+        try (DaemonClient client = new DaemonClient(socket)) {
+            return client.described();
         }
     }
 
@@ -457,9 +451,9 @@ class McpTaskSocketsTest {
                 socket,
                 "Start",
                 Map.of(),
-                "org.varlink.service.MethodNotFound",
-                Map.of("method", PoreloDaemon.INTERFACE + ".Start"));
-        assertThat(offered(socket)).containsExactly("ProjectFileSchema", "Stop");
+                "MethodNotFound",
+                Map.of("method", DaemonClient.path("Start")));
+        assertThat(offered(socket)).containsExactly("Info", "ProjectFileSchema", "Stop");
         assertThat(Files.getAttribute(socket, "unix:ino"))
                 .as("the mounted socket keeps its inode")
                 .isEqualTo(inode);
@@ -472,8 +466,8 @@ class McpTaskSocketsTest {
                 socket,
                 "ProjectFileSchema",
                 Map.of(),
-                "org.varlink.service.MethodNotFound",
-                Map.of("method", PoreloDaemon.INTERFACE + ".ProjectFileSchema"));
+                "MethodNotFound",
+                Map.of("method", DaemonClient.path("ProjectFileSchema")));
         rewrite(HEAD + SECTION);
 
         sockets.open(LEAD, "uc");
@@ -486,16 +480,16 @@ class McpTaskSocketsTest {
     void everyMethodTheFileDoesNotNameAnswersNotFound() throws Exception {
         // Each method is registered and refused at the call: one the check missed would answer.
         final Path socket = opened(HEAD + SECTION);
-        final Set<String> allowed = Set.of("ProjectFileSchema", "Start", "Stop");
+        final Set<String> allowed = Set.of("Info", "ProjectFileSchema", "Start", "Stop");
 
-        for (final String method : names("method", PoreloDaemon.description())) {
+        for (final String method : DaemonDocument.markers().keySet()) {
             if (!allowed.contains(method)) {
                 refused(
                         socket,
                         method,
                         Map.of(),
-                        "org.varlink.service.MethodNotFound",
-                        Map.of("method", PoreloDaemon.INTERFACE + "." + method));
+                        "MethodNotFound",
+                        Map.of("method", DaemonClient.path(method)));
             }
         }
     }
@@ -517,7 +511,7 @@ class McpTaskSocketsTest {
         assertThatThrownBy(() -> sockets.open(LEAD, "uc")).isInstanceOf(IOException.class);
 
         assertThat(call(socket, "ProjectFileSchema", Map.of())).containsKey("sections");
-        assertThat(offered(socket)).containsExactly("ProjectFileSchema", "Start", "Stop");
+        assertThat(offered(socket)).containsExactly("Info", "ProjectFileSchema", "Start", "Stop");
     }
 
     @Test
@@ -548,127 +542,17 @@ class McpTaskSocketsTest {
         final Path stale = context.paths().daemonSocket().resolveSibling("mcp");
         Files.createDirectories(stale);
         Files.setPosixFilePermissions(stale, PosixFilePermissions.fromString("rwx------"));
-        Files.writeString(stale.resolve(LEAD + ".daemon.sock"), "left over");
+        // A socket whose daemon ended without taking its file away.
+        final Path left = stale.resolve(LEAD + ".daemon.sock");
+        try (var gone =
+                java.nio.channels.ServerSocketChannel.open(java.net.StandardProtocolFamily.UNIX)) {
+            gone.bind(java.net.UnixDomainSocketAddress.of(left));
+        }
+        assertThat(left).exists();
 
         final Path socket = sockets.open(LEAD, "uc").orElseThrow();
 
         assertThat(call(socket, "ProjectFileSchema", Map.of())).containsKey("sections");
-    }
-
-    @Test
-    void everyRegistrationNamingItsCallersIsHeldToTheFileAsTheOthersAre() throws IOException {
-        final Path socket = opened(HEAD + SECTION);
-        final org.fuin.porelo.wire.varlink.VarlinkServer server =
-                java.util.Objects.requireNonNull(sockets.served(LEAD), "the lead's socket");
-        final AtomicInteger ran = new AtomicInteger();
-        final org.fuin.porelo.wire.varlink.VarlinkServer.Method answering =
-                (caller, parameters, replies) -> {
-                    ran.incrementAndGet();
-                    replies.last(Map.of("answered", true));
-                };
-        // Methods the file does not name, one by each registration form; under names of their
-        // own, since a name is registered once.
-        final org.fuin.porelo.wire.varlink.Allowed owner =
-                org.fuin.porelo.wire.varlink.Allowed.OWNER;
-        server.method("Plain", owner, answering)
-                .method(PoreloDaemon.INTERFACE, "Named", owner, answering)
-                .methodEndingWithItsCaller("Watched", owner, answering)
-                .methodEndingWithItsCaller(
-                        PoreloDaemon.INTERFACE, "NamedWatched", owner, answering);
-
-        for (final String method : List.of("Plain", "Named", "Watched", "NamedWatched")) {
-            refused(
-                    socket,
-                    method,
-                    Map.of(),
-                    "org.varlink.service.MethodNotFound",
-                    Map.of("method", PoreloDaemon.INTERFACE + "." + method));
-        }
-        assertThat(ran).as("no method the file does not name ran").hasValue(0);
-    }
-
-    @Test
-    void aMethodOnATasksSocketIsHandedTheTaskItsSocketEstablished() throws IOException {
-        final Path socket = openedNamingAll(new EveryMethod(), "[\"Start\"]");
-        final org.fuin.porelo.wire.varlink.VarlinkServer server =
-                java.util.Objects.requireNonNull(sockets.served(LEAD), "the lead's socket");
-        final List<org.fuin.porelo.wire.varlink.Caller> seen =
-                new java.util.concurrent.CopyOnWriteArrayList<>();
-        TypedMethods.register(
-                server,
-                NoRequest.type("Probe"),
-                org.fuin.porelo.wire.varlink.Allowed.TASK,
-                (caller, request, replies) -> {
-                    seen.add(caller);
-                    replies.last(Map.of());
-                });
-
-        call(socket, "Probe", Map.of("task", "porelo-uc-child", "project", "elsewhere"));
-
-        assertThat(seen)
-                .as("the socket's task, never one a parameter names")
-                .containsExactly(Callers.task(LEAD));
-    }
-
-    @Test
-    void aRunningCallKeepsItsCallerAndARetiredSocketsNextCallReachesNoHandler() throws Exception {
-        final Path socket = openedNamingAll(new EveryMethod(), "[\"Start\"]");
-        final org.fuin.porelo.wire.varlink.VarlinkServer server =
-                java.util.Objects.requireNonNull(sockets.served(LEAD), "the lead's socket");
-        final CountDownLatch entered = new CountDownLatch(1);
-        final CountDownLatch release = new CountDownLatch(1);
-        final AtomicInteger ran = new AtomicInteger();
-        final List<org.fuin.porelo.wire.varlink.Caller> seen =
-                new java.util.concurrent.CopyOnWriteArrayList<>();
-        TypedMethods.register(
-                server,
-                NoRequest.type("Probe"),
-                org.fuin.porelo.wire.varlink.Allowed.TASK,
-                (caller, request, replies) -> {
-                    ran.incrementAndGet();
-                    entered.countDown();
-                    try {
-                        release.await(10, TimeUnit.SECONDS);
-                    } catch (InterruptedException ex) {
-                        Thread.currentThread().interrupt();
-                    }
-                    // Read after the socket was retired: the one this call was handed.
-                    seen.add(caller);
-                    replies.last(Map.of());
-                });
-        final String probe = PoreloDaemon.INTERFACE + ".Probe";
-
-        try (var running = connected(socket);
-                var later = connected(socket)) {
-            assertThat(ask(later, "org.varlink.service.GetInfo", Map.of()))
-                    .as("the later connection is answered while the socket is open")
-                    .isNotNull();
-            final CompletableFuture<Map<String, Object>> answer =
-                    CompletableFuture.supplyAsync(
-                            () -> {
-                                try {
-                                    return ask(running, probe, Map.of());
-                                } catch (IOException ex) {
-                                    throw new java.io.UncheckedIOException(ex);
-                                }
-                            });
-            assertThat(entered.await(10, TimeUnit.SECONDS)).as("the call runs").isTrue();
-
-            sockets.close(LEAD);
-            release.countDown();
-
-            assertThat(answer.get(10, TimeUnit.SECONDS))
-                    .as("the running call ends as it began")
-                    .isNotNull()
-                    .doesNotContainKey("error");
-            assertThat(ask(later, probe, Map.of()))
-                    .as("the retired socket's next call is answered nothing")
-                    .isNull();
-        }
-        assertThat(seen)
-                .as("the caller the running call began with")
-                .containsExactly(Callers.task(LEAD));
-        assertThat(ran).as("the call after the socket was retired reached no handler").hasValue(1);
     }
 
     /** A file that names every method and refuses none, counting what each call asks of it. */
@@ -688,20 +572,18 @@ class McpTaskSocketsTest {
         }
     }
 
-    /** The methods on a task's socket registered for the person alone, without the interface. */
-    private Set<String> ownersOn(final String task) {
-        final org.fuin.porelo.wire.varlink.VarlinkServer server =
-                java.util.Objects.requireNonNull(sockets.served(task), task);
+    /** The calls of the daemon that are the person's alone, whatever a task's file names. */
+    private static Set<String> owners() {
         final Set<String> owners = new TreeSet<>();
-        for (final String qualified : server.methodNames()) {
-            if (qualified.startsWith(PoreloDaemon.INTERFACE + ".")
-                    && server.allowedOf(qualified)
-                            .equals(
-                                    java.util.Optional.of(
-                                            org.fuin.porelo.wire.varlink.Allowed.OWNER))) {
-                owners.add(qualified.substring(qualified.lastIndexOf('.') + 1));
-            }
-        }
+        DaemonDocument.markers()
+                .forEach(
+                        (name, marker) -> {
+                            if (marker.isPresent()) {
+                                owners.add(name);
+                            }
+                        });
+        // The task's own: whoever holds a socket is told who answers, and a task signs as itself.
+        owners.removeAll(Set.of("Info", org.fuin.porelo.app.task.TaskMethodRights.SIGN_FOR));
         return owners;
     }
 
@@ -723,7 +605,7 @@ class McpTaskSocketsTest {
     void everyMethodRegisteredForThePersonIsNotFoundToATaskAndNeverRuns() throws IOException {
         final EveryMethod policy = new EveryMethod();
         Path socket = openedNamingAll(policy, "[\"Start\"]");
-        final Set<String> owners = ownersOn(LEAD);
+        final Set<String> owners = owners();
         assertThat(owners)
                 .as("the person's methods a task's socket holds")
                 .contains("LiftStartsHold", "HostIdentityRead", "VaultClear");
@@ -742,18 +624,18 @@ class McpTaskSocketsTest {
             try {
                 call(socket, method, Map.of());
                 answered.put(method, "a reply");
-            } catch (VarlinkException ex) {
-                if (!"org.varlink.service.MethodNotFound".equals(ex.getErrorName())
-                        || !(PoreloDaemon.INTERFACE + "." + method)
-                                .equals(ex.getParameters().get("method"))) {
-                    answered.put(method, ex.getErrorName() + " " + ex.getParameters());
+            } catch (ContractException ex) {
+                if (!"MethodNotFound".equals(ex.error())
+                        || !DaemonClient.path(method).equals(ex.parameters().get("method"))) {
+                    answered.put(method, ex.error() + " " + ex.parameters());
                 }
             }
         }
         assertThat(answered).as("each is answered as a method the file does not name").isEmpty();
         assertThat(policy.asked)
-                .as("refused before the file is asked, so before anything runs")
-                .isEmpty();
+                .as("refused before the file is asked for it, so before anything runs")
+                .doesNotContainAnyElementsOf(owners);
+        policy.asked.clear();
         final Path asked = socket;
         org.assertj.core.api.Assertions.catchThrowable(() -> call(asked, "Start", Map.of()));
         assertThat(policy.asked)
@@ -769,6 +651,9 @@ class McpTaskSocketsTest {
                 Set.of("Projects", "WatchProjects", "ProjectFileSchema", "ProviderModels");
         final Set<String> ownersOnly =
                 Set.of(
+                        "AllowSettings",
+                        "FirstStart",
+                        "ConfirmFirstStart",
                         "HostKeys",
                         "TrustHostKey",
                         "TakeProject",
@@ -797,10 +682,14 @@ class McpTaskSocketsTest {
                         "ForgetSubtreeSource",
                         "PullSubtrees");
         final Set<String> part = new TreeSet<>();
-        ProjectRequests.ALL.forEach(type -> part.add(type.method()));
+        for (final var operation : org.fuin.porelo.contracts.daemon.projects.Operation.values()) {
+            part.add(operation.call());
+        }
+        // The list of the projects is a call of the tasks' contract.
+        part.add("Projects");
         final Set<String> named = new TreeSet<>(forTasks);
         named.addAll(ownersOnly);
-        assertThat(ownersOnly).hasSize(27);
+        assertThat(ownersOnly).hasSize(30);
         assertThat(part).as("the project part's methods").isEqualTo(named);
 
         final EveryMethod policy = new EveryMethod();
@@ -810,7 +699,7 @@ class McpTaskSocketsTest {
                         part.stream()
                                 .map(name -> "\"" + name + "\"")
                                 .collect(java.util.stream.Collectors.joining(", ", "[", "]")));
-        assertThat(ownersOn(LEAD))
+        assertThat(owners())
                 .as("the person's methods on a task's socket")
                 .containsAll(ownersOnly)
                 .doesNotContainAnyElementsOf(forTasks);
@@ -821,18 +710,20 @@ class McpTaskSocketsTest {
                     socket,
                     method,
                     Map.of(),
-                    "org.varlink.service.MethodNotFound",
-                    Map.of("method", PoreloDaemon.INTERFACE + "." + method));
+                    "MethodNotFound",
+                    Map.of("method", DaemonClient.path(method)));
         }
-        assertThat(policy.asked).as("nothing was asked of the file").isEmpty();
+        assertThat(policy.asked)
+                .as("no one of them was asked of the file")
+                .doesNotContainAnyElementsOf(ownersOnly);
 
         final Map<String, String> notFound = new java.util.TreeMap<>();
         for (final String method : forTasks) {
             try {
                 call(socket, method, Map.of());
-            } catch (VarlinkException ex) {
-                if ("org.varlink.service.MethodNotFound".equals(ex.getErrorName())) {
-                    notFound.put(method, String.valueOf(ex.getParameters()));
+            } catch (ContractException ex) {
+                if ("MethodNotFound".equals(ex.error())) {
+                    notFound.put(method, String.valueOf(ex.parameters()));
                 }
             }
         }
@@ -844,46 +735,14 @@ class McpTaskSocketsTest {
     void aStreamedCallOfThePersonsMethodFromATaskIsOneNotFoundAndNothingElse() throws Exception {
         final EveryMethod policy = new EveryMethod();
         final Path socket = openedNamingAll(policy, "[\"Watch\", \"WatchPrompts\"]");
-        final String method = ownersOn(LEAD).iterator().next();
+        final String method = owners().iterator().next();
 
-        final List<Map<String, Object>> frames = frames(socket, method, true);
-
-        assertThat(frames).as("one frame, the error, and no reply or continuing one").hasSize(1);
-        assertThat(frames.getFirst())
-                .containsEntry("error", "org.varlink.service.MethodNotFound")
-                .doesNotContainKey("continues");
-        assertThat(policy.asked).as("nothing was asked of the file").isEmpty();
-    }
-
-    /** Sends one call on a connection of its own and reads every frame until the server ends it. */
-    private static List<Map<String, Object>> frames(
-            final Path socket, final String method, final boolean more) throws IOException {
-        try (var connection =
-                new org.fuin.porelo.wire.varlink.VarlinkConnection(
-                        java.nio.channels.SocketChannel.open(
-                                java.net.UnixDomainSocketAddress.of(socket)))) {
-            final Map<String, Object> call = new java.util.LinkedHashMap<>();
-            call.put("method", PoreloDaemon.INTERFACE + "." + method);
-            call.put("parameters", Map.of());
-            if (more) {
-                call.put("more", true);
-            }
-            connection.send(call);
-            final List<Map<String, Object>> frames = new java.util.ArrayList<>();
-            java.time.Duration within = java.time.Duration.ofSeconds(10);
-            try {
-                for (Map<String, Object> frame = connection.receive(within);
-                        frame != null;
-                        frame = connection.receive(within)) {
-                    frames.add(frame);
-                    // After the first, a frame that does not come within a second is none.
-                    within = java.time.Duration.ofSeconds(1);
-                }
-            } catch (java.net.SocketTimeoutException none) {
-                // Nothing more was sent.
-            }
-            return frames;
+        try (KeptConnection task = new KeptConnection(socket)) {
+            assertThat(task.ask(method, Map.of(), "text/event-stream"))
+                    .containsEntry("error", "MethodNotFound");
+            assertThat(task.saysMore()).as("the error, and nothing after it").isFalse();
         }
+        assertThat(policy.asked).as("it was not asked of the file").doesNotContain(method);
     }
 
     @Test
@@ -903,37 +762,7 @@ class McpTaskSocketsTest {
         final Map<String, Object> forItself = new java.util.HashMap<>(asChild);
         forItself.put("task", LEAD);
         // Past the check that it reports for itself: only then is a field it may not send named.
-        refused(
-                socket,
-                "Report",
-                forItself,
-                "org.varlink.service.InvalidParameter",
-                Map.of("parameter", "caller"));
-    }
-
-    /** A connection to a socket, kept across what the test does to the socket. */
-    private static org.fuin.porelo.wire.varlink.VarlinkConnection connected(final Path socket)
-            throws IOException {
-        return new org.fuin.porelo.wire.varlink.VarlinkConnection(
-                java.nio.channels.SocketChannel.open(java.net.UnixDomainSocketAddress.of(socket)));
-    }
-
-    /**
-     * Sends one call on a kept connection; its answer, or {@code null} when it was ended, before
-     * the call could be written or after.
-     */
-    private static @org.jspecify.annotations.Nullable Map<String, Object> ask(
-            final org.fuin.porelo.wire.varlink.VarlinkConnection connection,
-            final String method,
-            final Map<String, Object> parameters)
-            throws IOException {
-        try {
-            connection.send(Map.of("method", method, "parameters", parameters));
-        } catch (IOException ended) {
-            // The server ended it first: answered nothing, as a connection ended after the call.
-            return null;
-        }
-        return connection.receive(java.time.Duration.ofSeconds(10));
+        refused(socket, "Report", forItself, "InvalidParameter", Map.of("parameter", "caller"));
     }
 
     @Test
@@ -942,21 +771,19 @@ class McpTaskSocketsTest {
         final Path state = sockets.context().paths().tasks().containerState(LEAD);
         final Map<String, Object> sign =
                 Map.of("service", "ledger", "bytes", requestForm("ledger"));
-        final String getInfo = "org.varlink.service.GetInfo";
-        final String signFor = PoreloDaemon.INTERFACE + ".SignFor";
 
         // Closed, and a new task of the same name opened: the old connection sends later.
-        try (var old = connected(socket)) {
-            assertThat(ask(old, getInfo, Map.of())).as("answered while open").isNotNull();
+        try (var old = new KeptConnection(socket)) {
+            assertThat(old.describe()).as("answered while open").isNotNull();
             sockets.close(LEAD);
             org.fuin.porelo.wire.Sidecar.recordId(state, "c".repeat(64));
             final Path again = sockets.open(LEAD, "uc").orElseThrow();
 
-            assertThat(ask(old, signFor, sign))
+            assertThat(old.ask("SignFor", sign, "application/json"))
                     .as("a connection to the closed socket is answered nothing")
                     .isNull();
-            try (var fresh = connected(again)) {
-                assertThat(ask(fresh, getInfo, Map.of()))
+            try (var fresh = new KeptConnection(again)) {
+                assertThat(fresh.describe())
                         .as("the new task's socket answers")
                         .isNotNull()
                         .doesNotContainKey("error");
@@ -965,20 +792,22 @@ class McpTaskSocketsTest {
 
         // Never closed, and the name taken by another container: neither the old connection nor
         // the socket answers for the new one.
-        try (var old = connected(socket)) {
-            assertThat(ask(old, getInfo, Map.of())).as("answered before").isNotNull();
+        try (var old = new KeptConnection(socket)) {
+            assertThat(old.describe()).as("answered before").isNotNull();
             org.fuin.porelo.wire.Sidecar.recordId(state, "d".repeat(64));
 
-            assertThat(ask(old, signFor, sign)).as("a container gone is answered nothing").isNull();
+            assertThat(old.ask("SignFor", sign, "application/json"))
+                    .as("a container gone is answered nothing")
+                    .isNull();
         }
-        try (var late = connected(socket)) {
-            assertThat(ask(late, getInfo, Map.of()))
+        try (var late = new KeptConnection(socket)) {
+            assertThat(late.describe())
                     .as("nor is a connection made to its socket after the container went")
                     .isNull();
         }
         final Path replaced = sockets.open(LEAD, "uc").orElseThrow();
-        try (var fresh = connected(replaced)) {
-            assertThat(ask(fresh, getInfo, Map.of()))
+        try (var fresh = new KeptConnection(replaced)) {
+            assertThat(fresh.describe())
                     .as("opened again, the new container's socket answers")
                     .isNotNull()
                     .doesNotContainKey("error");
@@ -989,33 +818,28 @@ class McpTaskSocketsTest {
     void aContainerRecordedAfterItsSocketOpenedIsAnsweredOnIt() throws Exception {
         context(HEAD + SECTION);
         final String task = "porelo-uc-fresh";
-        final String getInfo = "org.varlink.service.GetInfo";
         try (var lease =
                 new org.fuin.porelo.app.taskstate.TaskReservations(sockets.context())
                         .reserve("uc", "fresh", task, "first")) {
             // A start opens the socket for its container's mount before it creates the container:
             // no id is recorded yet.
             final Path socket = sockets.open(task, "uc").orElseThrow();
-            try (var early = connected(socket)) {
-                assertThat(ask(early, getInfo, Map.of()))
-                        .as("answered before the create")
-                        .isNotNull();
+            try (var early = new KeptConnection(socket)) {
+                assertThat(early.describe()).as("answered before the create").isNotNull();
                 // Then the create records the new container's id, as the start does.
                 identity(sockets.context(), task, "uc", null);
                 lease.created("a".repeat(64));
 
-                assertThat(ask(early, getInfo, Map.of()))
+                assertThat(early.describe())
                         .as("the new container's calls are answered, on a connection made before")
                         .isNotNull()
                         .doesNotContainKey("error");
                 // A resume opens it again for the container it now records: the same socket.
                 assertThat(sockets.open(task, "uc")).contains(socket);
-                assertThat(ask(early, getInfo, Map.of())).as("and after the resume").isNotNull();
+                assertThat(early.describe()).as("and after the resume").isNotNull();
             }
-            try (var late = connected(socket)) {
-                assertThat(ask(late, getInfo, Map.of()))
-                        .as("on a connection made after the create")
-                        .isNotNull();
+            try (var late = new KeptConnection(socket)) {
+                assertThat(late.describe()).as("on a connection made after the create").isNotNull();
             }
         }
     }
@@ -1024,20 +848,19 @@ class McpTaskSocketsTest {
     void aSocketOpenedBeforeItsContainerAnswersNothingOnceItsStartGaveTheNameUp() throws Exception {
         context(HEAD + SECTION);
         final String task = "porelo-uc-fresh";
-        final String getInfo = "org.varlink.service.GetInfo";
         try (var lease =
                 new org.fuin.porelo.app.taskstate.TaskReservations(sockets.context())
                         .reserve("uc", "fresh", task, "first")) {
             final Path socket = sockets.open(task, "uc").orElseThrow();
-            try (var held = connected(socket)) {
-                assertThat(ask(held, getInfo, Map.of()))
+            try (var held = new KeptConnection(socket)) {
+                assertThat(held.describe())
                         .as("answered while its start holds the name")
                         .isNotNull();
             }
             assertThat(lease.withdraw()).as("the start gave the name up").isTrue();
 
-            try (var after = connected(socket)) {
-                assertThat(ask(after, getInfo, Map.of()))
+            try (var after = new KeptConnection(socket)) {
+                assertThat(after.describe())
                         .as("no task is reserved or found under the name: nothing is answered")
                         .isNull();
             }
@@ -1048,13 +871,13 @@ class McpTaskSocketsTest {
     void aNameRegisteredNowhereIsNotFoundToATaskAsToTheOwner() throws IOException {
         final Path socket = opened(HEAD + SECTION);
 
-        final List<Map<String, Object>> frames = frames(socket, "NoSuchMethod", false);
-
-        assertThat(frames).as("one answer, not an ended connection").hasSize(1);
-        assertThat(frames.getFirst())
-                .containsEntry("error", "org.varlink.service.MethodNotFound")
-                .containsEntry(
-                        "parameters", Map.of("method", PoreloDaemon.INTERFACE + ".NoSuchMethod"));
+        try (KeptConnection task = new KeptConnection(socket)) {
+            assertThat(task.ask("NoSuchMethod", Map.of(), "application/json"))
+                    .as("an answer, not an ended connection")
+                    .containsEntry("error", "MethodNotFound")
+                    .containsEntry(
+                            "parameters", Map.of("method", DaemonClient.path("NoSuchMethod")));
+        }
     }
 
     @Test
@@ -1109,200 +932,13 @@ class McpTaskSocketsTest {
                         StartCalls.request(
                                         asked,
                                         context,
-                                        new org.fuin.porelo.wire.varlink.Caller.Task("uc", LEAD))
+                                        new org.fuin.porelo.contracts.http.Caller.Task("uc", LEAD))
                                 .parent())
                 .as("the socket's task, whatever the fields say")
                 .isEqualTo(LEAD);
         assertThat(StartCalls.request(asked, context, Callers.PERSON).parent())
                 .as("the owner's start has no parent, whatever the fields say")
                 .isNull();
-    }
-
-    @Test
-    void everyMethodOnATasksSocketAnswersTheCallersItsMarkerSays() throws IOException {
-        opened(HEAD + SECTION);
-        final org.fuin.porelo.wire.varlink.VarlinkServer server =
-                java.util.Objects.requireNonNull(sockets.served(LEAD), "the lead's socket");
-
-        // Every method of the interface is registered here, the file asked at each call; SignFor
-        // is the task's alone: this socket's source names every caller it lets through as the
-        // socket's task, and SignFor is registered on no other socket, so no owner ever calls it.
-        assertThat(
-                        RegisteredCallersTest.faults(
-                                server,
-                                PoreloDaemon.description(),
-                                Set.of(org.fuin.porelo.app.task.TaskMethodRights.SIGN_FOR)))
-                .isEmpty();
-        assertThat(
-                        server.allowedOf(
-                                PoreloDaemon.INTERFACE
-                                        + "."
-                                        + org.fuin.porelo.app.task.TaskMethodRights.SIGN_FOR))
-                .contains(org.fuin.porelo.wire.varlink.Allowed.TASK);
-    }
-
-    /** A record naming a task, under a method the contract does not have. */
-    record PlantedTask(String task) {}
-
-    /** A record naming a project, under a method the contract does not have. */
-    record PlantedProject(String project) {}
-
-    @Test
-    void aTasksSocketRefusesARegistrationATaskCouldCallThatNoRuleCouldHold() throws IOException {
-        // Harm: a method a task can call that reads its call as a map, or names a task or a
-        // project no rule holds to the caller's own, let a task act on another's.
-        opened(HEAD + SECTION);
-        final org.fuin.porelo.wire.varlink.VarlinkServer server =
-                java.util.Objects.requireNonNull(sockets.served(LEAD), "the lead's socket");
-        final org.fuin.porelo.wire.varlink.VarlinkServer.Method raw =
-                (caller, parameters, replies) -> replies.last(Map.of());
-        final TypedMethods.Handler<PlantedTask> task = (caller, request, replies) -> {};
-        final TypedMethods.Handler<PlantedProject> project = (caller, request, replies) -> {};
-
-        assertThatThrownBy(
-                        () ->
-                                server.method(
-                                        "RawProbe", org.fuin.porelo.wire.varlink.Allowed.TASK, raw))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("RawProbe")
-                .hasMessageContaining("does not read its call as a record");
-        assertThatThrownBy(
-                        () ->
-                                server.methodEndingWithItsCaller(
-                                        "RawWatch",
-                                        org.fuin.porelo.wire.varlink.Allowed.OWNER_OR_TASK,
-                                        raw))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("RawWatch");
-        final TypedMethods.RequestType<PlantedTask> plantedTask =
-                new TypedMethods.RequestType<>(
-                        "PlantedTask",
-                        PlantedTask.class,
-                        fields ->
-                                new PlantedTask(
-                                        org.fuin.porelo.app.base.RequestFields.text(
-                                                fields, "task")));
-        final TypedMethods.RequestType<PlantedProject> plantedProject =
-                new TypedMethods.RequestType<>(
-                        "PlantedProject",
-                        PlantedProject.class,
-                        fields ->
-                                new PlantedProject(
-                                        org.fuin.porelo.app.base.RequestFields.text(
-                                                fields, "project")));
-        TypedMethods.register(
-                server, plantedTask, org.fuin.porelo.wire.varlink.Allowed.OWNER_OR_TASK, task);
-        TypedMethods.register(
-                server, plantedProject, org.fuin.porelo.wire.varlink.Allowed.TASK, project);
-        // A record naming a task or a project that no rule holds is found over the registrations,
-        // as the registry test finds it for the daemon's own.
-        assertThat(unheld(server, List.of(plantedTask, plantedProject)))
-                .containsExactly("PlantedProject names a project", "PlantedTask names a task");
-        // The person's own are never reached by a task: answered as not found first.
-        server.method("OwnersRaw", org.fuin.porelo.wire.varlink.Allowed.OWNER, raw);
-        assertThat(server.methodNames())
-                .contains(PoreloDaemon.INTERFACE + ".OwnersRaw")
-                .doesNotContain(PoreloDaemon.INTERFACE + ".RawProbe");
-    }
-
-    /** Whether a task reaches the method on this server. */
-    private static boolean reachedByATask(
-            final org.fuin.porelo.wire.varlink.VarlinkServer server, final String method) {
-        return server.allowedOf(PoreloDaemon.INTERFACE + "." + method)
-                .map(allowed -> allowed.admits(Callers.task(LEAD)))
-                .orElse(false);
-    }
-
-    /**
-     * The registrations a task reaches whose record names a task or a project that the contract's
-     * lists do not hold to the caller's own.
-     */
-    private static Set<String> unheld(
-            final org.fuin.porelo.wire.varlink.VarlinkServer server,
-            final List<? extends TypedMethods.RequestType<?>> types) {
-        final Set<String> unheld = new TreeSet<>();
-        for (final TypedMethods.RequestType<?> type : types) {
-            final String method = type.method();
-            if (!reachedByATask(server, method)) {
-                continue;
-            }
-            for (final java.lang.reflect.RecordComponent field :
-                    type.type().getRecordComponents()) {
-                if ("task".equals(field.getName())
-                        && !TaskRightsPolicy.takingATask().contains(method)) {
-                    unheld.add(method + " names a task");
-                }
-                if ("project".equals(field.getName())
-                        && !TaskRightsPolicy.takingAProject().contains(method)
-                        && !TaskRightsPolicy.ANY_PROJECT.contains(method)) {
-                    unheld.add(method + " names a project");
-                }
-            }
-        }
-        return unheld;
-    }
-
-    @Test
-    void everyRecordATaskCanCallThatNamesATaskOrAProjectIsHeldByTheContractsLists()
-            throws IOException {
-        // Harm: a new method naming a task or a project that a task can call missed its guard.
-        opened(HEAD + SECTION);
-        final org.fuin.porelo.wire.varlink.VarlinkServer server =
-                java.util.Objects.requireNonNull(sockets.served(LEAD), "the lead's socket");
-        assertThat(unheld(server, Requests.ALL)).as("held by no rule").isEmpty();
-        final Set<String> naming = new TreeSet<>();
-        for (final TypedMethods.RequestType<?> type : Requests.ALL) {
-            if (reachedByATask(server, type.method())) {
-                for (final java.lang.reflect.RecordComponent field :
-                        type.type().getRecordComponents()) {
-                    if ("task".equals(field.getName()) || "project".equals(field.getName())) {
-                        naming.add(type.method());
-                    }
-                }
-            }
-        }
-        assertThat(naming)
-                .as("the records a task can call that name a task or a project")
-                .containsExactly(
-                        "Arrivals",
-                        "Done",
-                        "HandIns",
-                        "Held",
-                        "ImageSettings",
-                        "LogBefore",
-                        "Logs",
-                        "Peers",
-                        "Pending",
-                        "ProviderModels",
-                        "Reach",
-                        "Report",
-                        "Review",
-                        "ReviewPage",
-                        "Show",
-                        "Start",
-                        "Stop",
-                        "Tail",
-                        "Usage",
-                        "WorkHeld");
-    }
-
-    @Test
-    void aTasksSocketRefusesARegistrationThatNamesNoCallers() throws IOException {
-        opened(HEAD + SECTION);
-        final org.fuin.porelo.wire.varlink.VarlinkServer server =
-                java.util.Objects.requireNonNull(sockets.served(LEAD), "the lead's socket");
-        final org.fuin.porelo.wire.varlink.VarlinkServer.Method method =
-                (caller, parameters, replies) -> replies.last(Map.of());
-
-        final org.fuin.porelo.wire.varlink.Allowed none = null;
-        assertThatThrownBy(() -> server.method("Unnamed", none, method))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining(PoreloDaemon.INTERFACE + ".Unnamed")
-                .hasMessageContaining("without saying which callers it answers");
-        assertThatThrownBy(() -> server.methodEndingWithItsCaller("Unnamed", none, method))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining(PoreloDaemon.INTERFACE + ".Unnamed");
-        assertThat(server.methodNames()).noneMatch(name -> name.endsWith(".Unnamed"));
     }
 
     @Test
@@ -1314,8 +950,8 @@ class McpTaskSocketsTest {
                 socket,
                 "Release",
                 Map.of("task", LEAD, "id", "m-1", "refuse", true),
-                "org.varlink.service.MethodNotFound",
-                Map.of("method", PoreloDaemon.INTERFACE + ".Release"));
+                "MethodNotFound",
+                Map.of("method", DaemonClient.path("Release")));
     }
 
     @Test
@@ -1327,21 +963,21 @@ class McpTaskSocketsTest {
                 socket,
                 "Projects",
                 Map.of(),
-                "org.varlink.service.MethodNotFound",
-                Map.of("method", PoreloDaemon.INTERFACE + ".Projects"));
+                "MethodNotFound",
+                Map.of("method", DaemonClient.path("Projects")));
         refused(
                 socket,
                 "Panic",
                 Map.of(),
-                "org.varlink.service.MethodNotFound",
-                Map.of("method", PoreloDaemon.INTERFACE + ".Panic"));
+                "MethodNotFound",
+                Map.of("method", DaemonClient.path("Panic")));
         // What is open at a place is the person's service's to read, never a task's.
         refused(
                 socket,
                 "ReviewOpen",
                 Map.of("project", "uc", "place", Map.of("gatePush", Map.of("name", "lead"))),
-                "org.varlink.service.MethodNotFound",
-                Map.of("method", PoreloDaemon.INTERFACE + ".ReviewOpen"));
+                "MethodNotFound",
+                Map.of("method", DaemonClient.path("ReviewOpen")));
     }
 
     @Test
@@ -1352,8 +988,8 @@ class McpTaskSocketsTest {
                 socket,
                 "Describe",
                 Map.of(),
-                "org.varlink.service.MethodNotFound",
-                Map.of("method", PoreloDaemon.INTERFACE + ".Describe"));
+                "MethodNotFound",
+                Map.of("method", DaemonClient.path("Describe")));
         assertThat(TaskRightsPolicy.refusals(List.of("Describe")))
                 .as("a task's section naming it is refused")
                 .singleElement()
@@ -1367,16 +1003,18 @@ class McpTaskSocketsTest {
         final Path socket = openedNamingAll(policy, "[\"Describe\", \"Start\"]");
         policy.asked.clear();
 
-        assertThat(ownersOn(LEAD))
+        assertThat(owners())
                 .as("registered on the task's socket for the owner")
                 .contains("Describe");
         refused(
                 socket,
                 "Describe",
                 Map.of(),
-                "org.varlink.service.MethodNotFound",
-                Map.of("method", PoreloDaemon.INTERFACE + ".Describe"));
-        assertThat(policy.asked).as("refused before the file is asked").isEmpty();
+                "MethodNotFound",
+                Map.of("method", DaemonClient.path("Describe")));
+        assertThat(policy.asked)
+                .as("refused before the file is asked for it")
+                .doesNotContain("Describe");
     }
 
     @Test
@@ -1387,8 +1025,8 @@ class McpTaskSocketsTest {
                 without,
                 "SignFor",
                 Map.of("service", "ledger", "bytes", requestForm("ledger")),
-                "org.varlink.service.MethodNotFound",
-                Map.of("method", PoreloDaemon.INTERFACE + ".SignFor"));
+                "MethodNotFound",
+                Map.of("method", DaemonClient.path("SignFor")));
 
         rewrite(HEAD + SECTION + "signed: [ledger]\n");
         sockets.open(LEAD, "uc");
@@ -1406,11 +1044,10 @@ class McpTaskSocketsTest {
                                                 "bytes",
                                                 requestForm("ledger"))))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".TaskUncertified");
-                            assertThat(String.valueOf(ex.getParameters().get("reason")))
+                            assertThat(ex.error()).isEqualTo("TaskUncertified");
+                            assertThat(String.valueOf(ex.parameters().get("reason")))
                                     .contains("key cannot be read");
                         });
 
@@ -1423,8 +1060,8 @@ class McpTaskSocketsTest {
                 without,
                 "SignFor",
                 Map.of("service", "ledger", "bytes", requestForm("ledger")),
-                "org.varlink.service.MethodNotFound",
-                Map.of("method", PoreloDaemon.INTERFACE + ".SignFor"));
+                "MethodNotFound",
+                Map.of("method", DaemonClient.path("SignFor")));
     }
 
     @Test
@@ -1444,21 +1081,19 @@ class McpTaskSocketsTest {
                                                 "bytes",
                                                 requestForm("ledger"))))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
-                        ex ->
-                                assertThat(ex.getErrorName())
-                                        .isEqualTo(PoreloDaemon.INTERFACE + ".TaskUncertified"));
+                        ContractException.class,
+                        ex -> assertThat(ex.error()).isEqualTo("TaskUncertified"));
         refused(
                 socket,
                 "List",
                 Map.of("project", "uc"),
-                "org.varlink.service.MethodNotFound",
-                Map.of("method", PoreloDaemon.INTERFACE + ".List"));
+                "MethodNotFound",
+                Map.of("method", DaemonClient.path("List")));
         refused(
                 socket,
                 "SignFor",
                 Map.of("service", "other", "bytes", requestForm("other")),
-                PoreloDaemon.INTERFACE + ".ServiceNotSigned",
+                "ServiceNotSigned",
                 Map.of("service", "other"));
     }
 
@@ -1471,7 +1106,7 @@ class McpTaskSocketsTest {
                 socket,
                 "SignFor",
                 Map.of("service", "other", "bytes", requestForm("other")),
-                PoreloDaemon.INTERFACE + ".ServiceNotSigned",
+                "ServiceNotSigned",
                 Map.of("service", "other"));
         // The shape is judged first, so a name that is no service's is no list lookup.
         for (final String shape : new String[] {"Ledger", "", "led ger", "a".repeat(33)}) {
@@ -1479,7 +1114,7 @@ class McpTaskSocketsTest {
                     socket,
                     "SignFor",
                     Map.of("service", shape, "bytes", requestForm("ledger")),
-                    "org.varlink.service.InvalidParameter",
+                    "InvalidParameter",
                     Map.of("parameter", "service"));
         }
     }
@@ -1495,20 +1130,20 @@ class McpTaskSocketsTest {
                 socket,
                 "SignFor",
                 Map.of("service", "ledger", "bytes", commit),
-                "org.varlink.service.InvalidParameter",
+                "InvalidParameter",
                 Map.of("parameter", "bytes"));
         refused(
                 socket,
                 "SignFor",
                 Map.of("service", "ledger", "bytes", "not base64!"),
-                "org.varlink.service.InvalidParameter",
+                "InvalidParameter",
                 Map.of("parameter", "bytes"));
         // Another listed service's label is no form of this one.
         refused(
                 socket,
                 "SignFor",
                 Map.of("service", "ledger", "bytes", requestForm("audit")),
-                "org.varlink.service.InvalidParameter",
+                "InvalidParameter",
                 Map.of("parameter", "bytes"));
     }
 
@@ -1535,63 +1170,28 @@ class McpTaskSocketsTest {
     }
 
     @Test
-    void theDescriptionIsTasks1CutDownToTheAllowedMethods() throws IOException {
+    void theDocumentIsTheDaemonsCutDownToTheAllowedCalls() throws IOException {
         final Path socket = opened(HEAD + SECTION);
 
-        final String full = PoreloDaemon.description();
-        final String cut;
-        try (VarlinkClient client = new VarlinkClient(socket)) {
-            cut =
-                    String.valueOf(
-                            client.call(
-                                            "org.varlink.service.GetInterfaceDescription",
-                                            Map.of("interface", PoreloDaemon.INTERFACE))
-                                    .get("description"));
+        final Map<String, Object> cut;
+        try (DaemonClient client = new DaemonClient(socket)) {
+            cut = client.document();
         }
 
-        assertThat(names("method", cut)).containsExactly("ProjectFileSchema", "Start", "Stop");
-        assertThat(names("type", cut))
-                .as("every type kept, so it parses whole")
-                .isEqualTo(names("type", full));
-        assertThat(names("error", cut))
-                .as("every error kept, so one a method raises is declared")
-                .isEqualTo(names("error", full));
-        assertThat(cut).containsPattern("(?m)^interface " + PoreloDaemon.INTERFACE + "$");
-        assertThat(cut).doesNotContain("Stops every running task");
-    }
-
-    @Test
-    void theDescriptionATaskReadsOffersNoStartOptionItsStartRefuses() {
-        // Offered there, an agent would be told of a start it is then refused.
-        final String cut = IdlCutter.cut(PoreloDaemon.description(), Set.of("Start"));
-
-        assertThat(PoreloDaemon.description())
-                .contains("  allRepositories: ?bool,")
-                .contains("  waitForSignIn: ?bool,")
-                .contains("  conversation: ?string,");
-        assertThat(cut)
-                .doesNotContain("  conversation: ?string,")
-                .doesNotContain("The conversation of its project the task is put into")
-                .doesNotContain("  allRepositories: ?bool,")
-                .doesNotContain("Gives the task every repository of the project")
-                .doesNotContain("  waitForSignIn: ?bool,")
-                .contains("  noGate: ?bool,");
-    }
-
-    @Test
-    void aTasksStartIsNotOfferedToReadOneRepositoryOrToGiveFiles() {
-        // A task's own start reads no repository read only and gives no file: the service does.
-        final String cut = IdlCutter.cut(PoreloDaemon.description(), Set.of("Start"));
-
-        assertThat(PoreloDaemon.description())
-                .contains("  readOnly: ?bool,")
-                .contains("  given: ?[string]string,");
-        assertThat(cut)
-                .doesNotContain("  readOnly: ?bool,")
-                .doesNotContain("Gives the task its one repository to read")
-                .doesNotContain("  given: ?[string]string,")
-                .doesNotContain("Files the task is given to read")
-                .contains("  result: ?string,");
+        assertThat(offered(socket)).containsExactly("Info", "ProjectFileSchema", "Start", "Stop");
+        final String text = Json.write(cut);
+        assertThat(text).doesNotContain(DaemonClient.path("Panic"));
+        final Map<?, ?> types = (Map<?, ?>) ((Map<?, ?>) cut.get("components")).get("schemas");
+        final Matcher used =
+                Pattern.compile("#/components/schemas/([A-Za-z0-9._-]+)").matcher(text);
+        final Set<String> named = new TreeSet<>();
+        while (used.find()) {
+            named.add(used.group(1));
+        }
+        assertThat(named).as("types the allowed calls use").isNotEmpty();
+        assertThat(types.keySet().stream().map(String::valueOf))
+                .as("every type a call uses is kept, so it parses whole")
+                .containsAll(named);
     }
 
     @Test
@@ -1644,7 +1244,7 @@ class McpTaskSocketsTest {
         asked.put("given", Map.of("the-item.md", 7));
         assertThatThrownBy(() -> StartCalls.request(asked, context, Callers.PERSON))
                 .as("a file's text is text")
-                .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class);
+                .isInstanceOf(org.fuin.porelo.contracts.http.InvalidParameter.class);
     }
 
     @Test
@@ -1663,7 +1263,7 @@ class McpTaskSocketsTest {
         asked.put("effort", 3);
         assertThatThrownBy(() -> StartCalls.request(asked, context, Callers.PERSON))
                 .as("an effort is one of the agent's words")
-                .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class);
+                .isInstanceOf(org.fuin.porelo.contracts.http.InvalidParameter.class);
     }
 
     @Test
@@ -1702,7 +1302,7 @@ class McpTaskSocketsTest {
         asked.put("dryRun", true);
         asked.put("clearance", "deny");
         asked.put("rm", true);
-        asked.put("mode", "agent");
+        asked.put("mode", "AGENT");
         asked.put("prompt", "echo marker");
         asked.put("model", "m1");
         asked.put("maxTurns", 4);
@@ -1785,27 +1385,6 @@ class McpTaskSocketsTest {
     }
 
     @Test
-    void aTasksStartCannotOfferSessionEndChoices() {
-        final String description = PoreloDaemon.description();
-        assertThat(description).contains("  stopOnExit: ?bool,", "  endWithAgent: ?bool,");
-        assertThat(IdlCutter.cut(description, Set.of("Start")))
-                .contains("method Start(")
-                .doesNotContain("stopOnExit", "endWithAgent");
-        assertThat(org.fuin.porelo.app.task.ChildStartAdmission.PARAMETERS)
-                .doesNotContain("stopOnExit", "endWithAgent");
-    }
-
-    private static Set<String> names(final String kind, final String idl) {
-        final Set<String> names = new TreeSet<>();
-        final Matcher matcher =
-                Pattern.compile("(?m)^" + kind + "\\s+([A-Za-z][A-Za-z0-9]*)").matcher(idl);
-        while (matcher.find()) {
-            names.add(matcher.group(1));
-        }
-        return names;
-    }
-
-    @Test
     void aSectionNamingAMethodNeverOfferedOrUnknownIsRefusedWhenRead() throws IOException {
         context(
                 HEAD
@@ -1819,7 +1398,7 @@ class McpTaskSocketsTest {
         assertThat(TaskRightsPolicy.refusals(List.of("Start", "Panic", "Teleport")))
                 .hasSize(2)
                 .anySatisfy(each -> assertThat(each).contains("Panic").contains("never"))
-                .anySatisfy(each -> assertThat(each).contains("Teleport").contains("no method"));
+                .anySatisfy(each -> assertThat(each).contains("Teleport").contains("no call"));
     }
 
     @Test
@@ -1898,9 +1477,9 @@ class McpTaskSocketsTest {
             bound.add(scoped.group(1));
         }
 
-        // The file's section a call read is the one value a task's socket binds for it, which
-        // also shows the scan finds a bound value where there is one.
-        assertThat(bound).as("values bound for a call").containsExactly("ALLOWED");
+        // The file's section a call read, and what a child's admission settled beside its request,
+        // are the values a task's socket binds for a call: neither says who calls.
+        assertThat(bound).as("values bound for a call").containsExactly("ALLOWED", "TOLD");
         assertThat(all.toString())
                 .as("a caller comes as a parameter, never from the socket's thread")
                 .doesNotContain("McpTaskSockets.caller(")
@@ -1937,19 +1516,22 @@ class McpTaskSocketsTest {
 
         assertThat(
                         TaskRequestMapper.request(
-                                        org.fuin.porelo.app.task.StartRequest.from(unnamed)
-                                                .settled("child-2", true),
+                                        ContractCalls.read(StartRequest::read, unnamed).toBuilder()
+                                                .task("child-2")
+                                                .build(),
                                         context,
-                                        Callers.PERSON)
+                                        null,
+                                        Callers.PERSON,
+                                        new org.fuin.porelo.app.task.StartTold(null, true))
                                 .named())
                 .as("the endpoint picked the name, nobody gave it")
                 .isNull();
         assertThat(
                         TaskRequestMapper.request(
-                                        org.fuin.porelo.app.task.StartRequest.from(
-                                                        start("alpha", null, 30))
-                                                .settled("child", false),
+                                        ContractCalls.read(
+                                                StartRequest::read, start("alpha", null, 30)),
                                         context,
+                                        null,
                                         Callers.PERSON)
                                 .named())
                 .as("the calling task gave the name")
@@ -2174,20 +1756,15 @@ class McpTaskSocketsTest {
         final Map<String, Object> blank = start("alpha", null, 30);
         blank.put("prompt", "  ");
         refused(socket, "Start", blank, "PromptRequired", Map.of());
-        for (final String mode : List.of("SHELL", "AGENT", "agent")) {
+        for (final String mode : List.of("SHELL", "AGENT")) {
             final Map<String, Object> start = start("alpha", null, 30);
             start.put("mode", mode);
             refused(socket, "Start", start, "UnattendedOnly", Map.of("mode", mode));
         }
-        for (final String mode : List.of("session", "")) {
+        for (final String mode : List.of("session", "agent", "")) {
             final Map<String, Object> start = start("alpha", null, 30);
             start.put("mode", mode);
-            refused(
-                    socket,
-                    "Start",
-                    start,
-                    "org.varlink.service.InvalidParameter",
-                    Map.of("parameter", "mode"));
+            refused(socket, "Start", start, "InvalidParameter", Map.of("parameter", "mode"));
         }
         for (final int minutes : new int[] {0, -1}) {
             refused(
@@ -2245,20 +1822,20 @@ class McpTaskSocketsTest {
 
         assertThatThrownBy(
                         () ->
-                                sockets.start(
-                                        Callers.task("porelo-uc-ghost"),
-                                        endpoint,
-                                        malformed,
-                                        null,
-                                        (caller, request, replies) -> {
-                                            throw new AssertionError("no start was expected");
-                                        }))
+                                starts().start(
+                                                Callers.task("porelo-uc-ghost"),
+                                                endpoint,
+                                                malformed,
+                                                null,
+                                                (caller, request, replies) -> {
+                                                    throw new AssertionError(
+                                                            "no start was expected");
+                                                }))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".NotItsOwn");
-                            assertThat(ex.getParameters())
+                            assertThat(ex.error()).isEqualTo("NotItsOwn");
+                            assertThat(ex.parameters())
                                     .as("the caller itself, with no parent")
                                     .isEqualTo(Map.of("task", "porelo-uc-ghost", "parent", ""));
                         });
@@ -2341,7 +1918,7 @@ class McpTaskSocketsTest {
                 socket,
                 "Start",
                 malformedElsewhere,
-                "org.varlink.service.InvalidParameter",
+                "InvalidParameter",
                 Map.of("parameter", "minutes"));
 
         final Map<String, Object> beyondAndElsewhere = start("gamma", null, 0);
@@ -2389,12 +1966,7 @@ class McpTaskSocketsTest {
         final Map<String, Object> start = start("alpha", null, 30);
         start.put("minutes", "half an hour");
 
-        refused(
-                socket,
-                "Start",
-                start,
-                "org.varlink.service.InvalidParameter",
-                Map.of("parameter", "minutes"));
+        refused(socket, "Start", start, "InvalidParameter", Map.of("parameter", "minutes"));
         assertNothingStarted();
     }
 
@@ -2417,23 +1989,24 @@ class McpTaskSocketsTest {
                         attempt(named("second", start("alpha", null, 30)), next)
                                 .get(30, TimeUnit.SECONDS))
                 .as("another start takes the one place")
-                .isEqualTo(Map.of("exitCode", 0));
+                .isEqualTo(Map.of("exitCode", 0L));
     }
 
     /** Keeps what the start handed on to the daemon's own Start. */
-    private static final class SeenStart
-            implements TypedMethods.Handler<org.fuin.porelo.app.task.StartRequest> {
-        private volatile org.fuin.porelo.app.task.@org.jspecify.annotations.Nullable StartRequest
-                seen;
+    private static final class SeenStart implements TaskStarts.Started {
+        private volatile org.fuin.porelo.app.task.StartTold told =
+                org.fuin.porelo.app.task.StartTold.NOTHING;
+        private volatile @Nullable StartRequest seen;
 
         @Override
-        public void call(
-                final org.fuin.porelo.wire.varlink.Caller caller,
-                final org.fuin.porelo.app.task.StartRequest request,
-                final org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+        public void with(
+                final org.fuin.porelo.contracts.http.Caller caller,
+                final StartRequest request,
+                final org.fuin.porelo.contracts.http.Answers<? super WireRecord> replies)
                 throws IOException {
             seen = request;
-            replies.last(Map.of("exitCode", 0));
+            told = TaskStartMethods.TOLD.orElse(org.fuin.porelo.app.task.StartTold.NOTHING);
+            replies.last(ENDED);
         }
     }
 
@@ -2450,8 +2023,8 @@ class McpTaskSocketsTest {
 
         final var request = java.util.Objects.requireNonNull(seen.seen, "the start was seen");
         assertThat(request.task()).isEqualTo("uc-2");
-        assertThat(request.unnamed()).as("the endpoint picked the name").isTrue();
-        assertThat(request.nameNote())
+        assertThat(seen.told.unnamed()).as("the endpoint picked the name").isTrue();
+        assertThat(seen.told.nameNote())
                 .contains("name uc is held by a container of that name; this task is uc-2");
     }
 
@@ -2466,7 +2039,7 @@ class McpTaskSocketsTest {
 
         final var request = java.util.Objects.requireNonNull(seen.seen, "the start was seen");
         assertThat(request.task()).isEqualTo("uc");
-        assertThat(request.nameNote()).isNull();
+        assertThat(seen.told.nameNote()).isNull();
     }
 
     @Test
@@ -2504,7 +2077,7 @@ class McpTaskSocketsTest {
                     Map.of("running", 1L, "limit", 1L));
         } finally {
             held.letGo();
-            assertThat(first.get(30, TimeUnit.SECONDS)).isEqualTo(Map.of("exitCode", 0));
+            assertThat(first.get(30, TimeUnit.SECONDS)).isEqualTo(Map.of("exitCode", 0L));
         }
     }
 
@@ -2533,7 +2106,7 @@ class McpTaskSocketsTest {
                     Map.of("running", 1L, "limit", 1L));
         } finally {
             held.letGo();
-            assertThat(first.get(30, TimeUnit.SECONDS)).isEqualTo(Map.of("exitCode", 0));
+            assertThat(first.get(30, TimeUnit.SECONDS)).isEqualTo(Map.of("exitCode", 0L));
         }
     }
 
@@ -2544,9 +2117,9 @@ class McpTaskSocketsTest {
         context(HEAD + SECTION);
         final CountDownLatch answered = new CountDownLatch(1);
         final CountDownLatch release = new CountDownLatch(1);
-        final TypedMethods.Handler<org.fuin.porelo.app.task.StartRequest> answersThenLingers =
+        final TaskStarts.Started answersThenLingers =
                 (caller, parameters, replies) -> {
-                    replies.last(Map.of("exitCode", 0));
+                    replies.last(ENDED);
                     answered.countDown();
                     try {
                         if (!release.await(30, TimeUnit.SECONDS)) {
@@ -2567,7 +2140,7 @@ class McpTaskSocketsTest {
                             attempt(named("own", start("alpha", null, 30)), again)
                                     .get(5, TimeUnit.SECONDS))
                     .as("the same task started again once the first start answered")
-                    .isEqualTo(Map.of("exitCode", 0));
+                    .isEqualTo(Map.of("exitCode", 0L));
         } finally {
             release.countDown();
             first.get(30, TimeUnit.SECONDS);
@@ -2596,6 +2169,10 @@ class McpTaskSocketsTest {
         refusedOnes.put("conversation", "plan-7");
         refusedOnes.put("fromLanded", Map.of("task", "other"));
         refusedOnes.put("goesOnIn", "https://forge.example/uc/shop/pull/7");
+        refusedOnes.put("noAgent", true);
+        refusedOnes.put(
+                "sources", List.of(Map.of("address", "https://forge.example/uc/other.git")));
+        refusedOnes.put("checkout", Map.of("folder", "/srv/work", "name", "both"));
         refusedOnes.put("parent", "porelo-uc-other");
 
         refusedOnes.forEach(
@@ -2663,9 +2240,6 @@ class McpTaskSocketsTest {
         child(context, "porelo-uc-theirs", "porelo-uc-other");
         child(context, "porelo-uc-person", null);
         child(context, "porelo-uc-mine", LEAD);
-        assertThat(TaskRightsPolicy.takingATask())
-                .contains("Logs", "Tail", "Screen", "Usage", "HandIns", "Held", "Reach", "Peers")
-                .doesNotContain("List", "Watch", "Projects", "Events", "Prompts");
 
         refused(
                 socket,
@@ -2683,8 +2257,8 @@ class McpTaskSocketsTest {
         refused(socket, "Held", Map.of(), "NotItsOwn", Map.of("task", "", "parent", ""));
         for (final String own : List.of(LEAD, "porelo-uc-mine")) {
             final Object answer = attempt(socket, Map.of("task", own), "Logs").join();
-            if (answer instanceof VarlinkException ex) {
-                assertThat(ex.getErrorName()).as(own).doesNotEndWith(".NotItsOwn");
+            if (answer instanceof ContractException ex) {
+                assertThat(ex.error()).as(own).doesNotEndWith(".NotItsOwn");
             }
         }
     }
@@ -2736,51 +2310,42 @@ class McpTaskSocketsTest {
                 Map.of("task", "", "parent", ""));
     }
 
-    /**
-     * The methods of the contract's task functions that declare a task and that a project file may
-     * carry to a task's socket, but Start, which holds its task itself, and Stop, children-only.
-     */
-    private static final Set<String> TASK_FUNCTIONS =
-            Set.of(
-                    "TaskControl",
-                    "TaskFiles",
-                    "TaskReports",
-                    "TaskHistory",
-                    "TaskCertificates",
-                    "TaskCare");
-
-    private static Set<String> offeredTaskMethods() {
-        final Set<String> offered = new TreeSet<>();
-        org.fuin.porelo.wire.varlink.TasksContract.functions()
-                .forEach(
-                        (function, methods) -> {
-                            if (!TASK_FUNCTIONS.contains(function)) {
-                                return;
-                            }
-                            for (final String name : methods) {
-                                if (TaskRightsPolicy.takingATask().contains(name)
-                                        && TaskRightsPolicy.refusals(List.of(name)).isEmpty()) {
-                                    offered.add(name);
-                                }
-                            }
-                        });
-        offered.removeAll(Set.of("Start", "Stop"));
+    /** The calls a project file may carry to a task's socket whose request has a member. */
+    private static Set<String> offeredNaming(final String member) {
+        final Set<String> offered = DaemonClient.naming(member);
+        offered.removeIf(name -> !TaskRightsPolicy.refusals(List.of(name)).isEmpty());
         return offered;
     }
 
-    /** The methods among those named that the lead's socket admits a task to. */
-    private Set<String> reachableByATask(final Set<String> names) {
-        final org.fuin.porelo.wire.varlink.VarlinkServer server =
-                java.util.Objects.requireNonNull(sockets.served(LEAD), "the lead's socket");
-        final Set<String> reachable = new TreeSet<>();
-        for (final String name : names) {
-            if (server.allowedOf(PoreloDaemon.INTERFACE + "." + name)
-                    .map(allowed -> allowed.admits(Callers.task(LEAD)))
-                    .orElse(false)) {
-                reachable.add(name);
-            }
+    private static Set<String> offeredTaskMethods() {
+        final Set<String> offered = offeredNaming("task");
+        // Each belongs to an area of its own beside the task's.
+        offered.removeAll(Set.of("Start", "Stop", "Held", "Peers", "Reach"));
+        return offered;
+    }
+
+    @Test
+    void everyOfferedCallThatNamesNoTaskOrProjectIsCutHeldOrTheAccountsByNature()
+            throws IOException {
+        final Set<String> unscoped = new TreeSet<>(McpMethodsTest.OFFERED);
+        unscoped.removeAll(offeredNaming("task"));
+        unscoped.removeAll(offeredNaming("project"));
+        final Set<String> cut = new TaskAnswerCuts(context(HEAD + SECTION)).byCall().keySet();
+
+        for (final String call : unscoped) {
+            assertThat(
+                            java.util.stream.Stream.of(
+                                            cut,
+                                            TaskRightsPolicy.HELD,
+                                            TaskRightsPolicy.ACCOUNT_WIDE)
+                                    .filter(each -> each.contains(call))
+                                    .count())
+                    .as("%s is cut, held or named the account's in exactly one place", call)
+                    .isEqualTo(1);
         }
-        return reachable;
+        assertThat(McpMethodsTest.OFFERED)
+                .as("answered whole only what is meant for agents")
+                .containsAll(TaskRightsPolicy.ACCOUNT_WIDE);
     }
 
     /** What a call answers, as its error's short name and every field it carries. */
@@ -2789,10 +2354,8 @@ class McpTaskSocketsTest {
         try {
             call(socket, method, parameters);
             return "a reply";
-        } catch (VarlinkException ex) {
-            return ex.getErrorName().replace(PoreloDaemon.INTERFACE + ".", "")
-                    + " "
-                    + new java.util.TreeMap<>(ex.getParameters());
+        } catch (ContractException ex) {
+            return ex.error().replace("", "") + " " + new java.util.TreeMap<>(ex.parameters());
         } catch (IOException ex) {
             return "no answer: " + ex.getMessage();
         }
@@ -2804,7 +2367,7 @@ class McpTaskSocketsTest {
         // Harm: a method naming a task that the guard missed let a task read or act on another.
         final Path socket = openedNamingAll(new EveryMethod(), "[\"Start\"]");
         child(sockets.context(), "porelo-uc-theirs", "porelo-uc-other");
-        final Set<String> guarded = reachableByATask(TaskRightsPolicy.takingATask());
+        final Set<String> guarded = offeredNaming("task");
         guarded.remove("Start");
         assertThat(guarded)
                 .as("the methods naming a task that a task's socket answers")
@@ -2859,8 +2422,9 @@ class McpTaskSocketsTest {
     void everyMethodATaskReachesThatNamesAProjectRefusesAnotherBeforeItsPlace() throws IOException {
         // Harm: a read held to the caller's project by the guard reached another project's.
         final Path socket = openedNamingAll(new EveryMethod(), "[\"Start\"]");
-        final Set<String> guarded = reachableByATask(TaskRightsPolicy.takingAProject());
-        guarded.removeAll(TaskRightsPolicy.takingATask());
+        final Set<String> guarded = offeredNaming("project");
+        guarded.removeAll(DaemonClient.naming("task"));
+        guarded.removeAll(TaskRightsPolicy.ANY_PROJECT);
         assertThat(guarded)
                 .as("the methods naming only a project that a task's socket answers")
                 .containsExactly("Arrivals", "Pending", "ProviderModels", "Review", "ReviewPage");
@@ -2929,7 +2493,7 @@ class McpTaskSocketsTest {
         // Harm: Doctor's findings, the repositories' claims, a checkout looked into wherever it
         // lies, or another project's authorizations, messages or prompts read by a task.
         final Path socket = openedNamingAll(new EveryMethod(), "[\"Start\"]");
-        assertThat(ownersOn(LEAD))
+        assertThat(owners())
                 .as("registered for the person alone, so the guard's own hold is never reached")
                 .contains("Doctor", "DefaultRepositories", "Ecosystems")
                 .contains("Authorizations", "Talk", "Prompts");
@@ -2958,7 +2522,7 @@ class McpTaskSocketsTest {
         // Harm: a scope field of another type read as none by the guard named the caller's own
         // place, and the method acted at it on a call it should have refused.
         final Path socket = openedNamingAll(new EveryMethod(), "[\"Start\"]");
-        final String invalid = "org.varlink.service.InvalidParameter {parameter=%s}";
+        final String invalid = "InvalidParameter {parameter=%s}";
 
         final Map<String, String> answers = new java.util.TreeMap<>();
         final Map<String, String> expected = new java.util.TreeMap<>();
@@ -3030,7 +2594,7 @@ class McpTaskSocketsTest {
                         "Review",
                         Map.of("project", "uc", "repository", 7, "name", "lead")));
 
-        final String invalid = "org.varlink.service.InvalidParameter {parameter=repository}";
+        final String invalid = "InvalidParameter {parameter=repository}";
         assertThat(answers)
                 .as("each refused naming the repository")
                 .isEqualTo(Map.of("Review", invalid, "ReviewPage", invalid));
@@ -3041,11 +2605,7 @@ class McpTaskSocketsTest {
 
     /** A method's MethodNotFound, as {@link #answered} prints it. */
     private static String notFound(final String method) {
-        return "org.varlink.service.MethodNotFound {method="
-                + PoreloDaemon.INTERFACE
-                + "."
-                + method
-                + "}";
+        return "MethodNotFound {method=" + DaemonClient.path(method) + "}";
     }
 
     @Test
@@ -3131,8 +2691,8 @@ class McpTaskSocketsTest {
                     socket,
                     method,
                     another,
-                    "org.varlink.service.MethodNotFound",
-                    Map.of("method", PoreloDaemon.INTERFACE + "." + method));
+                    "MethodNotFound",
+                    Map.of("method", DaemonClient.path(method)));
         }
     }
 
@@ -3140,11 +2700,6 @@ class McpTaskSocketsTest {
     void aMethodTakingAProjectReadsOnlyTheCallersOwnProject() throws IOException {
         // A task cannot read another project's arrivals.
         final Path socket = opened(HEAD + SECTION.replace("\"Stop\"]", "\"Stop\", \"Arrivals\"]"));
-        assertThat(TaskRightsPolicy.takingAProject())
-                .as("arrivals are held to the caller's project")
-                .contains("Arrivals")
-                .as("Start holds its project itself")
-                .doesNotContain("Start");
 
         refused(
                 socket,
@@ -3160,8 +2715,8 @@ class McpTaskSocketsTest {
                 Map.of("project", "", "own", "uc"));
         final Object own =
                 attempt(socket, Map.of("project", "uc", "repository", "app"), "Arrivals").join();
-        if (own instanceof VarlinkException ex) {
-            assertThat(ex.getErrorName()).as("its own project").doesNotEndWith(".ProjectNotItsOwn");
+        if (own instanceof ContractException ex) {
+            assertThat(ex.error()).as("its own project").doesNotEndWith(".ProjectNotItsOwn");
         }
     }
 
@@ -3172,9 +2727,9 @@ class McpTaskSocketsTest {
         // keeps, reaches or talks with, are not meant for agents at all, so no section names them.
         final List<String> reads =
                 List.of("ProviderModels", "Pending", "Review", "ReviewPage", "Peers");
-        assertThat(McpMarkers.withheld("Backups")).isPresent();
-        assertThat(McpMarkers.withheld("Egress")).isPresent();
-        assertThat(McpMarkers.withheld("MessageMembers")).isPresent();
+        assertThat(DaemonDocument.withheld("Backups")).isPresent();
+        assertThat(DaemonDocument.withheld("Egress")).isPresent();
+        assertThat(DaemonDocument.withheld("MessageMembers")).isPresent();
         final Path socket =
                 opened(
                         HEAD
@@ -3184,7 +2739,6 @@ class McpTaskSocketsTest {
         assertThat(TaskRightsPolicy.ANY_PROJECT)
                 .as("only Start, which checks its project itself, is left out")
                 .containsExactly("Start");
-        assertThat(TaskRightsPolicy.takingAProject()).as("each read is held").containsAll(reads);
 
         for (final String read : reads) {
             final Map<String, Object> other = new java.util.HashMap<>(Map.of("project", "other"));
@@ -3203,8 +2757,8 @@ class McpTaskSocketsTest {
             final Map<String, Object> own = new java.util.HashMap<>(other);
             own.put("project", "uc");
             final Object answer = attempt(socket, own, read).join();
-            if (answer instanceof VarlinkException ex) {
-                assertThat(ex.getErrorName())
+            if (answer instanceof ContractException ex) {
+                assertThat(ex.error())
                         .as(read + " still answers for its own project")
                         .doesNotEndWith(".ProjectNotItsOwn");
             }
@@ -3284,35 +2838,6 @@ class McpTaskSocketsTest {
     }
 
     @Test
-    void everyOfferedMethodWithoutAProjectOrTaskIsCutHeldOrTheAccountsByNature() {
-        final Set<String> unscoped = new java.util.TreeSet<>(McpMethodsTest.OFFERED);
-        unscoped.removeAll(org.fuin.porelo.app.task.EndpointRights.writing());
-        unscoped.removeAll(TaskRightsPolicy.takingATask());
-        unscoped.removeAll(TaskRightsPolicy.takingAProject());
-        unscoped.removeAll(TaskRightsPolicy.ANY_PROJECT);
-        final List<Set<String>> classes =
-                List.of(
-                        TaskRightsPolicy.TASK_LISTS,
-                        TaskRightsPolicy.PROJECT_LISTS,
-                        TaskRightsPolicy.PROJECT_ROWS,
-                        TaskRightsPolicy.TASK_ROWS,
-                        TaskRightsPolicy.HELD,
-                        TaskRightsPolicy.ACCOUNT_WIDE);
-
-        for (final String method : unscoped) {
-            assertThat(classes.stream().filter(each -> each.contains(method)).count())
-                    .as("%s is cut, held or named the account's in exactly one place", method)
-                    .isEqualTo(1);
-        }
-        assertThat(TaskRightsPolicy.takingATask())
-                .as("a task's usage is read of the caller or its own child alone")
-                .contains("Usage");
-        assertThat(McpMethodsTest.OFFERED)
-                .as("answered whole only what is meant for agents")
-                .containsAll(TaskRightsPolicy.ACCOUNT_WIDE);
-    }
-
-    @Test
     void aReadingThatNamesOtherProjectsAndHasNoRowToCutIsNotMeantForAgents() {
         assertThat(
                         TaskRightsPolicy.refusals(
@@ -3345,306 +2870,18 @@ class McpTaskSocketsTest {
                         event -> assertThat(((Map<?, ?>) event).get("project")).isEqualTo("uc"));
     }
 
-    @Test
-    void aPromptOrAMessageOfAnotherProjectsTaskIsNotATasksToRead() throws IOException {
-        final PoreloContext context = context(HEAD + SECTION);
-        identity(context, "porelo-other-x", "other", null);
-        final var ofItsTasks = ReplyFilters.ofItsTasks(context, "uc");
-
-        assertThat(ofItsTasks.test(Map.of("task", LEAD))).as("its own").isTrue();
-        assertThat(ofItsTasks.test(Map.of("task", "porelo-uc-child"))).as("its child").isTrue();
-        assertThat(ofItsTasks.test(Map.of("task", "porelo-other-x")))
-                .as("another project's task")
-                .isFalse();
-        assertThat(ofItsTasks.test(Map.of("task", "porelo-uc-nobody")))
-                .as("a name like its project's without an identity")
-                .isFalse();
-        assertThat(ofItsTasks.test(Map.of("dropped", 3))).as("a row naming no task").isFalse();
+    /** What holds a start, kept for the sockets now open: it knows the starts running now. */
+    private synchronized TaskStarts starts() {
+        if (starts == null || startsOf != sockets) {
+            starts = new TaskStarts(sockets.context());
+            startsOf = sockets;
+        }
+        return starts;
     }
 
-    @Test
-    void aStreamOfRowsKeepsOnlyTheRowsTheTestAllows() throws IOException {
-        final List<Map<String, Object>> sent = new java.util.ArrayList<>();
-        final org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies =
-                ReplyFilters.ownRows(
-                        row -> "uc".equals(row.get("project")),
-                        new org.fuin.porelo.wire.varlink.VarlinkServer.Replies() {
-                            @Override
-                            public void more(final Map<String, Object> parameters) {
-                                sent.add(parameters);
-                            }
+    private @Nullable TaskStarts starts;
 
-                            @Override
-                            public void last(final Map<String, Object> parameters) {
-                                sent.add(parameters);
-                            }
-
-                            @Override
-                            public boolean streaming() {
-                                return true;
-                            }
-
-                            @Override
-                            public boolean open() {
-                                return true;
-                            }
-                        });
-
-        replies.more(Map.of("credential", "a", "project", "other", "task", "porelo-other-x"));
-        replies.more(Map.of("credential", "b", "project", "uc", "task", LEAD));
-        replies.more(Map.of("dropped", 3));
-
-        assertThat(sent)
-                .as("another project's rows and a row naming none are not sent")
-                .containsExactly(Map.of("credential", "b", "project", "uc", "task", LEAD));
-    }
-
-    @Test
-    void aWatchOfProjectsSendsOnlyTheCallersOwnProjectInEveryReply() throws IOException {
-        final List<Map<String, Object>> sent = new java.util.ArrayList<>();
-        final org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies =
-                ReplyFilters.ownProjectRows(
-                        "uc",
-                        new org.fuin.porelo.wire.varlink.VarlinkServer.Replies() {
-                            @Override
-                            public void more(final Map<String, Object> parameters) {
-                                sent.add(parameters);
-                            }
-
-                            @Override
-                            public void last(final Map<String, Object> parameters) {
-                                sent.add(parameters);
-                            }
-
-                            @Override
-                            public boolean streaming() {
-                                return true;
-                            }
-
-                            @Override
-                            public boolean open() {
-                                return true;
-                            }
-                        });
-        final Map<String, Object> both =
-                Map.of(
-                        "projects",
-                        List.of(Map.of("name", "other"), Map.of("name", "uc"), Map.of()));
-
-        replies.more(both);
-        // Another project changed, the caller's did not: nothing is sent.
-        replies.more(
-                Map.of(
-                        "projects",
-                        List.of(Map.of("name", "other", "lastUsed", "now"), Map.of("name", "uc"))));
-        replies.last(both);
-
-        assertThat(TaskRightsPolicy.PROJECT_LISTS)
-                .containsExactlyInAnyOrder("Projects", "WatchProjects");
-        assertThat(sent)
-                .hasSize(2)
-                .allSatisfy(answer -> assertThat(named(answer)).containsExactly("uc"));
-    }
-
-    @Test
-    void aWatchShowsOnlyTheTasksOfTheCallersOwnProjectInEveryReply() throws IOException {
-        final List<Map<String, Object>> sent = new java.util.ArrayList<>();
-        final org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies =
-                ReplyFilters.ownProject(
-                        context(HEAD + SECTION),
-                        "uc",
-                        new org.fuin.porelo.wire.varlink.VarlinkServer.Replies() {
-                            @Override
-                            public void more(final Map<String, Object> parameters) {
-                                sent.add(parameters);
-                            }
-
-                            @Override
-                            public void last(final Map<String, Object> parameters) {
-                                sent.add(parameters);
-                            }
-
-                            @Override
-                            public boolean streaming() {
-                                return true;
-                            }
-
-                            @Override
-                            public boolean open() {
-                                return true;
-                            }
-                        });
-        final Map<String, Object> both =
-                Map.of(
-                        "tasks",
-                        List.of(Map.of("project", "uc", "name", LEAD), Map.of("project", "other")),
-                        "unrecognized",
-                        List.of("porelo-uc-a", "porelo-other-b", "porelo-uc2-c"));
-
-        replies.more(both);
-        replies.last(both);
-
-        assertThat(TaskRightsPolicy.TASK_LISTS).containsExactlyInAnyOrder("List", "Watch");
-        assertThat(sent)
-                .hasSize(2)
-                .allSatisfy(
-                        reply -> {
-                            assertThat(reply.get("tasks"))
-                                    .isEqualTo(List.of(Map.of("project", "uc", "name", LEAD)));
-                            assertThat(reply.get("unrecognized")).isEqualTo(List.of());
-                        });
-    }
-
-    @Test
-    void aTasksPromptsCarryOnlyItsOwnProjectsQuestions() throws IOException {
-        // Through project A's endpoint a subscriber read B's questions: where B's task tried to
-        // go, its project and its name, although B is not in A's list.
-        final Path socket = opened(HEAD + SECTION);
-        identity(sockets.context(), LEAD, "uc", null);
-        identity(sockets.context(), "porelo-other-x", "other", null);
-        final List<Map<String, Object>> sent = new java.util.ArrayList<>();
-        final org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies =
-                ReplyFilters.ownPrompts(
-                        sockets.context(),
-                        "uc",
-                        new org.fuin.porelo.wire.varlink.VarlinkServer.Replies() {
-                            @Override
-                            public void more(final Map<String, Object> parameters) {
-                                sent.add(parameters);
-                            }
-
-                            @Override
-                            public void last(final Map<String, Object> parameters) {
-                                sent.add(parameters);
-                            }
-
-                            @Override
-                            public boolean streaming() {
-                                return true;
-                            }
-
-                            @Override
-                            public boolean open() {
-                                return true;
-                            }
-                        });
-
-        replies.more(Map.of("task", LEAD, "key", "tcp/1.1.1.1/443", "project", "uc"));
-        replies.more(Map.of("task", "porelo-other-x", "key", "tcp/9.9.9.9/443", "project", "uc"));
-        replies.more(Map.of("key", "tcp/8.8.8.8/443"));
-
-        assertThat(socket).exists();
-        assertThat(sent)
-                .as("its own task's question alone, whatever project another's event names")
-                .containsExactly(Map.of("task", LEAD, "key", "tcp/1.1.1.1/443", "project", "uc"));
-    }
-
-    @Test
-    void aStartThroughASectionWithoutLogsOrTailCarriesNothingOfItsRun() throws IOException {
-        final List<Map<String, Object>> more = new java.util.ArrayList<>();
-        final List<Map<String, Object>> last = new java.util.ArrayList<>();
-        final org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies =
-                ReplyFilters.withoutTheRun(
-                        new org.fuin.porelo.wire.varlink.VarlinkServer.Replies() {
-                            @Override
-                            public void more(final Map<String, Object> parameters) {
-                                more.add(parameters);
-                            }
-
-                            @Override
-                            public void last(final Map<String, Object> parameters) {
-                                last.add(parameters);
-                            }
-
-                            @Override
-                            public boolean streaming() {
-                                return true;
-                            }
-
-                            @Override
-                            public boolean open() {
-                                return true;
-                            }
-                        });
-
-        replies.more(Map.of("line", "running   stub (up to 5 minutes)"));
-        replies.more(Map.of("runLine", "the child's own output"));
-        replies.last(
-                Map.of(
-                        "container",
-                        "porelo-uc-child",
-                        "exitCode",
-                        0,
-                        "result",
-                        "the child's answer",
-                        "resultKind",
-                        "ANSWER",
-                        "resultCut",
-                        false));
-
-        assertThat(more).containsExactly(Map.of("line", "running   stub (up to 5 minutes)"));
-        assertThat(last).containsExactly(Map.of("container", "porelo-uc-child", "exitCode", 0));
-    }
-
-    @Test
-    void aListWithoutLogsOrTailCarriesNothingOfWhatARunSaid() throws IOException {
-        final List<Map<String, Object>> sent = new java.util.ArrayList<>();
-        final org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies =
-                ReplyFilters.ownProject(
-                        context(HEAD + SECTION),
-                        "uc",
-                        false,
-                        new org.fuin.porelo.wire.varlink.VarlinkServer.Replies() {
-                            @Override
-                            public void more(final Map<String, Object> parameters) {
-                                sent.add(parameters);
-                            }
-
-                            @Override
-                            public void last(final Map<String, Object> parameters) {
-                                sent.add(parameters);
-                            }
-
-                            @Override
-                            public boolean streaming() {
-                                return false;
-                            }
-
-                            @Override
-                            public boolean open() {
-                                return true;
-                            }
-                        });
-
-        replies.last(
-                Map.of(
-                        "tasks",
-                        List.of(
-                                Map.of(
-                                        "project",
-                                        "uc",
-                                        "name",
-                                        "porelo-uc-child",
-                                        "lastMessage",
-                                        "the child's answer",
-                                        "agentEnded",
-                                        Map.of("error", "what it printed"),
-                                        "result",
-                                        Map.of("name", "idea.json", "state", "handed", "bytes", 9L),
-                                        "ended",
-                                        Map.of(
-                                                "outcome",
-                                                "BLOCKED",
-                                                "why",
-                                                "the child's reason",
-                                                "at",
-                                                "now"))),
-                        "unrecognized",
-                        List.of()));
-
-        assertThat((List<Object>) sent.getFirst().get("tasks"))
-                .containsExactly(Map.of("project", "uc", "name", "porelo-uc-child"));
-    }
+    private @Nullable McpTaskSockets startsOf;
 
     private void assertNothingStarted() {
         assertThat(runner.lines())
@@ -3658,8 +2895,7 @@ class McpTaskSocketsTest {
     }
 
     private CompletableFuture<Object> attempt(
-            final Map<String, Object> parameters,
-            final TypedMethods.Handler<org.fuin.porelo.app.task.StartRequest> preflight) {
+            final Map<String, Object> parameters, final TaskStarts.Started preflight) {
         return CompletableFuture.supplyAsync(
                 () -> {
                     final Map<String, Object> answer = new java.util.LinkedHashMap<>();
@@ -3668,32 +2904,39 @@ class McpTaskSocketsTest {
                                 org.fuin.porelo.core.project.file.ProjectReader.endpoint(
                                                 dir.resolve("project.yml"))
                                         .orElseThrow();
-                        sockets.start(
-                                Callers.task(LEAD),
-                                endpoint,
-                                parameters,
-                                new org.fuin.porelo.wire.varlink.VarlinkServer.Replies() {
-                                    @Override
-                                    public void more(Map<String, Object> parameters) {
-                                        throw new AssertionError("no progress reply was expected");
-                                    }
+                        starts().start(
+                                        Callers.task(LEAD),
+                                        endpoint,
+                                        parameters,
+                                        new org.fuin.porelo.contracts.http.Answers<>() {
+                                            @Override
+                                            public void more(final WireRecord progress) {
+                                                throw new AssertionError(
+                                                        "no progress was expected");
+                                            }
 
-                                    @Override
-                                    public void last(Map<String, Object> parameters) {
-                                        answer.putAll(parameters);
-                                    }
+                                            @Override
+                                            public void last(final WireRecord ended) {
+                                                ended.toDocument()
+                                                        .forEach(
+                                                                (name, value) -> {
+                                                                    if (value != null) {
+                                                                        answer.put(name, value);
+                                                                    }
+                                                                });
+                                            }
 
-                                    @Override
-                                    public boolean streaming() {
-                                        return false;
-                                    }
+                                            @Override
+                                            public boolean streaming() {
+                                                return false;
+                                            }
 
-                                    @Override
-                                    public boolean open() {
-                                        return true;
-                                    }
-                                },
-                                preflight);
+                                            @Override
+                                            public boolean open() {
+                                                return true;
+                                            }
+                                        },
+                                        preflight);
                         return Map.copyOf(answer);
                     } catch (IOException | RuntimeException ex) {
                         return ex;
@@ -3722,13 +2965,12 @@ class McpTaskSocketsTest {
             final Object answer, final String error, final Map<String, Object> said) {
         assertThat(answer)
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
-                                    .isEqualTo(PoreloDaemon.INTERFACE + "." + error);
+                            assertThat(ex.error()).isEqualTo(error);
                             said.forEach(
                                     (key, value) ->
-                                            assertThat(String.valueOf(ex.getParameters().get(key)))
+                                            assertThat(String.valueOf(ex.parameters().get(key)))
                                                     .as(key)
                                                     .isEqualTo(String.valueOf(value)));
                         });

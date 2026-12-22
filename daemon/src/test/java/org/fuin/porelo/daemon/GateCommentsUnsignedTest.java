@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.app.gate.CommentIntake;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.gate.review.Body;
 import org.fuin.porelo.gate.review.CommentCheck;
 import org.fuin.porelo.gate.review.LineAnchor;
@@ -20,9 +21,7 @@ import org.fuin.porelo.gate.review.ReviewCounts;
 import org.fuin.porelo.gate.review.ReviewSarif;
 import org.fuin.porelo.gate.review.Side;
 import org.fuin.porelo.gate.review.Task;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.testing.DaemonClient;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -48,8 +47,8 @@ class GateCommentsUnsignedTest {
 
     @TempDir Path dir;
 
-    private @Nullable VarlinkServer server;
-    private @Nullable VarlinkClient client;
+    private @Nullable TestServer server;
+    private @Nullable DaemonClient client;
 
     @AfterEach
     void close() throws Exception {
@@ -79,17 +78,18 @@ class GateCommentsUnsignedTest {
                         new ReviewSarif(),
                         push -> new ReviewCounts.Counts(0, 0, List.of()),
                         (container, push, item) -> false);
-        final VarlinkServer serving =
-                new VarlinkServer(dir.resolve("c.sock"), PoreloDaemon.INTERFACE);
+        final TestServer serving =
+                TestServer.of(
+                        dir.resolve("c.sock"),
+                        contracts -> GateMethods.add(contracts, GateParts.comments(dir, parts)));
         server = serving;
-        GateMethods.registerComments(serving, parts);
         Thread.ofVirtual().start(serving);
-        final VarlinkClient calling = new VarlinkClient(serving.socketPath());
+        final DaemonClient calling = new DaemonClient(serving.socket());
         client = calling;
 
         final Map<String, Object> answer =
                 calling.call(
-                        PoreloDaemon.INTERFACE + ".Comments",
+                        "Comments",
                         Map.of("project", "uc", "repository", "shop", "name", "shop-2"));
 
         final String sarif = (String) answer.get("sarif");

@@ -9,14 +9,14 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
-import org.fuin.porelo.wire.varlink.VarlinkConnection;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.app.kernel.AnswerSize;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.junit.jupiter.api.Test;
 
 /** A list is searched and paged from what was read once, each row once and in order. */
 class SearchedReadingsTest {
 
-    private static final String GONE = PoreloDaemon.INTERFACE + ".ForgeReadingGone";
+    private static final String GONE = "ForgeReadingGone";
 
     private final AtomicReference<Instant> now =
             new AtomicReference<>(Instant.parse("2026-01-01T00:00:00Z"));
@@ -54,10 +54,10 @@ class SearchedReadingsTest {
     }
 
     private static void gone(final String name, final Runnable call) {
-        final VarlinkException refused = catchThrowableOfType(VarlinkException.class, call::run);
+        final ContractException refused = catchThrowableOfType(ContractException.class, call::run);
         assertThat(refused).as("'%s' is refused", name).isNotNull();
-        assertThat(refused.getErrorName()).as("the error for '%s'", name).isEqualTo(GONE);
-        assertThat(refused.getParameters()).as("what it names").isEqualTo(Map.of("reading", name));
+        assertThat(refused.error()).as("the error for '%s'", name).isEqualTo(GONE);
+        assertThat(refused.parameters()).as("what it names").isEqualTo(Map.of("reading", name));
     }
 
     private List<Object> everyPage(final Map<String, Object> first) {
@@ -65,11 +65,11 @@ class SearchedReadingsTest {
         final String reading = (String) paged(first).get("reading");
         Object next = paged(first).get("next");
         while (next != null) {
-            assertThat(next).as("where the next page starts").isEqualTo(all.size());
+            assertThat(next).as("where the next page starts").isEqualTo((long) all.size());
             final Map<String, Object> page = readings.page(reading, ((Number) next).longValue());
             assertThat(ReviewCut.bytes(page))
                     .as("the page's bytes")
-                    .isLessThanOrEqualTo(VarlinkConnection.MAX_MESSAGE);
+                    .isLessThanOrEqualTo(AnswerSize.MOST);
             all.addAll(rows(page));
             next = page.get("next");
         }
@@ -105,14 +105,14 @@ class SearchedReadingsTest {
         final SearchedReadings.Reading large = large();
         final Map<String, Object> whole = readings.first(large, null);
 
-        assertThat(paged(whole).get("total")).as("rows in all").isEqualTo(1000);
+        assertThat(paged(whole).get("total")).as("rows in all").isEqualTo(1000L);
         assertThat(paged(whole).get("reading"))
                 .as("the rows paged have a name of their own")
                 .isNotEqualTo(whole.get("reading"));
         assertThat(everyPage(whole)).as("every page's rows").isEqualTo(large.rows());
 
         final Map<String, Object> odd = readings.again((String) whole.get("reading"), "", "odd");
-        assertThat(paged(odd).get("total")).as("rows found").isEqualTo(500);
+        assertThat(paged(odd).get("total")).as("rows found").isEqualTo(500L);
         assertThat(everyPage(odd))
                 .as("every page of what was found")
                 .isEqualTo(
@@ -184,11 +184,11 @@ class SearchedReadingsTest {
     void aPositionOutsideTheRowsIsRefusedByName() {
         final String paged = (String) paged(readings.first(large(), null)).get("reading");
         for (final long from : new long[] {-1, 1000, Long.MAX_VALUE}) {
-            final VarlinkException refused =
-                    catchThrowableOfType(VarlinkException.class, () -> readings.page(paged, from));
+            final ContractException refused =
+                    catchThrowableOfType(ContractException.class, () -> readings.page(paged, from));
             assertThat(refused).as("position %d", from).isNotNull();
-            assertThat(refused.getErrorName()).isEqualTo("org.varlink.service.InvalidParameter");
-            assertThat(refused.getParameters()).isEqualTo(Map.of("parameter", "from"));
+            assertThat(refused.error()).isEqualTo("InvalidParameter");
+            assertThat(refused.parameters()).isEqualTo(Map.of("parameter", "from"));
         }
     }
 }

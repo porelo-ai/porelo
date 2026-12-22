@@ -457,7 +457,7 @@ class TalkPassProjectTest {
             throws IOException {
         Files.writeString(
                 inbound.resolve(id + ".json"),
-                org.fuin.porelo.wire.Json.write(
+                org.fuin.porelo.contracts.base.Json.write(
                         Map.of(
                                 "messageId",
                                 id,

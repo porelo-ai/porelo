@@ -2,7 +2,6 @@ package org.fuin.porelo.build.api;
 
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
-import java.util.Map;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
@@ -62,49 +61,6 @@ public record PullRequestOpening(
     }
 
     /**
-     * Writes the fields given into an answer on the wire, leaving the absent ones out.
-     *
-     * @param map The answer.
-     */
-    void putInto(final Map<String, Object> map) {
-        if (author != null) {
-            map.put("author", author);
-        }
-        if (authorId != null) {
-            map.put("authorId", authorId);
-        }
-        if (branch != null) {
-            map.put("branch", branch);
-        }
-        if (sourceOwner != null) {
-            map.put("sourceOwner", sourceOwner);
-        }
-        if (baseBranch != null) {
-            map.put("baseBranch", baseBranch);
-        }
-        if (openedAt != null) {
-            map.put("openedAt", openedAt.toString());
-        }
-    }
-
-    /**
-     * Reads the opening fields of an answer on the wire.
-     *
-     * @param map The answer.
-     * @return Its opening.
-     * @throws IllegalArgumentException When a field is given and is not what the contract says.
-     */
-    public static PullRequestOpening of(final Map<?, ?> map) {
-        return new PullRequestOpening(
-                optional(map, "author"),
-                optional(map, "authorId"),
-                optional(map, "branch"),
-                optional(map, "sourceOwner"),
-                optional(map, "baseBranch"),
-                time(optional(map, "openedAt"), "openedAt"));
-    }
-
-    /**
      * Reads a time the contract wrote, refusing one that is no RFC 3339 time in UTC.
      *
      * @param text The time, or {@code null}.
@@ -123,16 +79,5 @@ public record PullRequestOpening(
         } catch (DateTimeParseException ex) {
             throw new IllegalArgumentException(name + " is no RFC 3339 time in UTC", ex);
         }
-    }
-
-    private static @Nullable String optional(final Map<?, ?> map, final String name) {
-        final Object value = map.get(name);
-        if (value == null) {
-            return null;
-        }
-        if (!(value instanceof String text)) {
-            throw new IllegalArgumentException(name + " is not a string");
-        }
-        return text;
     }
 }

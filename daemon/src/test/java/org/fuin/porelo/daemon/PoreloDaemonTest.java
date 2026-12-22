@@ -17,11 +17,11 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.clearance.ClearanceHub;
 import org.fuin.porelo.clearance.ClearanceService;
 import org.fuin.porelo.clearance.Verdict;
+import org.fuin.porelo.contracts.http.CallFailedException;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -115,7 +115,7 @@ class PoreloDaemonTest {
     private void servingContext(PoreloContext context, Path dir, ThrowingConsumer body)
             throws Exception {
         final Path socket = dir.resolve("porelod.sock");
-        try (VarlinkServer server = PoreloDaemon.serving(context, socket)) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, socket)) {
             final Thread thread = Thread.ofVirtual().start(server);
             try {
                 body.accept(socket);
@@ -202,9 +202,8 @@ class PoreloDaemonTest {
                 slow,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> answer =
-                                client.call(PoreloDaemon.INTERFACE + ".Limits", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> answer = client.call("Limits", Map.of());
                         assertThat(answer)
                                 .as("the line a client passes on unchanged, all four written")
                                 .containsEntry(
@@ -218,8 +217,8 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        assertThat(client.call(PoreloDaemon.INTERFACE + ".Limits", Map.of()))
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        assertThat(client.call("Limits", Map.of()))
                                 .as("a context reading no configuration answers all four at 1.0")
                                 .containsEntry(
                                         "line",
@@ -246,25 +245,20 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         for (final var call :
                                 List.of(
                                         Map.entry(noBase, "against"),
                                         Map.entry(aBranch, "against"),
                                         Map.entry(noSwitch, "ignoreLineEndings"))) {
-                            assertThatThrownBy(
-                                            () ->
-                                                    client.call(
-                                                            PoreloDaemon.INTERFACE + ".ReviewPage",
-                                                            call.getKey()))
+                            assertThatThrownBy(() -> client.call("ReviewPage", call.getKey()))
                                     .as("%s", call.getKey())
                                     .isInstanceOfSatisfying(
-                                            VarlinkException.class,
+                                            ContractException.class,
                                             ex -> {
-                                                assertThat(ex.getErrorName())
-                                                        .isEqualTo(
-                                                                "org.varlink.service.InvalidParameter");
-                                                assertThat(ex.getParameters())
+                                                assertThat(ex.error())
+                                                        .isEqualTo("InvalidParameter");
+                                                assertThat(ex.parameters())
                                                         .containsEntry(
                                                                 "parameter", call.getValue());
                                             });
@@ -278,11 +272,11 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".ReviewPage",
+                                                        "ReviewPage",
                                                         Map.of(
                                                                 "project",
                                                                 "p",
@@ -296,12 +290,10 @@ class PoreloDaemonTest {
                                                                 0)))
                                 .as("refused before any gate is read")
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         ex -> {
-                                            assertThat(ex.getErrorName())
-                                                    .isEqualTo(
-                                                            "org.varlink.service.InvalidParameter");
-                                            assertThat(ex.getParameters())
+                                            assertThat(ex.error()).isEqualTo("InvalidParameter");
+                                            assertThat(ex.parameters())
                                                     .containsEntry("parameter", "part");
                                         });
                     }
@@ -319,9 +311,8 @@ class PoreloDaemonTest {
                                         "config.yml")),
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> answer =
-                                client.call(PoreloDaemon.INTERFACE + ".AccountSettings", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> answer = client.call("AccountSettings", Map.of());
                         assertThat(answer)
                                 .as("as written, the rest at today's values, in whole days")
                                 .containsEntry("certificateDays", 14L)
@@ -340,11 +331,11 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".Certify",
+                                                        "Certify",
                                                         Map.of(
                                                                 "start",
                                                                 "no such start",
@@ -354,9 +345,11 @@ class PoreloDaemonTest {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".Certify",
+                                                        "Certify",
                                                         Map.of("start", "no such start")))
-                                .hasMessageContaining("takes a certificate");
+                                .extracting(DaemonClient::refusal)
+                                .asString()
+                                .contains("takes a certificate");
                     }
                 });
     }
@@ -389,11 +382,9 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
-                                        Map.of("project", PROJECT, "task", "shell"));
+                                client.call("Start", Map.of("project", PROJECT, "task", "shell"));
 
                         assertThat(((Number) reply.get("exitCode")).intValue()).isEqualTo(69);
                         assertThat(reply).containsEntry("container", "porelo-uc-shell");
@@ -441,10 +432,10 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
+                                        "Start",
                                         Map.of("project", PROJECT, "task", "porelo-uc-shell"));
 
                         // The existing task was reached - here it predates a restart, so it is
@@ -470,11 +461,11 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".HandIn",
+                                                        "HandIn",
                                                         Map.of(
                                                                 "task",
                                                                 "porelo-uc-shell",
@@ -488,18 +479,18 @@ class PoreloDaemonTest {
                                                                 0,
                                                                 "part",
                                                                 "eA==")))
-                                .isInstanceOf(VarlinkException.class)
+                                .isInstanceOf(ContractException.class)
                                 .hasMessageContaining("NotRunning");
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".TakeBack",
+                                                        "TakeBack",
                                                         Map.of(
                                                                 "task",
                                                                 "porelo-uc-gone",
                                                                 "name",
                                                                 "a.txt")))
-                                .isInstanceOf(VarlinkException.class)
+                                .isInstanceOf(ContractException.class)
                                 .hasMessageContaining("NoSuchTask");
                     }
                 });
@@ -515,10 +506,10 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".HandIn",
+                                        "HandIn",
                                         Map.of(
                                                 "task",
                                                 "porelo-uc-shell",
@@ -538,7 +529,7 @@ class PoreloDaemonTest {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".HandIn",
+                                                        "HandIn",
                                                         Map.of(
                                                                 "task",
                                                                 "porelo-uc-shell",
@@ -552,12 +543,9 @@ class PoreloDaemonTest {
                                                                 6,
                                                                 "part",
                                                                 part)))
-                                .isInstanceOf(VarlinkException.class)
+                                .isInstanceOf(ContractException.class)
                                 .hasMessageContaining("PartOutOfOrder");
-                        assertThat(
-                                        client.call(
-                                                PoreloDaemon.INTERFACE + ".HandIns",
-                                                Map.of("task", "porelo-uc-shell")))
+                        assertThat(client.call("HandIns", Map.of("task", "porelo-uc-shell")))
                                 .as("nothing reached the task, so nothing is written down")
                                 .containsEntry("record", List.of());
                     }
@@ -572,7 +560,7 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         for (final String field : List.of("bytes", "offset")) {
                             final Map<String, Object> call = new java.util.HashMap<>();
                             call.put("task", "porelo-uc-shell");
@@ -582,13 +570,9 @@ class PoreloDaemonTest {
                             call.put("offset", 0);
                             call.put("part", "eA==");
                             call.put(field, 10.9);
-                            assertThatThrownBy(
-                                            () ->
-                                                    client.call(
-                                                            PoreloDaemon.INTERFACE + ".HandIn",
-                                                            call))
+                            assertThatThrownBy(() -> client.call("HandIn", call))
                                     .as(field + " 10.9 is refused, never read as 10")
-                                    .isInstanceOf(VarlinkException.class)
+                                    .isInstanceOf(ContractException.class)
                                     .hasMessageContaining("InvalidParameter");
                         }
                     }
@@ -602,11 +586,11 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".HandIn",
+                                                        "HandIn",
                                                         Map.of(
                                                                 "task",
                                                                 "porelo-uc-shell",
@@ -620,12 +604,12 @@ class PoreloDaemonTest {
                                                                 0,
                                                                 "part",
                                                                 "eA==")))
-                                .isInstanceOf(VarlinkException.class)
+                                .isInstanceOf(ContractException.class)
                                 .hasMessageContaining("FileTooLarge");
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".HandIn",
+                                                        "HandIn",
                                                         Map.of(
                                                                 "task",
                                                                 "porelo-uc-shell",
@@ -639,7 +623,7 @@ class PoreloDaemonTest {
                                                                 0,
                                                                 "part",
                                                                 "eA==")))
-                                .isInstanceOf(VarlinkException.class)
+                                .isInstanceOf(ContractException.class)
                                 .hasMessageContaining("FileNameRefused");
                     }
                 });
@@ -674,10 +658,10 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
+                                        "Start",
                                         Map.of(
                                                 "project",
                                                 PROJECT,
@@ -743,11 +727,9 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
-                                        Map.of("project", PROJECT, "task", "shell"));
+                                client.call("Start", Map.of("project", PROJECT, "task", "shell"));
                         codes.add(((Number) reply.get("exitCode")).intValue());
                         @SuppressWarnings("unchecked")
                         final List<String> output = (List<String>) reply.get("output");
@@ -792,11 +774,10 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
-                                        Map.of("project", PROJECT, "repository", "uc"));
+                                        "Start", Map.of("project", PROJECT, "repository", "uc"));
 
                         assertThat(reply)
                                 .containsEntry(
@@ -822,10 +803,10 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
+                                        "Start",
                                         Map.of(
                                                 "project",
                                                 PROJECT,
@@ -857,10 +838,10 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
+                                        "Start",
                                         Map.of(
                                                 "project",
                                                 PROJECT,
@@ -883,68 +864,43 @@ class PoreloDaemonTest {
         final PoreloContext context = hooked(dir);
         projectFile(dir);
         runner.answering("ps", "");
-        final java.util.concurrent.atomic.AtomicReference<VarlinkServer.Method> start =
-                new java.util.concurrent.atomic.AtomicReference<>();
-        final VarlinkServer capturing =
-                new VarlinkServer(dir.resolve("unused.sock"), PoreloDaemon.INTERFACE) {
-                    @Override
-                    public VarlinkServer method(
-                            String name,
-                            org.fuin.porelo.wire.varlink.Allowed allowed,
-                            Method method) {
-                        if ("Start".equals(name)) {
-                            start.set(method);
-                        }
-                        return this;
-                    }
-                };
+        final DaemonContracts contracts = new DaemonContracts(DaemonContracts.Rules.NONE);
         final ReadingSweep sweep = new ReadingSweep(java.time.Duration.ofMinutes(1));
-        TaskMethods.register(
-                capturing,
+        TaskMethods.add(
+                contracts,
                 context,
                 org.fuin.porelo.app.model.TaskInventory.deriving(context),
                 new org.fuin.porelo.app.task.TaskControl(context),
                 org.fuin.porelo.app.vault.AgentSignInRuns.of(context),
-                sweep);
-        final List<Map<String, Object>> sent = new java.util.ArrayList<>();
-
-        TypedMethods.handler(start.get(), TaskRequests.START)
-                .call(
-                        Callers.PERSON,
-                        org.fuin.porelo.app.task.StartRequest.from(
-                                        Map.of(
-                                                "project",
-                                                PROJECT,
-                                                "repository",
-                                                "uc",
-                                                "task",
-                                                "uc-2"))
-                                .withNameNote(
-                                        "name uc is held by a start reserving it;"
-                                                + " this task is uc-2"),
-                        new VarlinkServer.Replies() {
-                            @Override
-                            public void more(Map<String, Object> reply) {
-                                sent.add(reply);
-                            }
-
-                            @Override
-                            public void last(Map<String, Object> reply) {
-                                sent.add(reply);
-                            }
-
-                            @Override
-                            public boolean streaming() {
-                                return false;
-                            }
-
-                            @Override
-                            public boolean open() {
-                                return true;
-                            }
-                        });
-
-        sweep.close();
+                sweep,
+                NoListings.NONE);
+        final List<Map<String, Object>> sent;
+        try {
+            // As the task's endpoint hands it on, with what the admission settled.
+            sent =
+                    ScopedValue.where(
+                                    TaskStartMethods.TOLD,
+                                    new org.fuin.porelo.app.task.StartTold(
+                                            "name uc is held by a start reserving it; this task is"
+                                                    + " uc-2",
+                                            false))
+                            .call(
+                                    () ->
+                                            ContractCalls.ask(
+                                                    contracts,
+                                                    "Start",
+                                                    Callers.PERSON,
+                                                    Map.of(
+                                                            "project",
+                                                            PROJECT,
+                                                            "repository",
+                                                            "uc",
+                                                            "task",
+                                                            "uc-2"),
+                                                    false));
+        } finally {
+            sweep.close();
+        }
 
         assertThat(sent.getLast())
                 .containsEntry(
@@ -961,11 +917,10 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
-                                        Map.of("project", PROJECT, "repository", "uc"));
+                                        "Start", Map.of("project", PROJECT, "repository", "uc"));
 
                         assertThat(reply).doesNotContainKey("nameNote");
                         @SuppressWarnings("unchecked")
@@ -996,11 +951,9 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
-                                        Map.of("project", PROJECT, "task", "shell"));
+                                client.call("Start", Map.of("project", PROJECT, "task", "shell"));
 
                         assertThat(((Number) reply.get("exitCode")).intValue()).isEqualTo(65);
                         assertThat(reply).containsEntry("action", "RUNNING");
@@ -1043,11 +996,9 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> unprompted =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
-                                        Map.of("project", PROJECT, "task", "shell"));
+                                client.call("Start", Map.of("project", PROJECT, "task", "shell"));
                         assertThat(((Number) unprompted.get("exitCode")).intValue()).isEqualTo(65);
                         @SuppressWarnings("unchecked")
                         final List<String> said = (List<String>) unprompted.get("output");
@@ -1058,9 +1009,7 @@ class PoreloDaemonTest {
                         // The walk's case: unattended, up, its run ended, no prompt.
                         profile(state, org.fuin.porelo.wire.TaskMode.UNATTENDED);
                         final Map<String, Object> fromInbox =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
-                                        Map.of("project", PROJECT, "task", "shell"));
+                                client.call("Start", Map.of("project", PROJECT, "task", "shell"));
                         // It went on to run the agent, whose stand-in here cannot begin a run:
                         // RERUN is answered only for a run that began.
                         @SuppressWarnings("unchecked")
@@ -1078,7 +1027,7 @@ class PoreloDaemonTest {
 
                         final Map<String, Object> reply =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
+                                        "Start",
                                         Map.of(
                                                 "project",
                                                 PROJECT,
@@ -1177,10 +1126,10 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
+                                        "Start",
                                         Map.of(
                                                 "project",
                                                 PROJECT,
@@ -1225,7 +1174,7 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         for (final Object given : List.<Object>of(-0.5, 2.7, "2", true)) {
                             final Map<String, Object> malformed =
                                     Map.of(
@@ -1237,20 +1186,17 @@ class PoreloDaemonTest {
                                             "uc",
                                             "subagents",
                                             given);
-                            assertThatThrownBy(
-                                            () ->
-                                                    client.call(
-                                                            PoreloDaemon.INTERFACE + ".Start",
-                                                            malformed))
+                            assertThatThrownBy(() -> client.call("Start", malformed))
                                     .as("%s is no whole number at all", given)
-                                    .isInstanceOf(VarlinkException.class)
-                                    .hasMessageContaining("InvalidParameter {parameter=subagents}");
+                                    .isInstanceOf(ContractException.class)
+                                    .extracting(DaemonClient::refusal)
+                                    .isEqualTo("InvalidParameter {parameter=subagents}");
                         }
                         // Whole numbers, the contract's type, that the start cannot take.
                         for (final Object given : List.<Object>of(1e11, -1)) {
                             final Map<String, Object> reply =
                                     client.call(
-                                            PoreloDaemon.INTERFACE + ".Start",
+                                            "Start",
                                             Map.of(
                                                     "project",
                                                     PROJECT,
@@ -1290,7 +1236,7 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         for (final Object given : List.<Object>of(2.5, "30", true)) {
                             final Map<String, Object> malformed =
                                     Map.of(
@@ -1304,20 +1250,17 @@ class PoreloDaemonTest {
                                             "go",
                                             "minutes",
                                             given);
-                            assertThatThrownBy(
-                                            () ->
-                                                    client.call(
-                                                            PoreloDaemon.INTERFACE + ".Start",
-                                                            malformed))
+                            assertThatThrownBy(() -> client.call("Start", malformed))
                                     .as("%s is no whole number at all", given)
-                                    .isInstanceOf(VarlinkException.class)
-                                    .hasMessageContaining("InvalidParameter {parameter=minutes}");
+                                    .isInstanceOf(ContractException.class)
+                                    .extracting(DaemonClient::refusal)
+                                    .isEqualTo("InvalidParameter {parameter=minutes}");
                         }
                         // Whole numbers, the contract's type, that the start cannot take.
                         for (final Object given : List.<Object>of(0, -5, 1e11, -1e11)) {
                             final Map<String, Object> reply =
                                     client.call(
-                                            PoreloDaemon.INTERFACE + ".Start",
+                                            "Start",
                                             Map.of(
                                                     "project",
                                                     PROJECT,
@@ -1362,11 +1305,11 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".Start",
+                                                        "Start",
                                                         Map.of(
                                                                 "project",
                                                                 PROJECT,
@@ -1377,12 +1320,13 @@ class PoreloDaemonTest {
                                                                 "subagents",
                                                                 2.7)))
                                 .as("refused as the call is read, before its host")
-                                .isInstanceOf(VarlinkException.class)
-                                .hasMessageContaining("InvalidParameter {parameter=subagents}");
+                                .isInstanceOf(ContractException.class)
+                                .extracting(DaemonClient::refusal)
+                                .isEqualTo("InvalidParameter {parameter=subagents}");
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".Start",
+                                                        "Start",
                                                         Map.of(
                                                                 "project",
                                                                 PROJECT,
@@ -1391,8 +1335,9 @@ class PoreloDaemonTest {
                                                                 "subagents",
                                                                 2.7)))
                                 .as("refused as the call is read, before a name is picked")
-                                .isInstanceOf(VarlinkException.class)
-                                .hasMessageContaining("InvalidParameter {parameter=subagents}");
+                                .isInstanceOf(ContractException.class)
+                                .extracting(DaemonClient::refusal)
+                                .isEqualTo("InvalidParameter {parameter=subagents}");
                     }
                 });
         assertThat(runner.lines())
@@ -1417,10 +1362,10 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
+                                        "Start",
                                         Map.of(
                                                 "project",
                                                 PROJECT,
@@ -1443,7 +1388,7 @@ class PoreloDaemonTest {
 
                         assertThat(
                                         client.call(
-                                                PoreloDaemon.INTERFACE + ".CanStart",
+                                                "CanStart",
                                                 Map.of(
                                                         "project",
                                                         PROJECT,
@@ -1463,7 +1408,7 @@ class PoreloDaemonTest {
                                 .containsEntry("ready", false);
                         assertThat(
                                         client.call(
-                                                PoreloDaemon.INTERFACE + ".CanStart",
+                                                "CanStart",
                                                 Map.of(
                                                         "project",
                                                         PROJECT,
@@ -1484,7 +1429,7 @@ class PoreloDaemonTest {
                         // The origin is the client's to say: it read the value where its person is.
                         final Map<String, Object> dry =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
+                                        "Start",
                                         Map.of(
                                                 "project",
                                                 PROJECT,
@@ -1528,11 +1473,11 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         for (final boolean dryRun : new boolean[] {false, true}) {
                             final Map<String, Object> reply =
                                     client.call(
-                                            PoreloDaemon.INTERFACE + ".Start",
+                                            "Start",
                                             Map.of(
                                                     "project", PROJECT, "task", "Foo Bar", "dryRun",
                                                     dryRun));
@@ -1549,14 +1494,13 @@ class PoreloDaemonTest {
 
                         final Map<String, Object> check =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".CanStart",
-                                        Map.of("project", PROJECT, "task", "Foo Bar"));
+                                        "CanStart", Map.of("project", PROJECT, "task", "Foo Bar"));
                         assertThat(check)
                                 .containsEntry("outcome", "BAD_TASK_NAME")
                                 .containsEntry("ready", false);
                         assertThat(
                                         client.call(
-                                                PoreloDaemon.INTERFACE + ".CanStart",
+                                                "CanStart",
                                                 Map.of("project", PROJECT, "task", "shell")))
                                 .doesNotContainEntry("outcome", "BAD_TASK_NAME");
                     }
@@ -1615,9 +1559,8 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(PoreloDaemon.INTERFACE + ".List", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> reply = client.call("List", Map.of());
 
                         assertThat((List<?>) reply.get("tasks")).isEmpty();
                         assertThat((List<Object>) reply.get("unrecognized"))
@@ -1635,9 +1578,8 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(PoreloDaemon.INTERFACE + ".Panic", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> reply = client.call("Panic", Map.of());
 
                         assertThat(reply.get("unrecorded")).isEqualTo(List.of());
                         assertThat((String) reply.get("journalled"))
@@ -1661,9 +1603,8 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(PoreloDaemon.INTERFACE + ".Panic", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> reply = client.call("Panic", Map.of());
                         assertThat(reply).doesNotContainKey("holdFailed");
                         assertThat(reply.get("hold"))
                                 .isInstanceOfSatisfying(
@@ -1674,25 +1615,22 @@ class PoreloDaemonTest {
                                         });
                         final Object id = ((Map<?, ?>) reply.get("hold")).get("id");
 
-                        final Map<String, Object> listed =
-                                client.call(PoreloDaemon.INTERFACE + ".List", Map.of());
+                        final Map<String, Object> listed = client.call("List", Map.of());
                         assertThat(String.valueOf(listed.get("startsHeld")))
                                 .contains("kind=emergency");
 
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".LiftStartsHold",
+                                                        "LiftStartsHold",
                                                         Map.of("kind", "host", "id", "any")))
                                 .hasMessageContaining("NotLiftable");
                         assertThat(
                                         client.call(
-                                                PoreloDaemon.INTERFACE + ".LiftStartsHold",
+                                                "LiftStartsHold",
                                                 Map.of("kind", "emergency", "id", id)))
                                 .containsEntry("listed", List.of());
-                        assertThat(
-                                        client.call(PoreloDaemon.INTERFACE + ".List", Map.of())
-                                                .get("startsHeld"))
+                        assertThat(client.call("List", Map.of()).get("startsHeld"))
                                 .asString()
                                 .doesNotContain("emergency");
                     }
@@ -1719,9 +1657,8 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(PoreloDaemon.INTERFACE + ".List", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> reply = client.call("List", Map.of());
 
                         @SuppressWarnings("unchecked")
                         final List<Map<String, Object>> tasks =
@@ -1763,9 +1700,8 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(PoreloDaemon.INTERFACE + ".List", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> reply = client.call("List", Map.of());
 
                         @SuppressWarnings("unchecked")
                         final List<Map<String, Object>> tasks =
@@ -1794,11 +1730,9 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Stop",
-                                        Map.of("task", "porelo-uc-shell-1"));
+                                client.call("Stop", Map.of("task", "porelo-uc-shell-1"));
 
                         assertThat(reply).containsEntry("outcome", "STOPPED");
                         assertThat(reply.get("surviving"))
@@ -1824,11 +1758,9 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Remove",
-                                        Map.of("task", task, "force", true));
+                                client.call("Remove", Map.of("task", task, "force", true));
                         assertThat(reply)
                                 .as("failed purge is exposed without changing the interface")
                                 .containsEntry("removed", false);
@@ -1854,11 +1786,9 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Remove",
-                                        Map.of("task", "porelo-uc-shell-1"));
+                                client.call("Remove", Map.of("task", "porelo-uc-shell-1"));
 
                         // What it holds is asked before it is refused for running, so that rescue
                         // is still possible - the container has to be up for work to be pushed out
@@ -1882,11 +1812,9 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Remove",
-                                        Map.of("task", "porelo-uc-shell-1"));
+                                client.call("Remove", Map.of("task", "porelo-uc-shell-1"));
 
                         assertThat(reply).containsEntry("outcome", "STILL_RUNNING");
                         assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman rm"));
@@ -1901,20 +1829,14 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         for (final String method : List.of("Stop", "Remove")) {
-                            assertThatThrownBy(
-                                            () ->
-                                                    client.call(
-                                                            PoreloDaemon.INTERFACE + "." + method,
-                                                            Map.of()))
+                            assertThatThrownBy(() -> client.call(method, Map.of()))
                                     .as("%s naming no task", method)
-                                    .isInstanceOf(VarlinkException.class)
-                                    .hasMessageContaining("InvalidParameter {parameter=task}");
-                            assertThat(
-                                            client.call(
-                                                    PoreloDaemon.INTERFACE + "." + method,
-                                                    Map.of("task", "")))
+                                    .isInstanceOf(ContractException.class)
+                                    .extracting(DaemonClient::refusal)
+                                    .isEqualTo("InvalidParameter {parameter=task}");
+                            assertThat(client.call(method, Map.of("task", "")))
                                     .as("%s naming the empty task", method)
                                     .containsEntry("outcome", "NOT_A_TASK");
                         }
@@ -1935,7 +1857,7 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final List<Map<String, Object>> answers = new CopyOnWriteArrayList<>();
                         final Thread reader =
                                 Thread.ofVirtual()
@@ -1943,10 +1865,9 @@ class PoreloDaemonTest {
                                                 () -> {
                                                     try {
                                                         client.callMore(
-                                                                PoreloDaemon.INTERFACE + ".Watch",
-                                                                Map.of(),
-                                                                answers::add);
-                                                    } catch (RuntimeException ex) {
+                                                                "Watch", Map.of(), answers::add);
+                                                    } catch (CallFailedException
+                                                            | RuntimeException ex) {
                                                         // Ends with the connection.
                                                     }
                                                 });
@@ -1997,11 +1918,11 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
 
                         final Map<String, Object> preview =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".WidenTask",
+                                        "WidenTask",
                                         Map.of(
                                                 "task",
                                                 "porelo-uc-shell-1",
@@ -2021,7 +1942,7 @@ class PoreloDaemonTest {
 
                         final Map<String, Object> done =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".WidenTask",
+                                        "WidenTask",
                                         Map.of(
                                                 "task",
                                                 "porelo-uc-shell-1",
@@ -2051,23 +1972,24 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".WidenTask",
+                                                        "WidenTask",
                                                         Map.of(
                                                                 "task",
                                                                 "porelo-uc-shell-1",
                                                                 "domains",
                                                                 List.of("docs.example.test"))))
                                 .as("a scope left out is refused as the call is read")
-                                .isInstanceOf(VarlinkException.class)
-                                .hasMessageContaining("InvalidParameter {parameter=scope}");
+                                .isInstanceOf(ContractException.class)
+                                .extracting(DaemonClient::refusal)
+                                .isEqualTo("InvalidParameter {parameter=scope}");
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".WidenTask",
+                                                        "WidenTask",
                                                         Map.of(
                                                                 "task",
                                                                 "porelo-uc-shell-1",
@@ -2076,7 +1998,7 @@ class PoreloDaemonTest {
                                                                 "scope",
                                                                 "")))
                                 .as("an empty scope says no intention either")
-                                .isInstanceOf(VarlinkException.class)
+                                .isInstanceOf(ContractException.class)
                                 .hasMessageContaining("ScopeRequired");
                     }
                 });
@@ -2096,9 +2018,8 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> answer =
-                                client.call(PoreloDaemon.INTERFACE + ".Sets", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> answer = client.call("Sets", Map.of());
 
                         final Map<?, ?> set = (Map<?, ?>) ((List<?>) answer.get("sets")).getFirst();
                         assertThat(set.get("name")).isEqualTo("maven");
@@ -2139,19 +2060,17 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
 
                         assertThat(
                                         (List<?>)
-                                                client.call(
-                                                                PoreloDaemon.INTERFACE + ".Egress",
-                                                                Map.of("project", PROJECT))
+                                                client.call("Egress", Map.of("project", PROJECT))
                                                         .get("hosts"))
                                 .isEmpty();
 
                         final Map<String, Object> preview =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".SetEgress",
+                                        "SetEgress",
                                         Map.of(
                                                 "project",
                                                 PROJECT,
@@ -2174,21 +2093,19 @@ class PoreloDaemonTest {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".SetEgress",
+                                                        "SetEgress",
                                                         Map.of(
                                                                 "project",
                                                                 PROJECT,
                                                                 "addSets",
                                                                 List.of("maven"))))
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         ex -> {
-                                            assertThat(ex.getErrorName())
-                                                    .isEqualTo(PoreloDaemon.INTERFACE + ".Failed");
+                                            assertThat(ex.error()).isEqualTo("Failed");
                                             assertThat(
                                                             String.valueOf(
-                                                                    ex.getParameters()
-                                                                            .get("message")))
+                                                                    ex.parameters().get("message")))
                                                     .contains(
                                                             "Porelo does not change " + projectFile)
                                                     .contains("egress:\n  sets:\n    - maven");
@@ -2197,9 +2114,7 @@ class PoreloDaemonTest {
 
                         assertThat(
                                         (List<?>)
-                                                client.call(
-                                                                PoreloDaemon.INTERFACE + ".Egress",
-                                                                Map.of("project", PROJECT))
+                                                client.call("Egress", Map.of("project", PROJECT))
                                                         .get("hosts"))
                                 .isEmpty();
                     }
@@ -2230,11 +2145,9 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> answer =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Egress",
-                                        Map.of("project", PROJECT));
+                                client.call("Egress", Map.of("project", PROJECT));
                         assertThat(
                                         ((List<?>) answer.get("hosts"))
                                                 .stream()
@@ -2275,10 +2188,10 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> answer =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".SetEgress",
+                                        "SetEgress",
                                         Map.of("project", PROJECT, "addSets", List.of("nonesuch")));
 
                         assertThat(answer.get("outcome")).isEqualTo("NO_SUCH_SET");
@@ -2296,26 +2209,27 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".SetEgress",
+                                                        "SetEgress",
                                                         Map.of("addSets", List.of("maven"))))
                                 .as("a project left out is refused as the call is read")
-                                .isInstanceOf(VarlinkException.class)
-                                .hasMessageContaining("InvalidParameter {parameter=project}");
+                                .isInstanceOf(ContractException.class)
+                                .extracting(DaemonClient::refusal)
+                                .isEqualTo("InvalidParameter {parameter=project}");
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".SetEgress",
+                                                        "SetEgress",
                                                         Map.of(
                                                                 "project",
                                                                 "",
                                                                 "addSets",
                                                                 List.of("maven"))))
                                 .as("an empty project names no project file either")
-                                .isInstanceOf(VarlinkException.class)
+                                .isInstanceOf(ContractException.class)
                                 .hasMessageContaining("ProjectRequired");
                     }
                 });
@@ -2327,11 +2241,9 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> answer =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".TakeProject",
-                                        Map.of("project", "elsewhere"));
+                                client.call("TakeProject", Map.of("project", "elsewhere"));
                         assertThat(answer)
                                 .containsEntry("file", "")
                                 .containsEntry("reason", "not-carried");
@@ -2355,9 +2267,8 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(PoreloDaemon.INTERFACE + ".Projects", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> reply = client.call("Projects", Map.of());
 
                         // 'default' first, which every machine has; then what was run here.
                         assertThat((List<?>) reply.get("projects")).hasSize(2);
@@ -2378,14 +2289,8 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        assertThat(
-                                        (List<?>)
-                                                client.call(
-                                                                PoreloDaemon.INTERFACE
-                                                                        + ".Projects",
-                                                                Map.of())
-                                                        .get("projects"))
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        assertThat((List<?>) client.call("Projects", Map.of()).get("projects"))
                                 .singleElement()
                                 .satisfies(
                                         project ->
@@ -2409,11 +2314,9 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".WorkHeld",
-                                        Map.of("task", "porelo-uc-shell-1"));
+                                client.call("WorkHeld", Map.of("task", "porelo-uc-shell-1"));
 
                         assertThat(reply.get("readable")).isEqualTo(Boolean.TRUE);
                         assertThat(((Number) reply.get("changedFiles")).intValue()).isEqualTo(3);
@@ -2441,20 +2344,16 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> nothing =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".WorkHeld",
-                                        Map.of("task", "porelo-uc-held-1"));
+                                client.call("WorkHeld", Map.of("task", "porelo-uc-held-1"));
                         assertThat(nothing.get("readable"))
                                 .as("it held nothing, and that is an answer")
                                 .isEqualTo(Boolean.TRUE);
                         assertThat(((Number) nothing.get("changedFiles")).intValue()).isZero();
 
                         final Map<String, Object> unknown =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".WorkHeld",
-                                        Map.of("task", "porelo-uc-killed-1"));
+                                client.call("WorkHeld", Map.of("task", "porelo-uc-killed-1"));
                         assertThat(unknown.get("readable"))
                                 .as("nobody looked, which is not nothing")
                                 .isEqualTo(Boolean.FALSE);
@@ -2470,11 +2369,11 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".WorkHeld",
+                                                        "WorkHeld",
                                                         Map.of("task", "somebody-elses-database")))
                                 .hasMessageContaining("NoSuchTask");
                     }
@@ -2495,11 +2394,9 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> listed =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Logs",
-                                        Map.of("task", "porelo-uc-shell-1"));
+                                client.call("Logs", Map.of("task", "porelo-uc-shell-1"));
                         assertThat(String.valueOf(listed.get("logs")))
                                 .as("the firewall's own record is a log")
                                 .contains("events.jsonl")
@@ -2509,7 +2406,7 @@ class PoreloDaemonTest {
                         assertThat(
                                         String.valueOf(
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".Tail",
+                                                        "Tail",
                                                         Map.of(
                                                                 "task",
                                                                 "porelo-uc-shell-1",
@@ -2519,7 +2416,7 @@ class PoreloDaemonTest {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".Tail",
+                                                        "Tail",
                                                         Map.of(
                                                                 "task",
                                                                 "porelo-uc-shell-1",
@@ -2544,11 +2441,9 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Logs",
-                                        Map.of("task", "porelo-uc-shell-1"));
+                                client.call("Logs", Map.of("task", "porelo-uc-shell-1"));
 
                         assertThat((List<?>) reply.get("logs")).hasSize(2);
                         assertThat(String.valueOf(reply.get("logs")))
@@ -2572,11 +2467,11 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         assertThat(
                                         (List<?>)
                                                 client.call(
-                                                                PoreloDaemon.INTERFACE + ".Logs",
+                                                                "Logs",
                                                                 Map.of("task", "porelo-uc-shell-1"))
                                                         .get("logs"))
                                 .isEmpty();
@@ -2592,11 +2487,11 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".Screen",
+                                                        "Screen",
                                                         Map.of(
                                                                 "task",
                                                                 "not-porelo-at-all",
@@ -2606,7 +2501,7 @@ class PoreloDaemonTest {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".Screen",
+                                                        "Screen",
                                                         Map.of("task", "porelo-p-gone", "last", 5)))
                                 .as("a task that is not there")
                                 .hasMessageContaining("NoSuchTask");
@@ -2626,11 +2521,11 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         assertThat(
                                         (List<?>)
                                                 client.call(
-                                                                PoreloDaemon.INTERFACE + ".Logs",
+                                                                "Logs",
                                                                 Map.of("task", "not-porelo-at-all"))
                                                         .get("logs"))
                                 .isEmpty();
@@ -2650,7 +2545,7 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final List<Map<String, Object>> replies = new CopyOnWriteArrayList<>();
                         final Thread reader =
                                 Thread.ofVirtual()
@@ -2658,14 +2553,15 @@ class PoreloDaemonTest {
                                                 () -> {
                                                     try {
                                                         client.callMore(
-                                                                PoreloDaemon.INTERFACE + ".Tail",
+                                                                "Tail",
                                                                 Map.of(
                                                                         "task",
                                                                         "porelo-uc-shell-1",
                                                                         "log",
                                                                         "gate.log"),
                                                                 replies::add);
-                                                    } catch (RuntimeException ex) {
+                                                    } catch (CallFailedException
+                                                            | RuntimeException ex) {
                                                         // The connection closes underneath it,
                                                         // which is how a tail ends.
                                                     }
@@ -2708,7 +2604,7 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final List<Map<String, Object>> replies = new CopyOnWriteArrayList<>();
                         final Thread reader =
                                 Thread.ofVirtual()
@@ -2716,10 +2612,9 @@ class PoreloDaemonTest {
                                                 () -> {
                                                     try {
                                                         client.callMore(
-                                                                PoreloDaemon.INTERFACE + ".Talk",
-                                                                Map.of(),
-                                                                replies::add);
-                                                    } catch (RuntimeException ex) {
+                                                                "Talk", Map.of(), replies::add);
+                                                    } catch (CallFailedException
+                                                            | RuntimeException ex) {
                                                         // The connection closes underneath it,
                                                         // which is how a stream ends.
                                                     }
@@ -2756,10 +2651,10 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> unchecked =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Release",
+                                        "Release",
                                         Map.of("task", "porelo-uc-shell-1", "id", "broken.json"));
 
                         assertThat(unchecked.keySet())
@@ -2771,7 +2666,7 @@ class PoreloDaemonTest {
 
                         final Map<String, Object> none =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Release",
+                                        "Release",
                                         Map.of("task", "porelo-uc-shell-1", "id", "m-9"));
 
                         assertThat(none.keySet())
@@ -2808,10 +2703,10 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> answer =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Release",
+                                        "Release",
                                         Map.of("task", "porelo-uc-shell-1", "id", "m-1"));
 
                         assertThat(answer)
@@ -2837,18 +2732,18 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         for (final String task : List.of("", "..")) {
                             assertThatThrownBy(
                                             () ->
                                                     client.call(
-                                                            PoreloDaemon.INTERFACE + ".Say",
+                                                            "Say",
                                                             Map.of(
                                                                     "task", task, "peer", "review",
                                                                     "kind", "note", "text",
                                                                     "hello")))
                                     .as("task '%s'", task)
-                                    .isInstanceOf(VarlinkException.class)
+                                    .isInstanceOf(ContractException.class)
                                     .hasMessageContaining("NoSuchTask");
                         }
                     }
@@ -2871,7 +2766,7 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final List<Map<String, Object>> replies = new CopyOnWriteArrayList<>();
                         final Thread reader =
                                 Thread.ofVirtual()
@@ -2879,14 +2774,15 @@ class PoreloDaemonTest {
                                                 () -> {
                                                     try {
                                                         client.callMore(
-                                                                PoreloDaemon.INTERFACE + ".Tail",
+                                                                "Tail",
                                                                 Map.of(
                                                                         "task",
                                                                         "porelo-uc-shell-1",
                                                                         "log",
                                                                         "gate.log"),
                                                                 replies::add);
-                                                    } catch (RuntimeException ex) {
+                                                    } catch (CallFailedException
+                                                            | RuntimeException ex) {
                                                         // The connection closes underneath it,
                                                         // which is how a tail ends.
                                                     }
@@ -2916,13 +2812,13 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".RefreshTask",
+                                                        "RefreshTask",
                                                         Map.of("task", "porelo-default-nobody")))
-                                .isInstanceOf(VarlinkException.class)
+                                .isInstanceOf(ContractException.class)
                                 .hasMessageContaining("NoSuchTask");
                     }
                 });
@@ -2937,15 +2833,15 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".HostKeys",
+                                                        "HostKeys",
                                                         Map.of(
                                                                 "host",
                                                                 "-oProxyCommand=touch /tmp/porelo-option")))
-                                .isInstanceOf(VarlinkException.class)
+                                .isInstanceOf(ContractException.class)
                                 .hasMessageContaining("InvalidParameter");
                     }
                 });
@@ -2967,7 +2863,7 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         for (final String name :
                                 List.of(
                                         "../../../etc/passwd",
@@ -2977,14 +2873,14 @@ class PoreloDaemonTest {
                             assertThatThrownBy(
                                             () ->
                                                     client.call(
-                                                            PoreloDaemon.INTERFACE + ".Tail",
+                                                            "Tail",
                                                             Map.of(
                                                                     "task",
                                                                     "porelo-uc-shell-1",
                                                                     "log",
                                                                     name)))
                                     .as("log name '%s'", name)
-                                    .isInstanceOf(VarlinkException.class);
+                                    .isInstanceOf(ContractException.class);
                         }
                     }
                 });
@@ -2999,9 +2895,8 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(PoreloDaemon.INTERFACE + ".Watch", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> reply = client.call("Watch", Map.of());
                         @SuppressWarnings("unchecked")
                         final List<Map<String, Object>> tasks =
                                 (List<Map<String, Object>>) reply.get("tasks");
@@ -3025,7 +2920,7 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final List<Map<String, Object>> replies = new CopyOnWriteArrayList<>();
                         final Thread reader =
                                 Thread.ofVirtual()
@@ -3033,10 +2928,9 @@ class PoreloDaemonTest {
                                                 () -> {
                                                     try {
                                                         client.callMore(
-                                                                PoreloDaemon.INTERFACE + ".Watch",
-                                                                Map.of(),
-                                                                replies::add);
-                                                    } catch (RuntimeException ex) {
+                                                                "Watch", Map.of(), replies::add);
+                                                    } catch (CallFailedException
+                                                            | RuntimeException ex) {
                                                         // Ends with the connection.
                                                     }
                                                 });
@@ -3101,7 +2995,7 @@ class PoreloDaemonTest {
             serving(
                     dir,
                     socket -> {
-                        try (VarlinkClient client = new VarlinkClient(socket)) {
+                        try (DaemonClient client = new DaemonClient(socket)) {
                             final List<Map<String, Object>> prompts = new CopyOnWriteArrayList<>();
                             final Thread reader =
                                     Thread.ofVirtual()
@@ -3109,11 +3003,11 @@ class PoreloDaemonTest {
                                                     () -> {
                                                         try {
                                                             client.callMore(
-                                                                    PoreloDaemon.INTERFACE
-                                                                            + ".Prompts",
+                                                                    "Prompts",
                                                                     Map.of(),
                                                                     prompts::add);
-                                                        } catch (RuntimeException ex) {
+                                                        } catch (CallFailedException
+                                                                | RuntimeException ex) {
                                                             // Ends with the connection.
                                                         }
                                                     });
@@ -3121,10 +3015,10 @@ class PoreloDaemonTest {
                             // Wait until the daemon has subscribed, then report a blocked
                             // destination the way the reader hook does.
                             waitFor(() -> watcher.subscriberCount() > 0);
-                            try (VarlinkClient hook =
-                                    new VarlinkClient(state.resolve("clearance.sock"))) {
+                            try (DaemonClient hook =
+                                    new DaemonClient(state.resolve("clearance.sock"))) {
                                 hook.call(
-                                        ClearanceService.INTERFACE + ".Report",
+                                        "Clearance/Report",
                                         Map.of(
                                                 "destination",
                                                 "pypi.org",
@@ -3151,10 +3045,10 @@ class PoreloDaemonTest {
                                     .containsEntry("task", "porelo-uc-shell-1");
 
                             // And the answer reaches the hub that is holding the task.
-                            try (VarlinkClient answering = new VarlinkClient(socket)) {
+                            try (DaemonClient answering = new DaemonClient(socket)) {
                                 assertThat(
                                                 answering.call(
-                                                        PoreloDaemon.INTERFACE + ".Decide",
+                                                        "Decide",
                                                         Map.of(
                                                                 "task",
                                                                 "porelo-uc-shell-1",
@@ -3195,10 +3089,10 @@ class PoreloDaemonTest {
             serving(
                     dir,
                     socket -> {
-                        try (VarlinkClient client = new VarlinkClient(socket)) {
+                        try (DaemonClient client = new DaemonClient(socket)) {
                             final Map<String, Object> refused =
                                     client.call(
-                                            PoreloDaemon.INTERFACE + ".Decide",
+                                            "Decide",
                                             Map.of(
                                                     "task",
                                                     "porelo-uc-shell-1",
@@ -3215,7 +3109,7 @@ class PoreloDaemonTest {
                             // A deny is taken: no reason then.
                             assertThat(
                                             client.call(
-                                                    PoreloDaemon.INTERFACE + ".Decide",
+                                                    "Decide",
                                                     Map.of(
                                                             "task",
                                                             "porelo-uc-shell-1",
@@ -3239,11 +3133,11 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".Decide",
+                                                        "Decide",
                                                         Map.of(
                                                                 "task",
                                                                 "porelo-uc-shell-1",
@@ -3253,7 +3147,7 @@ class PoreloDaemonTest {
                                                                 "a",
                                                                 "allow",
                                                                 true)))
-                                .isInstanceOf(VarlinkException.class);
+                                .isInstanceOf(ContractException.class);
                     }
                 });
     }
@@ -3266,13 +3160,9 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        assertThatThrownBy(
-                                        () ->
-                                                client.call(
-                                                        PoreloDaemon.INTERFACE + ".Prompts",
-                                                        Map.of()))
-                                .isInstanceOf(VarlinkException.class);
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        assertThatThrownBy(() -> client.call("Prompts", Map.of()))
+                                .isInstanceOf(ContractException.class);
                     }
                 });
     }
@@ -3285,9 +3175,8 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(PoreloDaemon.INTERFACE + ".Credentials", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> reply = client.call("Credentials", Map.of());
                         assertThat(reply)
                                 .containsKey("vault")
                                 .containsKey("credentials")
@@ -3305,22 +3194,20 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        assertThatThrownBy(
-                                        () ->
-                                                client.call(
-                                                        PoreloDaemon.INTERFACE + ".Authorize",
-                                                        Map.of("name", "search")))
-                                .isInstanceOf(VarlinkException.class)
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        assertThatThrownBy(() -> client.call("Authorize", Map.of("name", "search")))
+                                .isInstanceOf(ContractException.class)
                                 .hasMessageContaining("StreamRequired");
                         assertThatThrownBy(
                                         () ->
                                                 client.callMore(
-                                                        PoreloDaemon.INTERFACE + ".Authorize",
+                                                        "Authorize",
                                                         Map.of("name", "search"),
                                                         answer -> true))
-                                .isInstanceOf(VarlinkException.class)
-                                .hasMessageContaining("oauth-device");
+                                .isInstanceOf(ContractException.class)
+                                .extracting(DaemonClient::refusal)
+                                .asString()
+                                .contains("oauth-device");
                     }
                 });
     }
@@ -3366,10 +3253,10 @@ class PoreloDaemonTest {
                     context,
                     dir,
                     socket -> {
-                        try (VarlinkClient client = new VarlinkClient(socket)) {
+                        try (DaemonClient client = new DaemonClient(socket)) {
                             final List<Map<String, Object>> replies = new java.util.ArrayList<>();
                             client.callMore(
-                                    PoreloDaemon.INTERFACE + ".Authorize",
+                                    "Authorize",
                                     Map.of("name", "svc"),
                                     answer -> {
                                         replies.add(answer);
@@ -3432,17 +3319,13 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        assertThatThrownBy(
-                                        () ->
-                                                client.call(
-                                                        PoreloDaemon.INTERFACE + ".Authorizations",
-                                                        Map.of()))
-                                .isInstanceOf(VarlinkException.class)
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        assertThatThrownBy(() -> client.call("Authorizations", Map.of()))
+                                .isInstanceOf(ContractException.class)
                                 .hasMessageContaining("StreamRequired");
                         final List<Map<String, Object>> seen = new java.util.ArrayList<>();
                         client.callMore(
-                                PoreloDaemon.INTERFACE + ".Authorizations",
+                                "Authorizations",
                                 Map.of(),
                                 answer -> {
                                     seen.add(answer);
@@ -3476,19 +3359,17 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> key =
-                                client.call(PoreloDaemon.INTERFACE + ".MessageKey", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> key = client.call("MessageKey", Map.of());
                         assertThat(String.valueOf(key.get("line")))
                                 .startsWith(key.get("principal") + " ssh-ed25519 ");
                         assertThat(String.valueOf(key.get("fingerprint"))).startsWith("SHA256:");
-                        assertThat(client.call(PoreloDaemon.INTERFACE + ".MessageKey", Map.of()))
+                        assertThat(client.call("MessageKey", Map.of()))
                                 .as("the same key again")
                                 .isEqualTo(key);
 
                         final Map<String, Object> schema =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".ProjectFileSchema", Map.of());
+                                client.call("ProjectFileSchema", Map.of());
                         assertThat(schema.get("sections"))
                                 .asString()
                                 .contains("security_class")
@@ -3512,7 +3393,7 @@ class PoreloDaemonTest {
 
                         final Map<String, Object> checked =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".CheckProjectFile",
+                                        "CheckProjectFile",
                                         Map.of(
                                                 "text",
                                                 "project:\n  name: \"p\"\n  securty_class: \"guarded\"\n"));
@@ -3547,11 +3428,8 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        assertThat(
-                                        client.call(
-                                                PoreloDaemon.INTERFACE + ".ProviderModels",
-                                                Map.of("project", PROJECT)))
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        assertThat(client.call("ProviderModels", Map.of("project", PROJECT)))
                                 .as("the project's model for the provider this machine knows")
                                 .containsEntry(
                                         "models",
@@ -3571,16 +3449,12 @@ class PoreloDaemonTest {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".ProviderModels",
+                                                        "ProviderModels",
                                                         Map.of("project", PROJECT)))
                                 .as("a provider this machine does not know fails, as Start does")
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
-                                        failed ->
-                                                assertThat(failed.getErrorName())
-                                                        .isEqualTo(
-                                                                PoreloDaemon.INTERFACE
-                                                                        + ".Failed"));
+                                        ContractException.class,
+                                        failed -> assertThat(failed.error()).isEqualTo("Failed"));
                     }
                 });
     }
@@ -3593,7 +3467,7 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> search =
                                 Map.of(
                                         "name",
@@ -3605,7 +3479,7 @@ class PoreloDaemonTest {
 
                         final Map<String, Object> dry =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".WriteDestination",
+                                        "WriteDestination",
                                         new java.util.HashMap<>(
                                                 Map.of(
                                                         "name",
@@ -3617,24 +3491,15 @@ class PoreloDaemonTest {
                                                         "dryRun",
                                                         true)));
                         assertThat(dry).containsEntry("written", false);
-                        assertThat(
-                                        client.call(
-                                                        PoreloDaemon.INTERFACE + ".Destinations",
-                                                        Map.of())
-                                                .get("destinations"))
+                        assertThat(client.call("Destinations", Map.of()).get("destinations"))
                                 .asList()
                                 .as("a dry run writes nothing")
                                 .isEmpty();
 
-                        assertThat(
-                                        client.call(
-                                                PoreloDaemon.INTERFACE + ".WriteDestination",
-                                                search))
+                        assertThat(client.call("WriteDestination", search))
                                 .containsEntry("written", true);
                         final Map<String, Object> read =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Destination",
-                                        Map.of("name", "brave-search"));
+                                client.call("Destination", Map.of("name", "brave-search"));
                         assertThat(String.valueOf(read))
                                 .contains("X-Subscription-Token")
                                 .contains("inForce=true")
@@ -3643,27 +3508,23 @@ class PoreloDaemonTest {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE
-                                                                + ".WriteDestination",
+                                                        "WriteDestination",
                                                         Map.of(
                                                                 "name",
                                                                 "plain",
                                                                 "upstream",
                                                                 "http://api.example.com")))
-                                .isInstanceOf(VarlinkException.class)
+                                .isInstanceOf(ContractException.class)
                                 .hasMessageContaining("DestinationRefused");
 
-                        assertThat(
-                                        client.call(
-                                                PoreloDaemon.INTERFACE + ".RemoveDestination",
-                                                Map.of("name", "brave-search")))
+                        assertThat(client.call("RemoveDestination", Map.of("name", "brave-search")))
                                 .containsEntry("removed", true);
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".Destination",
+                                                        "Destination",
                                                         Map.of("name", "brave-search")))
-                                .isInstanceOf(VarlinkException.class)
+                                .isInstanceOf(ContractException.class)
                                 .hasMessageContaining("NoSuchDestination");
                     }
                 });
@@ -3677,10 +3538,10 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         assertThat(
                                         client.call(
-                                                PoreloDaemon.INTERFACE + ".WriteDestination",
+                                                "WriteDestination",
                                                 Map.of(
                                                         "name",
                                                         "porelo-mcp",
@@ -3692,14 +3553,13 @@ class PoreloDaemonTest {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE
-                                                                + ".WriteDestination",
+                                                        "WriteDestination",
                                                         Map.of(
                                                                 "name",
                                                                 "elsewhere",
                                                                 "upstream",
                                                                 outside)))
-                                .isInstanceOf(VarlinkException.class)
+                                .isInstanceOf(ContractException.class)
                                 .hasMessageContaining("DestinationRefused");
                     }
                 });
@@ -3728,9 +3588,8 @@ class PoreloDaemonTest {
                     context,
                     dir,
                     socket -> {
-                        try (VarlinkClient client = new VarlinkClient(socket)) {
-                            final Map<String, Object> reply =
-                                    client.call(PoreloDaemon.INTERFACE + ".Credentials", Map.of());
+                        try (DaemonClient client = new DaemonClient(socket)) {
+                            final Map<String, Object> reply = client.call("Credentials", Map.of());
                             assertThat(reply)
                                     .containsEntry("exists", true)
                                     .containsEntry("readable", true)
@@ -3775,9 +3634,8 @@ class PoreloDaemonTest {
                     context,
                     dir,
                     socket -> {
-                        try (VarlinkClient client = new VarlinkClient(socket)) {
-                            final Map<String, Object> reply =
-                                    client.call(PoreloDaemon.INTERFACE + ".Credentials", Map.of());
+                        try (DaemonClient client = new DaemonClient(socket)) {
+                            final Map<String, Object> reply = client.call("Credentials", Map.of());
                             final Map<String, Object> marked = new java.util.TreeMap<>();
                             for (final Object row : (List<?>) reply.get("credentials")) {
                                 final Map<?, ?> each = (Map<?, ?>) row;
@@ -3814,9 +3672,8 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(PoreloDaemon.INTERFACE + ".Credentials", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> reply = client.call("Credentials", Map.of());
                         assertThat(reply)
                                 .containsEntry("exists", true)
                                 .containsEntry("readable", false)
@@ -3845,10 +3702,9 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Panic", Map.of("dryRun", true));
+                                client.call("Panic", Map.of("dryRun", true));
 
                         assertThat(reply).containsEntry("previewed", true);
                         @SuppressWarnings("unchecked")
@@ -3882,9 +3738,8 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(PoreloDaemon.INTERFACE + ".Panic", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> reply = client.call("Panic", Map.of());
 
                         assertThat(reply.get("unrecorded"))
                                 .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
@@ -3930,9 +3785,8 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(PoreloDaemon.INTERFACE + ".Panic", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> reply = client.call("Panic", Map.of());
 
                         assertThat(reply).containsEntry("previewed", false);
                         assertThat(reply.get("surviving"))
@@ -3969,9 +3823,8 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(PoreloDaemon.INTERFACE + ".Lock", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> reply = client.call("Lock", Map.of());
 
                         assertThat(reply).containsKeys("keyring", "wasCached", "holding");
                         // Compared as a number, not by type: a client reads a number exactly but
@@ -4000,9 +3853,11 @@ class PoreloDaemonTest {
                     "alpha",
                     "#!/bin/sh\ncat <<'EOF'\n"
                             + "{\"adapter\":\"alpha\",\"services\":[{\"name\":\"agent\",\"contract\":\"Agent\","
-                            + "\"version\":"
-                            + org.fuin.porelo.agent.api.AgentContracts.AGENT.version()
-                            + ",\"functions\":[\"definition\",\"build-command\"],"
+                            + "\"version\":\""
+                            + org.fuin.porelo.agent.api.AgentContracts.AGENT.major()
+                            + "."
+                            + org.fuin.porelo.agent.api.AgentContracts.AGENT.minor()
+                            + "\",\"functions\":[\"definition\",\"build-command\"],"
                             + "\"credentialKinds\":[\"api-key\"]}]}\nEOF\n");
         }
 
@@ -4030,9 +3885,8 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(PoreloDaemon.INTERFACE + ".Agents", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> reply = client.call("Agents", Map.of());
 
                         @SuppressWarnings("unchecked")
                         final List<Map<String, Object>> shadowed =
@@ -4137,23 +3991,6 @@ class PoreloDaemonTest {
     }
 
     @Test
-    void anOmittedNameIsNotTheSameAsAnEmptyOne() {
-
-        // "no agent named" means "the only one installed"; an empty name is a name nothing matches.
-        // Reading both as "" would turn the first into a refusal on a machine with exactly one
-        // agent - the commonest machine there is.
-        assertThat(org.fuin.porelo.app.base.RequestFields.absent(Map.of(), "agent")).isNull();
-        assertThat(org.fuin.porelo.app.base.RequestFields.absent(Map.of("agent", ""), "agent"))
-                .isNull();
-        assertThat(org.fuin.porelo.app.base.RequestFields.absent(Map.of("agent", "   "), "agent"))
-                .isNull();
-        assertThat(
-                        org.fuin.porelo.app.base.RequestFields.absent(
-                                Map.of("agent", "agent-a"), "agent"))
-                .isEqualTo("agent-a");
-    }
-
-    @Test
     void backupsAreEmptyForAProjectNobodyHasBackedUp(@TempDir Path dir) throws Exception {
 
         // An ordinary answer rather than an error: it is also what a project backed up by an older
@@ -4161,11 +3998,8 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        assertThat(
-                                        client.call(
-                                                PoreloDaemon.INTERFACE + ".Backups",
-                                                Map.of("project", "demo")))
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        assertThat(client.call("Backups", Map.of("project", "demo")))
                                 .containsEntry("backups", List.of());
                     }
                 });
@@ -4182,13 +4016,11 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         @SuppressWarnings("unchecked")
                         final List<Map<String, Object>> backups =
                                 (List<Map<String, Object>>)
-                                        client.call(
-                                                        PoreloDaemon.INTERFACE + ".Backups",
-                                                        Map.of("project", "demo"))
+                                        client.call("Backups", Map.of("project", "demo"))
                                                 .get("backups");
 
                         assertThat(backups)
@@ -4222,10 +4054,10 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".DeleteBackup",
+                                        "DeleteBackup",
                                         Map.of(
                                                 "project",
                                                 "demo",
@@ -4254,10 +4086,10 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         assertThat(
                                         client.call(
-                                                PoreloDaemon.INTERFACE + ".DeleteBackup",
+                                                "DeleteBackup",
                                                 Map.of(
                                                         "project",
                                                         "demo",
@@ -4267,10 +4099,7 @@ class PoreloDaemonTest {
                                 .containsEntry("fileRemoved", true);
 
                         assertThat(bundle).doesNotExist();
-                        assertThat(
-                                        client.call(
-                                                PoreloDaemon.INTERFACE + ".Backups",
-                                                Map.of("project", "demo")))
+                        assertThat(client.call("Backups", Map.of("project", "demo")))
                                 .containsEntry("backups", List.of());
                     }
                 });
@@ -4307,11 +4136,11 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         assertThat(
                                         (List<?>)
                                                 client.call(
-                                                                PoreloDaemon.INTERFACE + ".Backups",
+                                                                "Backups",
                                                                 Map.of(
                                                                         "project",
                                                                         PROJECT,
@@ -4323,7 +4152,7 @@ class PoreloDaemonTest {
 
                         assertThat(
                                         client.call(
-                                                PoreloDaemon.INTERFACE + ".DeleteBackup",
+                                                "DeleteBackup",
                                                 Map.of(
                                                         "project",
                                                         PROJECT,
@@ -4336,7 +4165,7 @@ class PoreloDaemonTest {
                         assertThat(
                                         (List<?>)
                                                 client.call(
-                                                                PoreloDaemon.INTERFACE + ".Backups",
+                                                                "Backups",
                                                                 Map.of(
                                                                         "project",
                                                                         PROJECT,
@@ -4379,13 +4208,11 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Path mirror =
                                 Path.of(
                                         String.valueOf(
-                                                client.call(
-                                                                PoreloDaemon.INTERFACE + ".Pending",
-                                                                Map.of("project", PROJECT))
+                                                client.call("Pending", Map.of("project", PROJECT))
                                                         .get("mirror")));
                         // A task's start makes the mirror; a view only reads it.
                         git(dir, "init", "-q", "--bare", "-b", "main", mirror.toString());
@@ -4412,9 +4239,7 @@ class PoreloDaemonTest {
 
                         assertThat(
                                         (List<?>)
-                                                client.call(
-                                                                PoreloDaemon.INTERFACE + ".Pending",
-                                                                Map.of("project", PROJECT))
+                                                client.call("Pending", Map.of("project", PROJECT))
                                                         .get("pending"))
                                 .singleElement()
                                 .satisfies(
@@ -4429,7 +4254,7 @@ class PoreloDaemonTest {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".Reject",
+                                                        "Reject",
                                                         Map.of(
                                                                 "project",
                                                                 PROJECT,
@@ -4438,19 +4263,17 @@ class PoreloDaemonTest {
                                                                 "reviewed",
                                                                 reviewed)))
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         refused ->
-                                                assertThat(refused.getErrorName())
-                                                        .isEqualTo(
-                                                                PoreloDaemon.INTERFACE
-                                                                        + ".AlreadyUpstream"));
+                                                assertThat(refused.error())
+                                                        .isEqualTo("AlreadyUpstream"));
                         assertThat(git(mirror, "for-each-ref", "refs/porelo/incoming/"))
                                 .as("nothing was discarded")
                                 .contains("writer");
 
                         assertThat(
                                         client.call(
-                                                PoreloDaemon.INTERFACE + ".Reject",
+                                                "Reject",
                                                 Map.of(
                                                         "project",
                                                         PROJECT,
@@ -4496,10 +4319,10 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         assertThat(
                                         client.call(
-                                                PoreloDaemon.INTERFACE + ".DeleteBackup",
+                                                "DeleteBackup",
                                                 Map.of(
                                                         "project",
                                                         "demo",
@@ -4536,10 +4359,10 @@ class PoreloDaemonTest {
             serving(
                     dir,
                     socket -> {
-                        try (VarlinkClient client = new VarlinkClient(socket)) {
+                        try (DaemonClient client = new DaemonClient(socket)) {
                             assertThat(
                                             client.call(
-                                                    PoreloDaemon.INTERFACE + ".DeleteBackup",
+                                                    "DeleteBackup",
                                                     Map.of(
                                                             "project",
                                                             "demo",
@@ -4550,9 +4373,7 @@ class PoreloDaemonTest {
                             @SuppressWarnings("unchecked")
                             final List<Map<String, Object>> left =
                                     (List<Map<String, Object>>)
-                                            client.call(
-                                                            PoreloDaemon.INTERFACE + ".Backups",
-                                                            Map.of("project", "demo"))
+                                            client.call("Backups", Map.of("project", "demo"))
                                                     .get("backups");
                             assertThat(left)
                                     .as("the record stays while the bundle does")
@@ -4573,9 +4394,8 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(PoreloDaemon.INTERFACE + ".ImportCredential", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> reply = client.call("ImportCredential", Map.of());
 
                         assertThat(reply.keySet())
                                 .containsExactlyInAnyOrder(
@@ -4601,9 +4421,8 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(PoreloDaemon.INTERFACE + ".ImportCredential", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> reply = client.call("ImportCredential", Map.of());
 
                         assertThat(reply)
                                 .containsEntry("outcome", "NO_SUCH_AGENT")
@@ -4624,9 +4443,8 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(PoreloDaemon.INTERFACE + ".Providers", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> reply = client.call("Providers", Map.of());
 
                         @SuppressWarnings("unchecked")
                         final List<Map<String, Object>> providers =
@@ -4665,12 +4483,11 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         @SuppressWarnings("unchecked")
                         final List<Map<String, Object>> providers =
                                 (List<Map<String, Object>>)
-                                        client.call(PoreloDaemon.INTERFACE + ".Providers", Map.of())
-                                                .get("providers");
+                                        client.call("Providers", Map.of()).get("providers");
 
                         assertThat(providers)
                                 .singleElement()
@@ -4708,9 +4525,8 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(PoreloDaemon.INTERFACE + ".Doctor", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> reply = client.call("Doctor", Map.of());
 
                         @SuppressWarnings("unchecked")
                         final List<Map<String, Object>> probes =
@@ -4743,9 +4559,8 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(PoreloDaemon.INTERFACE + ".Doctor", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> reply = client.call("Doctor", Map.of());
 
                         @SuppressWarnings("unchecked")
                         final List<Map<String, Object>> probes =
@@ -4779,11 +4594,9 @@ class PoreloDaemonTest {
                                     "rw-rw-r--",
                                     "to",
                                     "rw-------");
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> dry =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Tighten",
-                                        Map.of("dryRun", true));
+                                client.call("Tighten", Map.of("dryRun", true));
 
                         assertThat(dry.get("changes"))
                                 .as(
@@ -4795,9 +4608,7 @@ class PoreloDaemonTest {
                                 .contains(PosixFilePermission.OTHERS_READ);
 
                         final Map<String, Object> run =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Tighten",
-                                        Map.of("dryRun", false));
+                                client.call("Tighten", Map.of("dryRun", false));
 
                         assertThat(run.get("changes"))
                                 .as("the run changes what the dry run listed")
@@ -4822,11 +4633,9 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Object first =
-                                client.call(PoreloDaemon.INTERFACE + ".Node", Map.of()).get("id");
-                        final Object second =
-                                client.call(PoreloDaemon.INTERFACE + ".Node", Map.of()).get("id");
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Object first = client.call("Node", Map.of()).get("id");
+                        final Object second = client.call("Node", Map.of()).get("id");
 
                         assertThat(first).asString().isNotBlank();
                         assertThat(first).isEqualTo(second);
@@ -4844,9 +4653,8 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(PoreloDaemon.INTERFACE + ".Process", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> reply = client.call("Process", Map.of());
 
                         assertThat(((Number) reply.get("pid")).longValue())
                                 .as("the pid of the process serving the socket")
@@ -4867,9 +4675,8 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(PoreloDaemon.INTERFACE + ".Agents", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> reply = client.call("Agents", Map.of());
                         assertThat(reply).containsEntry("shadowed", List.of());
                     }
                 });
@@ -4882,14 +4689,15 @@ class PoreloDaemonTest {
         // stated reason, which is worth knowing before designing a screen for a third state. It
         // refused the one this test first asserted.
         final Map<String, Object> row =
-                WireRows.artifact(
-                        new org.fuin.porelo.agent.api.InstallArtifact(
-                                "https://example.test/tool",
-                                "a".repeat(64),
-                                "/usr/local/bin/tool",
-                                "0755",
-                                false,
-                                null));
+                AgentMethods.artifact(
+                                new org.fuin.porelo.agent.api.InstallArtifact(
+                                        "https://example.test/tool",
+                                        "a".repeat(64),
+                                        "/usr/local/bin/tool",
+                                        "0755",
+                                        false,
+                                        null))
+                        .toDocument();
 
         assertThat(row)
                 .containsEntry("sha256", "a".repeat(64))
@@ -4906,25 +4714,27 @@ class PoreloDaemonTest {
         // A client deciding whether an agent's binary is root's reads this row: a root artifact
         // that answered as the agent's would read as the defect it was declared to avoid.
         final Map<String, Object> root =
-                WireRows.artifact(
-                        new org.fuin.porelo.agent.api.InstallArtifact(
-                                "https://example.test/tool.tar.gz",
-                                "a".repeat(64),
-                                "/usr/local/share/tool/tool.tar.gz",
-                                "0644",
-                                false,
-                                null,
-                                null,
-                                org.fuin.porelo.agent.api.InstallArtifact.Owner.ROOT));
+                AgentMethods.artifact(
+                                new org.fuin.porelo.agent.api.InstallArtifact(
+                                        "https://example.test/tool.tar.gz",
+                                        "a".repeat(64),
+                                        "/usr/local/share/tool/tool.tar.gz",
+                                        "0644",
+                                        false,
+                                        null,
+                                        null,
+                                        org.fuin.porelo.agent.api.InstallArtifact.Owner.ROOT))
+                        .toDocument();
         final Map<String, Object> agents =
-                WireRows.artifact(
-                        new org.fuin.porelo.agent.api.InstallArtifact(
-                                "https://example.test/tool",
-                                "a".repeat(64),
-                                "/home/agent/.local/bin/tool",
-                                "0755",
-                                false,
-                                null));
+                AgentMethods.artifact(
+                                new org.fuin.porelo.agent.api.InstallArtifact(
+                                        "https://example.test/tool",
+                                        "a".repeat(64),
+                                        "/home/agent/.local/bin/tool",
+                                        "0755",
+                                        false,
+                                        null))
+                        .toDocument();
 
         assertThat(root).containsEntry("owner", "root");
         assertThat(agents).containsEntry("owner", "agent");
@@ -4937,14 +4747,15 @@ class PoreloDaemonTest {
         // unverifiable for a stated reason. The last is a decision somebody made, not a fault, and
         // it reads as a fault without the reason beside it.
         final Map<String, Object> row =
-                WireRows.artifact(
-                        new org.fuin.porelo.agent.api.InstallArtifact(
-                                "https://example.test/tool",
-                                null,
-                                "/usr/local/bin/tool",
-                                "0755",
-                                true,
-                                "the vendor publishes no digest"));
+                AgentMethods.artifact(
+                                new org.fuin.porelo.agent.api.InstallArtifact(
+                                        "https://example.test/tool",
+                                        null,
+                                        "/usr/local/bin/tool",
+                                        "0755",
+                                        true,
+                                        "the vendor publishes no digest"))
+                        .toDocument();
 
         assertThat(row)
                 .containsEntry("unverified", true)
@@ -4963,9 +4774,8 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(PoreloDaemon.INTERFACE + ".CanStart", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> reply = client.call("CanStart", Map.of());
 
                         assertThat(reply)
                                 .containsEntry("ready", false)
@@ -4982,11 +4792,12 @@ class PoreloDaemonTest {
             throws Exception {
         // A client must offer the host's remedy without blocking work or parsing a diagnostic, and
         // name the forge whose builds the entry reads.
-        final Map<String, Object> reply = hostBuildsCheck(dir, true, false, null);
-        assertThat(reply).containsEntry("ready", true).containsEntry("outcome", "READY");
-        @SuppressWarnings("unchecked")
+        final org.fuin.porelo.app.task.StartCheck.Result reply =
+                hostBuildsCheck(dir, true, false, null);
+        assertThat(reply.ready()).isTrue();
+        assertThat(reply.outcome()).isEqualTo(org.fuin.porelo.app.task.StartCheck.Outcome.READY);
         final Map<String, Object> missing =
-                (Map<String, Object>) ((List<?>) reply.get("missing")).get(0);
+                ContractCalls.document(TaskAnswers.missingCredential(reply.missing().getFirst()));
         assertThat(missing)
                 .containsEntry("for", "builds")
                 .containsEntry("forge", "forgejo")
@@ -5010,17 +4821,19 @@ class PoreloDaemonTest {
     @Test
     void canStartStopsAskingOnceTheHostBuildsCredentialIsHeld(@TempDir Path dir) throws Exception {
         // A stale missing answer would rotate a token the task could already use.
-        assertThat(hostBuildsCheck(dir, true, true, null))
-                .containsEntry("ready", true)
-                .containsEntry("missing", List.of());
+        final org.fuin.porelo.app.task.StartCheck.Result reply =
+                hostBuildsCheck(dir, true, true, null);
+        assertThat(reply.ready()).isTrue();
+        assertThat(reply.missing()).isEmpty();
     }
 
     @Test
     void canStartOffersNoHostTokenOffAHost(@TempDir Path dir) throws Exception {
         // A stray host file must not send somebody to a command unavailable on their machine.
-        assertThat(hostBuildsCheck(dir, false, false, "host-builds"))
-                .containsEntry("ready", true)
-                .containsEntry("missing", List.of());
+        final org.fuin.porelo.app.task.StartCheck.Result reply =
+                hostBuildsCheck(dir, false, false, "host-builds");
+        assertThat(reply.ready()).isTrue();
+        assertThat(reply.missing()).isEmpty();
     }
 
     @Test
@@ -5028,11 +4841,12 @@ class PoreloDaemonTest {
         // Inventing the default vault key would ask for a token under the wrong name, and the
         // host's command declares the person's forge token only: a named credential is declared
         // by its id.
-        @SuppressWarnings("unchecked")
         final Map<String, Object> missing =
-                (Map<String, Object>)
-                        ((List<?>) hostBuildsCheck(dir, true, false, "forge-person").get("missing"))
-                                .get(0);
+                ContractCalls.document(
+                        TaskAnswers.missingCredential(
+                                hostBuildsCheck(dir, true, false, "forge-person")
+                                        .missing()
+                                        .getFirst()));
         assertThat(missing)
                 .containsEntry("credential", "forge-person")
                 .containsEntry("forge", "forgejo")
@@ -5049,7 +4863,7 @@ class PoreloDaemonTest {
         final Path hosted = Files.createDirectories(dir.resolve("hosted"));
         Files.writeString(
                 hosted.resolve("uc.json"),
-                org.fuin.porelo.wire.Json.write(
+                org.fuin.porelo.contracts.base.Json.write(
                         Map.of(
                                 "project",
                                 "uc",
@@ -5069,27 +4883,22 @@ class PoreloDaemonTest {
                                         "http://127.0.0.1:3001/",
                                         "credential",
                                         "host-builds"))));
-        final Map<String, Object> reply =
+        final org.fuin.porelo.app.task.StartCheck.Result reply =
                 org.fuin.porelo.app.task.StartCheck.withBuilds(
-                                context,
-                                new org.fuin.porelo.app.task.StartCheck.Result(
-                                        org.fuin.porelo.app.task.StartCheck.Outcome.READY,
-                                        "",
-                                        "",
-                                        "",
-                                        ""),
-                                projectFile(dir),
-                                true,
-                                true,
-                                new org.fuin.porelo.app.model.OrganizationProjects(
-                                        context.paths().projects().organizationProjects(), hosted),
-                                null)
-                        .asMap();
-        assertThat(reply)
+                        context,
+                        new org.fuin.porelo.app.task.StartCheck.Result(
+                                org.fuin.porelo.app.task.StartCheck.Outcome.READY, "", "", "", ""),
+                        projectFile(dir),
+                        true,
+                        true,
+                        new org.fuin.porelo.app.model.OrganizationProjects(
+                                context.paths().projects().organizationProjects(), hosted),
+                        null);
+        assertThat(reply.outcome())
                 .as("unlocking is the only useful action")
-                .containsEntry("outcome", "VAULT_LOCKED")
-                .containsEntry("ready", false)
-                .containsEntry("missing", List.of());
+                .isEqualTo(org.fuin.porelo.app.task.StartCheck.Outcome.VAULT_LOCKED);
+        assertThat(reply.ready()).isFalse();
+        assertThat(reply.missing()).isEmpty();
     }
 
     @Test
@@ -5105,8 +4914,8 @@ class PoreloDaemonTest {
         assertThat(
                         org.fuin.porelo.app.task.StartCheck.withBuilds(
                                         context, ready, null, true, true, projects, null)
-                                .asMap())
-                .containsEntry("missing", List.of());
+                                .missing())
+                .isEmpty();
         assertThat(
                         org.fuin.porelo.app.task.StartCheck.withBuilds(
                                         context,
@@ -5116,11 +4925,11 @@ class PoreloDaemonTest {
                                         true,
                                         projects,
                                         null)
-                                .asMap())
-                .containsEntry("missing", List.of());
+                                .missing())
+                .isEmpty();
     }
 
-    private Map<String, Object> hostBuildsCheck(
+    private org.fuin.porelo.app.task.StartCheck.Result hostBuildsCheck(
             Path dir,
             boolean onHost,
             boolean stored,
@@ -5157,7 +4966,7 @@ class PoreloDaemonTest {
             Files.createDirectories(context.paths().vault().credentialRegistry().getParent());
             Files.writeString(
                     context.paths().vault().credentialRegistry(),
-                    org.fuin.porelo.wire.Json.write(
+                    org.fuin.porelo.contracts.base.Json.write(
                             Map.of("credentials", List.of(record.asMap()))));
             context.vault()
                     .write(
@@ -5174,7 +4983,7 @@ class PoreloDaemonTest {
             final Path hosted = Files.createDirectories(dir.resolve("hosted"));
             Files.writeString(
                     hosted.resolve("uc.json"),
-                    org.fuin.porelo.wire.Json.write(
+                    org.fuin.porelo.contracts.base.Json.write(
                             Map.of(
                                     "project",
                                     "uc",
@@ -5201,27 +5010,17 @@ class PoreloDaemonTest {
                                                     "credential",
                                                     credential))));
             return org.fuin.porelo.app.task.StartCheck.withBuilds(
-                            context,
-                            new org.fuin.porelo.app.task.StartCheck.Result(
-                                    org.fuin.porelo.app.task.StartCheck.Outcome.READY,
-                                    "",
-                                    "",
-                                    "",
-                                    ""),
-                            project,
-                            true,
-                            onHost,
-                            new org.fuin.porelo.app.model.OrganizationProjects(
-                                    context.paths().projects().organizationProjects(), hosted),
-                            null,
-                            // The forge settings are root's on a host; a test's are its own.
-                            path ->
-                                    Map.of(
-                                            "uid",
-                                            0,
-                                            "mode",
-                                            Files.isDirectory(path) ? 0040755 : 0100644))
-                    .asMap();
+                    context,
+                    new org.fuin.porelo.app.task.StartCheck.Result(
+                            org.fuin.porelo.app.task.StartCheck.Outcome.READY, "", "", "", ""),
+                    project,
+                    true,
+                    onHost,
+                    new org.fuin.porelo.app.model.OrganizationProjects(
+                            context.paths().projects().organizationProjects(), hosted),
+                    null,
+                    // The forge settings are root's on a host; a test's are its own.
+                    path -> Map.of("uid", 0, "mode", Files.isDirectory(path) ? 0040755 : 0100644));
         } finally {
             context.forgetTyped();
         }
@@ -5233,14 +5032,12 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         // An answer, not an error. Asking whether work can start is a question a
                         // client is entitled to ask about a project that turns out not to exist,
                         // and throwing would hand it an exception for asking.
                         final Map<String, Object> reply =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".CanStart",
-                                        Map.of("project", "nowhere"));
+                                client.call("CanStart", Map.of("project", "nowhere"));
 
                         assertThat(reply).containsEntry("outcome", "NO_PROJECT_FILE");
                         assertThat(String.valueOf(reply.get("detail"))).contains("nowhere");
@@ -5257,10 +5054,10 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Label",
+                                        "Label",
                                         Map.of(
                                                 "task",
                                                 "not-a-porelo-container",
@@ -5459,11 +5256,11 @@ class PoreloDaemonTest {
                 reading,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> review =
                                 new java.util.LinkedHashMap<>(
                                         client.call(
-                                                PoreloDaemon.INTERFACE + ".Review",
+                                                "Review",
                                                 Map.of(
                                                         "project",
                                                         "default",
@@ -5521,22 +5318,16 @@ class PoreloDaemonTest {
                                 if ("signed".equals(commit)) approval.put("signed", true);
                                 else if (!"omitted".equals(commit))
                                     approval.put("commit", "null".equals(commit) ? null : commit);
-                                assertThatThrownBy(
-                                                () ->
-                                                        client.call(
-                                                                PoreloDaemon.INTERFACE + ".Approve",
-                                                                approval))
+                                assertThatThrownBy(() -> client.call("Approve", approval))
                                         .as("an approval must identify the reviewed commit")
                                         .isInstanceOfSatisfying(
-                                                VarlinkException.class,
+                                                ContractException.class,
                                                 failure -> {
-                                                    assertThat(failure.getErrorName())
+                                                    assertThat(failure.error())
                                                             .as(
                                                                     "the client receives the commit requirement")
-                                                            .isEqualTo(
-                                                                    PoreloDaemon.INTERFACE
-                                                                            + ".CommitNotNamed");
-                                                    assertThat(failure.getParameters())
+                                                            .isEqualTo("CommitNotNamed");
+                                                    assertThat(failure.parameters())
                                                             .as(
                                                                     "the refusal names the waiting revision")
                                                             .containsEntry("name", "t")
@@ -5565,7 +5356,7 @@ class PoreloDaemonTest {
                             assertThatThrownBy(
                                             () ->
                                                     client.call(
-                                                            PoreloDaemon.INTERFACE + ".Approve",
+                                                            "Approve",
                                                             Map.of(
                                                                     "project",
                                                                     "default",
@@ -5576,14 +5367,12 @@ class PoreloDaemonTest {
                                                                     "branch",
                                                                     "reviewed")))
                                     .isInstanceOfSatisfying(
-                                            VarlinkException.class,
+                                            ContractException.class,
                                             failure -> {
-                                                assertThat(failure.getErrorName())
-                                                        .isEqualTo(
-                                                                PoreloDaemon.INTERFACE + ".Failed");
+                                                assertThat(failure.error()).isEqualTo("Failed");
                                                 assertThat(
                                                                 String.valueOf(
-                                                                        failure.getParameters()
+                                                                        failure.parameters()
                                                                                 .get("message")))
                                                         .contains("'tt'", "try: t");
                                             });
@@ -5592,7 +5381,7 @@ class PoreloDaemonTest {
                             assertThatThrownBy(
                                             () ->
                                                     client.call(
-                                                            PoreloDaemon.INTERFACE + ".Review",
+                                                            "Review",
                                                             Map.of(
                                                                     "project",
                                                                     "default",
@@ -5603,18 +5392,18 @@ class PoreloDaemonTest {
                                                                     "against",
                                                                     "develp")))
                                     .isInstanceOfSatisfying(
-                                            VarlinkException.class,
+                                            ContractException.class,
                                             failure ->
                                                     assertThat(
                                                                     String.valueOf(
-                                                                            failure.getParameters()
+                                                                            failure.parameters()
                                                                                     .get(
                                                                                             "message")))
                                                             .contains("'develp'"));
                         }
                         final Map<String, Object> pending =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Pending",
+                                        "Pending",
                                         Map.of("project", "default", "repository", "app"));
                         review.put(
                                 "pendingForTest",
@@ -5724,7 +5513,7 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> parameters =
                                 new java.util.LinkedHashMap<>(
                                         Map.of(
@@ -5734,15 +5523,13 @@ class PoreloDaemonTest {
                                                 "app",
                                                 "name",
                                                 "t"));
-                        final Map<String, Object> raw =
-                                client.call(PoreloDaemon.INTERFACE + ".Review", parameters);
+                        final Map<String, Object> raw = client.call("Review", parameters);
                         parameters.put("ignoreLineEndings", false);
-                        assertThat(client.call(PoreloDaemon.INTERFACE + ".Review", parameters))
+                        assertThat(client.call("Review", parameters))
                                 .as("false preserves the default review")
                                 .isEqualTo(raw);
                         parameters.put("ignoreLineEndings", true);
-                        final Map<String, Object> ignored =
-                                client.call(PoreloDaemon.INTERFACE + ".Review", parameters);
+                        final Map<String, Object> ignored = client.call("Review", parameters);
                         final var softly = new org.assertj.core.api.SoftAssertions();
                         softly.assertThat(String.valueOf(raw.get("diff")))
                                 .as("the default patch includes line ending changes")
@@ -5871,11 +5658,11 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".Approve",
+                                                        "Approve",
                                                         Map.of(
                                                                 "project",
                                                                 "default",
@@ -5888,13 +5675,10 @@ class PoreloDaemonTest {
                                                                 "commit",
                                                                 gate.waiting("t").commit())))
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         refused -> {
-                                            assertThat(refused.getErrorName())
-                                                    .isEqualTo(
-                                                            PoreloDaemon.INTERFACE
-                                                                    + ".BranchExists");
-                                            assertThat(refused.getParameters())
+                                            assertThat(refused.error()).isEqualTo("BranchExists");
+                                            assertThat(refused.parameters())
                                                     .containsEntry("branch", "porelo/t")
                                                     .containsEntry("at", held);
                                         });
@@ -5987,11 +5771,11 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".Start",
+                                                        "Start",
                                                         Map.of(
                                                                 "project",
                                                                 "default",
@@ -6000,13 +5784,11 @@ class PoreloDaemonTest {
                                                                 "task",
                                                                 "t")))
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         refused -> {
-                                            assertThat(refused.getErrorName())
-                                                    .isEqualTo(
-                                                            PoreloDaemon.INTERFACE
-                                                                    + ".EarlierWorkWaits");
-                                            assertThat(refused.getParameters())
+                                            assertThat(refused.error())
+                                                    .isEqualTo("EarlierWorkWaits");
+                                            assertThat(refused.parameters())
                                                     .containsEntry("task", "t")
                                                     .containsEntry("commit", waiting)
                                                     .containsEntry(
@@ -6016,7 +5798,7 @@ class PoreloDaemonTest {
                         assertThatThrownBy(
                                         () ->
                                                 client.callMore(
-                                                        PoreloDaemon.INTERFACE + ".Start",
+                                                        "Start",
                                                         Map.of(
                                                                 "project",
                                                                 "default",
@@ -6026,12 +5808,10 @@ class PoreloDaemonTest {
                                                                 "t"),
                                                         reply -> true))
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         refused ->
-                                                assertThat(refused.getErrorName())
-                                                        .isEqualTo(
-                                                                PoreloDaemon.INTERFACE
-                                                                        + ".EarlierWorkWaits"));
+                                                assertThat(refused.error())
+                                                        .isEqualTo("EarlierWorkWaits"));
                     }
                 });
         assertThat(runner.lines())
@@ -6113,10 +5893,10 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> answer =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
+                                        "Start",
                                         Map.of(
                                                 "project",
                                                 PROJECT,
@@ -6169,7 +5949,7 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         for (final String option : List.of("from", "upstream")) {
                             final Map<String, Object> parameters = new java.util.LinkedHashMap<>();
                             parameters.put("project", PROJECT);
@@ -6185,16 +5965,12 @@ class PoreloDaemonTest {
                                     org.fuin.porelo.app.task.LaunchRequest.readOnlyBeside(
                                             List.of("--" + option));
 
-                            assertThat(
-                                            client.call(
-                                                    PoreloDaemon.INTERFACE + ".CanStart",
-                                                    parameters))
+                            assertThat(client.call("CanStart", parameters))
                                     .as("CanStart checks %s before anything is made", option)
                                     .containsEntry("ready", false)
                                     .containsEntry("outcome", "READ_ONLY_REFUSED")
                                     .containsEntry("detail", detail);
-                            final Map<String, Object> started =
-                                    client.call(PoreloDaemon.INTERFACE + ".Start", parameters);
+                            final Map<String, Object> started = client.call("Start", parameters);
                             assertThat(started).containsEntry("exitCode", 64L);
                             assertThat(String.valueOf(started.get("output"))).contains(detail);
                         }
@@ -6212,7 +5988,7 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> parameters = new java.util.LinkedHashMap<>();
                         parameters.put("project", PROJECT);
                         parameters.put("task", "analysis");
@@ -6220,11 +5996,7 @@ class PoreloDaemonTest {
                         parameters.put("readOnly", true);
                         parameters.put("upstream", "-oProxyCommand=x");
                         for (final String method : List.of("CanStart", "Start")) {
-                            assertThatThrownBy(
-                                            () ->
-                                                    client.call(
-                                                            PoreloDaemon.INTERFACE + "." + method,
-                                                            parameters))
+                            assertThatThrownBy(() -> client.call(method, parameters))
                                     .as("%s reads an upstream beginning with a dash", method)
                                     .hasMessageContaining("InvalidParameter");
                         }
@@ -6242,10 +6014,10 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> started =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
+                                        "Start",
                                         Map.of(
                                                 "project",
                                                 PROJECT,
@@ -6290,11 +6062,11 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".Start",
+                                                        "Start",
                                                         Map.of(
                                                                 "project",
                                                                 PROJECT,
@@ -6303,13 +6075,10 @@ class PoreloDaemonTest {
                                                                 "upstream",
                                                                 "git@given-host.example.org:uc/uc.git")))
                                 .isInstanceOfSatisfying(
-                                        VarlinkException.class,
+                                        ContractException.class,
                                         refused -> {
-                                            assertThat(refused.getErrorName())
-                                                    .isEqualTo(
-                                                            PoreloDaemon.INTERFACE
-                                                                    + ".UnknownHostKey");
-                                            assertThat(refused.getParameters())
+                                            assertThat(refused.error()).isEqualTo("UnknownHostKey");
+                                            assertThat(refused.parameters())
                                                     .as("the host the start would fetch from")
                                                     .containsEntry(
                                                             "host", "given-host.example.org");
@@ -6351,10 +6120,10 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
+                                        "Start",
                                         Map.of(
                                                 "project",
                                                 PROJECT,
@@ -6384,10 +6153,10 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         try {
                             client.call(
-                                    PoreloDaemon.INTERFACE + ".Start",
+                                    "Start",
                                     Map.of(
                                             "project",
                                             PROJECT,
@@ -6397,10 +6166,10 @@ class PoreloDaemonTest {
                                             true,
                                             "dryRun",
                                             true));
-                        } catch (final VarlinkException refused) {
-                            assertThat(refused.getErrorName())
-                                    .as("refused for another reason: %s", refused.getParameters())
-                                    .isNotEqualTo(PoreloDaemon.INTERFACE + ".UnknownHostKey");
+                        } catch (final ContractException refused) {
+                            assertThat(refused.error())
+                                    .as("refused for another reason: %s", refused.parameters())
+                                    .isNotEqualTo("UnknownHostKey");
                         }
                     }
                 });
@@ -6451,10 +6220,10 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
+                                        "Start",
                                         Map.of(
                                                 "project",
                                                 "default",
@@ -6497,11 +6266,9 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Pending",
-                                        Map.of("project", PROJECT));
+                                client.call("Pending", Map.of("project", PROJECT));
 
                         assertThat((List<?>) reply.get("pending")).isEmpty();
                         assertThat(Path.of(String.valueOf(reply.get("mirror"))))
@@ -6510,10 +6277,12 @@ class PoreloDaemonTest {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".Review",
+                                                        "Review",
                                                         Map.of("project", PROJECT, "name", "x")))
-                                .isInstanceOf(VarlinkException.class)
-                                .hasMessageContaining("no mirror");
+                                .isInstanceOf(ContractException.class)
+                                .extracting(DaemonClient::refusal)
+                                .asString()
+                                .contains("no mirror");
                     }
                 });
     }
@@ -6525,13 +6294,9 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        assertThatThrownBy(
-                                        () ->
-                                                client.call(
-                                                        PoreloDaemon.INTERFACE + ".Pending",
-                                                        Map.of()))
-                                .isInstanceOf(VarlinkException.class);
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        assertThatThrownBy(() -> client.call("Pending", Map.of()))
+                                .isInstanceOf(ContractException.class);
                     }
                 });
     }
@@ -6543,17 +6308,17 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         assertThatThrownBy(
                                         () ->
                                                 client.call(
-                                                        PoreloDaemon.INTERFACE + ".Approve",
+                                                        "Approve",
                                                         Map.of(
                                                                 "project",
                                                                 "project.yml",
                                                                 "name",
                                                                 "shell")))
-                                .isInstanceOf(VarlinkException.class);
+                                .isInstanceOf(ContractException.class);
                     }
                 });
     }
@@ -6585,18 +6350,13 @@ class PoreloDaemonTest {
     @Test
     void answersWhatItIsWhenAsked(@TempDir Path dir) throws Exception {
 
-        // Introspection is part of the protocol, which is what lets varlinkctl - or anything else
-        // that speaks it - check this service without Porelo writing the checker.
+        // What a client reads before it calls anything: who answers, and which calls there are.
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> info =
-                                client.call("org.varlink.service.GetInfo", Map.of());
-                        assertThat(info).containsEntry("product", "Porelo");
-                        @SuppressWarnings("unchecked")
-                        final List<String> interfaces = (List<String>) info.get("interfaces");
-                        assertThat(interfaces).contains(PoreloDaemon.INTERFACE);
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        assertThat(client.document()).containsKeys("openapi", "paths");
+                        assertThat(client.described()).contains("List", "Start", "Watch");
                     }
                 });
     }
@@ -6611,9 +6371,8 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> reply =
-                                client.call(PoreloDaemon.INTERFACE + ".List", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> reply = client.call("List", Map.of());
                         @SuppressWarnings("unchecked")
                         final List<Map<String, Object>> tasks =
                                 (List<Map<String, Object>>) reply.get("tasks");
@@ -6641,7 +6400,7 @@ class PoreloDaemonTest {
             crashed.bind(java.net.UnixDomainSocketAddress.of(socket));
         }
         assertThat(socket).as("the stale file a crash leaves").exists();
-        try (VarlinkServer second = PoreloDaemon.serving(context(dir), socket)) {
+        try (DaemonSocket second = PoreloDaemon.serving(context(dir), socket)) {
             assertThat(socket).exists();
         }
     }
@@ -6658,10 +6417,10 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> last =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Tail",
+                                        "Tail",
                                         Map.of(
                                                 "task",
                                                 "porelo-uc-shell-1",
@@ -6675,7 +6434,7 @@ class PoreloDaemonTest {
 
                         final Map<String, Object> whole =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Tail",
+                                        "Tail",
                                         Map.of("task", "porelo-uc-shell-1", "log", "task.log"));
                         assertThat(whole.get("lines"))
                                 .isEqualTo(java.util.List.of("one", "two", "three", "four"));
@@ -6697,10 +6456,10 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> formatted =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Tail",
+                                        "Tail",
                                         Map.of(
                                                 "task",
                                                 "porelo-uc-shell-1",
@@ -6734,16 +6493,14 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         for (final String name : List.of("placed", "default")) {
                             assertThatThrownBy(
                                             () ->
                                                     client.call(
-                                                            PoreloDaemon.INTERFACE
-                                                                    + ".RemoveProject",
-                                                            Map.of("name", name)))
+                                                            "RemoveProject", Map.of("name", name)))
                                     .as(name)
-                                    .isInstanceOf(VarlinkException.class)
+                                    .isInstanceOf(ContractException.class)
                                     .hasMessageContaining("NotAllowed");
                         }
                     }
@@ -6761,9 +6518,8 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> listed =
-                                client.call(PoreloDaemon.INTERFACE + ".Projects", Map.of());
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> listed = client.call("Projects", Map.of());
                         @SuppressWarnings("unchecked")
                         final List<Map<String, Object>> projects =
                                 (List<Map<String, Object>>) listed.get("projects");
@@ -6774,8 +6530,7 @@ class PoreloDaemonTest {
 
                         final Map<String, Object> reply =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".RemoveProject",
-                                        Map.of("name", "left", "dryRun", true));
+                                        "RemoveProject", Map.of("name", "left", "dryRun", true));
 
                         assertThat(reply)
                                 .as("previewed with what it takes, not NoSuchProject")
@@ -6814,11 +6569,9 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Prepare",
-                                        Map.of("project", PROJECT, "dryRun", true));
+                                client.call("Prepare", Map.of("project", PROJECT, "dryRun", true));
 
                         assertThat(reply)
                                 .as("the name resolved to the project's file")
@@ -6836,11 +6589,9 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Prepare",
-                                        Map.of("project", "not-here-yet"));
+                                client.call("Prepare", Map.of("project", "not-here-yet"));
 
                         assertThat(reply).containsEntry("outcome", "FAILED");
                         assertThat((String) reply.get("detail"))
@@ -6866,11 +6617,9 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Prepare",
-                                        Map.of("project", "not-here-yet"));
+                                client.call("Prepare", Map.of("project", "not-here-yet"));
 
                         assertThat(reply).containsEntry("outcome", "FAILED");
                         assertThat(reply)
@@ -6908,10 +6657,10 @@ class PoreloDaemonTest {
                 context,
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
+                                        "Start",
                                         Map.of(
                                                 "project",
                                                 "not-here-yet",
@@ -6954,10 +6703,10 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + ".Prepare",
+                                        "Prepare",
                                         Map.of(
                                                 "project",
                                                 file.toAbsolutePath().toString(),
@@ -7001,11 +6750,9 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Prepare",
-                                        Map.of("project", file.toString()));
+                                client.call("Prepare", Map.of("project", file.toString()));
 
                         assertThat(reply).containsEntry("outcome", "FAILED");
                         assertThat((String) reply.get("detail")).startsWith("cannot-say: ");
@@ -7035,11 +6782,9 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Prepare",
-                                        Map.of("project", stranger.toString()));
+                                client.call("Prepare", Map.of("project", stranger.toString()));
 
                         assertThat(reply).containsEntry("outcome", "NO_SUCH_PROJECT");
                     }
@@ -7067,11 +6812,9 @@ class PoreloDaemonTest {
         serving(
                 dir,
                 socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                    try (DaemonClient client = new DaemonClient(socket)) {
                         final Map<String, Object> reply =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Prepare",
-                                        Map.of("project", "decoy"));
+                                client.call("Prepare", Map.of("project", "decoy"));
 
                         assertThat(reply).containsEntry("outcome", "NO_SUCH_PROJECT");
                         assertThat((String) reply.get("detail")).contains("stands in the place of");

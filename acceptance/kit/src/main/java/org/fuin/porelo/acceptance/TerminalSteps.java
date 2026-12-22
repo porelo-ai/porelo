@@ -893,14 +893,15 @@ public class TerminalSteps {
      * Runs a script of several lines with no terminal, in {@code bash}.
      *
      * <p>For a check that needs a file made first or two commands compared - which a scenario would
-     * otherwise spread over steps that share nothing but the machine.
+     * otherwise spread over steps that share nothing but the machine. A script that names {@code
+     * ask_daemon} or {@code daemon_python} has these functions, which ask the daemon.
      *
      * @param script What to run, with {@code ${NAME}} expanded from the runner's environment.
      * @throws IOException If the machine cannot be reached.
      */
     @When("a script runs:")
     public void aScriptRunsLines(String script) throws IOException {
-        world.output(world.run("bash -c " + Shell.quote(World.expand(script))));
+        world.output(world.run("bash -c " + Shell.quote(DaemonCalls.with(World.expand(script)))));
     }
 
     /**
@@ -916,7 +917,9 @@ public class TerminalSteps {
                 world.run(
                         "bash -c "
                                 + Shell.quote(
-                                        World.aboutTask(World.expand(script), world.task()))));
+                                        DaemonCalls.with(
+                                                World.aboutTask(
+                                                        World.expand(script), world.task())))));
     }
 
     /**

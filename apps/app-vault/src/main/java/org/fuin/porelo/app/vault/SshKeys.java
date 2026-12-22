@@ -6,10 +6,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.app.base.AgentPublicKeys;
 import org.fuin.porelo.app.base.PoreloContext;
@@ -80,25 +78,6 @@ public final class SshKeys {
                 boolean usable,
                 Found found) {
             this(path, type, fingerprint, comment, encrypted, privateHalf, usable, found, "");
-        }
-
-        /**
-         * Returns this as plain values, for a caller that has to put it on a wire.
-         *
-         * @return The key, never its value.
-         */
-        public Map<String, Object> asMap() {
-            final Map<String, Object> map = new LinkedHashMap<>();
-            map.put("path", path);
-            map.put("type", type);
-            map.put("fingerprint", fingerprint);
-            map.put("comment", comment);
-            map.put("encrypted", encrypted);
-            map.put("privateHalf", privateHalf);
-            map.put("usable", usable);
-            map.put("found", found.name());
-            map.put("publicKey", publicKey);
-            return map;
         }
 
         /**

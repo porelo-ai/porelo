@@ -22,6 +22,8 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProviderViews;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.vault.CredentialImport;
+import org.fuin.porelo.contracts.daemon.vault.ReceiveCredentialRequest;
+import org.fuin.porelo.contracts.daemon.vault.SealCredentialRequest;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
@@ -118,7 +120,7 @@ class CredentialCarryingTest {
         host = unlocked("host", Map.of());
         final CredentialCarrying.Receiving receiving = receiving();
 
-        final Map<String, Object> key = receiving.receiver(host);
+        final Map<String, Object> key = ContractCalls.document(receiving.receiver(host));
         final Map<String, Object> sealed =
                 sealing(here, Map.of("key", key.get("key"), "name", "provider-a"));
         final Map<String, Object> received =
@@ -147,7 +149,7 @@ class CredentialCarryingTest {
         here = unlocked("here", Map.of("provider-a", ENTRY));
         host = unlocked("host", Map.of());
         final CredentialCarrying.Receiving receiving = receiving();
-        final Object key = receiving.receiver(host).get("key");
+        final Object key = receiving.receiver(host).key();
         final Map<String, Object> sealed = sealing(here, Map.of("key", key, "name", "provider-a"));
         final Map<String, Object> carried =
                 Map.of(
@@ -183,7 +185,7 @@ class CredentialCarryingTest {
         here = unlocked("here", Map.of("provider-a", ENTRY));
         host = unlocked("host", Map.of());
         final CredentialCarrying.Receiving receiving = receiving();
-        final Object key = receiving.receiver(host).get("key");
+        final Object key = receiving.receiver(host).key();
         final Map<String, Object> sealed = sealing(here, Map.of("key", key, "name", "provider-a"));
         clock = Clock.fixed(now.plus(Duration.ofMinutes(5)), ZoneOffset.UTC);
 
@@ -208,7 +210,7 @@ class CredentialCarryingTest {
         here = unlocked("here", Map.of("provider-a", ENTRY));
         host = unlocked("host", Map.of());
         final CredentialCarrying.Receiving receiving = receiving();
-        final Object key = receiving.receiver(host).get("key");
+        final Object key = receiving.receiver(host).key();
         final Map<String, Object> sealed = sealing(here, Map.of("key", key, "name", "provider-a"));
 
         assertThat(
@@ -236,7 +238,7 @@ class CredentialCarryingTest {
         final CredentialCarrying.Receiving receiving = receiving();
 
         for (final boolean replace : new boolean[] {false, true}) {
-            final Object key = receiving.receiver(host).get("key");
+            final Object key = receiving.receiver(host).key();
             final Map<String, Object> sealed =
                     sealing(here, Map.of("key", key, "name", "provider-a"));
             final Map<String, Object> received =
@@ -262,7 +264,7 @@ class CredentialCarryingTest {
     void aSealOfAnEntryThatIsNotThereOrToNoKeySaysSo() throws Exception {
         here = unlocked("here", Map.of("provider-a", ENTRY));
         host = unlocked("host", Map.of());
-        final Object key = receiving().receiver(host).get("key");
+        final Object key = receiving().receiver(host).key();
 
         assertThat(sealing(here, Map.of("key", key, "name", "openai")))
                 .containsEntry("outcome", "NO_SUCH_ENTRY")
@@ -281,7 +283,8 @@ class CredentialCarryingTest {
         Files.createDirectories(host.vault().path().getParent());
         host.vault().write(Map.of(), PASSPHRASE);
 
-        assertThat(receiving().receiver(host)).containsEntry("outcome", "VAULT_LOCKED");
+        assertThat(ContractCalls.document(receiving().receiver(host)))
+                .containsEntry("outcome", "VAULT_LOCKED");
         assertThat(
                         sealing(
                                 here,
@@ -332,7 +335,7 @@ class CredentialCarryingTest {
                     };
             if ("describe".equals(args[args.length - 1])) {
                 System.out.println(
-                        org.fuin.porelo.wire.Json.write(
+                        org.fuin.porelo.contracts.base.Json.write(
                                 TestAgent.of(definition).describe().asMap()));
                 return;
             }
@@ -427,7 +430,7 @@ class CredentialCarryingTest {
         final byte[] before = Files.readAllBytes(here.vault().path());
         final CredentialCarrying.Receiving receiving = receiving();
 
-        final Map<String, Object> sealed = sealSignIn(receiving.receiver(host).get("key"), "holds");
+        final Map<String, Object> sealed = sealSignIn(receiving.receiver(host).key(), "holds");
         final Map<String, Object> received =
                 received(
                         receiving,
@@ -473,7 +476,7 @@ class CredentialCarryingTest {
         here.vault().write(Map.of("other", ENTRY), PASSPHRASE);
         host = unlocked("host", Map.of());
 
-        assertThat(sealSignIn(receiving().receiver(host).get("key"), "holds"))
+        assertThat(sealSignIn(receiving().receiver(host).key(), "holds"))
                 .containsEntry("outcome", "SEALED")
                 .containsEntry("name", "alpha");
     }
@@ -483,8 +486,7 @@ class CredentialCarryingTest {
         here = unlocked("here", Map.of());
         host = unlocked("host", Map.of());
 
-        final Map<String, Object> sealed =
-                sealSignIn(receiving().receiver(host).get("key"), "none");
+        final Map<String, Object> sealed = sealSignIn(receiving().receiver(host).key(), "none");
 
         assertThat(sealed)
                 .containsEntry("outcome", "NOTHING_TO_IMPORT")
@@ -497,7 +499,7 @@ class CredentialCarryingTest {
         // Read as none, it would seal whatever the agent answers; ImportCredential refuses it too.
         here = unlocked("here", Map.of());
         host = unlocked("host", Map.of());
-        final Object key = receiving().receiver(host).get("key");
+        final Object key = receiving().receiver(host).key();
         installed(here, "holds");
 
         final Map<String, Object> sealed =
@@ -520,7 +522,7 @@ class CredentialCarryingTest {
     void aBlankProviderAloneAsksForASignInAndIsRefused() throws Exception {
         here = unlocked("here", Map.of("alpha", ENTRY));
         host = unlocked("host", Map.of());
-        final Object key = receiving().receiver(host).get("key");
+        final Object key = receiving().receiver(host).key();
         installed(here, "holds");
 
         assertThat(
@@ -545,8 +547,7 @@ class CredentialCarryingTest {
         here = unlocked("here", Map.of());
         host = unlocked("host", Map.of());
 
-        final Map<String, Object> sealed =
-                sealSignIn(receiving().receiver(host).get("key"), "throws");
+        final Map<String, Object> sealed = sealSignIn(receiving().receiver(host).key(), "throws");
 
         assertThat(sealed).containsEntry("outcome", "FAILED").containsEntry("sealed", "");
         assertThat(sealed.toString()).doesNotContain(SIGN_IN);
@@ -556,7 +557,7 @@ class CredentialCarryingTest {
     void aNameAndAnAgentTogetherAreRefusedAndSealNothing() throws Exception {
         here = unlocked("here", Map.of("provider-a", ENTRY));
         host = unlocked("host", Map.of());
-        final Object key = receiving().receiver(host).get("key");
+        final Object key = receiving().receiver(host).key();
 
         final Map<String, Object> sealed =
                 sealing(here, Map.of("key", key, "name", "provider-a", "agent", "holder"));
@@ -583,10 +584,9 @@ class CredentialCarryingTest {
     /** Seals as the socket does, the call read as its request. */
     private static Map<String, Object> sealing(
             final org.fuin.porelo.app.base.PoreloContext context, final Map<String, ?> call) {
-        return CredentialCarrying.seal(
-                context,
-                org.fuin.porelo.app.vault.SealCredentialRequest.from(
-                        new java.util.LinkedHashMap<String, Object>(call)));
+        return ContractCalls.document(
+                CredentialCarrying.seal(
+                        context, ContractCalls.read(SealCredentialRequest::read, call)));
     }
 
     /** Receives as the socket does, the call read as its request. */
@@ -594,9 +594,8 @@ class CredentialCarryingTest {
             final CredentialCarrying.Receiving receiving,
             final org.fuin.porelo.app.base.PoreloContext context,
             final Map<String, ?> call) {
-        return receiving.receive(
-                context,
-                org.fuin.porelo.app.vault.ReceiveCredentialRequest.from(
-                        new java.util.LinkedHashMap<String, Object>(call)));
+        return ContractCalls.document(
+                receiving.receive(
+                        context, ContractCalls.read(ReceiveCredentialRequest::read, call)));
     }
 }

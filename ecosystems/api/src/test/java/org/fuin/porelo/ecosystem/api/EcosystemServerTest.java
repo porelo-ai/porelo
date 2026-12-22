@@ -3,15 +3,14 @@ package org.fuin.porelo.ecosystem.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.contracts.adapter.ecosystem.ConfigureAnswer;
+import org.fuin.porelo.contracts.adapter.ecosystem.DetectAnswer;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -20,44 +19,75 @@ class EcosystemServerTest {
     @TempDir Path directory;
 
     @Test
-    void servesExactlyTheMethodsThePublishedInterfaceDeclares() {
-        // A contract consumer must not call a described method the server does not serve.
+    void servesExactlyTheCallsTheContractDeclares() {
+        // Harm: a call the contract declares is answered as unknown by every plugin.
         final Set<String> declared =
-                Pattern.compile("(?m)^method (\\w+)\\(")
-                        .matcher(EcosystemServer.idl())
-                        .results()
-                        .map(match -> EcosystemProtocol.INTERFACE + "." + match.group(1))
+                EcosystemContracts.BUILD_TOOL.functions().stream()
+                        .flatMap(function -> function.calls().stream())
+                        .map(call -> "/Ecosystem/" + call)
                         .collect(Collectors.toSet());
         assertThat(declared)
-                .as("the published contract declares its operations")
+                .as("the paths callers name are the contract's")
                 .containsExactlyInAnyOrder(
                         EcosystemProtocol.DETECT,
                         EcosystemProtocol.RESOLVE,
                         EcosystemProtocol.CONFIGURE,
                         EcosystemProtocol.OFFERED_CREDENTIALS,
                         EcosystemProtocol.OFFERED_SECRET);
-        try (EcosystemServer server =
-                new EcosystemServer(new FakeEcosystem(), directory.resolve("p.sock"))) {
-            assertThat(
-                            server.methodNames().stream()
-                                    .filter(
-                                            name ->
-                                                    name.startsWith(
-                                                            EcosystemProtocol.INTERFACE + ".")))
-                    .as("registered methods match the published contract")
-                    .containsExactlyInAnyOrderElementsOf(declared);
-        }
+        assertThat(
+                        EcosystemServer.settings(new FakeEcosystem(), directory.resolve("p.sock"))
+                                .routes()
+                                .stream()
+                                .filter(
+                                        routes ->
+                                                routes.contract()
+                                                        .equals(EcosystemContracts.BUILD_TOOL))
+                                .flatMap(routes -> routes.routes().stream())
+                                .map(route -> route.operation().path()))
+                .containsExactlyInAnyOrderElementsOf(declared);
     }
 
     @Test
-    void describesItselfAndAnswersDetectAndConfigureOnTheWire() throws IOException {
+    void answersNotSupportedForAFunctionItsDescribeLeavesOutWithoutCallingThePlugin() {
+        // Harm: a plugin is made to give a secret through a function it never said it serves.
+        final List<String> called = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final Ecosystem silent =
+                new EarlierEcosystem() {
+                    @Override
+                    public String offeredSecret(
+                            final Path project, final Path home, final String id) {
+                        called.add(id);
+                        return "not-a-real-one";
+                    }
+                };
+        try (EcosystemServer server = new EcosystemServer(silent, directory.resolve("p.sock"))) {
+            Thread.ofPlatform().daemon().start(server::serve);
+            try (SocketClient client = new SocketClient(server.socketPath())) {
+                assertThatThrownBy(
+                                () ->
+                                        client.call(
+                                                EcosystemProtocol.OFFERED_SECRET,
+                                                Map.of("directory", "/d", "home", "/p", "id", "a")))
+                        .isInstanceOfSatisfying(
+                                ContractException.class,
+                                said -> {
+                                    assertThat(said.error()).isEqualTo("NotSupported");
+                                    assertThat(said.parameters().get("function"))
+                                            .isEqualTo("offered-secret");
+                                });
+            }
+        }
+        assertThat(called).as("the plugin is not asked").isEmpty();
+    }
+
+    @Test
+    void describesItselfAndAnswersDetectAndConfigureOnTheWire() {
         try (EcosystemServer server =
                 new EcosystemServer(new FakeEcosystem(), directory.resolve("p.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
 
-                final Map<String, Object> described =
-                        client.call(EcosystemProtocol.DESCRIBE, Map.of());
+                final Map<String, Object> described = client.call("/Adapter/Describe", Map.of());
                 assertThat(org.fuin.porelo.wire.adapter.AdapterDescription.parse(described, "fake"))
                         .isEqualTo(new FakeEcosystem().describe());
                 assertThat(described).containsEntry("adapter", "fake");
@@ -66,7 +96,8 @@ class EcosystemServerTest {
                         client.call(
                                 EcosystemProtocol.DETECT,
                                 Map.of("directory", "/work/project", "home", "/people/one"));
-                final Detection detection = Detection.of(detected);
+                final Detection detection =
+                        EcosystemMapper.detection(WireDocuments.read(DetectAnswer.read(detected)));
                 assertThat(detected.get("findings"))
                         .as("the enums go on the wire by their names in the contract")
                         .asString()
@@ -76,7 +107,7 @@ class EcosystemServerTest {
                         .containsExactly("/work/project", "/people/one");
 
                 assertThat(
-                                File.of(
+                                files(
                                         client.call(
                                                 EcosystemProtocol.CONFIGURE,
                                                 Map.of(
@@ -93,11 +124,11 @@ class EcosystemServerTest {
     }
 
     @Test
-    void sendsARefusalAsTheContractsErrorOfThatName() throws IOException {
+    void sendsARefusalAsTheContractsErrorOfThatName() {
         try (EcosystemServer server =
                 new EcosystemServer(new FakeEcosystem(), directory.resolve("p.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
 
                 assertThatThrownBy(
                                 () ->
@@ -105,35 +136,30 @@ class EcosystemServerTest {
                                                 EcosystemProtocol.DETECT,
                                                 Map.of("directory", "/w/other", "home", "/p")))
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
-                                said ->
-                                        assertThat(said.getErrorName())
-                                                .isEqualTo(
-                                                        EcosystemProtocol.INTERFACE
-                                                                + ".NotRecognized"));
+                                ContractException.class,
+                                said -> assertThat(said.error()).isEqualTo("NotRecognized"));
                 assertThatThrownBy(
                                 () ->
                                         client.call(
                                                 EcosystemProtocol.DETECT,
                                                 Map.of("directory", "/w/locked", "home", "/p")))
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 said -> {
-                                    assertThat(said.getErrorName())
-                                            .isEqualTo(EcosystemProtocol.INTERFACE + ".Unreadable");
-                                    assertThat(said.getParameters())
-                                            .containsEntry("detail", "pom.xml: permission");
+                                    assertThat(said.error()).isEqualTo("Unreadable");
+                                    assertThat(said.parameters().get("detail"))
+                                            .isEqualTo("pom.xml: permission");
                                 });
             }
         }
     }
 
     @Test
-    void refusesACallWithoutItsParametersNamingTheOneMissing() throws IOException {
+    void refusesACallWithoutItsParametersNamingTheOneMissing() {
         try (EcosystemServer server =
                 new EcosystemServer(new FakeEcosystem(), directory.resolve("p.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
 
                 assertInvalid(client, EcosystemProtocol.DETECT, Map.of("home", "/p"), "directory");
                 assertInvalid(client, EcosystemProtocol.DETECT, Map.of("directory", "/d"), "home");
@@ -147,38 +173,37 @@ class EcosystemServerTest {
                         client,
                         EcosystemProtocol.CONFIGURE,
                         Map.of("repositories", List.of(Map.of("name", "no-url"))),
-                        "repositories");
+                        "repositories[0].url");
             }
         }
     }
 
     private static void assertInvalid(
-            final VarlinkClient client,
+            final SocketClient client,
             final String method,
             final Map<String, Object> parameters,
             final String parameter) {
         assertThatThrownBy(() -> client.call(method, parameters))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         said -> {
-                            assertThat(said.getErrorName())
-                                    .isEqualTo("org.varlink.service.InvalidParameter");
-                            assertThat(said.getParameters()).containsEntry("parameter", parameter);
+                            assertThat(said.error()).isEqualTo("InvalidParameter");
+                            assertThat(said.parameters().get("parameter")).isEqualTo(parameter);
                         });
     }
 
     @Test
-    void handsTheProjectsExtensionToTheAdapterUnchanged() throws IOException {
+    void handsTheProjectsExtensionToTheAdapterUnchanged() {
 
         // A tool's peculiarity, such as one repository standing in for all, has no field of its
         // own in the contract: it reaches the adapter in the block the project keeps for it.
         try (EcosystemServer server =
                 new EcosystemServer(new FakeEcosystem(), directory.resolve("p.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
 
                 final List<File> files =
-                        File.of(
+                        files(
                                 client.call(
                                         EcosystemProtocol.CONFIGURE,
                                         Map.of(
@@ -199,14 +224,14 @@ class EcosystemServerTest {
     }
 
     @Test
-    void anAdapterBuiltBeforeTheExtensionAnswersACallThatCarriesOne() throws IOException {
+    void anAdapterBuiltBeforeTheExtensionAnswersACallThatCarriesOne() {
         try (EcosystemServer server =
                 new EcosystemServer(new EarlierEcosystem(), directory.resolve("p.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
 
                 final List<File> files =
-                        File.of(
+                        files(
                                 client.call(
                                         EcosystemProtocol.CONFIGURE,
                                         Map.of(
@@ -223,11 +248,11 @@ class EcosystemServerTest {
     }
 
     @Test
-    void refusesAnExtensionThatIsNoObject() throws IOException {
+    void refusesAnExtensionThatIsNoObject() {
         try (EcosystemServer server =
                 new EcosystemServer(new FakeEcosystem(), directory.resolve("p.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
 
                 assertThatThrownBy(
                                 () ->
@@ -243,10 +268,10 @@ class EcosystemServerTest {
                                                         "mirrorOf=*")))
                         .as("a block of the wrong type is never read as none")
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 said ->
-                                        assertThat(said.getParameters())
-                                                .containsEntry("parameter", "extension"));
+                                        assertThat(said.parameters().get("parameter"))
+                                                .isEqualTo("extension"));
                 assertThatThrownBy(
                                 () ->
                                         client.call(
@@ -258,18 +283,24 @@ class EcosystemServerTest {
                                                         Map.of(" ", "v"))))
                         .as("nor one the contract does not carry")
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 said ->
-                                        assertThat(said.getParameters())
-                                                .containsEntry("parameter", "extension"));
+                                        assertThat(said.parameters().get("parameter"))
+                                                .isEqualTo("extension"));
             }
         }
+    }
+
+    private static List<File> files(final Map<String, Object> answer) {
+        return WireDocuments.read(ConfigureAnswer.read(answer)).files().stream()
+                .map(EcosystemMapper::own)
+                .toList();
     }
 
     private static final String CORP = "http://127.0.0.1:1/corp/";
 
     /** An adapter as one was built before the extension: it implements only the first method. */
-    private static final class EarlierEcosystem implements Ecosystem {
+    private static class EarlierEcosystem implements Ecosystem {
 
         @Override
         public String ecosystem() {

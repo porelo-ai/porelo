@@ -15,13 +15,12 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.messaging.Conversations;
 import org.fuin.porelo.app.messaging.MessageDispatch;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.file.ProjectReader;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -85,13 +84,13 @@ class MessagingRequestsPinTest {
     // ---------------------------------------------------------------- the calls
 
     private interface Calls {
-        void with(VarlinkClient client) throws Exception;
+        void with(DaemonClient client) throws Exception;
     }
 
     private void serving(final Calls calls) throws Exception {
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
             final Thread thread = Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 calls.with(client);
             } finally {
                 server.close();
@@ -101,23 +100,23 @@ class MessagingRequestsPinTest {
     }
 
     private static Map<String, Object> call(
-            final VarlinkClient client, final String method, final Map<String, Object> parameters) {
-        return client.call(PoreloDaemon.INTERFACE + "." + method, parameters);
+            final DaemonClient client, final String method, final Map<String, Object> parameters) {
+        return client.answer(method, parameters);
     }
 
     /** The answer or the refusal, as one value two calls can be compared by. */
     private static Object outcome(
-            final VarlinkClient client, final String method, final Map<String, Object> parameters) {
+            final DaemonClient client, final String method, final Map<String, Object> parameters) {
         try {
             return call(client, method, parameters);
-        } catch (final VarlinkException ex) {
-            return Map.of("error", ex.getErrorName(), "fields", ex.getParameters());
+        } catch (final ContractException ex) {
+            return Map.of("error", ex.error(), "fields", ex.parameters());
         }
     }
 
     /** Fails unless the call is refused with the contract's error and exactly these fields. */
     private static void refused(
-            final VarlinkClient client,
+            final DaemonClient client,
             final String method,
             final Map<String, Object> parameters,
             final String error,
@@ -125,11 +124,10 @@ class MessagingRequestsPinTest {
         assertThatThrownBy(() -> call(client, method, parameters))
                 .as("%s with %s", method, parameters)
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
-                                    .isEqualTo(PoreloDaemon.INTERFACE + "." + error);
-                            assertThat(ex.getParameters())
+                            assertThat(ex.error()).isEqualTo(error);
+                            assertThat(ex.parameters())
                                     .as("the fields of %s", error)
                                     .isEqualTo(fields);
                         });
@@ -137,23 +135,19 @@ class MessagingRequestsPinTest {
 
     /** Fails unless the call is refused as malformed, naming the field. */
     private static void invalid(
-            final VarlinkClient client,
+            final DaemonClient client,
             final String method,
             final Map<String, Object> parameters,
             final String field) {
         assertThat(outcome(client, method, parameters))
                 .as("%s with %s", method, parameters)
                 .isEqualTo(
-                        Map.of(
-                                "error",
-                                "org.varlink.service.InvalidParameter",
-                                "fields",
-                                Map.of("parameter", field)));
+                        Map.of("error", "InvalidParameter", "fields", Map.of("parameter", field)));
     }
 
     /** Fails unless the call is refused with the contract's error carrying exactly these keys. */
     private static Map<String, Object> refusedWith(
-            final VarlinkClient client,
+            final DaemonClient client,
             final String method,
             final Map<String, Object> parameters,
             final String error,
@@ -161,9 +155,7 @@ class MessagingRequestsPinTest {
         final Object outcome = outcome(client, method, parameters);
         assertThat(outcome).as("%s with %s is refused", method, parameters).isInstanceOf(Map.class);
         final Map<?, ?> refusal = (Map<?, ?>) outcome;
-        assertThat(refusal.get("error"))
-                .as("%s with %s", method, parameters)
-                .isEqualTo(PoreloDaemon.INTERFACE + "." + error);
+        assertThat(refusal.get("error")).as("%s with %s", method, parameters).isEqualTo(error);
         @SuppressWarnings("unchecked")
         final Map<String, Object> fields = (Map<String, Object>) refusal.get("fields");
         assertThat(fields).as("the fields of %s", error).containsOnlyKeys(keys);
@@ -829,7 +821,7 @@ class MessagingRequestsPinTest {
                                 .isEqualTo(
                                         Map.of(
                                                 "error",
-                                                TypedMethods.INVALID_PARAMETER,
+                                                "InvalidParameter",
                                                 "fields",
                                                 Map.of("parameter", "from")));
                     }

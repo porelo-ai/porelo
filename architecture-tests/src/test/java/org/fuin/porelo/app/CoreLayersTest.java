@@ -88,11 +88,11 @@ class CoreLayersTest {
     }
 
     @Test
-    void aRecordThatNamesTheVarlinkTransportBreaksTheRule() {
+    void aRecordThatNamesTheTransportBreaksTheRule() {
         assertThatThrownBy(() -> recordsStayApart().check(coreWith(PlantedTransportUse.class)))
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining(PlantedTransportUse.class.getName())
-                .hasMessageContaining("org.fuin.porelo.wire.varlink.VarlinkServer");
+                .hasMessageContaining("org.fuin.porelo.contracts.http.HttpServer");
     }
 
     @Test
@@ -111,7 +111,7 @@ class CoreLayersTest {
                 .dependOnClassesThat()
                 .resideInAnyPackage(
                         PROJECT + ".file..",
-                        "org.fuin.porelo.wire.varlink..",
+                        "org.fuin.porelo.contracts.http..",
                         "org.fuin.porelo.wire.adapter..")
                 .because("the project's records are read by the file format, never the reverse");
     }

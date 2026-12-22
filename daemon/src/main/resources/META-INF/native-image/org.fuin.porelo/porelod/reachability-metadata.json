@@ -1,0 +1,10 @@
+{
+  "resources": [
+    {
+      "glob": "porelo-contracts/daemon.json"
+    },
+    {
+      "glob": "porelo-contracts/daemon-task.json"
+    }
+  ]
+}

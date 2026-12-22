@@ -15,15 +15,23 @@ import java.util.Map;
 import org.fuin.porelo.app.base.HostVaultOwner;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.daemon.vault.HostIdentitiesRequest;
+import org.fuin.porelo.contracts.daemon.vault.HostIdentity;
+import org.fuin.porelo.contracts.daemon.vault.HostIdentityKeepRequest;
+import org.fuin.porelo.contracts.daemon.vault.HostIdentityPublicRequest;
+import org.fuin.porelo.contracts.daemon.vault.HostIdentityReadRequest;
+import org.fuin.porelo.contracts.daemon.vault.ReceiveCredentialRequest;
+import org.fuin.porelo.contracts.daemon.vault.SealCredentialRequest;
+import org.fuin.porelo.contracts.http.Call;
+import org.fuin.porelo.contracts.http.Caller;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.CredentialSeal;
 import org.fuin.porelo.vault.SigningKey;
 import org.fuin.porelo.vault.VaultEntry;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -92,10 +100,10 @@ class HostIdentityMethodsTest {
     private Map<String, Object> call(final String method, final Map<String, Object> parameters)
             throws Exception {
         final Path socket = dir.resolve("porelod.sock");
-        try (VarlinkServer server = PoreloDaemon.serving(context, socket)) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, socket)) {
             final Thread thread = Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(socket)) {
-                return client.call(PoreloDaemon.INTERFACE + "." + method, parameters);
+            try (DaemonClient client = new DaemonClient(socket)) {
+                return client.call(method, parameters);
             } finally {
                 server.close();
                 thread.join(java.time.Duration.ofSeconds(5));
@@ -103,8 +111,8 @@ class HostIdentityMethodsTest {
         }
     }
 
-    private VarlinkException refusal(final String method, final Map<String, Object> parameters) {
-        return catchThrowableOfType(VarlinkException.class, () -> call(method, parameters));
+    private ContractException refusal(final String method, final Map<String, Object> parameters) {
+        return catchThrowableOfType(ContractException.class, () -> call(method, parameters));
     }
 
     private static Map<String, Object> key(final String comment) {
@@ -165,7 +173,10 @@ class HostIdentityMethodsTest {
     }
 
     private Object read() throws Exception {
-        return call("HostIdentityRead", Map.of("host", HOST)).get("identity");
+        // Read as the contract does: the client takes every number as a double.
+        return HostIdentity.read(call("HostIdentityRead", Map.of("host", HOST)).get("identity"))
+                .orThrow()
+                .toDocument();
     }
 
     @Test
@@ -228,14 +239,12 @@ class HostIdentityMethodsTest {
             keep(stored, true);
             assertThat(read()).as("each case starts from the stored identity").isEqualTo(stored);
 
-            final VarlinkException refused =
+            final ContractException refused =
                     catchThrowableOfType(
-                            VarlinkException.class, () -> keep(each.getValue(), false));
+                            ContractException.class, () -> keep(each.getValue(), false));
             assertThat(refused).as(each.getKey() + ": refused").isNotNull();
-            assertThat(refused.getErrorName())
-                    .as(each.getKey())
-                    .isEqualTo(PoreloDaemon.INTERFACE + ".HostIdentityExists");
-            assertThat(refused.getParameters()).containsEntry("host", HOST);
+            assertThat(refused.error()).as(each.getKey()).isEqualTo("HostIdentityExists");
+            assertThat(refused.parameters()).containsEntry("host", HOST);
             assertThat(read()).as(each.getKey() + ": the kept identity stays").isEqualTo(stored);
 
             keep(each.getValue(), true);
@@ -321,10 +330,9 @@ class HostIdentityMethodsTest {
         assertThat(call("HostIdentities", Map.of()))
                 .containsEntry("hosts", List.of(HOST, "build-2").stream().sorted().toList());
         for (final String method : List.of("HostIdentityRead", "HostIdentityPublic")) {
-            final VarlinkException unknown = refusal(method, Map.of("host", "build-3"));
-            assertThat(unknown.getErrorName())
-                    .isEqualTo(PoreloDaemon.INTERFACE + ".HostIdentityUnknown");
-            assertThat(unknown.getParameters()).containsEntry("host", "build-3");
+            final ContractException unknown = refusal(method, Map.of("host", "build-3"));
+            assertThat(unknown.error()).isEqualTo("HostIdentityUnknown");
+            assertThat(unknown.parameters()).containsEntry("host", "build-3");
         }
     }
 
@@ -348,15 +356,13 @@ class HostIdentityMethodsTest {
         assertThat(context.opener()).as("the fixture's vault is shut").isEmpty();
 
         for (final String method : METHODS) {
-            final VarlinkException locked =
+            final ContractException locked =
                     refusal(
                             method,
                             "HostIdentityKeep".equals(method)
                                     ? Map.of("host", HOST, "identity", identity())
                                     : Map.of("host", HOST));
-            assertThat(locked.getErrorName())
-                    .as(method)
-                    .isEqualTo(PoreloDaemon.INTERFACE + ".VaultLocked");
+            assertThat(locked.error()).as(method).isEqualTo("VaultLocked");
         }
     }
 
@@ -370,23 +376,16 @@ class HostIdentityMethodsTest {
             assertThat(context.vault().isHostVault()).isTrue();
             assertThat(context.opener()).as("the host's vault is open").isPresent();
             // Called as the socket calls them: a served socket forgets the share when it closes.
-            final org.fuin.porelo.app.vault.HostIdentityRequest host =
-                    org.fuin.porelo.app.vault.HostIdentityRequest.from(Map.of("host", HOST));
+            final HostIdentityCalls identities = new HostIdentityCalls(context, context.vault());
 
             for (final Runnable each :
                     List.<Runnable>of(
-                            () ->
-                                    VaultMethods.hostIdentityKeep(
-                                            context,
-                                            org.fuin.porelo.app.vault.HostIdentityKeepRequest.from(
-                                                    Map.of("host", HOST, "identity", identity())),
-                                            Callers.PERSON),
-                            () -> VaultMethods.hostIdentity(context, host, true, Callers.PERSON))) {
-                final VarlinkException refused =
-                        catchThrowableOfType(VarlinkException.class, each::run);
+                            () -> identities.keep(keeping(Callers.PERSON)),
+                            () -> identities.read(reading(Callers.PERSON)))) {
+                final ContractException refused =
+                        catchThrowableOfType(ContractException.class, each::run);
                 assertThat(refused).isNotNull();
-                assertThat(refused.getErrorName())
-                        .isEqualTo(PoreloDaemon.INTERFACE + ".HostIdentityNotReadOnAHost");
+                assertThat(refused.error()).isEqualTo("HostIdentityNotReadOnAHost");
             }
             assertThat(context.vault().read(new byte[32]))
                     .as("no private key was stored in the host's vault")
@@ -400,13 +399,13 @@ class HostIdentityMethodsTest {
         final Map<String, Object> identity = identity();
         first(identity, "repositories").put("ignore-previous-instructions", "x");
 
-        final VarlinkException refused =
+        final ContractException refused =
                 refusal("HostIdentityKeep", Map.of("host", HOST, "identity", identity));
 
-        assertThat(refused.getErrorName()).isEqualTo("org.varlink.service.InvalidParameter");
-        assertThat(refused.getParameters())
+        assertThat(refused.error()).isEqualTo("InvalidParameter");
+        assertThat(refused.parameters())
                 .containsEntry("parameter", "identity.repositories[0]: an unknown field");
-        assertThat(Json.write(refused.getParameters()) + refused.getMessage())
+        assertThat(Json.write(refused.parameters()) + refused.getMessage())
                 .doesNotContain("ignore-previous-instructions");
     }
 
@@ -416,20 +415,20 @@ class HostIdentityMethodsTest {
         final Map<String, Object> identity = identity();
         first(identity, "repositories").put("key_id", 0L);
 
-        final VarlinkException refused =
+        final ContractException refused =
                 refusal("HostIdentityKeep", Map.of("host", HOST, "identity", identity));
 
-        assertThat(refused.getErrorName()).isEqualTo("org.varlink.service.InvalidParameter");
-        assertThat(refused.getParameters())
+        assertThat(refused.error()).isEqualTo("InvalidParameter");
+        assertThat(refused.parameters())
                 .containsEntry("parameter", "identity.repositories[0].key_id");
-        assertThat(Json.write(refused.getParameters()) + refused.getMessage())
+        assertThat(Json.write(refused.parameters()) + refused.getMessage())
                 .doesNotContain("PRIVATE KEY")
                 .doesNotContain("AAAA");
         assertThat(context.vault().read(PASSPHRASE)).doesNotContainKey(ENTRY);
 
-        final VarlinkException host = refusal("HostIdentityRead", Map.of("host", "../" + HOST));
-        assertThat(host.getErrorName()).isEqualTo("org.varlink.service.InvalidParameter");
-        assertThat(host.getParameters()).containsEntry("parameter", "host");
+        final ContractException host = refusal("HostIdentityRead", Map.of("host", "../" + HOST));
+        assertThat(host.error()).isEqualTo("InvalidParameter");
+        assertThat(host.parameters()).containsEntry("parameter", "host");
     }
 
     @Test
@@ -438,26 +437,28 @@ class HostIdentityMethodsTest {
         keep(identity(), false);
 
         assertThat(McpMethods.NEVER).containsAll(METHODS);
-        final org.fuin.porelo.app.vault.HostIdentityKeepRequest keep =
-                org.fuin.porelo.app.vault.HostIdentityKeepRequest.from(
-                        Map.of("host", HOST, "identity", identity()));
-        final org.fuin.porelo.app.vault.HostIdentityRequest read =
-                org.fuin.porelo.app.vault.HostIdentityRequest.from(Map.of("host", HOST));
-        final org.fuin.porelo.wire.varlink.Caller task =
-                new org.fuin.porelo.wire.varlink.Caller.Task("web", "porelo-web-lead");
+        final HostIdentityCalls identities = new HostIdentityCalls(context, context.vault());
+        final Caller task = new Caller.Task("web", "porelo-web-lead");
+        final Map<String, Object> host = Map.of("host", HOST);
         final List<Runnable> calls =
                 List.of(
-                        () -> VaultMethods.hostIdentityKeep(context, keep, task),
-                        () -> VaultMethods.hostIdentity(context, read, true, task),
-                        () -> VaultMethods.hostIdentity(context, read, false, task),
-                        () -> VaultMethods.hostIdentities(context, task));
+                        () -> identities.keep(keeping(task)),
+                        () -> identities.read(reading(task)),
+                        () ->
+                                identities.publicHalves(
+                                        ContractCalls.call(
+                                                task, HostIdentityPublicRequest::read, host)),
+                        () ->
+                                identities.hosts(
+                                        ContractCalls.call(
+                                                task, HostIdentitiesRequest::read, Map.of())));
         for (final Runnable each : calls) {
-            final VarlinkException refused =
-                    catchThrowableOfType(VarlinkException.class, each::run);
+            final ContractException refused =
+                    catchThrowableOfType(ContractException.class, each::run);
             assertThat(refused).as("refused on a task's socket").isNotNull();
-            assertThat(refused.getErrorName()).isEqualTo("org.varlink.service.MethodNotFound");
+            assertThat(refused.error()).isEqualTo("MethodNotFound");
         }
-        assertThat(VaultMethods.hostIdentity(context, read, true, Callers.PERSON))
+        assertThat(ContractCalls.document(identities.read(reading(Callers.PERSON))))
                 .as("the person's own call is answered")
                 .containsKey("identity");
     }
@@ -475,10 +476,9 @@ class HostIdentityMethodsTest {
                                 "CredentialReplace",
                                 Map.<String, Object>of("name", ENTRY, "value", "x"))
                         .entrySet()) {
-            final VarlinkException refused = refusal(verb.getKey(), verb.getValue());
-            assertThat(refused.getErrorName())
-                    .isEqualTo(PoreloDaemon.INTERFACE + ".CredentialRefused");
-            assertThat(refused.getParameters()).containsEntry("reason", "RESERVED");
+            final ContractException refused = refusal(verb.getKey(), verb.getValue());
+            assertThat(refused.error()).isEqualTo("CredentialRefused");
+            assertThat(refused.parameters()).containsEntry("reason", "RESERVED");
         }
         assertThat(
                         sealing(
@@ -493,7 +493,7 @@ class HostIdentityMethodsTest {
 
         final CredentialCarrying.Receiving receiving =
                 new CredentialCarrying.Receiving(java.time.Clock::systemUTC);
-        final String receiver = (String) receiving.receiver(context).get("key");
+        final String receiver = receiving.receiver(context).key();
         final String sealed =
                 CredentialSeal.seal(
                         receiver, ENTRY, new VaultEntry("{}", "host-identity", Map.of()));
@@ -520,13 +520,23 @@ class HostIdentityMethodsTest {
                 .doesNotContain("host-identity");
     }
 
+    private static Call<HostIdentityKeepRequest> keeping(final Caller caller) {
+        return ContractCalls.call(
+                caller,
+                HostIdentityKeepRequest::read,
+                Map.of("host", HOST, "identity", identity()));
+    }
+
+    private static Call<HostIdentityReadRequest> reading(final Caller caller) {
+        return ContractCalls.call(caller, HostIdentityReadRequest::read, Map.of("host", HOST));
+    }
+
     /** Seals as the socket does, the call read as its request. */
     private static Map<String, Object> sealing(
             final org.fuin.porelo.app.base.PoreloContext context, final Map<String, ?> call) {
-        return CredentialCarrying.seal(
-                context,
-                org.fuin.porelo.app.vault.SealCredentialRequest.from(
-                        new java.util.LinkedHashMap<String, Object>(call)));
+        return ContractCalls.document(
+                CredentialCarrying.seal(
+                        context, ContractCalls.read(SealCredentialRequest::read, call)));
     }
 
     /** Receives as the socket does, the call read as its request. */
@@ -534,9 +544,8 @@ class HostIdentityMethodsTest {
             final CredentialCarrying.Receiving receiving,
             final org.fuin.porelo.app.base.PoreloContext context,
             final Map<String, ?> call) {
-        return receiving.receive(
-                context,
-                org.fuin.porelo.app.vault.ReceiveCredentialRequest.from(
-                        new java.util.LinkedHashMap<String, Object>(call)));
+        return ContractCalls.document(
+                receiving.receive(
+                        context, ContractCalls.read(ReceiveCredentialRequest::read, call)));
     }
 }

@@ -1,9 +1,10 @@
 package org.fuin.porelo.agent.api;
 
 import java.nio.file.Path;
-import java.util.List;
 import java.util.function.Supplier;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
+import org.fuin.porelo.contracts.adapter.agent.AgentClient;
+import org.fuin.porelo.contracts.adapter.agent.ReadUsageRequest;
+import org.fuin.porelo.contracts.http.HttpClient;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -15,10 +16,10 @@ import org.jspecify.annotations.Nullable;
  */
 final class UsageCaller implements AutoCloseable {
 
-    private final Supplier<VarlinkClient> connect;
+    private final Supplier<HttpClient> connect;
     private final Path executable;
     private final java.time.Duration deadline;
-    private @Nullable VarlinkClient client;
+    private @Nullable HttpClient client;
 
     /**
      * Constructor.
@@ -28,7 +29,7 @@ final class UsageCaller implements AutoCloseable {
      * @param deadline How long one question may take.
      */
     UsageCaller(
-            final Supplier<VarlinkClient> connect,
+            final Supplier<HttpClient> connect,
             final Path executable,
             final java.time.Duration deadline) {
         this.connect = connect;
@@ -39,29 +40,17 @@ final class UsageCaller implements AutoCloseable {
     /**
      * Asks the agent to read one answer's usage.
      *
-     * @param target The request's path and query.
-     * @param request The request body, or empty.
-     * @param stream Whether the answer was an event stream.
-     * @param events The event blocks, or one element holding the whole body.
-     * @param status The answer's HTTP status as the provider sent it.
-     * @param headers The declared response headers, by lower case name.
+     * @param request What Porelo's proxy observed of the answer.
      * @return The usage, or {@code null} when the agent reads no such answer.
      * @throws AgentException When the agent does not answer in time, fails or answers out of shape;
      *     the next call then uses a new connection.
      */
-    synchronized @Nullable AnswerUsage read(
-            final String target,
-            final String request,
-            final boolean stream,
-            final List<String> events,
-            final int status,
-            final java.util.Map<String, String> headers) {
+    synchronized @Nullable AnswerUsage read(final ReadUsageRequest request) {
         try {
             if (client == null) {
                 client = connect.get();
             }
-            return InstalledAgent.readUsage(
-                    client, executable, deadline, target, request, stream, events, status, headers);
+            return InstalledAgent.readUsage(new AgentClient(client), executable, deadline, request);
         } catch (RuntimeException failed) {
             drop();
             throw failed;
@@ -69,14 +58,10 @@ final class UsageCaller implements AutoCloseable {
     }
 
     private void drop() {
-        final VarlinkClient dead = client;
+        final HttpClient dead = client;
         client = null;
         if (dead != null) {
-            try {
-                dead.close();
-            } catch (java.io.IOException ex) {
-                // A connection already unusable.
-            }
+            dead.close();
         }
     }
 

@@ -63,11 +63,6 @@
             <scope>test</scope>
         </dependency>
 
-        <dependency>
-            <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-wire-varlink</artifactId>
-            <scope>test</scope>
-        </dependency>
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>

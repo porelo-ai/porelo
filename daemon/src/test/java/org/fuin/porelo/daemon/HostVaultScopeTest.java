@@ -8,6 +8,7 @@ import java.util.Map;
 import org.fuin.porelo.app.base.HostVaultOwner;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.daemon.vault.LockRequest;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
@@ -27,8 +28,7 @@ class HostVaultScopeTest {
                         () ->
                                 VaultMethods.requireRequestedVault(
                                         context,
-                                        org.fuin.porelo.app.base.RequestFields.optionalText(
-                                                parameters, "vault")))
+                                        ContractCalls.read(LockRequest::read, parameters).vault()))
                 .as("an omitted optional path keeps the existing account-wide methods usable")
                 .doesNotThrowAnyException();
         parameters.put("vault", null);
@@ -36,9 +36,8 @@ class HostVaultScopeTest {
                         () ->
                                 VaultMethods.requireRequestedVault(
                                         context,
-                                        org.fuin.porelo.app.base.RequestFields.optionalText(
-                                                parameters, "vault")))
-                .as("varlink null has the same meaning as an absent optional path")
+                                        ContractCalls.read(LockRequest::read, parameters).vault()))
+                .as("a null has the same meaning as an absent optional path")
                 .doesNotThrowAnyException();
     }
 

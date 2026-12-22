@@ -16,26 +16,25 @@ Feature: An emergency stop holds every unattended start until the person lifts i
         Given a daemon of this scenario's own
         When a script runs:
             """
-            ask() { printf '%s\0' "$1" | timeout 120 porelo daemon connect 2>/dev/null | tr '\0' '\n' | head -1; }
             porelo panic >/dev/null 2>&1; echo "panic exit $?"
             porelo task start first --project held --repository held --agent stub --clearance deny -P "echo marker" >/dev/null 2>&1
             echo "command line exit $?"
-            ask '{"method":"org.fuin.porelo.Tasks1.Start","parameters":{"project":"held","repository":"held","task":"second","agent":"stub","clearance":"deny","prompt":"echo marker","mode":"SHELL"}}' \
+            ask_daemon 120 TaskControl/Start '{"project":"held","repository":"held","task":"second","agent":"stub","clearance":"deny","prompt":"echo marker","mode":"SHELL"}' 2>/dev/null \
                 | grep -oE '"error":"[A-Za-z0-9.]+"' | sed 's/^/socket: /'
             systemctl --user restart porelo-acceptance-porelod.service 2>/dev/null || true
             sleep 2
-            ask '{"method":"org.fuin.porelo.Tasks1.List","parameters":{}}' \
+            ask_daemon 120 TaskControl/List 2>/dev/null \
                 | grep -oE '"kind":"emergency"' | head -1 | sed 's/^/after restart: /'
             podman ps -a --format '{{.Names}}' | grep -c 'porelo-held_' | sed 's/^/containers: /'
             porelo lift emergency; echo "lift exit $?"
-            ask '{"method":"org.fuin.porelo.Tasks1.List","parameters":{}}' \
+            ask_daemon 120 TaskControl/List 2>/dev/null \
                 | grep -oE '"kind":"emergency"' | head -1 | sed 's/^/after lift: /'
             echo done
             """
         Then it exits zero
         And its output contains "panic exit 0"
         And its output contains "command line exit 75"
-        And its output contains 'socket: "error":"org.fuin.porelo.Tasks1.StartsHeld"'
+        And its output contains 'socket: "error":"StartsHeld"'
         And its output contains 'after restart: "kind":"emergency"'
         And its output contains "containers: 0"
         And its output contains "unattended starts of this account go on"

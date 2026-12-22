@@ -39,7 +39,8 @@ public class EcosystemsCommand extends OrgReading {
                                     if (each.description() != null)
                                         row.putAll(
                                                 org.fuin.porelo.wire.AdapterWords.shownMap(
-                                                        each.description().asMap()));
+                                                        org.fuin.porelo.app.base.AdapterRows.of(
+                                                                each.description())));
                                     return row;
                                 })
                         .toList());

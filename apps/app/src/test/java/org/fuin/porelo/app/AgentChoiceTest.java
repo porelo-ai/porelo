@@ -128,7 +128,7 @@ public class AgentChoiceTest {
                             new StringReader(Files.readString(Path.of(args[0]))), args[0]);
             if ("describe".equals(args[args.length - 1])) {
                 System.out.println(
-                        org.fuin.porelo.wire.Json.write(
+                        org.fuin.porelo.contracts.base.Json.write(
                                 TestAgent.of(definition).describe().asMap()));
                 return;
             }
@@ -706,22 +706,20 @@ public class AgentChoiceTest {
         installed(context, "first", NOT_SIGNED_IN);
         installed(context, "second", SIGNED_IN_BETA);
 
-        final Map<String, Object> answer =
+        final StartCheck.Result answer =
                 StartCheck.check(
-                                context,
-                                StartCheckRequest.builder()
-                                        .projectFile((Path) null)
-                                        .agentName(null)
-                                        .providerName(null)
-                                        .credentialType(null)
-                                        .build())
-                        .asMap();
+                        context,
+                        StartCheckRequest.builder()
+                                .projectFile((Path) null)
+                                .agentName(null)
+                                .providerName(null)
+                                .credentialType(null)
+                                .build());
 
-        assertThat(answer)
-                .containsEntry("agent", "second")
-                .containsEntry("provider", "beta")
-                .containsEntry("agentSource", "SIGNED_IN")
-                .containsEntry("agentFoundIn", "/home/x/.tool/in");
+        assertThat(answer.agent()).isEqualTo("second");
+        assertThat(answer.provider()).isEqualTo("beta");
+        assertThat(answer.agentSource()).isEqualTo("SIGNED_IN");
+        assertThat(answer.agentFoundIn()).isEqualTo("/home/x/.tool/in");
     }
 
     @Test

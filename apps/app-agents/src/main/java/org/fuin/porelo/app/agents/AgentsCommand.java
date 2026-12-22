@@ -105,7 +105,9 @@ public class AgentsCommand implements Callable<Integer>, PoreloFactory.ContextAw
                 new InstalledAgents(locations, xdg.runtime(), context.limits())) {
 
             if (json) {
-                out.println(org.fuin.porelo.wire.Json.write(signIns(agents, locations, providers)));
+                out.println(
+                        org.fuin.porelo.contracts.base.Json.write(
+                                signIns(agents, locations, providers)));
                 out.flush();
                 reportFailures(agents, err);
                 return agents.failures().isEmpty() ? 0 : 1;

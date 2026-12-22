@@ -54,7 +54,7 @@ final class TaskStartPlaces implements StartPlaces {
                         64,
                         "--" + OPTIONS.getOrDefault(parameter, parameter) + ": " + refusal.said());
             }
-            throw new Refused(refusal.typed() ? 64 : 69, refusal.name() + ": " + refusal.said());
+            throw new Refused(refusal.typed() ? 64 : 69, refusal.error() + ": " + refusal.said());
         }
     }
 

@@ -8,12 +8,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -37,7 +35,7 @@ class StartAnswerPinTest {
         final Answer collected = start(dir, asked, false);
         assertThat(collected.last())
                 .containsEntry("container", "")
-                .containsEntry("exitCode", 64)
+                .containsEntry("exitCode", 64L)
                 .containsEntry("reason", "wrong_use")
                 .containsEntry("action", "CREATE");
         assertThat(collected.output())
@@ -51,7 +49,7 @@ class StartAnswerPinTest {
         final Answer streamed = start(dir.resolve("streamed"), asked, true);
         assertThat(streamed.last())
                 .containsEntry("container", "")
-                .containsEntry("exitCode", 64)
+                .containsEntry("exitCode", 64L)
                 .containsEntry("reason", "wrong_use")
                 .containsEntry("action", "CREATE")
                 .containsEntry("output", List.of());
@@ -83,7 +81,7 @@ class StartAnswerPinTest {
 
         assertThat(collected.last())
                 .containsEntry("container", "")
-                .containsEntry("exitCode", 64)
+                .containsEntry("exitCode", 64L)
                 .containsEntry("reason", "wrong_use")
                 .containsEntry("action", "CREATE");
         assertThat(collected.output())
@@ -92,7 +90,7 @@ class StartAnswerPinTest {
                                 + " so it takes no --branch",
                         "");
         assertThat(streamed.last())
-                .containsEntry("exitCode", 64)
+                .containsEntry("exitCode", 64L)
                 .containsEntry("reason", "wrong_use")
                 .containsEntry("output", List.of());
         assertThat(streamed.lines())
@@ -113,7 +111,7 @@ class StartAnswerPinTest {
         assertThat(collected.last())
                 .containsEntry("container", "")
                 .containsEntry("action", "CREATE");
-        assertThat(collected.last().get("exitCode")).isEqualTo(64);
+        assertThat(collected.last().get("exitCode")).isEqualTo(64L);
         assertThat(collected.last()).containsEntry("reason", "wrong_use");
         assertThat(collected.output()).last().isEqualTo("");
         assertThat(collected.output().getFirst())
@@ -125,7 +123,7 @@ class StartAnswerPinTest {
                 .as("streamed, the same lines go out one by one, in the same order")
                 .isEqualTo(streamed.lines());
         assertThat(streamed.last())
-                .containsEntry("exitCode", 64)
+                .containsEntry("exitCode", 64L)
                 .containsEntry("reason", "wrong_use");
     }
 
@@ -159,55 +157,19 @@ class StartAnswerPinTest {
         final PoreloContext context = hooked(dir);
         projectFile(dir);
         runner.answering("ps", "");
-        final AtomicReference<VarlinkServer.Method> start = new AtomicReference<>();
-        final VarlinkServer capturing =
-                new VarlinkServer(dir.resolve("unused.sock"), PoreloDaemon.INTERFACE) {
-                    @Override
-                    public VarlinkServer method(
-                            String name,
-                            org.fuin.porelo.wire.varlink.Allowed allowed,
-                            Method method) {
-                        if ("Start".equals(name)) {
-                            start.set(method);
-                        }
-                        return this;
-                    }
-                };
+        final DaemonContracts contracts = new DaemonContracts(DaemonContracts.Rules.NONE);
         final ReadingSweep sweep = new ReadingSweep(java.time.Duration.ofMinutes(1));
-        TaskMethods.register(
-                capturing,
+        TaskMethods.add(
+                contracts,
                 context,
                 org.fuin.porelo.app.model.TaskInventory.deriving(context),
                 new org.fuin.porelo.app.task.TaskControl(context),
                 org.fuin.porelo.app.vault.AgentSignInRuns.of(context),
-                sweep);
-        final List<Map<String, Object>> sent = new ArrayList<>();
+                sweep,
+                NoListings.NONE);
+        final List<Map<String, Object>> sent;
         try {
-            start.get()
-                    .call(
-                            Callers.PERSON,
-                            asked,
-                            new VarlinkServer.Replies() {
-                                @Override
-                                public void more(Map<String, Object> reply) {
-                                    sent.add(reply);
-                                }
-
-                                @Override
-                                public void last(Map<String, Object> reply) {
-                                    sent.add(reply);
-                                }
-
-                                @Override
-                                public boolean streaming() {
-                                    return streaming;
-                                }
-
-                                @Override
-                                public boolean open() {
-                                    return true;
-                                }
-                            });
+            sent = ContractCalls.ask(contracts, "Start", Callers.PERSON, asked, streaming);
         } finally {
             sweep.close();
         }

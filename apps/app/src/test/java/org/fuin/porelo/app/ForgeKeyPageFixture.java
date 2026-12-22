@@ -34,7 +34,7 @@ public final class ForgeKeyPageFixture {
                                 List.of("token"),
                                 "read"));
         final String describe =
-                org.fuin.porelo.wire.Json.write(
+                org.fuin.porelo.contracts.base.Json.write(
                         (page == null
                                         ? base
                                         : base.withFacts(

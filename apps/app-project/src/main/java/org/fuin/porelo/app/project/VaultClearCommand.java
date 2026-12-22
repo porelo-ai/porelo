@@ -75,7 +75,7 @@ public class VaultClearCommand implements Callable<Integer>, PoreloFactory.Conte
         final Clearing.Result result = new VaultClearing(context).clear(listOnly, force);
         if (json) {
             // A program decides on --force from these values, never from a sentence.
-            out.println(org.fuin.porelo.wire.Json.write(asJson(result)));
+            out.println(org.fuin.porelo.contracts.base.Json.write(asJson(result)));
             out.flush();
             // As the listing exits: anything not removed is a failure, refused or not.
             return result.refused()

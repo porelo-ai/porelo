@@ -9,11 +9,11 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.daemon.taskreports.DoneRequest;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -117,11 +117,14 @@ class TaskDoneMethodsTest {
         final Map<?, ?> task =
                 (Map<?, ?>)
                         ((List<?>)
-                                        TaskLifecycleMethods.list(
-                                                        new org.fuin.porelo.app.model.TaskInventory(
-                                                                org.fuin.porelo.app.model
-                                                                        .TaskInventory.Parts.of(
-                                                                        context)))
+                                        ContractCalls.document(
+                                                        TaskLifecycleMethods.list(
+                                                                context,
+                                                                new org.fuin.porelo.app.model
+                                                                        .TaskInventory(
+                                                                        org.fuin.porelo.app.model
+                                                                                .TaskInventory.Parts
+                                                                                .of(context))))
                                                 .get("tasks"))
                                 .getFirst();
         assertThat(task.get("state")).isEqualTo("done");
@@ -143,7 +146,7 @@ class TaskDoneMethodsTest {
         for (final String other :
                 List.of("porelo-uc-other", "porelo-uc-child", "porelo-other-work", "../escape")) {
             assertThatThrownBy(() -> declare(context, Map.of("task", other), Callers.task(TASK)))
-                    .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class)
+                    .isInstanceOf(org.fuin.porelo.contracts.http.ContractException.class)
                     .hasMessageContaining("NotItsOwn");
             assertThat(context.paths().tasks().taskRecord(other).resolve("done")).doesNotExist();
         }
@@ -156,7 +159,7 @@ class TaskDoneMethodsTest {
         declare(context, Map.of("task", TASK), Callers.task(TASK));
         final Path record = context.paths().tasks().taskRecord(TASK).resolve("done");
         final String recorded = Files.readString(record);
-        assertThat((Map<?, ?>) org.fuin.porelo.wire.Json.parse(recorded))
+        assertThat((Map<?, ?>) org.fuin.porelo.contracts.base.Json.parse(recorded))
                 .as("omitting the new parameters still declares DONE without a reason")
                 .isNotNull()
                 .satisfies(
@@ -175,7 +178,7 @@ class TaskDoneMethodsTest {
                                         context,
                                         Map.of("task", TASK, "note", "x".repeat(100_000)),
                                         Callers.task(TASK)))
-                .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class)
+                .isInstanceOf(org.fuin.porelo.contracts.http.ContractException.class)
                 .hasMessageContaining("InvalidParameter");
         assertThat(record).hasContent(recorded);
     }
@@ -184,7 +187,7 @@ class TaskDoneMethodsTest {
     void aCallWithoutATaskSocketCannotDeclareCompletion() {
         // A caller-supplied name alone is not an agent's own declaration.
         assertThatThrownBy(() -> declare(context(), Map.of("task", TASK), Callers.PERSON))
-                .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class)
+                .isInstanceOf(org.fuin.porelo.contracts.http.ContractException.class)
                 .hasMessageContaining("NotItsOwn");
     }
 
@@ -199,11 +202,14 @@ class TaskDoneMethodsTest {
         final Map<?, ?> task =
                 (Map<?, ?>)
                         ((List<?>)
-                                        TaskLifecycleMethods.list(
-                                                        new org.fuin.porelo.app.model.TaskInventory(
-                                                                org.fuin.porelo.app.model
-                                                                        .TaskInventory.Parts.of(
-                                                                        context)))
+                                        ContractCalls.document(
+                                                        TaskLifecycleMethods.list(
+                                                                context,
+                                                                new org.fuin.porelo.app.model
+                                                                        .TaskInventory(
+                                                                        org.fuin.porelo.app.model
+                                                                                .TaskInventory.Parts
+                                                                                .of(context))))
                                                 .get("tasks"))
                                 .getFirst();
         assertThat((Map<?, ?>) task.get("ended"))
@@ -234,18 +240,13 @@ class TaskDoneMethodsTest {
                 project + "\n");
         try (McpTaskSockets sockets = new McpTaskSockets(context)) {
             final Path socket = sockets.open(TASK, "uc").orElseThrow();
-            try (VarlinkClient client = new VarlinkClient(socket)) {
+            try (DaemonClient client = new DaemonClient(socket)) {
                 client.call(
-                        PoreloDaemon.INTERFACE + ".Done",
+                        "Done",
                         Map.of("task", TASK, "outcome", "BLOCKED", "why", "Waiting for review"));
                 final Map<?, ?> task =
                         (Map<?, ?>)
-                                ((List<?>)
-                                                client.call(
-                                                                PoreloDaemon.INTERFACE + ".List",
-                                                                Map.of())
-                                                        .get("tasks"))
-                                        .getFirst();
+                                ((List<?>) client.call("List", Map.of()).get("tasks")).getFirst();
                 assertThat((Map<?, ?>) task.get("ended"))
                         .as("the declared blocker reaches its reader")
                         .isNotNull()
@@ -266,13 +267,13 @@ class TaskDoneMethodsTest {
                         .isEqualTo("DEAD");
             }
         }
-        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("person.sock"))) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("person.sock"))) {
             final Thread thread = Thread.ofPlatform().daemon().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 assertThatThrownBy(
                                 () ->
                                         client.call(
-                                                PoreloDaemon.INTERFACE + ".Done",
+                                                "Done",
                                                 Map.of(
                                                         "task",
                                                         TASK,
@@ -282,11 +283,11 @@ class TaskDoneMethodsTest {
                                                         "Waiting for review")))
                         .as("a name on the person's socket cannot impersonate the task")
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 ex ->
-                                        assertThat(ex.getErrorName())
+                                        assertThat(ex.error())
                                                 .as("typed ownership refusal")
-                                                .isEqualTo(PoreloDaemon.INTERFACE + ".NotItsOwn"));
+                                                .isEqualTo("NotItsOwn"));
             } finally {
                 server.close();
                 thread.join(java.time.Duration.ofSeconds(5));
@@ -316,11 +317,11 @@ class TaskDoneMethodsTest {
             assertThatThrownBy(() -> declare(context, parameters, Callers.task(TASK)))
                     .as("invalid declaration parameters are refused")
                     .isInstanceOfSatisfying(
-                            VarlinkException.class,
+                            org.fuin.porelo.contracts.http.ContractException.class,
                             ex ->
-                                    assertThat(ex.getErrorName())
+                                    assertThat(ex.error())
                                             .as("typed parameter refusal")
-                                            .isEqualTo("org.varlink.service.InvalidParameter"));
+                                            .isEqualTo("InvalidParameter"));
         }
         assertThat(record)
                 .as("refused calls preserve the previous declaration")
@@ -331,8 +332,8 @@ class TaskDoneMethodsTest {
     private static void declare(
             final PoreloContext context,
             final Map<String, Object> fields,
-            final org.fuin.porelo.wire.varlink.Caller caller)
+            final org.fuin.porelo.contracts.http.Caller caller)
             throws java.io.IOException {
-        TaskReportsMethods.done(context, TypedMethods.read(TaskRequests.DONE, fields), caller);
+        new TaskReportsMethods(context).done(ContractCalls.call(caller, DoneRequest::read, fields));
     }
 }

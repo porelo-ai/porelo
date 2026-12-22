@@ -10,11 +10,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -28,12 +25,7 @@ class DirectoryServerTest {
 
     @Test
     void anAdapterThatServesTheDirectoryServesExactlyTheMethodsItsDescriptionDeclares() {
-        final Set<String> declared =
-                Pattern.compile("(?m)^method (\\w+)\\(")
-                        .matcher(BuildServer.idl(DirectoryProtocol.INTERFACE))
-                        .results()
-                        .map(match -> DirectoryProtocol.INTERFACE + "." + match.group(1))
-                        .collect(Collectors.toSet());
+        final Set<String> declared = ServedCalls.declared(ForgeContracts.DIRECTORY);
         assertThat(declared)
                 .containsExactlyInAnyOrder(
                         DirectoryProtocol.PROFILE,
@@ -44,17 +36,9 @@ class DirectoryServerTest {
                         DirectoryProtocol.INSTALLATION,
                         DirectoryProtocol.REVISION,
                         DirectoryProtocol.REACHABLE);
-        try (BuildServer server =
-                new BuildServer(new Directory(ALL), directory.resolve("d.sock"))) {
-            assertThat(
-                            server.methodNames().stream()
-                                    .filter(
-                                            name ->
-                                                    name.startsWith(
-                                                            DirectoryProtocol.INTERFACE + ".")))
-                    .as("registered directory methods match the published description")
-                    .containsExactlyInAnyOrderElementsOf(declared);
-        }
+        assertThat(ServedCalls.of(new Directory(ALL), ForgeContracts.DIRECTORY))
+                .as("registered directory methods match the published description")
+                .containsExactlyInAnyOrderElementsOf(declared);
     }
 
     @Test
@@ -62,7 +46,7 @@ class DirectoryServerTest {
         final Directory reader = new Directory(ALL);
         try (BuildServer server = new BuildServer(reader, directory.resolve("d.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
                 assertThat(
                                 client.call(
                                         DirectoryProtocol.PROFILE,
@@ -213,7 +197,7 @@ class DirectoryServerTest {
         final Directory reader = new Directory(ALL);
         try (BuildServer server = new BuildServer(reader, directory.resolve("d.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
                 assertThat(client.call(DirectoryProtocol.PROFILE, access(Map.of("login", "octo"))))
                         .as("with a token")
                         .isEqualTo(Map.of("login", "octo", "name", "Octo, asked with a token"));
@@ -245,11 +229,9 @@ class DirectoryServerTest {
                                                 Map.of("api", API, "login", "private")))
                         .as("what the instance does not show without a token")
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 refused ->
-                                        assertThat(refused.getErrorName())
-                                                .isEqualTo(
-                                                        "org.fuin.porelo.Directory1.CredentialRefused"));
+                                        assertThat(refused.error()).isEqualTo("CredentialRefused"));
                 assertThatThrownBy(
                                 () ->
                                         client.call(
@@ -257,9 +239,9 @@ class DirectoryServerTest {
                                                 Map.of("api", API, "token", " ", "login", "octo")))
                         .as("a blank token is refused, never taken for none")
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 refused ->
-                                        assertThat(refused.getParameters())
+                                        assertThat(refused.parameters())
                                                 .containsEntry("parameter", "token"));
             }
         }
@@ -272,7 +254,7 @@ class DirectoryServerTest {
         final Directory reader = new Directory(Set.of("profile"));
         try (BuildServer server = new BuildServer(reader, directory.resolve("d.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
                 final Map<String, Map<String, Object>> calls = new LinkedHashMap<>();
                 calls.put(
                         DirectoryProtocol.KEYS,
@@ -290,16 +272,15 @@ class DirectoryServerTest {
                 for (final Map.Entry<String, Map<String, Object>> call : calls.entrySet()) {
                     final String function =
                             call.getKey()
-                                    .substring(DirectoryProtocol.INTERFACE.length() + 1)
+                                    .substring("/Directory/".length())
                                     .toLowerCase(java.util.Locale.ROOT);
                     assertThatThrownBy(() -> client.call(call.getKey(), call.getValue()))
                             .as(call.getKey())
                             .isInstanceOfSatisfying(
-                                    VarlinkException.class,
+                                    ContractException.class,
                                     refused -> {
-                                        assertThat(refused.getErrorName())
-                                                .isEqualTo(DirectoryProtocol.NOT_SUPPORTED);
-                                        assertThat(refused.getParameters())
+                                        assertThat(refused.error()).isEqualTo("NotSupported");
+                                        assertThat(refused.parameters())
                                                 .containsEntry("function", function);
                                     });
                 }
@@ -321,7 +302,7 @@ class DirectoryServerTest {
         try (BuildServer server =
                 new BuildServer(new Directory(ALL), directory.resolve("d.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
                 assertThatThrownBy(
                                 () ->
                                         client.call(
@@ -330,11 +311,10 @@ class DirectoryServerTest {
                                                         "api", API, "login", "octo", "kind",
                                                         "signing")))
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 refused -> {
-                                    assertThat(refused.getErrorName())
-                                            .isEqualTo(DirectoryProtocol.NOT_SUPPORTED);
-                                    assertThat(refused.getParameters())
+                                    assertThat(refused.error()).isEqualTo("NotSupported");
+                                    assertThat(refused.parameters())
                                             .containsEntry("function", "keys:signing");
                                 });
                 assertThatThrownBy(
@@ -347,11 +327,10 @@ class DirectoryServerTest {
                                                         "kind", "other")))
                         .as("a kind the contract does not know is refused before the reader")
                         .isInstanceOfSatisfying(
-                                VarlinkException.class,
+                                ContractException.class,
                                 refused -> {
-                                    assertThat(refused.getErrorName())
-                                            .isEqualTo("org.varlink.service.InvalidParameter");
-                                    assertThat(refused.getParameters())
+                                    assertThat(refused.error()).isEqualTo("InvalidParameter");
+                                    assertThat(refused.parameters())
                                             .containsEntry("parameter", "kind");
                                 });
             }
@@ -363,7 +342,7 @@ class DirectoryServerTest {
         try (BuildServer server =
                 new BuildServer(new Directory(ALL), directory.resolve("d.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (SocketClient client = new SocketClient(server.socketPath())) {
                 for (final ForgeDirectoryRefused.Reason reason :
                         ForgeDirectoryRefused.Reason.values()) {
                     assertThatThrownBy(
@@ -376,12 +355,9 @@ class DirectoryServerTest {
                                                                     "refuse-" + reason.name()))))
                             .as(reason.name())
                             .isInstanceOfSatisfying(
-                                    VarlinkException.class,
+                                    ContractException.class,
                                     refused -> {
-                                        assertThat(refused.getErrorName())
-                                                .isEqualTo(
-                                                        "org.fuin.porelo.Directory1."
-                                                                + reason.wire());
+                                        assertThat(refused.error()).isEqualTo(reason.wire());
                                         assertThat(said(refused))
                                                 .isEqualTo(
                                                         reason
@@ -421,9 +397,9 @@ class DirectoryServerTest {
     }
 
     /** What a refusal carries, its numbers as longs whatever width the wire read them in. */
-    static Map<String, Object> said(final VarlinkException refused) {
+    static Map<String, Object> said(final ContractException refused) {
         final Map<String, Object> said = new LinkedHashMap<>();
-        refused.getParameters()
+        refused.parameters()
                 .forEach(
                         (name, value) ->
                                 said.put(

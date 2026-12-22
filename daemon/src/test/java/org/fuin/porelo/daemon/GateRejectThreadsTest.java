@@ -14,6 +14,12 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.taskstate.TaskRunner;
+import org.fuin.porelo.contracts.daemon.gate.ApproveAnswer;
+import org.fuin.porelo.contracts.daemon.gate.ApproveRequest;
+import org.fuin.porelo.contracts.daemon.gate.LandedAnswer;
+import org.fuin.porelo.contracts.daemon.gate.LandedRequest;
+import org.fuin.porelo.contracts.daemon.gate.RejectAnswer;
+import org.fuin.porelo.contracts.daemon.gate.RejectRequest;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
@@ -49,14 +55,14 @@ import org.junit.jupiter.api.io.TempDir;
 class GateRejectThreadsTest {
 
     /** The account's owner, as the daemon's own socket names its caller. */
-    private static final org.fuin.porelo.wire.varlink.Caller.Owner PERSON =
-            new org.fuin.porelo.wire.varlink.Caller.Owner("person");
+    private static final org.fuin.porelo.contracts.http.Caller.Owner PERSON =
+            new org.fuin.porelo.contracts.http.Caller.Owner("person");
 
     /** The {@code by} of every event-log line of a kind, oldest first. */
     private static java.util.List<Object> byOf(final Waiting waiting, final String kind)
             throws java.io.IOException {
         return java.nio.file.Files.readAllLines(waiting.context().paths().eventLog()).stream()
-                .map(org.fuin.porelo.wire.Json::parse)
+                .map(org.fuin.porelo.contracts.base.Json::parse)
                 .filter(line -> line instanceof Map<?, ?> map && kind.equals(map.get("kind")))
                 .map(line -> (Object) ((Map<?, ?>) line).get("by"))
                 .toList();
@@ -78,9 +84,10 @@ class GateRejectThreadsTest {
         final Waiting waiting = waiting();
         final Store store = new Store();
 
-        final Map<String, Object> reply =
+        final RejectAnswer reply =
                 GateMethods.reject(
-                        org.fuin.porelo.app.gate.RejectRequest.from(
+                        RecordOf.of(
+                                RejectRequest.class,
                                 Map.of(
                                         "project",
                                         "uc",
@@ -97,7 +104,7 @@ class GateRejectThreadsTest {
                         },
                         PERSON);
 
-        assertThat(reply).containsEntry("rejected", "t").containsEntry("told", true);
+        assertThat(reply.toDocument()).containsEntry("rejected", "t").containsEntry("told", true);
         // Asked for the note to the task and again for the end kept for it: each time the same
         // push.
         assertThat(store.asked)
@@ -132,7 +139,8 @@ class GateRejectThreadsTest {
         final Instant before = Instant.now().truncatedTo(ChronoUnit.SECONDS);
 
         GateMethods.reject(
-                org.fuin.porelo.app.gate.RejectRequest.from(
+                RecordOf.of(
+                        RejectRequest.class,
                         Map.of(
                                 "project",
                                 "uc",
@@ -163,7 +171,8 @@ class GateRejectThreadsTest {
         final Waiting waiting = waiting();
 
         GateMethods.reject(
-                org.fuin.porelo.app.gate.RejectRequest.from(
+                RecordOf.of(
+                        RejectRequest.class,
                         Map.of(
                                 "project",
                                 "uc",
@@ -190,9 +199,10 @@ class GateRejectThreadsTest {
         final Waiting waiting = waiting();
         unwritableEnds(waiting);
 
-        final Map<String, Object> reply =
+        final RejectAnswer reply =
                 GateMethods.reject(
-                        org.fuin.porelo.app.gate.RejectRequest.from(
+                        RecordOf.of(
+                                RejectRequest.class,
                                 Map.of(
                                         "project",
                                         "uc",
@@ -209,7 +219,7 @@ class GateRejectThreadsTest {
                         },
                         PERSON);
 
-        assertThat(reply)
+        assertThat(reply.toDocument())
                 .containsEntry("rejected", "t")
                 .containsEntry("told", true)
                 .extractingByKey("endUnkept", org.assertj.core.api.InstanceOfAssertFactories.STRING)
@@ -253,7 +263,8 @@ class GateRejectThreadsTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(
                         () ->
                                 GateMethods.reject(
-                                        org.fuin.porelo.app.gate.RejectRequest.from(
+                                        RecordOf.of(
+                                                RejectRequest.class,
                                                 Map.of(
                                                         "project",
                                                         "uc",
@@ -271,12 +282,12 @@ class GateRejectThreadsTest {
                                         },
                                         PERSON))
                 .isInstanceOfSatisfying(
-                        org.fuin.porelo.wire.varlink.VarlinkException.class,
+                        org.fuin.porelo.contracts.http.ContractException.class,
                         refused -> {
-                            assertThat(refused.getErrorName())
+                            assertThat(refused.error())
                                     .as("the contract's typed error, never a reject")
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".NewerPushWaits");
-                            assertThat(refused.getParameters())
+                                    .isEqualTo("NewerPushWaits");
+                            assertThat(refused.parameters())
                                     .isEqualTo(
                                             Map.of(
                                                     "name",
@@ -321,7 +332,8 @@ class GateRejectThreadsTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(
                         () ->
                                 GateMethods.reject(
-                                        org.fuin.porelo.app.gate.RejectRequest.from(
+                                        RecordOf.of(
+                                                RejectRequest.class,
                                                 Map.of(
                                                         "project",
                                                         "uc",
@@ -339,11 +351,10 @@ class GateRejectThreadsTest {
                                         },
                                         PERSON))
                 .isInstanceOfSatisfying(
-                        org.fuin.porelo.wire.varlink.VarlinkException.class,
+                        org.fuin.porelo.contracts.http.ContractException.class,
                         refused -> {
-                            assertThat(refused.getErrorName())
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".NewerPushWaits");
-                            assertThat(refused.getParameters())
+                            assertThat(refused.error()).isEqualTo("NewerPushWaits");
+                            assertThat(refused.parameters())
                                     .isEqualTo(
                                             Map.of(
                                                     "name",
@@ -363,9 +374,10 @@ class GateRejectThreadsTest {
     void aRejectWhoseEndWasKeptHasNoEndUnkeptInItsReply() throws Exception {
         final Waiting waiting = waiting();
 
-        final Map<String, Object> reply =
+        final RejectAnswer reply =
                 GateMethods.reject(
-                        org.fuin.porelo.app.gate.RejectRequest.from(
+                        RecordOf.of(
+                                RejectRequest.class,
                                 Map.of(
                                         "project",
                                         "uc",
@@ -382,7 +394,7 @@ class GateRejectThreadsTest {
                         },
                         PERSON);
 
-        assertThat(reply).containsOnlyKeys("rejected", "told");
+        assertThat(reply.toDocument()).containsOnlyKeys("rejected", "told");
         assertThat(byOf(waiting, "rejected"))
                 .as("the reject names its caller, by the owner's login")
                 .containsExactly("person");
@@ -393,13 +405,13 @@ class GateRejectThreadsTest {
         final Waiting waiting = waiting();
         unwritableEnds(waiting);
 
-        final Map<String, Object> reply =
+        final ApproveAnswer reply =
                 GateMethods.approve(
-                        org.fuin.porelo.app.gate.ApproveRequest.from(approval(waiting)),
+                        RecordOf.of(ApproveRequest.class, approval(waiting)),
                         waiting.context(),
                         PERSON);
 
-        assertThat(reply)
+        assertThat(reply.toDocument())
                 .containsEntry("forwarded", "t")
                 .containsEntry("branch", "porelo/t")
                 .extractingByKey("endUnkept", org.assertj.core.api.InstanceOfAssertFactories.STRING)
@@ -413,13 +425,13 @@ class GateRejectThreadsTest {
     void anApprovalWhoseEndWasKeptHasNoEndUnkeptInItsReply() throws Exception {
         final Waiting waiting = waiting();
 
-        final Map<String, Object> reply =
+        final ApproveAnswer reply =
                 GateMethods.approve(
-                        org.fuin.porelo.app.gate.ApproveRequest.from(approval(waiting)),
+                        RecordOf.of(ApproveRequest.class, approval(waiting)),
                         waiting.context(),
                         PERSON);
 
-        assertThat(reply).containsOnlyKeys("forwarded", "branch");
+        assertThat(reply.toDocument()).containsOnlyKeys("forwarded", "branch");
         assertThat(byOf(waiting, "approved"))
                 .as("the approval names its caller, by the owner's login")
                 .containsExactly("person");
@@ -434,9 +446,10 @@ class GateRejectThreadsTest {
         landedUpstream();
         unwritableEnds(waiting);
 
-        final Map<String, Object> reply =
+        final LandedAnswer reply =
                 GateMethods.landed(
-                        org.fuin.porelo.app.gate.LandedRequest.from(
+                        RecordOf.of(
+                                LandedRequest.class,
                                 Map.of(
                                         "project",
                                         "uc",
@@ -448,7 +461,7 @@ class GateRejectThreadsTest {
                                         "main")),
                         waiting.context());
 
-        assertThat(reply)
+        assertThat(reply.toDocument())
                 .containsEntry("landed", true)
                 .containsEntry("commit", waiting.head())
                 .containsEntry("detail", "")
@@ -464,9 +477,10 @@ class GateRejectThreadsTest {
         final Waiting waiting = waiting();
         landedUpstream();
 
-        final Map<String, Object> reply =
+        final LandedAnswer reply =
                 GateMethods.landed(
-                        org.fuin.porelo.app.gate.LandedRequest.from(
+                        RecordOf.of(
+                                LandedRequest.class,
                                 Map.of(
                                         "project",
                                         "uc",
@@ -478,7 +492,7 @@ class GateRejectThreadsTest {
                                         "main")),
                         waiting.context());
 
-        assertThat(reply).containsOnlyKeys("landed", "commit", "detail");
+        assertThat(reply.toDocument()).containsOnlyKeys("landed", "commit", "detail");
         assertThat(ends(waiting).read(RECORDED).orElseThrow().end())
                 .as("the end was kept")
                 .isEqualTo(PushEnd.End.LANDED);

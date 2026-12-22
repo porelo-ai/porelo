@@ -43,7 +43,7 @@ class AgentModelsTest {
                        first:
                          - {id: large, name: Another Large Model}
                      """);
-        final Map<String, Object> description = AgentDefinitionJson.write(definition);
+        final Map<String, Object> description = DefinitionDocuments.write(definition);
         final Map<?, ?> models = (Map<?, ?>) description.get("models");
 
         assertThat(models).as("provider order is the definition's order").isNotNull();
@@ -56,7 +56,7 @@ class AgentModelsTest {
                         List.of(
                                 Map.of("id", "large", "name", "Large Model"),
                                 Map.of("id", "small", "name", "Small Model")));
-        assertThat(AgentDefinitionJson.write(AgentDefinitionJson.read(description)).get("models"))
+        assertThat(DefinitionDocuments.write(DefinitionDocuments.read(description)).get("models"))
                 .as("the process description carries the same provider model lists")
                 .isEqualTo(models);
     }
@@ -116,25 +116,25 @@ class AgentModelsTest {
     @Test
     void aMalformedDescriptionIsRefusedInsteadOfSilentlyLosingItsModels() {
         final Map<String, Object> description =
-                new LinkedHashMap<>(AgentDefinitionJson.write(read("")));
+                new LinkedHashMap<>(DefinitionDocuments.write(read("")));
         description.put("models", Map.of("p", List.of(Map.of("id", "large", "name", 123))));
 
-        assertThatThrownBy(() -> AgentDefinitionJson.read(description))
+        assertThatThrownBy(() -> DefinitionDocuments.read(description))
                 .as("a process description is checked as a file is")
                 .isInstanceOf(AgentException.class)
-                .hasMessageContaining("models.p.name");
+                .hasMessageContaining("models has a value of a wrong type");
     }
 
     @Test
     void anOlderDescriptionDeclaresNoModels() {
         final Map<String, Object> description =
-                new LinkedHashMap<>(AgentDefinitionJson.write(read("")));
+                new LinkedHashMap<>(DefinitionDocuments.write(read("")));
         description.remove("models");
 
-        assertThat(AgentDefinitionJson.read(description).models())
+        assertThat(DefinitionDocuments.read(description).models())
                 .as("absence remains compatible with an older adapter")
                 .isEqualTo(AgentModels.NONE);
-        assertThat(AgentDefinitionJson.write(AgentDefinitionJson.read(description)))
+        assertThat(DefinitionDocuments.write(DefinitionDocuments.read(description)))
                 .as("an agent with no models describes none, which reads back")
                 .doesNotContainKey("models");
     }

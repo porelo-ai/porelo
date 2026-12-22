@@ -3,7 +3,6 @@ package org.fuin.porelo.daemon;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.fuin.porelo.app.base.EventLog;
@@ -34,6 +33,8 @@ import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.task.PullRequestPins;
 import org.fuin.porelo.app.task.WaitingPushPins;
+import org.fuin.porelo.contracts.daemon.gate.BeginRunAnswer;
+import org.fuin.porelo.contracts.http.InvalidParameter;
 import org.fuin.porelo.core.net.GitCertificates;
 import org.fuin.porelo.gate.review.ForgeReview;
 import org.fuin.porelo.gate.review.HoldJournal;
@@ -45,7 +46,6 @@ import org.fuin.porelo.gate.review.ReviewPlaces;
 import org.fuin.porelo.gate.review.ReviewSarif;
 import org.fuin.porelo.runtime.ContainerSummary;
 import org.fuin.porelo.wire.TaskProfile;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 
 /**
  * The review's parts for runs at a pull request and at another task's push waiting at the gate,
@@ -283,7 +283,7 @@ final class ReviewParts {
         try {
             started(container, place);
         } catch (RunPlaceCheck.Refused refused) {
-            throw new VarlinkException(refused.refusal().error(), refused.refusal().fields());
+            throw GateRefusals.place(refused.refusal().error(), refused.refusal().fields());
         }
     }
 
@@ -294,26 +294,24 @@ final class ReviewParts {
      * @param container The task's container.
      * @return The run's number and the head it is pinned to.
      */
-    Map<String, Object> begun(final String container) {
+    BeginRunAnswer begun(final String container) {
         final RunPlace place =
                 org.fuin.porelo.runtime.ContainerName.isTask(container)
                         ? RunPlace.readFrom(states.apply(container))
                         : null;
         if (place == null || !place.beginsRun()) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "task"));
+            throw new InvalidParameter("task");
         }
         final RunStart.Outcome outcome;
         try {
             outcome = started(container, place);
         } catch (RunPlaceCheck.Refused refused) {
-            throw new VarlinkException(refused.refusal().error(), refused.refusal().fields());
+            throw GateRefusals.place(refused.refusal().error(), refused.refusal().fields());
         }
         if (outcome == null) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "task"));
+            throw new InvalidParameter("task");
         }
-        return Map.of("run", outcome.run(), "head", outcome.head());
+        return BeginRunAnswer.builder().run(outcome.run()).head(outcome.head()).build();
     }
 
     /** A run at a pull request, or at another task's push waiting at the gate. */

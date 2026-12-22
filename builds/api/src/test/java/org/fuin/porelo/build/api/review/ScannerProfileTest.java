@@ -19,7 +19,7 @@ class ScannerProfileTest {
         try (final var input =
                 Objects.requireNonNull(
                         ScannerProfileTest.class.getResourceAsStream(
-                                "review-profile-3.schema.json"))) {
+                                "/porelo-contracts/json-schema/review/review-profile-3.schema.json"))) {
             final var properties =
                     new com.fasterxml.jackson.databind.ObjectMapper()
                             .readTree(input)

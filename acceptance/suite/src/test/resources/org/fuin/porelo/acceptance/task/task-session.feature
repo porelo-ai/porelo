@@ -42,7 +42,7 @@ Feature: Leaving a task and coming back to it
         # Asked of a daemon this scenario starts: an account on a leased machine runs none of its own, and the
         # socket is not there to ask (CI, 2026-10-04).
         Given a daemon of this scenario's own
-        When a script runs "set -o pipefail; t=$(podman ps -a --format '{{.Names}}' | grep -o '^porelo-session_[^ ]*' | head -1); varlinkctl call unix:/run/user/$(id -u)/porelo/porelod.sock org.fuin.porelo.Tasks1.Screen \"$(printf '{\"task\":\"%s\",\"last\":200}' \"$t\")\" | tr -d ' \\n'"
+        When a script runs "set -o pipefail; t=$(podman ps -a --format '{{.Names}}' | grep -o '^porelo-session_[^ ]*' | head -1); curl -sS --fail-with-body --max-time 45 --unix-socket /run/user/$(id -u)/porelo/porelod.sock -H 'Content-Type: application/json' --data-binary \"$(printf '{\"task\":\"%s\",\"last\":200}' \"$t\")\" http://localhost/TaskControl/Screen | tr -d ' \\n'"
         Then it exits zero
         And its output contains "MARKER-BEFORE-LEAVING"
         And its output contains "\"live\":true"

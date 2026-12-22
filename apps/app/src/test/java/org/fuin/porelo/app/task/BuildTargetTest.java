@@ -334,7 +334,7 @@ class BuildTargetTest {
         Files.writeString(
                 executable,
                 "#!/bin/sh\ncat <<'DESCRIPTION'\n"
-                        + org.fuin.porelo.wire.Json.write(described.asMap())
+                        + org.fuin.porelo.contracts.base.Json.write(described.asMap())
                         + "\nDESCRIPTION\n");
         Files.setPosixFilePermissions(
                 executable, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));

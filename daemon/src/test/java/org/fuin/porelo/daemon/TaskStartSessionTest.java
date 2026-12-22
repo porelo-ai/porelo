@@ -9,8 +9,8 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.task.Notice;
 import org.fuin.porelo.app.task.StartNotices;
 import org.fuin.porelo.app.task.StartRefusal;
-import org.fuin.porelo.app.task.StartRequest;
 import org.fuin.porelo.app.task.StartResult;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -68,7 +68,7 @@ class TaskStartSessionTest {
             final List<StartRefusal> why) {
         return TaskStart.openedAtOnce(
                 PoreloContext.UNSET,
-                StartRequest.from(asked),
+                ContractCalls.read(StartRequest::read, asked),
                 CONTAINER,
                 "uc",
                 "say hello",

@@ -15,14 +15,14 @@ import org.fuin.porelo.agent.api.AgentDefinitionReader;
 import org.fuin.porelo.agent.api.ProviderDefinition;
 import org.fuin.porelo.agent.api.ProviderDefinitionReader;
 import org.fuin.porelo.app.agents.ModelLists;
-import org.fuin.porelo.app.agents.ModelsRequest;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.daemon.agents.ModelsRequest;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.wire.LimitFactors;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -54,21 +54,25 @@ class ModelsMethodTest {
                                 AgentMethods.models(
                                         context(),
                                         new ModelLists(LimitFactors.DEFAULT),
-                                        ModelsRequest.from(Map.of("provider", "nowhere")),
+                                        asked(Map.of("provider", "nowhere")),
                                         Callers.PERSON))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         failure -> {
-                            assertThat(failure.getErrorName())
+                            assertThat(failure.error())
                                     .as("the contract's named error, never an empty list")
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".ModelsFailed");
-                            assertThat(failure.getParameters())
+                                    .isEqualTo("ModelsFailed");
+                            assertThat(failure.parameters())
                                     .as("with the provider asked for")
                                     .containsEntry("provider", "nowhere");
-                            assertThat(String.valueOf(failure.getParameters().get("message")))
+                            assertThat(String.valueOf(failure.parameters().get("message")))
                                     .as("and where the known ones are listed")
                                     .contains("porelo providers");
                         });
+    }
+
+    private static ModelsRequest asked(final Map<String, Object> request) {
+        return ModelsRequest.read(request).orThrow();
     }
 
     /** A clock the test moves. */
@@ -133,14 +137,13 @@ class ModelsMethodTest {
                                                 "listing",
                                                 new org.fuin.porelo.vault.VaultEntry(
                                                         "key", "api-key")));
-        final ModelsRequest fresh =
-                ModelsRequest.from(Map.of("provider", "listing", "fresh", true));
+        final ModelsRequest fresh = asked(Map.of("provider", "listing", "fresh", true));
 
         AgentMethods.models(
                 providers,
                 credentials,
                 models,
-                ModelsRequest.from(Map.of("provider", "listing")),
+                asked(Map.of("provider", "listing")),
                 Callers.PERSON);
         clock.now = clock.now.plus(java.time.Duration.ofMinutes(5));
         AgentMethods.models(providers, credentials, models, fresh, Callers.task("porelo-uc-lead"));
@@ -214,12 +217,13 @@ class ModelsMethodTest {
             Supplier<Optional<Map<String, VaultEntry>>> credentials,
             ModelLists lists) {
         return AgentMethods.models(
-                Map.of(provider.name(), provider),
-                credentials,
-                lists,
-                ModelsRequest.from(Map.of("provider", provider.name(), "agent", "example")),
-                Callers.PERSON,
-                name -> agent("large"));
+                        Map.of(provider.name(), provider),
+                        credentials,
+                        lists,
+                        asked(Map.of("provider", provider.name(), "agent", "example")),
+                        Callers.PERSON,
+                        name -> agent("large"))
+                .toDocument();
     }
 
     private static void isAgentList(Map<String, Object> reply) {
@@ -323,11 +327,11 @@ class ModelsMethodTest {
         assertThatThrownBy(() -> reply(provider("other", true), Optional::empty, noAsk()))
                 .as("a failure without a matching agent list stays a failure")
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         failure ->
-                                assertThat(failure.getErrorName())
+                                assertThat(failure.error())
                                         .as("the contract's failure")
-                                        .isEqualTo(PoreloDaemon.INTERFACE + ".ModelsFailed"));
+                                        .isEqualTo("ModelsFailed"));
     }
 
     @Test
@@ -341,18 +345,17 @@ class ModelsMethodTest {
                                                     "An unknown agent cannot read credentials");
                                         },
                                         noAsk(),
-                                        ModelsRequest.from(
-                                                Map.of("provider", "listing", "agent", "absent")),
+                                        asked(Map.of("provider", "listing", "agent", "absent")),
                                         Callers.PERSON,
                                         name -> null))
                 .as("a misspelled agent must not silently choose provider models")
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         failure -> {
-                            assertThat(failure.getErrorName())
+                            assertThat(failure.error())
                                     .as("the invalid parameter error")
-                                    .isEqualTo("org.varlink.service.InvalidParameter");
-                            assertThat(failure.getParameters())
+                                    .isEqualTo("InvalidParameter");
+                            assertThat(failure.parameters())
                                     .as("names the rejected parameter")
                                     .containsEntry("parameter", "agent");
                         });
@@ -365,16 +368,15 @@ class ModelsMethodTest {
                                 AgentMethods.models(
                                         context(),
                                         noAsk(),
-                                        ModelsRequest.from(
-                                                Map.of("provider", "listing", "agent", "absent")),
+                                        asked(Map.of("provider", "listing", "agent", "absent")),
                                         Callers.PERSON))
                 .as("the machine path resolves the supplied agent too")
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         failure ->
-                                assertThat(failure.getErrorName())
+                                assertThat(failure.error())
                                         .as("unknown agent is InvalidParameter")
-                                        .isEqualTo("org.varlink.service.InvalidParameter"));
+                                        .isEqualTo("InvalidParameter"));
     }
 
     @Test
@@ -385,30 +387,30 @@ class ModelsMethodTest {
                                         Map.of(),
                                         stored(),
                                         noAsk(),
-                                        ModelsRequest.from(
-                                                Map.of("provider", "listing", "agent", "example")),
+                                        asked(Map.of("provider", "listing", "agent", "example")),
                                         Callers.PERSON,
                                         name -> agent("large")))
                 .as("an undeclared provider is still refused")
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         failure ->
-                                assertThat(failure.getErrorName())
+                                assertThat(failure.error())
                                         .as("the provider error")
-                                        .isEqualTo(PoreloDaemon.INTERFACE + ".ModelsFailed"));
+                                        .isEqualTo("ModelsFailed"));
     }
 
     @Test
     void anOmittedAgentKeepsTheProviderOnlyAnswer() {
         assertThat(
                         AgentMethods.models(
-                                Map.of("listing", provider("listing", false)),
-                                () -> {
-                                    throw new AssertionError("No listing needs no vault");
-                                },
-                                noAsk(),
-                                ModelsRequest.from(Map.of("provider", "listing")),
-                                Callers.PERSON))
+                                        Map.of("listing", provider("listing", false)),
+                                        () -> {
+                                            throw new AssertionError("No listing needs no vault");
+                                        },
+                                        noAsk(),
+                                        asked(Map.of("provider", "listing")),
+                                        Callers.PERSON)
+                                .toDocument())
                 .as("the agent parameter remains optional")
                 .containsEntry("from", "none")
                 .containsEntry("models", List.of());
@@ -427,22 +429,24 @@ class ModelsMethodTest {
                         LimitFactors.DEFAULT);
         final Map<String, ProviderDefinition> providers =
                 Map.of("listing", provider("listing", true));
-        final var first =
+        final Map<String, Object> first =
                 AgentMethods.models(
-                        providers,
-                        stored(),
-                        lists,
-                        ModelsRequest.from(Map.of("provider", "listing", "agent", "first")),
-                        Callers.PERSON,
-                        name -> agent(name));
-        final var second =
+                                providers,
+                                stored(),
+                                lists,
+                                asked(Map.of("provider", "listing", "agent", "first")),
+                                Callers.PERSON,
+                                name -> agent(name))
+                        .toDocument();
+        final Map<String, Object> second =
                 AgentMethods.models(
-                        providers,
-                        stored(),
-                        lists,
-                        ModelsRequest.from(Map.of("provider", "listing", "agent", "second")),
-                        Callers.PERSON,
-                        name -> agent(name));
+                                providers,
+                                stored(),
+                                lists,
+                                asked(Map.of("provider", "listing", "agent", "second")),
+                                Callers.PERSON,
+                                name -> agent(name))
+                        .toDocument();
         assertThat(first.get("models"))
                 .as("the first agent keeps its own model ids")
                 .isEqualTo(

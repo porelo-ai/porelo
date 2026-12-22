@@ -13,9 +13,9 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.kernel.TaskPaths;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.BuildFields;
 import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -232,7 +232,7 @@ public final class TaskBuilds {
             map.put("jobs", jobs.stream().map(Job::asMap).toList());
             map.put("since", since);
             map.put("detail", detail);
-            // Always: Tasks1's Build.runs is not optional.
+            // Always: the contract's Build has its runs, none or more.
             map.put("runs", runs.stream().map(Run::asMap).toList());
             return map;
         }

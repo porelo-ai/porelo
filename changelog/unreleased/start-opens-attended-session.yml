@@ -1,2 +1,2 @@
-title: "Tasks1 Start takes openSession: an attended task's agent session starts at once in the task's screen on its prompt, with nobody attached, and Start answers once it stands"
+title: "The daemon's `Start` takes openSession: an attended task's agent session starts at once in the task's screen on its prompt, with nobody attached, and Start answers once it stands"
 type: added

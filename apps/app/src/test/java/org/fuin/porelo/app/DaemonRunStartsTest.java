@@ -7,14 +7,19 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.task.DaemonRunStarts;
 import org.fuin.porelo.app.task.TaskLaunch;
+import org.fuin.porelo.contracts.daemon.common.NotTheTasksPush;
+import org.fuin.porelo.contracts.daemon.gate.BeginRunAnswer;
+import org.fuin.porelo.contracts.daemon.gate.GateRoutes;
+import org.fuin.porelo.contracts.daemon.gate.GateServer;
+import org.fuin.porelo.contracts.http.Allowed;
+import org.fuin.porelo.contracts.http.Guard;
+import org.fuin.porelo.testing.TestDaemon;
 import org.fuin.porelo.wire.LimitFactors;
-import org.fuin.porelo.wire.varlink.TasksContract;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -38,14 +43,13 @@ class DaemonRunStartsTest {
 
     private final List<String> asked = new CopyOnWriteArrayList<>();
 
-    private final List<Map<String, Object>> sent = new CopyOnWriteArrayList<>();
+    private final List<Set<String>> sent = new CopyOnWriteArrayList<>();
 
-    private VarlinkServer daemon(final VarlinkServer.Method beginRun) {
-        final VarlinkServer server =
-                new VarlinkServer(dir.resolve("d.sock"), TasksContract.INTERFACE);
-        server.method("BeginRun", org.fuin.porelo.wire.varlink.Allowed.OWNER, beginRun);
-        Thread.ofVirtual().start(server);
-        return server;
+    private TestDaemon daemon(final TestDaemon.Answering beginRun) throws Exception {
+        final GateServer gate =
+                TestDaemon.answering(GateServer.class, Map.of("beginRun", beginRun));
+        return TestDaemon.serving(
+                dir.resolve("d.sock"), GateRoutes.of(gate, call -> Allowed.OWNER, Guard.none()));
     }
 
     private DaemonRunStarts starts() {
@@ -54,29 +58,27 @@ class DaemonRunStartsTest {
 
     @Test
     void aRunAtAPullRequestIsBegunInTheDaemonForTheTasksContainer() throws Exception {
-        try (VarlinkServer server =
+        try (TestDaemon served =
                 daemon(
-                        (caller, parameters, replies) -> {
-                            asked.add(String.valueOf(parameters.get("task")));
-                            sent.add(Map.copyOf(parameters));
-                            replies.last(Map.of("run", 1, "head", "a".repeat(40)));
+                        (call, answers) -> {
+                            asked.add(call.text("task"));
+                            sent.add(Set.copyOf(call.sent()));
+                            return new BeginRunAnswer(1, "a".repeat(40));
                         })) {
             starts().begin(TASK, AT);
         }
 
         assertThat(asked).as("asked once, for the container").containsExactly(TASK);
         // The daemon reads a call strictly: its one field, the contract's string, and no other.
-        assertThat(sent).containsExactly(Map.of("task", TASK));
+        assertThat(sent).containsExactly(Set.of("task"));
     }
 
     @Test
     void aDaemonsTypedRefusalRefusesTheStartByItsName() throws Exception {
-        try (VarlinkServer server =
+        try (TestDaemon served =
                 daemon(
-                        (caller, parameters, replies) -> {
-                            throw new VarlinkException(
-                                    TasksContract.INTERFACE + ".NotTheTasksPush",
-                                    Map.of("head", "a".repeat(40)));
+                        (call, answers) -> {
+                            throw new NotTheTasksPush("a".repeat(40));
                         })) {
             assertThatThrownBy(() -> starts().begin(TASK, AT))
                     .as("refused as the daemon refused it")
@@ -87,15 +89,15 @@ class DaemonRunStartsTest {
 
     @Test
     void aTypedRefusalIsSaidAsItsNameAndFieldsNeverAsAJavaMap() throws Exception {
-        try (VarlinkServer server =
+        try (TestDaemon served =
                 daemon(
-                        (caller, parameters, replies) -> {
-                            throw new VarlinkException(
-                                    TasksContract.INTERFACE + ".NotTheTasksPush",
-                                    Map.of("head", "a".repeat(40)));
+                        (call, answers) -> {
+                            throw new NotTheTasksPush("a".repeat(40));
                         })) {
             final Throwable refused = catchThrowable(() -> starts().begin(TASK, AT));
-            assertThat(org.fuin.porelo.wire.Json.parse(String.valueOf(refused.getMessage())))
+            assertThat(
+                            org.fuin.porelo.contracts.base.Json.parse(
+                                    String.valueOf(refused.getMessage())))
                     .as("the refusal as the CLI's other refusals say it")
                     .isEqualTo(Map.of("refused", "NotTheTasksPush", "head", "a".repeat(40)));
         }

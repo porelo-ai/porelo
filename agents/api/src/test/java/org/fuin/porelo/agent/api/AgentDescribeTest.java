@@ -3,9 +3,9 @@ package org.fuin.porelo.agent.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.nio.file.Path;
 import java.util.List;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.AdapterRecords;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.junit.jupiter.api.Test;
@@ -15,7 +15,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** Refuses incompatible programs and unadvertised calls before a task uses them. */
 class AgentDescribeTest {
     @ParameterizedTest
-    @ValueSource(ints = {6, 8})
+    @ValueSource(ints = {7, 9})
     void refusesAnUnknownContractVersionByProgramName(int version) {
         final AdapterDescription description =
                 AdapterDescription.of(
@@ -29,8 +29,10 @@ class AgentDescribeTest {
                                 List.of("api-key")));
         assertThatThrownBy(
                         () ->
-                                InstalledAgent.checkedDescription(
-                                        Path.of("/program/example"), description.asMap()))
+                                AdapterRecords.description(
+                                                AdapterRecords.answer(description),
+                                                "/program/example")
+                                        .checkedFor(AgentDirectory.SERVICE, AgentContracts.KNOWN))
                 .as("an incompatible agent must be refused before a start uses it")
                 .isInstanceOf(AdapterRefused.class)
                 .hasMessageContaining("example")

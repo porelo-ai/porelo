@@ -50,7 +50,7 @@ public enum SubagentLimit {
     }
 
     /**
-     * Reads a number of subagents as a varlink call carries it, where every number is a double.
+     * Reads a number of subagents as a call carries it.
      *
      * @param value What was given.
      * @return The number, or {@code null} when it is not a whole number from 0 to {@link #MOST}: a

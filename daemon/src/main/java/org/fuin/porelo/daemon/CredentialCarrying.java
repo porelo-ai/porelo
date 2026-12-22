@@ -14,6 +14,11 @@ import java.util.function.Supplier;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.VaultNames;
 import org.fuin.porelo.app.vault.CredentialImport;
+import org.fuin.porelo.contracts.daemon.vault.CredentialReceiverAnswer;
+import org.fuin.porelo.contracts.daemon.vault.ReceiveCredentialAnswer;
+import org.fuin.porelo.contracts.daemon.vault.ReceiveCredentialRequest;
+import org.fuin.porelo.contracts.daemon.vault.SealCredentialAnswer;
+import org.fuin.porelo.contracts.daemon.vault.SealCredentialRequest;
 import org.fuin.porelo.vault.CredentialSeal;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultException;
@@ -60,14 +65,13 @@ final class CredentialCarrying {
      * @return {@code outcome}, {@code sealed}, {@code name}, {@code kind}, {@code detail}; never
      *     the value.
      */
-    static Map<String, Object> seal(
-            final PoreloContext context,
-            final org.fuin.porelo.app.vault.SealCredentialRequest request) {
+    static SealCredentialAnswer seal(
+            final PoreloContext context, final SealCredentialRequest request) {
         final String key = request.key();
-        final String name = request.entry();
+        final String name = request.name() == null ? "" : request.name();
         // Present, blank included, as ImportCredential takes it: a blank provider is a sign-in
         // asked for, and refused there, never a vault entry's seal.
-        if (request.signIn()) {
+        if (request.agent() != null || request.provider() != null) {
             if (!name.isEmpty()) {
                 return sealed(
                         "FAILED",
@@ -81,9 +85,9 @@ final class CredentialCarrying {
             return signIn(
                     key,
                     context,
-                    request.agentNamed(),
+                    VaultAsks.named(request.agent()),
                     request.provider(),
-                    request.configDirectory());
+                    VaultAsks.named(request.configDirectory()));
         }
         if (VaultNames.reserved(name)) {
             return sealed("RESERVED", "", name, "", RESERVED);
@@ -143,7 +147,7 @@ final class CredentialCarrying {
      * @param configDirectory Where it keeps its sign-in, or {@code null} for what it declares.
      * @return The answer, as {@link #seal} gives it.
      */
-    private static Map<String, Object> signIn(
+    private static SealCredentialAnswer signIn(
             final String key,
             final PoreloContext context,
             final @Nullable String agent,
@@ -177,7 +181,7 @@ final class CredentialCarrying {
         return sealing(key, reading.name(), entry);
     }
 
-    private static Map<String, Object> sealing(
+    private static SealCredentialAnswer sealing(
             final String key, final String name, final VaultEntry entry) {
         try {
             return sealed(
@@ -193,19 +197,19 @@ final class CredentialCarrying {
         }
     }
 
-    private static Map<String, Object> sealed(
+    private static SealCredentialAnswer sealed(
             final String outcome,
             final String blob,
             final String name,
             final String kind,
             final String detail) {
-        final Map<String, Object> answer = new LinkedHashMap<>();
-        answer.put("outcome", outcome);
-        answer.put("sealed", blob);
-        answer.put("name", name);
-        answer.put("kind", kind);
-        answer.put("detail", detail);
-        return answer;
+        return SealCredentialAnswer.builder()
+                .outcome(outcome)
+                .sealed(blob)
+                .name(name)
+                .kind(kind)
+                .detail(detail)
+                .build();
     }
 
     /** The host's side: the receiving keys alive in this daemon, in memory only. */
@@ -232,13 +236,13 @@ final class CredentialCarrying {
          * @param context The host.
          * @return {@code outcome} (READY or VAULT_LOCKED), {@code key}, {@code until}.
          */
-        synchronized Map<String, Object> receiver(final PoreloContext context) {
-            final Map<String, Object> answer = new LinkedHashMap<>();
+        synchronized CredentialReceiverAnswer receiver(final PoreloContext context) {
             if (context.opener().isEmpty() || !context.vault().exists()) {
-                answer.put("outcome", "VAULT_LOCKED");
-                answer.put("key", "");
-                answer.put("until", "");
-                return answer;
+                return CredentialReceiverAnswer.builder()
+                        .outcome("VAULT_LOCKED")
+                        .key("")
+                        .until("")
+                        .build();
             }
             final Instant now = clock.get().instant();
             prune(now);
@@ -248,10 +252,11 @@ final class CredentialCarrying {
             final CredentialSeal.Receiver made = CredentialSeal.receiver();
             final Instant until = now.plus(LIFE).truncatedTo(ChronoUnit.SECONDS);
             live.add(new Live(made, until));
-            answer.put("outcome", "READY");
-            answer.put("key", made.publicKey());
-            answer.put("until", until.toString());
-            return answer;
+            return CredentialReceiverAnswer.builder()
+                    .outcome("READY")
+                    .key(made.publicKey())
+                    .until(until.toString())
+                    .build();
         }
 
         /**
@@ -262,9 +267,8 @@ final class CredentialCarrying {
          * @param request {@code sealed}, {@code name}, {@code kind}, {@code replace}.
          * @return {@code outcome}, {@code detail}; never the value.
          */
-        Map<String, Object> receive(
-                final PoreloContext context,
-                final org.fuin.porelo.app.vault.ReceiveCredentialRequest request) {
+        ReceiveCredentialAnswer receive(
+                final PoreloContext context, final ReceiveCredentialRequest request) {
             final String blob = request.sealed();
             final String name = request.name();
             final String kind = request.kind();
@@ -330,7 +334,7 @@ final class CredentialCarrying {
         }
 
         /** Keeps a provider's credential, as the host's record of its kind. */
-        private static Map<String, Object> receivedRecord(
+        private static ReceiveCredentialAnswer receivedRecord(
                 final PoreloContext context,
                 final org.fuin.porelo.agent.api.ProviderDefinition provider,
                 final String name,
@@ -360,11 +364,8 @@ final class CredentialCarrying {
             live.removeIf(each -> !now.isBefore(each.until()));
         }
 
-        private static Map<String, Object> received(final String outcome, final String detail) {
-            final Map<String, Object> answer = new LinkedHashMap<>();
-            answer.put("outcome", outcome);
-            answer.put("detail", detail);
-            return answer;
+        private static ReceiveCredentialAnswer received(final String outcome, final String detail) {
+            return ReceiveCredentialAnswer.builder().outcome(outcome).detail(detail).build();
         }
     }
 }

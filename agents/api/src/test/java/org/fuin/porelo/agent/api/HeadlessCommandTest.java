@@ -401,7 +401,7 @@ class HeadlessCommandTest {
                         .definition();
 
         final AgentDefinition carried =
-                AgentDefinitionJson.read(AgentDefinitionJson.write(definition));
+                DefinitionDocuments.read(DefinitionDocuments.write(definition));
 
         assertThat(carried).isEqualTo(definition);
         assertThat(carried.attendedCommand(null, "Let us discuss."))
@@ -411,10 +411,10 @@ class HeadlessCommandTest {
     @Test
     void refusesAnOpeningFlagFromAnAgentsDescriptionThatIsNoOneFlag() {
         final Map<String, Object> described =
-                new java.util.LinkedHashMap<>(AgentDefinitionJson.write(agent(FULL).definition()));
+                new java.util.LinkedHashMap<>(DefinitionDocuments.write(agent(FULL).definition()));
         described.put("openingFlag", "i");
 
-        assertThatThrownBy(() -> AgentDefinitionJson.read(described))
+        assertThatThrownBy(() -> DefinitionDocuments.read(described))
                 .as("refused as a file's is, never run")
                 .isInstanceOf(AgentException.class)
                 .hasMessageContaining("openingFlag");
@@ -433,7 +433,7 @@ class HeadlessCommandTest {
                         .definition();
 
         assertThat(
-                        AgentDefinitionJson.read(AgentDefinitionJson.write(definition))
+                        DefinitionDocuments.read(DefinitionDocuments.write(definition))
                                 .instructionArguments())
                 .containsExactly("--append-system-prompt", "{file}");
     }
@@ -459,7 +459,7 @@ class HeadlessCommandTest {
                                 .matches("* Thinking (esc to interrupt)\n  bypass permissions on"))
                 .isFalse();
         assertThat(definition.atRest().matches("> ")).as("what it must show is missing").isFalse();
-        assertThat(AgentDefinitionJson.read(AgentDefinitionJson.write(definition)).atRest())
+        assertThat(DefinitionDocuments.read(DefinitionDocuments.write(definition)).atRest())
                 .isEqualTo(definition.atRest());
         assertThat(agent(FULL).definition().atRest())
                 .as("an agent that says nothing is never woken")

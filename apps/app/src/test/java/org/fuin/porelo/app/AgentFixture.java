@@ -3,7 +3,7 @@ package org.fuin.porelo.app;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.agent.api.AgentContracts;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 
 /** What a stand-in agent adapter says when asked to describe itself. */
 final class AgentFixture {
@@ -29,7 +29,9 @@ final class AgentFixture {
                                                 "contract",
                                                 "Agent",
                                                 "version",
-                                                AgentContracts.AGENT.version(),
+                                                AgentContracts.AGENT.major()
+                                                        + "."
+                                                        + AgentContracts.AGENT.minor(),
                                                 "functions",
                                                 List.of("definition", "build-command"),
                                                 "credentialKinds",

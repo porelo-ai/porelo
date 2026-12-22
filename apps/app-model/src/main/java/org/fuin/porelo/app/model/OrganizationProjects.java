@@ -15,12 +15,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.project.Builds;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -312,7 +312,7 @@ public final class OrganizationProjects {
         final Object document;
         try {
             document = Json.parse(Files.readString(file, StandardCharsets.UTF_8));
-        } catch (final IllegalArgumentException | org.fuin.porelo.wire.JsonException ex) {
+        } catch (final IllegalArgumentException | org.fuin.porelo.contracts.base.JsonException ex) {
             throw new IOException(file + " does not read", ex);
         }
         if (!(document instanceof Map<?, ?> map)
@@ -489,7 +489,7 @@ public final class OrganizationProjects {
                     builds(document, file));
         } catch (final DateTimeParseException
                 | IllegalArgumentException
-                | org.fuin.porelo.wire.JsonException ex) {
+                | org.fuin.porelo.contracts.base.JsonException ex) {
             // What the parser says quotes the file.
             throw new IOException(file + " does not read", ex);
         }

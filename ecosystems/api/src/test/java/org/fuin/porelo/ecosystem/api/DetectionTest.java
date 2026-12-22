@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.contracts.adapter.ecosystem.DetectAnswer;
 import org.junit.jupiter.api.Test;
 
 class DetectionTest {
@@ -26,12 +27,14 @@ class DetectionTest {
         final Detection detection =
                 new Detection(List.of(FINDING), List.of(new Unplaced("pom.xml", 40, "a profile")));
 
-        assertThat(Detection.of(detection.asMap())).isEqualTo(detection);
+        assertThat(read(EcosystemMapper.answer(detection).toDocument())).isEqualTo(detection);
     }
 
     @Test
     void putsThePartsAndOriginsOnTheWireByTheirNamesInTheContract() {
-        assertThat(FINDING.asMap()).containsEntry("part", "RULES").containsEntry("origin", "YOURS");
+        assertThat(EcosystemMapper.wire(FINDING).toDocument())
+                .containsEntry("part", "RULES")
+                .containsEntry("origin", "YOURS");
     }
 
     @Test
@@ -53,17 +56,17 @@ class DetectionTest {
                         "unplaced",
                         List.of());
 
-        assertThat(Detection.of(carried).findings()).containsExactly(FINDING);
+        assertThat(read(carried).findings()).containsExactly(FINDING);
     }
 
     @Test
     void refusesWhatIsNoDetection() {
-        assertThatThrownBy(() -> Detection.of(Map.of("unplaced", List.of())))
+        assertThatThrownBy(() -> read(Map.of("unplaced", List.of())))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("findings");
         assertThatThrownBy(
                         () ->
-                                Detection.of(
+                                read(
                                         Map.of(
                                                 "findings",
                                                 List.of(wire("part", "NEITHER")),
@@ -94,11 +97,11 @@ class DetectionTest {
                         false,
                         "");
 
-        assertThat(builtIn.asMap())
+        assertThat(EcosystemMapper.wire(builtIn).toDocument())
                 .containsEntry("origin", "MACHINE")
                 .containsEntry("file", "")
-                .containsEntry("line", 0);
-        assertThat(Finding.of(builtIn.asMap())).isEqualTo(builtIn);
+                .containsEntry("line", 0L);
+        assertThat(finding(EcosystemMapper.wire(builtIn).toDocument())).isEqualTo(builtIn);
     }
 
     @Test
@@ -114,13 +117,13 @@ class DetectionTest {
                         false,
                         "");
 
-        assertThat(Finding.of(parent.asMap())).isEqualTo(parent);
+        assertThat(finding(EcosystemMapper.wire(parent).toDocument())).isEqualTo(parent);
     }
 
     @Test
     void onlyAMachineValueMayHaveNoFileAndThenNoLine() {
         for (final Finding.Origin origin : List.of(Finding.Origin.YOURS, Finding.Origin.CHECKOUT)) {
-            assertThatThrownBy(() -> Finding.of(wire("file", "", "origin", origin.name())))
+            assertThatThrownBy(() -> finding(wire("file", "", "origin", origin.name())))
                     .as("a plugin's answer from %s with no file", origin)
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("needs a file");
@@ -185,29 +188,29 @@ class DetectionTest {
 
     @Test
     void refusesAFieldOfTheContractThatIsMissingOrOfAnotherType() {
-        assertThat(Finding.of(wire())).as("the fixture itself is a finding").isNotNull();
+        assertThat(finding(wire())).as("the fixture itself is a finding").isNotNull();
         for (final String field :
                 List.of("part", "key", "value", "file", "line", "origin", "unknown", "note")) {
             final Map<String, Object> missing = wire();
             missing.remove(field);
-            assertThatThrownBy(() -> Finding.of(missing))
+            assertThatThrownBy(() -> finding(missing))
                     .as("without %s", field)
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining(field);
         }
-        assertThatThrownBy(() -> Finding.of(wire("unknown", "true")))
+        assertThatThrownBy(() -> finding(wire("unknown", "true")))
                 .as("a string is not a bool")
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> Finding.of(wire("value", 25L)))
+        assertThatThrownBy(() -> finding(wire("value", 25L)))
                 .as("a number is not a string")
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> Finding.of(wire("line", 1.5d)))
+        assertThatThrownBy(() -> finding(wire("line", 1.5d)))
                 .as("a line is whole")
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> Finding.of(wire("line", 1e12d)))
+        assertThatThrownBy(() -> finding(wire("line", 1e12d)))
                 .as("a line is an int")
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThat(Finding.of(wire("line", 14d)).line()).as("JSON's whole number").isEqualTo(14);
+        assertThat(finding(wire("line", 14d)).line()).as("JSON's whole number").isEqualTo(14);
     }
 
     @Test
@@ -218,7 +221,12 @@ class DetectionTest {
             carried.put("line", 1L);
             carried.put("note", "n");
             carried.remove(field);
-            assertThatThrownBy(() -> Unplaced.of(carried))
+            assertThatThrownBy(
+                            () ->
+                                    EcosystemMapper.own(
+                                            WireDocuments.read(
+                                                    org.fuin.porelo.contracts.adapter.ecosystem
+                                                            .Unplaced.read(carried))))
                     .as("without %s", field)
                     .isInstanceOf(IllegalArgumentException.class);
         }
@@ -252,6 +260,16 @@ class DetectionTest {
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("..");
         }
+    }
+
+    private static Detection read(final Map<String, ?> document) {
+        return EcosystemMapper.detection(WireDocuments.read(DetectAnswer.read(document)));
+    }
+
+    private static Finding finding(final Map<String, ?> document) {
+        return EcosystemMapper.own(
+                WireDocuments.read(
+                        org.fuin.porelo.contracts.adapter.ecosystem.Finding.read(document)));
     }
 
     private static Map<String, Object> wire(final Object... instead) {

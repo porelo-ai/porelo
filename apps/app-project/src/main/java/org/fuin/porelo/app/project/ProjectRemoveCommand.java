@@ -162,7 +162,7 @@ public class ProjectRemoveCommand
             return 70;
         }
         if (json) {
-            out.println(org.fuin.porelo.wire.Json.write(deleted.asMap()));
+            out.println(org.fuin.porelo.contracts.base.Json.write(deleted.asMap()));
             out.flush();
             return switch (deleted.outcome()) {
                 case DELETED, PREVIEWED -> 0;
@@ -255,7 +255,7 @@ public class ProjectRemoveCommand
             final java.util.Map<String, Object> answer = new java.util.LinkedHashMap<>();
             answer.put("reason", "not-allowed");
             answer.put("words", words);
-            out.println(org.fuin.porelo.wire.Json.write(answer));
+            out.println(org.fuin.porelo.contracts.base.Json.write(answer));
             out.flush();
             return 65;
         }

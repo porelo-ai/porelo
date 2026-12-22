@@ -9,17 +9,14 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Contract;
+import org.fuin.porelo.contracts.base.Function;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
-import org.fuin.porelo.wire.adapter.AdapterProtocol;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
+import org.fuin.porelo.wire.adapter.ContractFunctions;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
-import org.fuin.porelo.wire.adapter.ServiceContract;
-import org.fuin.porelo.wire.adapter.ServiceContract.Function;
-import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -33,8 +30,8 @@ class InstalledMinorCompatibilityTest {
 
     @TempDir Path directory;
 
-    private static ServiceContract current(final String service) {
-        return ServiceContract.named(ForgeContracts.KNOWN, service).orElseThrow();
+    private static Contract current(final String service) {
+        return ContractFunctions.named(ForgeContracts.KNOWN, service).orElseThrow();
     }
 
     private static String missing(final String service) {
@@ -57,32 +54,29 @@ class InstalledMinorCompatibilityTest {
         };
     }
 
-    private static List<ServiceContract> later(final String service) {
-        final ServiceContract current = current(service);
+    private static List<Contract> later(final String service) {
+        final Contract current = current(service);
         final String absent = missing(service);
         final List<Function> functions =
                 current.functions().stream()
                         .map(
                                 function ->
                                         function.name().equals(absent)
-                                                ? Function.optionalSince(
-                                                        2,
-                                                        function.name(),
-                                                        function.methods().toArray(String[]::new))
+                                                ? new Function(
+                                                        function.name(), false, 2, function.calls())
                                                 : function)
                         .toList();
-        final ServiceContract later =
-                new ServiceContract(
-                        current.name(), current.contract(), current.version(), 2, functions);
+        final Contract later =
+                new Contract(current.service(), current.contract(), current.major(), 2, functions);
         return ForgeContracts.HELD.stream()
-                .map(contract -> contract.name().equals(service) ? later : contract)
+                .map(contract -> contract.service().equals(service) ? later : contract)
                 .toList();
     }
 
     private InstalledService start(final String service, final Path executable) {
         final AdapterDirectory catalog = Catalogs.of(executable, "fake");
         final Path socket = directory.resolve("f.sock");
-        final List<ServiceContract> known = later(service);
+        final List<Contract> known = later(service);
         return switch (service) {
             case "review" ->
                     new InstalledReviewReader(
@@ -203,17 +197,17 @@ class InstalledMinorCompatibilityTest {
     }
 
     private static String refusal(final String service) {
-        final ServiceContract contract = current(service);
+        final Contract contract = current(service);
         return "The adapter fake describes "
                 + contract.contract()
                 + " "
-                + contract.version()
+                + contract.major()
                 + ".3; this Porelo serves "
                 + contract.contract()
                 + " "
-                + contract.version()
+                + contract.major()
                 + ".0 to "
-                + contract.version()
+                + contract.major()
                 + ".2";
     }
 
@@ -241,7 +235,7 @@ class InstalledMinorCompatibilityTest {
         public static void main(final String[] arguments) throws IOException {
             final int extra = arguments.length - 4;
             final String service = arguments[extra];
-            final ServiceContract contract = current(service);
+            final Contract contract = current(service);
             final Path log = Path.of(arguments[extra + 3]);
             final boolean catalog = arguments[extra - 1].equals("describe");
             final int minor = Integer.parseInt(arguments[extra + (catalog ? 1 : 2)]);
@@ -252,57 +246,51 @@ class InstalledMinorCompatibilityTest {
                             new AdapterDescription.Service(
                                     service,
                                     contract.contract(),
-                                    contract.version(),
+                                    contract.major(),
                                     minor,
                                     present(service),
                                     List.of("token")));
             if (catalog) {
                 record(log, "catalog-describe");
-                System.out.println(Json.write(description.asMap()));
-                return;
             }
-            final Path socket = Path.of(arguments[extra - 1]);
-            try (var server = new VarlinkServer(socket, AdapterProtocol.INTERFACE)) {
-                server.method(
-                        "Describe",
-                        Allowed.OWNER,
-                        (caller, parameters, replies) -> {
-                            record(log, "Describe");
-                            replies.last(description.asMap());
-                        });
-                server.serving(
-                        contract.varlinkInterface(), "interface " + contract.varlinkInterface());
-                for (final String method :
-                        contract.functions().stream()
-                                .flatMap(function -> function.methods().stream())
-                                .distinct()
-                                .toList()) {
-                    server.method(
-                            contract.varlinkInterface(),
-                            method,
-                            Allowed.OWNER,
-                            (caller, parameters, replies) -> {
-                                record(
-                                        log,
-                                        method.equals("Build")
-                                                ? "Build:" + parameters.get("logs")
-                                                : method);
-                                replies.last(
-                                        switch (method) {
-                                            case "Account" -> Map.of("id", "1", "login", "octo");
-                                            case "Head" -> Map.of("commit", "a".repeat(40));
-                                            case "Build" -> new Build(Build.SUCCESS, "").asMap();
-                                            case "Profile" ->
-                                                    Map.of("login", "octo", "name", "Octo");
-                                            case "DeployKeys" -> Map.of("keys", List.of());
-                                            default -> Map.of();
-                                        });
-                            });
-                }
-                System.out.println("ready " + socket);
-                System.out.flush();
-                server.run();
-            }
+            ScriptedAdapter.run(
+                    java.util.Arrays.copyOf(arguments, extra),
+                    description,
+                    server ->
+                            server.on(
+                                            "POST",
+                                            "/Adapter/Describe",
+                                            (received, answering) -> {
+                                                record(log, "Describe");
+                                                answering.document(description.asMap());
+                                            })
+                                    .otherwise(
+                                            (received, answering) -> {
+                                                final String call =
+                                                        received.target()
+                                                                .substring(
+                                                                        contract.contract().length()
+                                                                                + 2);
+                                                record(
+                                                        log,
+                                                        call.equals("Build")
+                                                                ? "Build:"
+                                                                        + received.document()
+                                                                                .get("logs")
+                                                                : call);
+                                                answering.document(answer(call));
+                                            }));
+        }
+
+        private static Map<String, Object> answer(final String call) {
+            return switch (call) {
+                case "Account" -> Map.of("id", "1", "login", "octo");
+                case "Head" -> Map.of("commit", "a".repeat(40));
+                case "Build" -> Map.of("verdict", "success", "jobs", List.of(), "detail", "");
+                case "Profile" -> Map.of("login", "octo", "name", "Octo");
+                case "DeployKeys" -> Map.of("keys", List.of());
+                default -> Map.of();
+            };
         }
 
         private static void record(final Path log, final String method) throws IOException {

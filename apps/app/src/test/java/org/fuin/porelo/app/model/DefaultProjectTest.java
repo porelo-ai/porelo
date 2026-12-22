@@ -737,7 +737,7 @@ class DefaultProjectTest {
     private void recorded(final String name) throws Exception {
         Files.writeString(
                 record(),
-                org.fuin.porelo.wire.Json.write(
+                org.fuin.porelo.contracts.base.Json.write(
                         java.util.List.of(
                                 java.util.Map.of(
                                         "name", name, "upstream", "https://example.org/r.git"))));
@@ -777,7 +777,7 @@ class DefaultProjectTest {
     void theListingMarksABadNameOnOneLineAndKeepsTheGoodOnes() throws Exception {
         Files.writeString(
                 record(),
-                org.fuin.porelo.wire.Json.write(
+                org.fuin.porelo.contracts.base.Json.write(
                         java.util.List.of(
                                 java.util.Map.of(
                                         "name", "\u001b]0;x\u0007\nbad",
@@ -810,7 +810,7 @@ class DefaultProjectTest {
     private void recordedTwo(final String firstName, final String firstUpstream) throws Exception {
         Files.writeString(
                 record(),
-                org.fuin.porelo.wire.Json.write(
+                org.fuin.porelo.contracts.base.Json.write(
                         java.util.List.of(
                                 java.util.Map.of("name", firstName, "upstream", firstUpstream),
                                 java.util.Map.of(
@@ -865,7 +865,7 @@ class DefaultProjectTest {
     void aNameTwiceIsWrittenOnceSoTheFileStaysReadable() throws Exception {
         Files.writeString(
                 record(),
-                org.fuin.porelo.wire.Json.write(
+                org.fuin.porelo.contracts.base.Json.write(
                         java.util.List.of(
                                 java.util.Map.of(
                                         "name", "app", "upstream", "https://a.example/a.git"),

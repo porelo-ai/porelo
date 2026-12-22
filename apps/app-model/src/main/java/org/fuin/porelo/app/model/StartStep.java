@@ -76,7 +76,7 @@ public record StartStep(
     /**
      * Returns the contract's fields: the container only once it exists.
      *
-     * @return The varlink shape.
+     * @return The step as the contract writes it.
      */
     public Map<String, Object> asMap() {
         final Map<String, Object> map = new LinkedHashMap<>();

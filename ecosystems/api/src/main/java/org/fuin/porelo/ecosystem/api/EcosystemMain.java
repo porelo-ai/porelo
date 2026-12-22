@@ -2,7 +2,7 @@ package org.fuin.porelo.ecosystem.api;
 
 import java.io.PrintStream;
 import java.nio.file.Path;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 
 /**
  * The whole main method of a build-tool plugin: {@code describe} prints what it is, {@code serve

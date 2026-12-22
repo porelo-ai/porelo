@@ -176,7 +176,7 @@ class HostUnlockReplyTest {
             assertThat(Files.readAllBytes(remote.vault().path())).isEqualTo(before);
             assertThat(scenario.errors.toString()).contains("passphrase or other slots");
             if (json)
-                assertThat(org.fuin.porelo.wire.Json.parse(scenario.output.toString()))
+                assertThat(org.fuin.porelo.contracts.base.Json.parse(scenario.output.toString()))
                         .isEqualTo(Map.of("vault", "not-a-host-vault"));
             else assertThat(scenario.output.toString()).doesNotContain("{", "\"vault\"");
         }
@@ -210,7 +210,7 @@ class HostUnlockReplyTest {
                 32,
                 32);
         assertThat(java.util.Arrays.equals(scenario.input, expected)).isTrue();
-        assertThat(org.fuin.porelo.wire.Json.parse(scenario.output.toString()))
+        assertThat(org.fuin.porelo.contracts.base.Json.parse(scenario.output.toString()))
                 .isEqualTo(Map.of("vault", "open"));
     }
 

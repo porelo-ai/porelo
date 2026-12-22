@@ -7,22 +7,34 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.net.StandardProtocolFamily;
+import java.net.UnixDomainSocketAddress;
+import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
+import java.nio.channels.ServerSocketChannel;
+import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.daemon.vault.LockAnswer;
+import org.fuin.porelo.contracts.daemon.vault.VaultRoutes;
+import org.fuin.porelo.contracts.daemon.vault.VaultServer;
+import org.fuin.porelo.contracts.http.Allowed;
+import org.fuin.porelo.contracts.http.Guard;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.testing.TestDaemon;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
 
 /**
- * Tests for {@link DaemonConnectCommand}, driven against a real varlink server on a real socket.
+ * Tests for {@link DaemonConnectCommand}, driven against a real server on a real socket.
  *
  * <p>What is being checked is that bytes cross unchanged in both directions, which is the entire
  * job: a bridge that understood the protocol would be a second implementation of it in the least
@@ -32,108 +44,98 @@ class DaemonConnectCommandTest {
 
     private final StringWriter err = new StringWriter();
 
-    private static VarlinkServer answering(Path socket) {
-        final VarlinkServer server = new VarlinkServer(socket, "org.example.Test");
-        server.method(
-                "Echo",
-                Allowed.OWNER,
-                (caller, parameters, replies) ->
-                        replies.last(Map.of("said", String.valueOf(parameters.get("say")))));
-        return server;
-    }
-
-    private static String call(String method, Map<String, Object> parameters) {
-        return Json.write(Map.of("method", method, "parameters", parameters)) + "\0";
-    }
-
     @Test
-    void carriesACallToTheDaemonAndTheReplyBack(@TempDir Path dir) throws Exception {
-
+    void carriesACallToTheDaemonAndTheAnswerBack(@TempDir Path dir) throws Exception {
         final Path socket = dir.resolve("porelod.sock");
-        try (VarlinkServer server = answering(socket)) {
-            Thread.ofVirtual().start(server);
-            waitFor(socket);
-
-            final ByteArrayOutputStream replies = new ByteArrayOutputStream();
+        try (TestDaemon server =
+                TestDaemon.serving(
+                        socket,
+                        VaultRoutes.of(
+                                TestDaemon.answering(
+                                        VaultServer.class,
+                                        Map.of(
+                                                "lock",
+                                                (call, answers) ->
+                                                        LockAnswer.builder()
+                                                                .keyring(false)
+                                                                .holding(0)
+                                                                .wasCached(true)
+                                                                .build())),
+                                call -> Allowed.OWNER,
+                                Guard.none()))) {
+            final ByteArrayOutputStream answer = new ByteArrayOutputStream();
             DaemonConnectCommand.bridge(
                     socket,
                     new ByteArrayInputStream(
-                            call("org.example.Test.Echo", Map.of("say", "hello"))
-                                    .getBytes(StandardCharsets.UTF_8)),
-                    replies);
+                            """
+                            POST /Vault/Lock HTTP/1.1\r
+                            Host: localhost\r
+                            Content-Type: application/json\r
+                            Content-Length: 2\r
+                            \r
+                            {}"""
+                                    .getBytes(StandardCharsets.US_ASCII)),
+                    answer);
 
-            assertThat(replies.toString(StandardCharsets.UTF_8)).contains("\"said\":\"hello\"");
+            assertThat(answer.toString(StandardCharsets.UTF_8))
+                    .startsWith("HTTP/1.1 200 ")
+                    .contains("\"wasCached\":true");
         }
     }
 
     @Test
-    void carriesEveryReplyOfAStreamAsItArrives(@TempDir Path dir) throws Exception {
-
-        // The case a line-buffered or block-buffered bridge would break: a stream's replies arrive
-        // over time, and one held back is indistinguishable from a daemon that stopped answering.
+    void carriesEveryByteUnchangedBothWaysAndEachPartAsItArrives(@TempDir Path dir)
+            throws Exception {
+        // A bridge that buffered would hold a stream's answer back, which is indistinguishable
+        // from a daemon that stopped answering; one that read text would change bytes.
+        final byte[] every = new byte[256];
+        for (int at = 0; at < every.length; at++) {
+            every[at] = (byte) at;
+        }
         final Path socket = dir.resolve("porelod.sock");
-        final VarlinkServer server = new VarlinkServer(socket, "org.example.Test");
-        server.method(
-                "Count",
-                Allowed.OWNER,
-                (caller, parameters, replies) -> {
-                    for (int i = 0; i < 3; i++) {
-                        replies.more(Map.of("n", i));
+        final CountDownLatch arrived = new CountDownLatch(1);
+        final ByteArrayOutputStream answer =
+                new ByteArrayOutputStream() {
+                    @Override
+                    public synchronized void write(byte[] bytes, int from, int length) {
+                        super.write(bytes, from, length);
+                        arrived.countDown();
                     }
-                    replies.last(Map.of("n", 3));
-                });
-        try (server) {
-            Thread.ofVirtual().start(server);
-            waitFor(socket);
+                };
+        try (ServerSocketChannel server = ServerSocketChannel.open(StandardProtocolFamily.UNIX)) {
+            server.bind(UnixDomainSocketAddress.of(socket));
+            final CompletableFuture<byte[]> heard =
+                    CompletableFuture.supplyAsync(
+                            () -> {
+                                try (SocketChannel caller = server.accept()) {
+                                    final byte[] sent =
+                                            Channels.newInputStream(caller).readAllBytes();
+                                    caller.write(ByteBuffer.wrap(every));
+                                    if (!arrived.await(10, TimeUnit.SECONDS)) {
+                                        throw new AssertionError("the first part was held back");
+                                    }
+                                    caller.write(ByteBuffer.wrap(every));
+                                    return sent;
+                                } catch (IOException | InterruptedException ex) {
+                                    throw new AssertionError(ex);
+                                }
+                            });
 
-            final ByteArrayOutputStream replies = new ByteArrayOutputStream();
-            DaemonConnectCommand.bridge(
-                    socket,
-                    new ByteArrayInputStream(
-                            (Json.write(
-                                                    Map.of(
-                                                            "method",
-                                                            "org.example.Test.Count",
-                                                            "parameters",
-                                                            Map.of(),
-                                                            "more",
-                                                            true))
-                                            + "\0")
-                                    .getBytes(StandardCharsets.UTF_8)),
-                    replies);
+            DaemonConnectCommand.bridge(socket, new ByteArrayInputStream(every), answer);
 
-            final String out = replies.toString(StandardCharsets.UTF_8);
-            assertThat(out.split("\0")).hasSize(4);
-            assertThat(out).contains("\"continues\":true");
+            assertThat(heard.get(10, TimeUnit.SECONDS)).as("what was sent").isEqualTo(every);
         }
-    }
-
-    @Test
-    void keepsTheFramingByteForByte(@TempDir Path dir) throws Exception {
-
-        // Varlink frames are NUL-separated JSON. A bridge that treated the stream as text - lines,
-        // or a charset it decided on - would corrupt exactly the byte that separates two replies.
-        final Path socket = dir.resolve("porelod.sock");
-        try (VarlinkServer server = answering(socket)) {
-            Thread.ofVirtual().start(server);
-            waitFor(socket);
-
-            final ByteArrayOutputStream replies = new ByteArrayOutputStream();
-            DaemonConnectCommand.bridge(
-                    socket,
-                    new ByteArrayInputStream(
-                            (call("org.example.Test.Echo", Map.of("say", "ü \" \n")))
-                                    .getBytes(StandardCharsets.UTF_8)),
-                    replies);
-
-            assertThat(replies.toByteArray()[replies.size() - 1]).isZero();
-        }
+        assertThat(answer.toByteArray())
+                .as("what came back")
+                .hasSize(512)
+                .startsWith(every)
+                .endsWith(every);
     }
 
     @Test
     void saysSoWhenNoDaemonIsListening(@TempDir Path dir) {
 
-        // On standard error, which ssh keeps separate: a client decoding varlink must not be handed
+        // On standard error, which ssh keeps separate: a client reading answers must not be handed
         // prose on the channel it is decoding. A runtime directory of its own. With none,
         // XDG_RUNTIME_DIR falls back to the real /run/user/<uid>, and this test then passed or
         // failed depending on whether the machine happened to have a daemon socket lying there - a
@@ -157,14 +159,5 @@ class DaemonConnectCommandTest {
 
         assertThat(cmd.execute("daemon", "connect")).isEqualTo(69);
         assertThat(err.toString()).contains("no daemon socket at").contains("start porelod");
-    }
-
-    private static void waitFor(Path socket) throws IOException, InterruptedException {
-        for (int i = 0; i < 200 && !java.nio.file.Files.exists(socket); i++) {
-            Thread.sleep(10);
-        }
-        if (!java.nio.file.Files.exists(socket)) {
-            throw new IOException("the server never bound " + socket);
-        }
     }
 }

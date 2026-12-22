@@ -15,10 +15,10 @@ import org.fuin.porelo.app.kernel.AccountConfig;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.Json;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -453,7 +453,7 @@ class TransportVerbsTest {
                         .answering(
                                 "describe",
                                 ("{" + TransportFixture.SERVICES + "\"lifecycle\":[\"clear\"]}")
-                                        .replace("\"version\":1", "\"version\":2"))
+                                        .replace("\"version\":\"1.0\"", "\"version\":\"2.0\""))
                         .answering(" clear", "{}");
         final PoreloContext context = context(runner);
         final TransportLifecycle lifecycle = lifecycle(context);

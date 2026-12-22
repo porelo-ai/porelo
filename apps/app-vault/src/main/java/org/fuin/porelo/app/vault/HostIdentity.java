@@ -21,6 +21,7 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.kernel.VaultNames;
 import org.fuin.porelo.app.model.LeftDeployKeys;
 import org.fuin.porelo.app.signing.SignedBy;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
@@ -29,8 +30,7 @@ import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.HostCard;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.VarlinkNumbers;
+import org.fuin.porelo.wire.WholeNumbers;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -140,7 +140,7 @@ public final class HostIdentity {
     /**
      * Checks a value whole and returns it as it is kept.
      *
-     * @param value The value, as a varlink call or the vault's JSON carries it.
+     * @param value The value, as a call or the vault's JSON carries it.
      * @param host The host it is for.
      * @param origin The organization's central forge, {@code https://<host>[:<port>]} in lower
      *     case, or {@code null} when there is no organization to check an address against.
@@ -209,14 +209,14 @@ public final class HostIdentity {
             if (origin == null || !origin.equals(origin(text(row, "address", field, false)))) {
                 throw new Refused(field + ".address");
             }
-            if (VarlinkNumbers.whole(row.get("key_id")).orElse(0L) <= 0) {
+            if (WholeNumbers.whole(row.get("key_id")).orElse(0L) <= 0) {
                 throw new Refused(field + ".key_id");
             }
             if (!("porelo host " + host + " project " + project)
                     .equals(text(row, "title", field, false))) {
                 throw new Refused(field + ".title");
             }
-            row.put("key_id", VarlinkNumbers.whole(row.get("key_id")).orElseThrow());
+            row.put("key_id", WholeNumbers.whole(row.get("key_id")).orElseThrow());
             key(row, field, null, derive);
             rows.set(index, row);
         }
@@ -333,7 +333,7 @@ public final class HostIdentity {
                 if (row instanceof Map<?, ?> each) {
                     final List<Object> held = new ArrayList<>();
                     held.add(String.valueOf(each.get("address")));
-                    held.add(VarlinkNumbers.whole(each.get("key_id")).orElse(0L));
+                    held.add(WholeNumbers.whole(each.get("key_id")).orElse(0L));
                     held.add(String.valueOf(each.get("title")));
                     held.add(
                             each.get("public") instanceof String line

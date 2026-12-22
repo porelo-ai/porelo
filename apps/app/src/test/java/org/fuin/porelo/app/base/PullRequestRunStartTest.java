@@ -261,7 +261,7 @@ class PullRequestRunStartTest {
                         ex -> {
                             assertThat(ex.refusal().error())
                                     .as("the contract's error")
-                                    .isEqualTo("org.fuin.porelo.Tasks1.UnknownForge");
+                                    .isEqualTo("UnknownForge");
                             assertThat(ex.refusal().fields())
                                     .as("its host")
                                     .containsEntry("host", "review.stub.invalid");
@@ -288,7 +288,7 @@ class PullRequestRunStartTest {
                         ex -> {
                             assertThat(ex.refusal().error())
                                     .as("the contract's error")
-                                    .isEqualTo("org.fuin.porelo.Tasks1.NoSuchPullRequest");
+                                    .isEqualTo("NoSuchPullRequest");
                             assertThat(ex.refusal().fields())
                                     .as("its url")
                                     .containsEntry("url", URL);
@@ -302,9 +302,7 @@ class PullRequestRunStartTest {
                 PullRequestRunStart.refused(
                         PlaceUnreadable.Reason.MISSING_FORGE_TOKEN, "no read-token", REF);
 
-        assertThat(refused.refusal().error())
-                .as("the error")
-                .isEqualTo("org.fuin.porelo.Tasks1.PlaceUnreadable");
+        assertThat(refused.refusal().error()).as("the error").isEqualTo("PlaceUnreadable");
         assertThat(refused.refusal().fields())
                 .as("its reason")
                 .containsEntry("reason", "MissingForgeToken");
@@ -318,7 +316,7 @@ class PullRequestRunStartTest {
 
         assertThat(refused.refusal().error())
                 .as("the error a start lists")
-                .isEqualTo("org.fuin.porelo.Tasks1.PlaceUnreadable");
+                .isEqualTo("PlaceUnreadable");
         assertThat(refused.refusal().fields())
                 .as("its reason")
                 .containsEntry("reason", "Unreachable");
@@ -342,7 +340,7 @@ class PullRequestRunStartTest {
                         ex ->
                                 assertThat(ex.refusal().error())
                                         .as("the contract's error")
-                                        .isEqualTo("org.fuin.porelo.Tasks1.NoSuchPullRequest"));
+                                        .isEqualTo("NoSuchPullRequest"));
         assertThat(runs.of(TASK)).as("no run").isEmpty();
         assertThat(delivered).as("nothing delivered").isEmpty();
     }
@@ -394,7 +392,7 @@ class PullRequestRunStartTest {
                         ex -> {
                             assertThat(ex.refusal().error())
                                     .as("the contract's own error")
-                                    .isEqualTo("org.fuin.porelo.Tasks1.NotTheTasksPush");
+                                    .isEqualTo("NotTheTasksPush");
                             assertThat(ex.refusal().fields())
                                     .as("its head")
                                     .containsEntry("head", HEAD);

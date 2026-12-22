@@ -3,14 +3,14 @@ package org.fuin.porelo.build.api;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
+import org.fuin.porelo.contracts.adapter.adapter.AdapterContract;
+import org.fuin.porelo.contracts.base.Contract;
+import org.fuin.porelo.contracts.http.CallFailedException;
+import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.contracts.http.HttpClient;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
-import org.fuin.porelo.wire.adapter.AdapterProtocol;
+import org.fuin.porelo.wire.adapter.AdapterHttp;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
-import org.fuin.porelo.wire.adapter.ServiceContract;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkTimeoutException;
 
 /**
  * Porelo's first question to a started forge adapter: its describe, checked against the contracts
@@ -33,44 +33,52 @@ final class AdapterHandshake {
      * @param readyLimit How long it may take.
      * @param known The contracts the caller holds the service to.
      * @return The checked describe.
-     * @throws BuildReaderException When it does not answer, answers no describe, describes another
-     *     adapter or lacks the service; caused by an {@link AdapterRefused} when the describe
-     *     itself is refused.
+     * @throws CallFailedException When no whole answer came for another reason than the limit.
+     * @throws BuildReaderException When it does not answer in time, answers no describe, describes
+     *     another adapter or lacks the service; caused by an {@link AdapterRefused} when the
+     *     describe itself is refused.
      */
     static AdapterDescription named(
-            final VarlinkClient client,
+            final HttpClient client,
             final Path executable,
             final String adapter,
             final String service,
             final Duration readyLimit,
-            final List<ServiceContract> known) {
-        final Map<String, Object> answer;
-        try {
-            answer = client.call(AdapterProtocol.DESCRIBE, Map.of(), readyLimit);
-        } catch (VarlinkTimeoutException ex) {
-            throw new BuildReaderException(
-                    executable + " did not answer within " + AdapterProcess.seconds(readyLimit),
-                    ex);
-        } catch (VarlinkException ex) {
-            // The catalog described this executable before it was started, so this answer means
-            // the file changed since; the message says to install the matching version.
-            if (!"org.varlink.service.MethodNotFound".equals(ex.getErrorName())
-                    && !"org.varlink.service.InterfaceNotFound".equals(ex.getErrorName())) {
-                throw ex;
-            }
-            throw new BuildReaderException(
-                    executable
-                            + " does not serve "
-                            + AdapterProtocol.INTERFACE
-                            + ". Install the adapter's version that goes with this Porelo.");
-        }
+            final List<Contract> known)
+            throws CallFailedException {
         final AdapterDescription description;
         try {
             description =
-                    AdapterDescription.parse(answer, executable.toString())
+                    AdapterHttp.describe(
+                                    client, executable.toString(), AdapterHttp.within(readyLimit))
                             .checkedFor(service, known);
         } catch (AdapterRefused ex) {
             throw new BuildReaderException(ex.getMessage() + " (" + executable + ")", ex);
+        } catch (CallFailedException ex) {
+            if (!AdapterProcess.late(ex)) {
+                throw ex;
+            }
+            throw new BuildReaderException(
+                    executable + " did not answer within " + AdapterProcess.seconds(readyLimit),
+                    ex,
+                    true);
+        } catch (ContractException ex) {
+            // The catalog described this executable before it was started, so this answer means
+            // the file changed since; the message says to install the matching version.
+            if ("MethodNotFound".equals(ex.error())) {
+                throw new BuildReaderException(
+                        executable
+                                + " does not serve "
+                                + AdapterContract.CONTRACT.contract()
+                                + " "
+                                + AdapterContract.CONTRACT.version()
+                                + ". Install the adapter's version that goes with this Porelo.");
+            }
+            throw new BuildReaderException(
+                    executable
+                            + " answered no describe: "
+                            + AdapterText.shown(ex.error() + " " + ex.parameters(), null),
+                    ex);
         }
         if (!adapter.equals(description.adapter())) {
             throw new BuildReaderException(

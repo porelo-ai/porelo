@@ -13,8 +13,8 @@ import org.junit.jupiter.api.io.TempDir;
 class MessageReadTest {
 
     /** The account's owner, who decides about a held message. */
-    private static final org.fuin.porelo.wire.varlink.Caller.Owner PERSON =
-            new org.fuin.porelo.wire.varlink.Caller.Owner("person");
+    private static final org.fuin.porelo.contracts.http.Caller.Owner PERSON =
+            new org.fuin.porelo.contracts.http.Caller.Owner("person");
 
     private static final String MESSAGE =
             """
@@ -430,5 +430,29 @@ class MessageReadTest {
                 """);
 
         assertThat(new MessageRead().read(mailbox, "m-1").reason()).isEqualTo("held for a person");
+    }
+
+    // Harm: the person at the hold would be told nothing was wrong with an answer nobody could
+    // read.
+    @Test
+    void aHeldMessageSaysThatTheFiltersAnswerCannotBeRead(@TempDir final Path dir)
+            throws IOException {
+        final Mailbox mailbox = mailbox(dir);
+        Files.writeString(mailbox.hold().resolve("m-1.json"), MESSAGE);
+        new MessageRecord(mailbox)
+                .append(MessageRecord.HELD, "m-1.json", "m-1", "reviewer", "held for a person");
+        Files.createDirectories(MessageLookup.answers(mailbox));
+        Files.writeString(
+                MessageLookup.answers(mailbox).resolve("20261002T120000000Z--relay-1.json"),
+                """
+                {"messageId":"relay-1","metadata":{"inReplyToMessageId":"m-1"},
+                 "parts":[{"data":{"decision":"approved","wouldReject":true,"decidingRule":4711}}]}
+                """);
+
+        assertThat(new MessageRead().read(mailbox, "m-1").reason())
+                .contains(
+                        "the filter's answer to it cannot be read: decidingRule, so it waits for a"
+                                + " person")
+                .doesNotContain("4711");
     }
 }

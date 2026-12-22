@@ -9,8 +9,8 @@ import org.junit.jupiter.api.Test;
 class RunFollowerPartsTest {
 
     @Test
-    void linesAreFormattedInPartsFarBelowAVarlinkMessagesLimit() {
-        // Four megabytes is a Varlink message's limit; a part, escaped at worst six times, stays
+    void linesAreFormattedInPartsFarBelowAnAnswersLimit() {
+        // Four megabytes is an answer's limit; a part, escaped at worst six times, stays
         // under it.
         final List<String> lines = new ArrayList<>();
         for (int i = 0; i < 400; i++) {

@@ -1,6 +1,6 @@
 package org.fuin.porelo.daemon;
 
-import org.fuin.porelo.wire.varlink.Caller;
+import org.fuin.porelo.contracts.http.Caller;
 
 /** The callers a test hands a method that is told who calls it. */
 final class Callers {

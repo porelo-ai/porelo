@@ -7,13 +7,27 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
-import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.Caller;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.contracts.daemon.clearance.AnsweredBy;
+import org.fuin.porelo.contracts.daemon.clearance.ClearanceRoutes;
+import org.fuin.porelo.contracts.daemon.clearance.ClearanceServer;
+import org.fuin.porelo.contracts.daemon.clearance.ReportAnswer;
+import org.fuin.porelo.contracts.daemon.clearance.ReportRequest;
+import org.fuin.porelo.contracts.daemon.clearance.SubscribeAnswer;
+import org.fuin.porelo.contracts.daemon.clearance.SubscribeRequest;
+import org.fuin.porelo.contracts.daemon.clearance.VerdictAnswer;
+import org.fuin.porelo.contracts.daemon.clearance.VerdictRequest;
+import org.fuin.porelo.contracts.http.Allowed;
+import org.fuin.porelo.contracts.http.Answers;
+import org.fuin.porelo.contracts.http.Call;
+import org.fuin.porelo.contracts.http.Caller;
+import org.fuin.porelo.contracts.http.Guard;
+import org.fuin.porelo.contracts.http.HttpServer;
+import org.fuin.porelo.contracts.http.InvalidParameter;
+import org.fuin.porelo.wire.SocketContext;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The clearance hub, reachable over varlink.
+ * The clearance hub, reachable at a socket of its own.
  *
  * <p>Three methods, and the split between them is the architecture:
  *
@@ -21,7 +35,7 @@ import org.jspecify.annotations.Nullable;
  *   <li>{@code Report} is called by the NFLOG reader, which runs inside the container's network
  *       namespace and cannot talk to the session bus from there.
  *   <li>{@code Subscribe} streams events to whatever wants to watch - a desktop client, a terminal,
- *       later a GUI. It is the reason this is varlink rather than a pipe: a pipe has exactly one
+ *       later a GUI. It is the reason this is a socket rather than a pipe: a pipe has exactly one
  *       reader, and the events are interesting to more than one. Both the questions and the answers
  *       go out on it; an answer is the same event carrying a {@code verdict}.
  *   <li>{@code Verdict} lets a subscriber answer, so a decision can come from somewhere other than
@@ -34,10 +48,7 @@ import org.jspecify.annotations.Nullable;
  */
 public class ClearanceService implements AutoCloseable {
 
-    /** Interface name this service implements. */
-    public static final String INTERFACE = "org.fuin.porelo.Clearance1";
-
-    private final VarlinkServer server;
+    private final HttpServer server;
 
     private final ClearanceHub hub;
 
@@ -52,15 +63,32 @@ public class ClearanceService implements AutoCloseable {
             java.util.Collections.synchronizedMap(new LinkedHashMap<>());
 
     /**
-     * Binds the socket and registers the methods.
+     * Binds the socket and serves the contract there.
      *
      * @param socket Where to create the socket.
      * @param hub Decides what happens to each reported connection.
+     * @throws IOException If the socket cannot be made.
      */
-    public ClearanceService(Path socket, ClearanceHub hub) {
+    public ClearanceService(Path socket, ClearanceHub hub) throws IOException {
 
         this.hub = hub;
-        this.server = new VarlinkServer(socket, INTERFACE);
+        final HttpServer.Settings usual =
+                HttpServer.Settings.of(
+                        socket,
+                        List.of(
+                                ClearanceRoutes.of(
+                                        new Served(), operation -> Allowed.OWNER, Guard.none())));
+        this.server =
+                HttpServer.bind(
+                        new HttpServer.Settings(
+                                socket,
+                                usual.routes(),
+                                usual.callers(),
+                                SocketContext::openUnixSocket,
+                                usual.description(),
+                                usual.largestRequest(),
+                                usual.largestAnswer(),
+                                usual.log()));
 
         // Every decision is broadcast as well, carrying the fields of the question plus what was
         // decided. A subscriber that saw a question and never sees an answer cannot tell a prompt
@@ -70,92 +98,117 @@ public class ClearanceService implements AutoCloseable {
         // An allow a withdrawal overtook ends its question too: told as the same event shape, so a
         // client takes it off screen, and never journaled, as nothing was decided.
         hub.onWithdrawn(decision -> broadcast(decision.event()));
+    }
 
-        server.method(
-                "Report",
-                Allowed.OWNER,
-                (caller, parameters, replies) -> {
-                    final String destination = String.valueOf(parameters.get("destination"));
-                    final String protocol = String.valueOf(parameters.get("protocol"));
-                    final Integer given =
-                            org.fuin.porelo.wire.varlink.VarlinkNumbers.intParameter(
-                                    parameters, "port");
-                    final int port = given == null ? 0 : given;
-                    // What was blocked, as read, and nothing its sender added: forwarded as it
-                    // came, a report carrying 'verdict' and 'source' read to an interface like an
-                    // answer.
-                    final Map<String, Object> event = new LinkedHashMap<>();
-                    event.put("destination", destination);
-                    event.put("port", port);
-                    event.put("protocol", protocol);
-                    // A question is kept for a later subscriber by its key; what the hub settles
-                    // without asking is no question and is not kept, since nothing would end it.
-                    final String key = key(protocol, destination, port);
-                    if (!hub.settled(key) && !hub.neverAsked(destination)) {
-                        event.put("key", key);
-                    }
-                    final String shown = port == 0 ? destination : destination + ":" + port;
-                    final Blocked blocked = new Blocked(destination, port, protocol, shown);
-                    if (!hub.settled(key) && !hub.neverAsked(destination)) {
-                        hub.prepare(blocked);
-                    }
-                    broadcast(event);
-                    final Verdict verdict = hub.handle(blocked);
-                    replies.last(Map.of("verdict", verdict.name().toLowerCase()));
-                });
+    /** What the socket answers. */
+    private final class Served implements ClearanceServer {
 
-        server.method(
-                "Subscribe",
-                Allowed.OWNER,
-                (caller, parameters, replies) -> {
-                    if (!replies.streaming()) {
-                        // Answering a non-streaming Subscribe with one event would look like it
-                        // worked and then deliver nothing ever again.
-                        replies.last(Map.of("error", "Subscribe requires more=true"));
-                        return;
-                    }
-                    final Backlog queue = new Backlog(1024);
-                    // Joined and told what is open in one step with every broadcast: apart, a
-                    // question kept before a deny was delivered after it, and read as open again.
-                    synchronized (open) {
-                        subscribers.add(queue);
-                        open.values().forEach(queue::offer);
-                    }
-                    try {
-                        // Until its client goes: a subscriber that left was waited for until the
-                        // next event, for ever when none came.
-                        while (replies.open()) {
-                            final Map<String, Object> event = queue.poll(1, TimeUnit.SECONDS);
-                            if (event != null) {
-                                replies.more(event);
-                            }
-                        }
-                    } catch (InterruptedException ex) {
-                        Thread.currentThread().interrupt();
-                    } catch (IOException ex) {
-                        // The subscriber went away, which is the normal way a subscription ends.
-                    } finally {
-                        subscribers.remove(queue);
-                    }
-                });
+        @Override
+        public ReportAnswer report(final Call<ReportRequest> call) {
+            final ReportRequest request = call.request();
+            final String destination = request.destination();
+            final String protocol = request.protocol();
+            final int port = port(request.port());
+            // What was blocked, as read, and nothing its sender added: forwarded as it came, a
+            // report carrying 'verdict' and 'source' read to an interface like an answer.
+            final Map<String, Object> event = new LinkedHashMap<>();
+            event.put("destination", destination);
+            event.put("port", port);
+            event.put("protocol", protocol);
+            // A question is kept for a later subscriber by its key; what the hub settles without
+            // asking is no question and is not kept, since nothing would end it.
+            final String key = key(protocol, destination, port);
+            if (!hub.settled(key) && !hub.neverAsked(destination)) {
+                event.put("key", key);
+            }
+            final String shown = port == 0 ? destination : destination + ":" + port;
+            final Blocked blocked = new Blocked(destination, port, protocol, shown);
+            if (!hub.settled(key) && !hub.neverAsked(destination)) {
+                hub.prepare(blocked);
+            }
+            broadcast(event);
+            return new ReportAnswer(hub.handle(blocked).name().toLowerCase(java.util.Locale.ROOT));
+        }
 
-        server.method(
-                "Verdict",
-                Allowed.OWNER,
-                (caller, parameters, replies) -> {
-                    final String key = String.valueOf(parameters.get("key"));
-                    final boolean allow = Boolean.TRUE.equals(parameters.get("allow"));
-                    final Verdict applied =
-                            hub.decide(
-                                    key,
-                                    String.valueOf(parameters.get("address")),
-                                    allow ? Verdict.ALLOW : Verdict.DENY,
-                                    caller(parameters.get("by")));
-                    replies.last(
-                            applied == Verdict.WITHDRAWN
-                                    ? Map.of("ok", Boolean.FALSE, "error", "the name was withdrawn")
-                                    : Map.of("ok", Boolean.TRUE));
-                });
+        @Override
+        public void subscribe(
+                final Call<SubscribeRequest> call, final Answers<? super SubscribeAnswer> answers) {
+            final Backlog queue = new Backlog(1024);
+            // Joined and told what is open in one step with every broadcast: apart, a question
+            // kept before a deny was delivered after it, and read as open again.
+            synchronized (open) {
+                subscribers.add(queue);
+                open.values().forEach(queue::offer);
+            }
+            try {
+                // Until its client goes: a subscriber that left was waited for until the next
+                // event, for ever when none came.
+                while (answers.open()) {
+                    final Map<String, Object> event = queue.poll(1, TimeUnit.SECONDS);
+                    if (event != null) {
+                        answers.more(answer(event));
+                    }
+                }
+            } catch (final InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            } catch (final IOException ex) {
+                // The subscriber went away, which is the normal way a subscription ends.
+            } finally {
+                subscribers.remove(queue);
+            }
+        }
+
+        @Override
+        public VerdictAnswer verdict(final Call<VerdictRequest> call) {
+            final VerdictRequest request = call.request();
+            final Verdict applied =
+                    hub.decide(
+                            request.key(),
+                            request.address(),
+                            Boolean.TRUE.equals(request.allow()) ? Verdict.ALLOW : Verdict.DENY,
+                            caller(request.by()));
+            return applied == Verdict.WITHDRAWN
+                    ? new VerdictAnswer(false, "the name was withdrawn")
+                    : new VerdictAnswer(true, null);
+        }
+    }
+
+    /** The port reported, 0 when none is; one no socket has is refused, never cut to another. */
+    private static int port(final @Nullable Long given) {
+        if (given == null) {
+            return 0;
+        }
+        if (given < 0 || given > 65_535) {
+            throw new InvalidParameter("port");
+        }
+        return given.intValue();
+    }
+
+    /** An event as the contract says it: what the watcher's reader wrote has every member. */
+    private static SubscribeAnswer answer(final Map<String, Object> event) {
+        return SubscribeAnswer.builder()
+                .key(text(event, "key"))
+                .destination(String.valueOf(event.getOrDefault("destination", "")))
+                .address(text(event, "address"))
+                .protocol(String.valueOf(event.getOrDefault("protocol", "")))
+                .port(event.get("port") instanceof Number port ? port.longValue() : 0)
+                .name(text(event, "name"))
+                .shown(text(event, "shown"))
+                .project(text(event, "project"))
+                .at(text(event, "at"))
+                .prefix(text(event, "prefix"))
+                .deadline(text(event, "deadline"))
+                .verdict(text(event, "verdict"))
+                .source(text(event, "source"))
+                .missed(
+                        event.get(Backlog.MISSED) instanceof Number missed
+                                ? missed.longValue()
+                                : null)
+                .build();
+    }
+
+    private static @Nullable String text(final Map<String, Object> event, final String member) {
+        return event.get(member) instanceof String text ? text : null;
     }
 
     /**
@@ -176,37 +229,37 @@ public class ClearanceService implements AutoCloseable {
     }
 
     /**
-     * Returns a caller as {@code Verdict}'s {@code by} parameter carries it: an owner as {@code
-     * {"owner": login}}, a task as {@code {"project": ..., "task": container}}, a caller nobody
-     * established as {@code {"unknown": why}}.
+     * Returns a caller as {@code Verdict}'s {@code by} carries it: an owner by its login, a task by
+     * its project and container, a caller nobody established by why.
      *
      * @param caller Who answered.
-     * @return The parameter's value.
+     * @return The member's value.
      */
-    public static Map<String, Object> by(Caller caller) {
+    public static AnsweredBy by(Caller caller) {
         return switch (caller) {
-            case Caller.Owner owner -> Map.of("owner", owner.login());
-            case Caller.Task task -> Map.of("project", task.project(), "task", task.task());
-            case Caller.Unknown unknown -> Map.of("unknown", unknown.why());
+            case Caller.Owner owner -> AnsweredBy.builder().owner(owner.login()).build();
+            case Caller.Task task ->
+                    AnsweredBy.builder().project(task.project()).task(task.task()).build();
+            case Caller.Unknown unknown -> AnsweredBy.builder().unknown(unknown.why()).build();
         };
     }
 
     /** The caller {@code by} names, or {@code null} when the call names none it can read. */
-    private static @Nullable Caller caller(@Nullable Object by) {
-        if (!(by instanceof Map<?, ?> fields)) {
+    private static @Nullable Caller caller(final @Nullable AnsweredBy by) {
+        if (by == null) {
             return null;
         }
-        if (fields.get("owner") instanceof String login) {
-            return new Caller.Owner(login);
+        final String owner = by.owner();
+        final String project = by.project();
+        final String task = by.task();
+        final String unknown = by.unknown();
+        if (owner != null) {
+            return new Caller.Owner(owner);
         }
-        if (fields.get("project") instanceof String project
-                && fields.get("task") instanceof String task) {
+        if (project != null && task != null) {
             return new Caller.Task(project, task);
         }
-        if (fields.get("unknown") instanceof String why) {
-            return new Caller.Unknown(why);
-        }
-        return null;
+        return unknown == null ? null : new Caller.Unknown(unknown);
     }
 
     /**
@@ -248,17 +301,7 @@ public class ClearanceService implements AutoCloseable {
      * @return Path subscribers connect to.
      */
     public Path socketPath() {
-        return server.socketPath();
-    }
-
-    /**
-     * Returns the server its methods are registered on, for a test that reads which callers each
-     * one answers.
-     *
-     * @return The server.
-     */
-    VarlinkServer varlink() {
-        return server;
+        return server.socket();
     }
 
     /**

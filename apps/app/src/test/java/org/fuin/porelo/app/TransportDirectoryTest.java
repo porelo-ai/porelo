@@ -61,7 +61,7 @@ class TransportDirectoryTest {
                 other,
                 "#!/bin/sh\ncat <<'EOF'\n"
                         + "{\"adapter\":\"other\",\"services\":[{\"name\":\"review\",\"contract\":\"Review\","
-                        + "\"version\":2,\"functions\":[\"read\"],\"credentialKinds\":[\"token\"]}]}\nEOF\n");
+                        + "\"version\":\"2.0\",\"functions\":[\"read\"],\"credentialKinds\":[\"token\"]}]}\nEOF\n");
         Files.setPosixFilePermissions(other, PosixFilePermissions.fromString("rwx------"));
         adapter(packaged, "local", true);
 

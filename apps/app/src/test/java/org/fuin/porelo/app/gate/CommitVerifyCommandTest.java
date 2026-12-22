@@ -22,13 +22,13 @@ import org.fuin.porelo.app.cli.StandardInput;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.signing.AllowedSigner;
 import org.fuin.porelo.app.signing.SignedBy;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
-import org.fuin.porelo.wire.Json;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -1347,7 +1347,7 @@ class CommitVerifyCommandTest {
                 new HostArrivals.Answer(
                         java.time.Instant.parse("9999-12-31T23:59:59Z"), List.of(verdict), "");
         assertThat(
-                        org.fuin.porelo.wire.Json.write(verdict.answer())
+                        org.fuin.porelo.contracts.base.Json.write(verdict.answer())
                                 .getBytes(java.nio.charset.StandardCharsets.UTF_8)
                                 .length)
                 .as("the largest UTF-8 verdict counts escaped ref quotes and bounded Unicode text")

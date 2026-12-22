@@ -308,7 +308,7 @@ class RecordedTaskRightsTest {
                         () -> role().mayPinAtPullRequest(TASK, UPSTREAM, branch, head),
                         RunPlaceCheck.Refused.class);
         assertThat(refused).as("refused: %s", what).isNotNull();
-        assertThat(refused.refusal().name()).as("by name: %s", what).isEqualTo("NotTheTasksPush");
+        assertThat(refused.refusal().error()).as("by name: %s", what).isEqualTo("NotTheTasksPush");
         assertThat(refused.refusal().fields())
                 .as("the head refused: %s", what)
                 .isEqualTo(Map.of("head", head));

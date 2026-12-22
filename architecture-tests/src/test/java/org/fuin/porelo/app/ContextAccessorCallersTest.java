@@ -95,7 +95,7 @@ class ContextAccessorCallersTest {
                     "org.fuin.porelo.app.vault.VaultUnlockCommand",
                     "org.fuin.porelo.daemon.CredentialCarrying",
                     "org.fuin.porelo.daemon.VaultMethods",
-                    "org.fuin.porelo.daemon.WireRows");
+                    "org.fuin.porelo.daemon.VaultRows");
 
     @Test
     void onlyTheFrozenClassesCallABuildingAccessor() {

@@ -104,7 +104,7 @@ final class RunBeginning implements LaunchStep<RunToBegin, RunBegun> {
         if (commit.equals(head)) {
             return null;
         }
-        return org.fuin.porelo.wire.Json.write(
+        return org.fuin.porelo.contracts.base.Json.write(
                 java.util.Map.of(
                         "refused",
                         "PlaceUnreadable",

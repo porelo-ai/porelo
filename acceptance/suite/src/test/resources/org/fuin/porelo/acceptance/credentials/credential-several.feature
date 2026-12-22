@@ -60,8 +60,7 @@ Feature: A task holds more than one credential
         # An interface lists what a task holds, by name and destination, never a token.
         When a script runs:
             """
-            printf '%s\0' '{"method":"org.fuin.porelo.Tasks1.List","parameters":{}}' | timeout 60 porelo daemon connect 2>&1 \
-                | tr '\0' '\n' > "$HOME/list.out"
+            ask_daemon 60 TaskControl/List > "$HOME/list.out" 2>&1
             grep -m1 -o '"credentials":{"search":"echo"}' "$HOME/list.out" || head -c 400 "$HOME/list.out"
             rm -f "$HOME/list.out"
             # A destination nobody declared, named by the run: refused before anything exists, and said as the run's.
@@ -134,9 +133,9 @@ Feature: A task holds more than one credential
             porelo task start ungranted --project granting --repository granting --agent stub --prompt 'say hello' --clearance deny
             echo "exit $?"
             podman ps -a --format '{{.Names}}' | grep -c 'porelo-granting_ungranted' | sed 's/^/containers: /'
-            # The refusal is a question every interface sees: the stream's first reply is what is open now.
-            printf '%s\0' '{"method":"org.fuin.porelo.Tasks1.Authorizations","parameters":{},"more":true}' \
-                | timeout 5 porelo daemon connect 2>&1 | tr '\0' '\n' | head -1 > "$HOME/asked.out"
+            # The refusal is a question every interface sees: the stream's first event is what is open now.
+            ask_daemon 5 Vault/Authorizations '{}' -N -H 'Accept: text/event-stream' 2>&1 \
+                | grep -m1 -v '^event: ' > "$HOME/asked.out"
             grep -o '"credential":"forge-app"' "$HOME/asked.out" | sed 's/^/asked: /' || head -c 400 "$HOME/asked.out"
             grep -o '"state":"never"' "$HOME/asked.out" | sed 's/^/asked: /'
             rm -f "$HOME/asked.out" "${XDG_STATE_HOME:-$HOME/.local/state}/porelo/authorizations/forge-app.json"

@@ -10,21 +10,20 @@ import com.tngtech.archunit.core.domain.JavaConstructorCall;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
-import java.time.Duration;
+import java.util.Map;
 import org.fuin.porelo.app.base.HostVaultConnection;
 import org.fuin.porelo.app.model.AgentEnding;
-import org.fuin.porelo.app.organization.ProposalClient;
 import org.fuin.porelo.app.task.DaemonRunStarts;
 import org.fuin.porelo.app.task.TaskListCommand;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkTimeoutException;
+import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.contracts.http.InvalidParameter;
 import org.junit.jupiter.api.Test;
 
 /**
  * Keeps the transport's error out of the areas: no class under {@code org.fuin.porelo.app} makes a
- * {@link VarlinkException} or one of its kinds. A refusal is the area's own value or exception, and
- * the daemon turns it into the contract's error in one place of each part; an area that made the
- * wire's error itself would answer past that place, in a shape no contract test reads.
+ * {@link ContractException} or one of its kinds. A refusal is the area's own value or exception,
+ * and the daemon turns it into the contract's error in one place of each part; an area that made
+ * the wire's error itself would answer past that place, in a shape no contract test reads.
  *
  * <p>Catching one stays allowed: the areas' daemon clients read what a daemon answered.
  */
@@ -32,8 +31,8 @@ class TransportErrorMakersTest {
 
     private static final DescribedPredicate<JavaConstructorCall> MAKES =
             DescribedPredicate.describe(
-                    "a constructor of VarlinkException or of a kind of it",
-                    call -> call.getTargetOwner().isAssignableTo(VarlinkException.class));
+                    "a constructor of ContractException or of a kind of it",
+                    call -> call.getTargetOwner().isAssignableTo(ContractException.class));
 
     @Test
     void noAreaClassMakesATransportError() {
@@ -49,8 +48,7 @@ class TransportErrorMakersTest {
                     AgentEnding.class,
                     TaskListCommand.class,
                     DaemonRunStarts.class,
-                    MachineReadiness.class,
-                    ProposalClient.class
+                    MachineReadiness.class
                 }) {
             assertThat(porelo.contain(client)).as("%s is imported", client.getName()).isTrue();
         }
@@ -63,7 +61,7 @@ class TransportErrorMakersTest {
         assertThatThrownBy(() -> rule().check(planted))
                 .as("the rule on an area class that makes the transport's error")
                 .hasMessageContaining(Makes.class.getName() + ".refused()")
-                .hasMessageContaining(Makes.class.getName() + ".late()");
+                .hasMessageContaining(Makes.class.getName() + ".parameter()");
     }
 
     @Test
@@ -92,11 +90,11 @@ class TransportErrorMakersTest {
     static final class Makes {
 
         RuntimeException refused() {
-            return new VarlinkException("marker");
+            return new ContractException("marker", 400, Map.of());
         }
 
-        RuntimeException late() {
-            return new VarlinkTimeoutException("Marker", Duration.ofSeconds(1));
+        RuntimeException parameter() {
+            return new InvalidParameter("marker");
         }
     }
 
@@ -107,8 +105,8 @@ class TransportErrorMakersTest {
             try {
                 call.run();
                 return "";
-            } catch (final VarlinkException ex) {
-                return String.valueOf(ex.getErrorName());
+            } catch (final ContractException ex) {
+                return String.valueOf(ex.error());
             }
         }
     }

@@ -1727,7 +1727,7 @@ public final class TaskInventory {
             if (before != null && before.stamp().equals(stamp)) {
                 return before.updatedAt();
             }
-            if (org.fuin.porelo.wire.Json.parseExact(Files.readString(file))
+            if (org.fuin.porelo.contracts.base.Json.parseExact(Files.readString(file))
                             instanceof Map<?, ?> record
                     && record.get("updatedAt") instanceof String updatedAt) {
                 recordReads.put(container, new RecordRead(stamp, updatedAt));
@@ -2378,7 +2378,7 @@ public final class TaskInventory {
             return Map.of();
         }
         try {
-            if (org.fuin.porelo.wire.Json.parse(
+            if (org.fuin.porelo.contracts.base.Json.parse(
                             Files.readString(file, java.nio.charset.StandardCharsets.UTF_8))
                     instanceof Map<?, ?> named) {
                 final Map<String, Map<String, String>> given = new java.util.LinkedHashMap<>();
@@ -2449,7 +2449,7 @@ public final class TaskInventory {
             return Map.of();
         }
         try {
-            if (org.fuin.porelo.wire.Json.parse(
+            if (org.fuin.porelo.contracts.base.Json.parse(
                             Files.readString(file, java.nio.charset.StandardCharsets.UTF_8))
                     instanceof Map<?, ?> named) {
                 final Map<String, ParameterGiven> given = new java.util.LinkedHashMap<>();
@@ -2478,7 +2478,7 @@ public final class TaskInventory {
             return Map.of();
         }
         try {
-            if (org.fuin.porelo.wire.Json.parse(
+            if (org.fuin.porelo.contracts.base.Json.parse(
                             Files.readString(file, java.nio.charset.StandardCharsets.UTF_8))
                     instanceof Map<?, ?> named) {
                 final Map<String, String> given = new java.util.LinkedHashMap<>();

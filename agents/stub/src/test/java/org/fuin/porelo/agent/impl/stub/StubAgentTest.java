@@ -469,7 +469,7 @@ class StubAgentTest {
             for (final java.nio.file.Path file : files.toList()) {
                 sent.add(
                         (java.util.Map<?, ?>)
-                                org.fuin.porelo.wire.Json.parse(
+                                org.fuin.porelo.contracts.base.Json.parse(
                                         java.nio.file.Files.readString(file)));
             }
         }
@@ -524,7 +524,7 @@ class StubAgentTest {
         assertThat(submissionOf(sent.getFirst()))
                 .as("the submission it carries, naming the head commit")
                 .isEqualTo(
-                        org.fuin.porelo.wire.Json.parse(
+                        org.fuin.porelo.contracts.base.Json.parse(
                                 submission.replace(
                                         "PORELO_STUB_HEAD",
                                         "4e1d2c3b4a5f6e7d8c9b0a1f2e3d4c5b6a7f8e9d")));
@@ -1322,7 +1322,8 @@ class StubAgentTest {
                         .filter(l -> l.startsWith("{\"stub\":\"result\""))
                         .reduce((a, b) -> b)
                         .orElseThrow(() -> new AssertionError("no result line:\n" + output));
-        return (String) ((java.util.Map<?, ?>) org.fuin.porelo.wire.Json.parse(line)).get("said");
+        return (String)
+                ((java.util.Map<?, ?>) org.fuin.porelo.contracts.base.Json.parse(line)).get("said");
     }
 
     @Test

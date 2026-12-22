@@ -13,13 +13,12 @@ import java.nio.file.Path;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -78,10 +77,10 @@ class VaultEntryMethodsTest {
     private Map<String, Object> call(final String method, final Map<String, Object> parameters)
             throws Exception {
         final Path socket = dir.resolve("porelod.sock");
-        try (VarlinkServer server = PoreloDaemon.serving(context, socket)) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, socket)) {
             final Thread thread = Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(socket)) {
-                return client.call(PoreloDaemon.INTERFACE + "." + method, parameters);
+            try (DaemonClient client = new DaemonClient(socket)) {
+                return client.call(method, parameters);
             } finally {
                 server.close();
                 thread.join(java.time.Duration.ofSeconds(5));
@@ -89,8 +88,8 @@ class VaultEntryMethodsTest {
         }
     }
 
-    private VarlinkException refusal(final String method, final Map<String, Object> parameters) {
-        return catchThrowableOfType(VarlinkException.class, () -> call(method, parameters));
+    private ContractException refusal(final String method, final Map<String, Object> parameters) {
+        return catchThrowableOfType(ContractException.class, () -> call(method, parameters));
     }
 
     @Test
@@ -153,21 +152,21 @@ class VaultEntryMethodsTest {
         context.forgetTyped();
         context = context(false);
 
-        final VarlinkException removing = refusal("CredentialRemove", Map.of("name", "forge"));
-        final VarlinkException replacing =
+        final ContractException removing = refusal("CredentialRemove", Map.of("name", "forge"));
+        final ContractException replacing =
                 refusal("CredentialReplace", Map.of("name", "forge", "value", NEW_VALUE));
 
-        assertThat(removing.getErrorName())
+        assertThat(removing.error())
                 .as("a shut vault refuses a removal by its own error")
-                .isEqualTo(PoreloDaemon.INTERFACE + ".CredentialRefused");
-        assertThat(removing.getParameters())
+                .isEqualTo("CredentialRefused");
+        assertThat(removing.parameters())
                 .as("the refusal names the shut vault")
                 .containsEntry("reason", "VAULT_LOCKED")
                 .containsEntry("name", "forge");
-        assertThat(replacing.getParameters())
+        assertThat(replacing.parameters())
                 .as("a replace into a shut vault is refused the same way")
                 .containsEntry("reason", "VAULT_LOCKED");
-        assertThat(Json.write(replacing.getParameters()) + replacing.getMessage())
+        assertThat(Json.write(replacing.parameters()) + replacing.getMessage())
                 .as("the refusal carries no part of the value")
                 .doesNotContain(NEW_VALUE);
         assertThat(context.vault().read(PASSPHRASE).get("forge").value())
@@ -179,18 +178,18 @@ class VaultEntryMethodsTest {
     void anUnknownEntryIsRefusedByItsOwnName() throws Exception {
         openVault(Map.of("keep", VaultEntry.of("kept")));
 
-        final VarlinkException removing = refusal("CredentialRemove", Map.of("name", "absent"));
-        final VarlinkException replacing =
+        final ContractException removing = refusal("CredentialRemove", Map.of("name", "absent"));
+        final ContractException replacing =
                 refusal("CredentialReplace", Map.of("name", "absent", "value", NEW_VALUE));
 
-        assertThat(removing.getParameters())
+        assertThat(removing.parameters())
                 .as("removing an entry the vault does not hold is refused by name")
                 .containsEntry("reason", "NO_SUCH_CREDENTIAL")
                 .containsEntry("name", "absent");
-        assertThat(replacing.getParameters())
+        assertThat(replacing.parameters())
                 .as("a replace does not create an entry")
                 .containsEntry("reason", "NO_SUCH_CREDENTIAL");
-        assertThat(Json.write(replacing.getParameters()))
+        assertThat(Json.write(replacing.parameters()))
                 .as("the refusal carries no part of the value")
                 .doesNotContain(NEW_VALUE);
         assertThat(context.vault().read(PASSPHRASE))
@@ -202,10 +201,10 @@ class VaultEntryMethodsTest {
     void aTasksOwnEntryIsRefusedAsReserved() throws Exception {
         openVault(Map.of("task/porelo-uc-shell-1/route/a", VaultEntry.of(OLD_VALUE)));
 
-        final VarlinkException removing =
+        final ContractException removing =
                 refusal("CredentialRemove", Map.of("name", "task/porelo-uc-shell-1/route/a"));
 
-        assertThat(removing.getParameters())
+        assertThat(removing.parameters())
                 .as("an entry Credentials never lists is not a name here")
                 .containsEntry("reason", "RESERVED");
         assertThat(context.vault().read(PASSPHRASE))
@@ -223,5 +222,34 @@ class VaultEntryMethodsTest {
         assertThat(call("CredentialReceiver", Map.of()))
                 .containsEntry("outcome", "VAULT_LOCKED")
                 .containsEntry("key", "");
+    }
+
+    /** The harm: a secret typed into a window comes back in an error, and from there into a log. */
+    @Test
+    void aRefusedReplaceNamesNoValue() throws Exception {
+        openVault(Map.of("forge", VaultEntry.of(OLD_VALUE)));
+        final Map<String, Object> notAText = new java.util.LinkedHashMap<>();
+        notAText.put("name", "forge");
+        notAText.put("value", java.util.List.of(NEW_VALUE));
+        final Map<String, Object> noName = new java.util.LinkedHashMap<>();
+        noName.put("name", 5);
+        noName.put("value", NEW_VALUE);
+        final Map<String, Map<String, Object>> refused = new java.util.LinkedHashMap<>();
+        refused.put("InvalidParameter value", notAText);
+        refused.put("InvalidParameter name", noName);
+        refused.put("CredentialRefused", Map.of("name", "nothing", "value", NEW_VALUE));
+
+        for (final Map.Entry<String, Map<String, Object>> each : refused.entrySet()) {
+            final ContractException ex = refusal("CredentialReplace", each.getValue());
+            assertThat(ex).as(each.getKey()).isNotNull();
+            assertThat(each.getKey()).as("refused as expected").startsWith(ex.error());
+            assertThat(Json.write(ex.parameters()) + ex + ex.getMessage())
+                    .as("%s says neither the new nor the kept value", each.getKey())
+                    .doesNotContain(NEW_VALUE)
+                    .doesNotContain(OLD_VALUE);
+        }
+        assertThat(context.vault().read(PASSPHRASE).get("forge").value())
+                .as("nothing was changed")
+                .isEqualTo(OLD_VALUE);
     }
 }

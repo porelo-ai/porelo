@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.fuin.porelo.contracts.adapter.review.PullRequestAnswer;
+import org.fuin.porelo.contracts.base.UnreadableException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -19,7 +21,7 @@ class ReviewRecordsTest {
 
     @Test
     void factsAsTheContractAnswersThemAreRead() {
-        assertThat(ReviewFacts.of(facts(Map.of())))
+        assertThat(read(facts(Map.of())))
                 .as("open, at a full commit, on an https repository")
                 .isEqualTo(
                         new ReviewFacts(
@@ -35,15 +37,14 @@ class ReviewRecordsTest {
                                 null,
                                 PullRequestOpening.UNKNOWN));
         assertThat(
-                        ReviewFacts.of(
-                                        facts(
-                                                Map.of(
-                                                        "state",
-                                                        "merged",
-                                                        "mergeCommit",
-                                                        SHA,
-                                                        "mergedHead",
-                                                        "release/2.x")))
+                        read(facts(
+                                        Map.of(
+                                                "state",
+                                                "merged",
+                                                "mergeCommit",
+                                                SHA,
+                                                "mergedHead",
+                                                "release/2.x")))
                                 .mergedHead())
                 .as("a branch with a slash")
                 .isEqualTo("release/2.x");
@@ -65,21 +66,17 @@ class ReviewRecordsTest {
                 "mergeCommit|" + "dddddddddddddddddddddddddddddddddddddddd"
             })
     void factsOutOfShapeAreRefused(final String field, final String value) {
-        assertThatThrownBy(() -> ReviewFacts.of(facts(Map.of(field, value))))
+        assertThatThrownBy(() -> read(facts(Map.of(field, value))))
                 .as("%s %s", field, value)
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOfAny(IllegalArgumentException.class, UnreadableException.class);
     }
 
     @Test
     void factsOfARepositoryOnThisMachinesLoopbackForgeAreRead() {
-        assertThat(
-                        ReviewFacts.of(facts(Map.of("repository", "http://127.0.0.1:3000/o/n")))
-                                .repository())
+        assertThat(read(facts(Map.of("repository", "http://127.0.0.1:3000/o/n"))).repository())
                 .as("plain http at 127.0.0.1 with a port")
                 .isEqualTo("http://127.0.0.1:3000/o/n");
-        assertThat(
-                        ReviewFacts.of(facts(Map.of("repository", "http://127.0.0.1:65535/o/n")))
-                                .repository())
+        assertThat(read(facts(Map.of("repository", "http://127.0.0.1:65535/o/n"))).repository())
                 .as("the highest port")
                 .isEqualTo("http://127.0.0.1:65535/o/n");
     }
@@ -101,7 +98,7 @@ class ReviewRecordsTest {
                 "http://127.0.0.1:3000/n"
             })
     void anyOtherPlainHttpRepositoryIsRefusedAsNotHttps(final String repository) {
-        assertThatThrownBy(() -> ReviewFacts.of(facts(Map.of("repository", repository))))
+        assertThatThrownBy(() -> read(facts(Map.of("repository", repository))))
                 .as(repository)
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("https://<host>[:<port>]");
@@ -125,7 +122,7 @@ class ReviewRecordsTest {
     void aMergedBranchThatGitWouldRefuseIsRefused(final String branch) {
         assertThatThrownBy(
                         () ->
-                                ReviewFacts.of(
+                                read(
                                         facts(
                                                 Map.of(
                                                         "state",
@@ -140,13 +137,10 @@ class ReviewRecordsTest {
 
     @Test
     void aMergedPullRequestNamesItsMergeAndAnOpenOneNone() {
-        assertThatThrownBy(() -> ReviewFacts.of(facts(Map.of("state", "merged"))))
+        assertThatThrownBy(() -> read(facts(Map.of("state", "merged"))))
                 .as("merged without its merge")
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(
-                        () ->
-                                ReviewFacts.of(
-                                        facts(Map.of("mergeCommit", SHA, "mergedHead", "main"))))
+        assertThatThrownBy(() -> read(facts(Map.of("mergeCommit", SHA, "mergedHead", "main"))))
                 .as("open with a merge")
                 .isInstanceOf(IllegalArgumentException.class);
     }
@@ -189,23 +183,23 @@ class ReviewRecordsTest {
             changed.put("mergeCommit", SHA);
             changed.put("mergedHead", "main");
         }
-        final ReviewFacts read = ReviewFacts.of(facts(changed));
+        final ReviewFacts read = read(facts(changed));
 
         assertThat(read.decidedAt())
                 .as("the time the forge answered")
                 .isEqualTo(Instant.parse(time));
-        assertThat(read.asMap())
+        assertThat(written(read))
                 .as("written back as the contract writes it")
                 .containsEntry("decidedAt", time);
     }
 
     @Test
     void anOpenPullRequestCarriesItsApprovalAndNoDecisionTime() {
-        final ReviewFacts read = ReviewFacts.of(facts(Map.of("approved", Boolean.TRUE)));
+        final ReviewFacts read = read(facts(Map.of("approved", Boolean.TRUE)));
 
         assertThat(read.approved()).as("the forge's observed verdict").isTrue();
         assertThat(read.decidedAt()).as("open, so not decided").isNull();
-        assertThat(read.asMap()).as("no time on the wire").doesNotContainKey("decidedAt");
+        assertThat(written(read)).as("no time on the wire").doesNotContainKey("decidedAt");
     }
 
     @Test
@@ -213,15 +207,15 @@ class ReviewRecordsTest {
         final Map<String, Object> answer =
                 facts(Map.of("account", Map.of("id", "583231", "login", "octocat")));
 
-        final ReviewFacts read = ReviewFacts.of(answer);
+        final ReviewFacts read = read(answer);
 
         assertThat(read.account())
                 .as("the forge account the token stands for")
                 .isEqualTo(new ReviewFacts.Account("583231", "octocat"));
-        assertThat(read.asMap().get("account"))
+        assertThat(written(read).get("account"))
                 .as("written back as the contract's ForgeAccount")
                 .isEqualTo(Map.of("id", "583231", "login", "octocat"));
-        assertThat(ReviewFacts.of(facts(Map.of())).account())
+        assertThat(read(facts(Map.of())).account())
                 .as("absent when the forge does not say")
                 .isNull();
     }
@@ -243,10 +237,7 @@ class ReviewRecordsTest {
                     default -> "octocat";
                 };
 
-        assertThatThrownBy(
-                        () ->
-                                ReviewFacts.of(
-                                        facts(Map.of("account", Map.of("id", id, "login", login)))))
+        assertThatThrownBy(() -> read(facts(Map.of("account", Map.of("id", id, "login", login)))))
                 .as("%s is out of profile 2's bounds for a forge account", which)
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("account");
@@ -254,15 +245,15 @@ class ReviewRecordsTest {
 
     @Test
     void anAccountThatIsNoObjectIsRefused() {
-        assertThatThrownBy(() -> ReviewFacts.of(facts(Map.of("account", "octocat"))))
+        assertThatThrownBy(() -> read(facts(Map.of("account", "octocat"))))
                 .as("the contract's ForgeAccount is an object of id and login")
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(UnreadableException.class)
                 .hasMessageContaining("account");
     }
 
     @Test
     void aDecisionTimeOnAnOpenPullRequestIsRefused() {
-        assertThatThrownBy(() -> ReviewFacts.of(facts(Map.of("decidedAt", "2026-11-20T10:15:30Z"))))
+        assertThatThrownBy(() -> read(facts(Map.of("decidedAt", "2026-11-20T10:15:30Z"))))
                 .as(
                         "an open pull request was neither merged nor closed, so it has no decision time")
                 .isInstanceOf(IllegalArgumentException.class)
@@ -279,7 +270,7 @@ class ReviewRecordsTest {
         }
         final Map<String, Object> answer = facts(changed);
         answer.remove("decidedAt");
-        assertThatThrownBy(() -> ReviewFacts.of(answer))
+        assertThatThrownBy(() -> read(answer))
                 .as("a %s pull request's answer names when the forge decided it", state)
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("decidedAt");
@@ -296,8 +287,7 @@ class ReviewRecordsTest {
                 "2026-11-20T10:15:30.Z"
             })
     void aDecisionTimeThatIsNoRfc3339UtcTimeIsRefused(final String time) {
-        assertThatThrownBy(
-                        () -> ReviewFacts.of(facts(Map.of("state", "closed", "decidedAt", time))))
+        assertThatThrownBy(() -> read(facts(Map.of("state", "closed", "decidedAt", time))))
                 .as("%s is no RFC 3339 time in UTC", time)
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("decidedAt");
@@ -314,7 +304,7 @@ class ReviewRecordsTest {
                                 "sourceOwner", "mia",
                                 "baseBranch", "main",
                                 "openedAt", "2026-11-01T09:00:00Z"));
-        final ReviewFacts read = ReviewFacts.of(wire);
+        final ReviewFacts read = read(wire);
         assertThat(read.opening())
                 .isEqualTo(
                         new PullRequestOpening(
@@ -324,11 +314,11 @@ class ReviewRecordsTest {
                                 "mia",
                                 "main",
                                 Instant.parse("2026-11-01T09:00:00Z")));
-        assertThat(read.asMap()).as("written back as read").containsAllEntriesOf(wire);
-        assertThat(ReviewFacts.of(facts(Map.of())).opening())
+        assertThat(written(read)).as("written back as read").containsAllEntriesOf(wire);
+        assertThat(read(facts(Map.of())).opening())
                 .as("a forge that says nothing of the opening")
                 .isEqualTo(PullRequestOpening.UNKNOWN);
-        assertThat(ReviewFacts.of(facts(Map.of())).asMap())
+        assertThat(written(read(facts(Map.of()))))
                 .as("an absent field stays absent on the wire, never \"\"")
                 .doesNotContainKeys(
                         "author", "authorId", "branch", "sourceOwner", "baseBranch", "openedAt");
@@ -346,15 +336,23 @@ class ReviewRecordsTest {
         "openedAt, 'yesterday'"
     })
     void anOpeningFieldOutOfItsShapeIsRefused(final String field, final String value) {
-        assertThatThrownBy(() -> ReviewFacts.of(facts(Map.of(field, value))))
+        assertThatThrownBy(() -> read(facts(Map.of(field, value))))
                 .as("%s = '%s'", field, value)
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void anOpeningFieldThatIsNoStringIsRefused() {
-        assertThatThrownBy(() -> ReviewFacts.of(facts(Map.of("authorId", 77L))))
-                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> read(facts(Map.of("authorId", 77L))))
+                .isInstanceOf(UnreadableException.class);
+    }
+
+    private static ReviewFacts read(final Map<String, Object> answer) {
+        return ForgeMapper.facts(PullRequestAnswer.read(answer).orThrow());
+    }
+
+    private static Map<String, Object> written(final ReviewFacts facts) {
+        return ForgeMapper.facts(facts).toDocument();
     }
 
     private static Map<String, Object> facts(final Map<String, Object> changed) {

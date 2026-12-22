@@ -23,31 +23,19 @@ Feature: A task's image says what it was built with
         And a script runs about the task:
             """
             cat > /tmp/image-settings-$$.py <<'PY'
-            import json, subprocess, sys
-            connection = subprocess.Popen(["porelo", "daemon", "connect"], stdin=subprocess.PIPE,
-                                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-            connection.stdin.write(json.dumps({"method": "org.fuin.porelo.Tasks1.ImageSettings",
-                "parameters": {"task": sys.argv[1]}}).encode() + b"\0")
-            connection.stdin.flush()
-            buffer = b""
-            while True:
-                byte = connection.stdout.read(1)
-                if not byte or byte == b"\0":
-                    break
-                buffer += byte
-            connection.terminate()
-            reply = json.loads(buffer)
-            answer = reply.get("parameters", {})
+            import json, sys
+            said = sys.stdin.read()
+            reply = json.loads(said)
             print("error:", reply.get("error"))
-            print("known:", answer.get("known"))
-            print("package:", [(each["value"], each["source"]) for each in answer.get("packages", [])])
-            print("lines:", [each["value"] for each in answer.get("lines", [])])
-            print("agent:", answer.get("agent", {}).get("value"), "from", answer.get("agent", {}).get("source"))
-            print("security class:", answer.get("securityClass", {}).get("value"))
-            print("recorded given:", bool(answer.get("recorded")))
-            print("canary shown:", "settings-canary-value" in buffer.decode())
+            print("known:", reply.get("known"))
+            print("package:", [(each["value"], each["source"]) for each in reply.get("packages", [])])
+            print("lines:", [each["value"] for each in reply.get("lines", [])])
+            print("agent:", reply.get("agent", {}).get("value"), "from", reply.get("agent", {}).get("source"))
+            print("security class:", reply.get("securityClass", {}).get("value"))
+            print("recorded given:", bool(reply.get("recorded")))
+            print("canary shown:", "settings-canary-value" in said)
             PY
-            python3 /tmp/image-settings-$$.py {task}
+            ask_daemon 600 TaskCare/ImageSettings '{"task":"{task}"}' | python3 /tmp/image-settings-$$.py
             rm -f /tmp/image-settings-$$.py
             image=$(podman container inspect --format '{{.Image}}' {task})
             podman image inspect --format '{{index .Labels "org.fuin.porelo.settings"}}' "$image" \

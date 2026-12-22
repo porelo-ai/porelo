@@ -1,7 +1,7 @@
 # Agents
 
 An agent is **its own native binary and its own package**. Porelo finds it by
-scanning a directory and talks varlink to it. Nothing in Porelo names an agent,
+scanning a directory and talks HTTP to it over a Unix socket. Nothing in Porelo names an agent,
 and nothing lists them — an agent installed after Porelo shipped works with the
 binary that is already there.
 
@@ -58,14 +58,14 @@ installs. Names are not unique in this field, and an agent that only says "Pi" o
 ### 1. `agents/<name>/pom.xml`
 
 Copy an existing one. Depend on `porelo-agent-api`, `porelo-wire` for `Json` and `porelo-wire-adapter` for the
-describe types (`AdapterDescription`, `ServiceContract`, `FunctionNotSupported`); `porelo-wire-varlink`, the varlink
-transport, comes along with them. `porelo-agent-support`, which builds against the agent API and `porelo-wire`
-alone, may join them for the code the agents share, as may `porelo-agent-wire` from
-[porelo-adapters](https://github.com/porelo-ai/porelo-adapters) for the wire protocol.
-These are the agent's allowed production dependencies. This repository also publishes
-`porelo-acceptance-kit`, `porelo-bom`, `porelo-build-api`, `porelo-ecosystem-api`, `porelo-tasks-contract`,
-`porelo-ffm-check` and `porelo-cpu-check`, making twelve published artifacts; the acceptance kit is test-only for an agent. **Do not add a dependency on
-another agent** — the build will reject it.
+describe types (`AdapterDescription`, `FunctionNotSupported`); the generated contracts and their HTTP transport,
+`porelo-contracts-adapter` and `porelo-contracts-http`, come along with them. `porelo-agent-support`, which builds
+against the agent API and `porelo-wire` alone, may join them for the code the agents share, as may `porelo-agent-wire`
+from [porelo-adapters](https://github.com/porelo-ai/porelo-adapters) for the wire protocol. These are the agent's
+allowed production dependencies. This repository also publishes `porelo-acceptance-kit`, `porelo-bom`,
+`porelo-build-api`, `porelo-ecosystem-api`, `porelo-ffm-check` and `porelo-cpu-check`, making
+ten published artifacts; the acceptance kit is test-only for an agent. **Do not add a dependency on another agent**
+— the build will reject it.
 
 Declare **two** things:
 
@@ -557,12 +557,11 @@ release and `apt` would refuse to upgrade from a snapshot to the real thing.
 
 ## What an agent describes
 
-An agent answers `org.fuin.porelo.Adapter1.Describe`, as every adapter does: its `adapter` name and the `services`
-it offers, each with its contract, its version, the functions it serves and the credential kinds it takes. An agent
-offers one service, `agent`, contract `Agent`, version 7, served as `org.fuin.porelo.Agent7`; the contract's
-constants are `AgentContracts.AGENT` in the agent API. `<agent> describe` prints the same answer as JSON, and
-`<agent> definition` prints the agent's definition, which the describe no longer carries (the varlink method
-`Definition` answers it to Porelo).
+An agent answers `Describe` of the contract `Adapter`, as every adapter does: its `adapter` name and the `services` it
+offers, each with its contract, its version as one text such as `8.0`, the functions it serves and the credential
+kinds it takes. An agent offers one service, `agent`, contract `Agent`, version 8.0; the contract is
+`AgentContracts.AGENT` in the agent API. `<agent> describe` prints the same answer as JSON, and `<agent> definition`
+prints the agent's definition, which the describe no longer carries (the call `Definition` answers it to Porelo).
 
 | Function | Mandatory | Kit method |
 |---|---|---|
@@ -585,67 +584,59 @@ not name, without calling the implementation. Where the definition supplies the 
 itself: `CredentialExtractor.none()`, `Finder.cannotSay()`, `ContainerSetup.none()`, `LogFormatter.plain()`,
 `definition().imageLayer()` and `definition().headless()`.
 
-**A function is listed once, in its contract's table.** Each contract (`AgentContracts`, `EcosystemContracts`,
-`ForgeContracts`) lists its functions, each with its minor and the methods it covers, and every method's signature,
-its parameters and reply as the `.varlink` file writes them, with every type and error the file declares;
-`ContractSignaturesTest` in `architecture-tests` holds the table to the file. The table is held by that test and is
-not read on the wire. The kit's servers register each method's handler through `ContractMethods`, which answers
-`NotSupported` for a function the describe leaves out and refuses to start when the table and the file name other
-methods; Porelo's clients call a method by its name in the table (`ServiceContract.wireName`,
-`AdapterDescription.requireCall`), and the `*Protocol` constants are taken from the table. A new function is then
-its table entry with its signatures, the text of the file, the handler and the client call that uses it; no
-dispatcher's list of methods changes.
+**A function is listed once, in its contract.** Each contract (`AgentContracts`, `EcosystemContracts`,
+`ForgeContracts`) is generated in porelo-contracts from its source there: its functions, each with its minor and the
+calls it covers, every call's request and answer, and the errors. The kit's server implements the generated server
+interface, so a call the contract gains does not compile until it is answered, and it answers `NotSupported` for a
+function the describe leaves out (`DescribedCalls`); Porelo calls the generated client, after
+`AdapterDescription.requireCall`. Each call is `POST /<contract>/<call>` with the request as its JSON body.
+`AgentRecords` in the agent API turns the types an agent builds, which check what Porelo does not trust, into the
+generated records and back, and `AgentRecordsTest` fails when the two hold different members. A definition with a
+member of a wrong type is refused by that member's name; one finding or tool event out of shape is left out alone.
 
 **Porelo refuses by name.** Before it calls anything, Porelo checks the describe against the contracts it speaks and
-refuses an agent that names an unknown contract or a major other than 7, a minor above Porelo's (`AdapterTooNew`), a
-function the contract does not know at the minor it describes, or that lacks a mandatory function. An agent of major 7
-at a minor at most Porelo's is accepted, so an older agent goes on working; a describe without a minor is minor 0. The
-refusal names the program, the service and the point. Porelo calls no optional function the describe leaves out: what an agent finds of itself says which function of which
-program is missing, and a run's end or tool calls are left unsaid. An agent that does not serve `format-log` has its
-lines shown as they are, and one that does not serve `container-setup` gets no file placed and starts, attended or not.
-A credential of a kind the describe's `credentialKinds` leaves out is refused by name before it is lent to the agent,
-and one the agent reads of a kind it does not name is refused before it is stored. `porelo agents --verbose` shows each agent's services, contracts, versions as major and minor and
-functions.
+refuses an agent that names an unknown contract or a major other than 8, a minor above Porelo's (`AdapterTooNew`), a
+function the contract does not know at the minor it describes, or that lacks a mandatory function. An agent of major 8
+at a minor at most Porelo's is accepted, so an older agent goes on working; a describe whose version is a whole number
+is of an older form, and is refused with the contract and both versions. The refusal names the program, the service
+and the point. Porelo calls no optional function the describe leaves out: what an agent finds of itself says which
+function of which program is missing, and a run's end or tool calls are left unsaid. An agent that does not serve
+`format-log` has its lines shown as they are, and one that does not serve `container-setup` gets no file placed and
+starts, attended or not. A credential of a kind the describe's `credentialKinds` leaves out is refused by name before
+it is lent to the agent, and one the agent reads of a kind it does not name is refused before it is stored. `porelo
+agents --verbose` shows each agent's services, contracts, versions as major and minor and functions.
 
-**`Agent7` is the contract's major; its minor is `AgentContracts.AGENT.minor()`.** A breaking change raises the
-major and names a new interface; an additive one (a new optional function or member) raises the minor, and an agent
+**The version is the contract's major and minor, `AgentContracts.AGENT.major()` and `minor()`.** A breaking change
+raises the major; an additive one (a new optional function or member) raises the minor, and an agent
 built against an older minor goes on working. Porelo's `.deb` and `.rpm` provide `porelo-agent-protocol` at exactly
-the major (`Provides: porelo-agent-protocol (= 7)` on Debian,
-`porelo-agent-protocol = 7` on Fedora), and an agent's package requires it at exactly its own version - on Debian
-`Depends: porelo-agent-protocol (= 7)`, on Fedora `porelo-agent-protocol = 7`; no rich dependency, which the rpm
+the major (`Provides: porelo-agent-protocol (= 8)` on Debian,
+`porelo-agent-protocol = 8` on Fedora), and an agent's package requires it at exactly its own version - on Debian
+`Depends: porelo-agent-protocol (= 8)`, on Fedora `porelo-agent-protocol = 8`; no rich dependency, which the rpm
 plugin the adapters build with refuses. The packages carry no minor: what a minor too new for this Porelo means is
 said by the describe's refusal.
 
 ### Changing a contract
 
 The contracts follow **Semantic Versioning** with a **major** and a **minor**: a change is minor only if it is
-backward compatible for an adapter of the version before, and major otherwise. `ServiceContract.version()` is the
-major, the number in the varlink interface and file name; `ServiceContract.minor()` states the minor in one place. A
-minor starts at 0 and is not part of the IDL name.
+backward compatible for an adapter of the version before, and major otherwise. A contract is changed in
+porelo-contracts, whose source states its version once; a minor starts at 0.
 
-- **Raise the major and rename the interface** for a removed or renamed method, field, type or error, a changed
-  type or enum, a changed field's optional marker, a new mandatory field, or a new mandatory function; and in the
-  function table for a function removed or renamed, an optional function made mandatory, a method moved between
-  functions or a changed `sinceMinor`. A new method in an existing function also needs a new major: an older adapter
-  can already advertise that function without serving the new method.
+- **Raise the major** for a removed or renamed method, field, type or error, a changed type or enum, a changed field's
+  optional marker, a new mandatory field, or a new mandatory function; and in the function table for a function
+  removed or renamed, an optional function made mandatory, a method moved between functions or a changed minor of one.
+  A new method in an existing function also needs a new major: an older adapter can already advertise that function
+  without serving the new method.
 - **Raise the minor** for a new optional request or reply field, a new type or error, or a new method exposed only
-  through new optional functions, or a mandatory function made optional. Each new optional function uses `Function.optionalSince` with its introduction
-  minor. A comment or a change of declaration order changes no contract.
+  through new optional functions, or a mandatory function made optional. Each new optional function names the minor
+  that added it. A comment or a change of declaration order changes no contract.
 - **Backward compatibility is judged by two more tests the check cannot run, so the author does.** A new optional
   request field is minor only when an adapter that ignores it still answers correctly; a behavior an older adapter
-  would silently skip is a new optional function at the next minor, so the describe says whether the adapter knows it. A field Porelo needs in
-  some state is mandatory. And removing Porelo's own fallback beside a new optional function changes what an older
-  adapter gets, so that function needs a major. The [decisions](../doc/decisions.md) entry on a contract's major and
-  minor classes every step so far by this rule.
+  would silently skip is a new optional function at the next minor, so the describe says whether the adapter knows it.
+  A field Porelo needs in some state is mandatory. And removing Porelo's own fallback beside a new optional function
+  changes what an older adapter gets, so that function needs a major. The [decisions](../doc/decisions.md) entry on a
+  contract's major and minor classes every step so far by this rule.
 
-Two checks in `architecture-tests` enforce this rule: `ContractCompatibilityTest` proves the classification on
-planted changes, and `ContractVersionsTest` compares all six IDLs and their function tables with the baselines in
-`src/test/resources/contract-baselines/` and requires the appropriate version increase. Unknown IDL syntax fails by
-name rather than passing unread. A baseline holds a major and minor, the function table (`# function:` lines) and
-the IDL; its header says `seeded` while it was taken from the tree before the contract's first release, and
-`released` once a release step refreshed it, never to make a contract edit pass. A new value in an enum is held to a
-major everywhere, also in a type only an adapter's reply carries, where an older adapter never sends it: the check
-cannot tell a type's direction and fails closed, so that major is the check's choice, not a compatibility break.
+The build of porelo-contracts compares each contract with its last released form and requires the version increase.
 
 An adapter built later describes the **minor of the kit it was built against**, even when it serves only older
 optional functions. Porelo accepts the same major with a minor at most its own, refuses another major or a higher

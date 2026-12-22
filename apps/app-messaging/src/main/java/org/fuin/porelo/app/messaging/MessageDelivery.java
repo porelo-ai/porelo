@@ -430,7 +430,9 @@ public final class MessageDelivery {
     private static @Nullable String from(final byte[] message) {
         final Object parsed;
         try {
-            parsed = org.fuin.porelo.wire.Json.parse(new String(message, StandardCharsets.UTF_8));
+            parsed =
+                    org.fuin.porelo.contracts.base.Json.parse(
+                            new String(message, StandardCharsets.UTF_8));
         } catch (final RuntimeException ex) {
             return null;
         }

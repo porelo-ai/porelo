@@ -14,9 +14,9 @@ import org.fuin.porelo.agent.api.SessionIds;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.taskstate.AgentBinary;
 import org.fuin.porelo.app.taskstate.TaskGuide;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -295,7 +295,7 @@ public final class TaskSession {
                 continue;
             }
             try {
-                records.add(org.fuin.porelo.wire.Json.parse(line));
+                records.add(org.fuin.porelo.contracts.base.Json.parse(line));
             } catch (RuntimeException ex) {
                 // A line that is not a record is not the one the id is in.
             }

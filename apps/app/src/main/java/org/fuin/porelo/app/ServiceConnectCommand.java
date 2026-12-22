@@ -569,7 +569,7 @@ public class ServiceConnectCommand
     static Map<String, @Nullable Path> entries(final String text) throws IOException {
         final Object parsed;
         try {
-            parsed = org.fuin.porelo.wire.Json.parse(text);
+            parsed = org.fuin.porelo.contracts.base.Json.parse(text);
         } catch (final RuntimeException ex) {
             throw new IOException("the host's file is not readable as JSON");
         }

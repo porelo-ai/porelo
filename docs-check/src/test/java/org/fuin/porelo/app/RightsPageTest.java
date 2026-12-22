@@ -3,15 +3,21 @@ package org.fuin.porelo.app;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.daemon.common.Right;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -25,14 +31,10 @@ import org.junit.jupiter.api.Test;
  */
 class RightsPageTest {
 
-    private static final Pattern RIGHT_TYPE = Pattern.compile("type Right \\(([^)]*)\\)");
-
     private static final Pattern ROW = Pattern.compile("^\\| `([A-Za-z]+)` \\|");
 
-    /** The comment the contract puts above {@code StartRuleBroken}, up to the error. */
-    private static final Pattern RULE_COMMENT =
-            Pattern.compile(
-                    "'rule' is((?:[^\\n]*\\n# )*[^\\n]*?); 'detail'[^\\n]*\\nerror StartRuleBroken\\(");
+    /** Where the contract's description of {@code StartRuleBroken} names the rules. */
+    private static final Pattern RULE_COMMENT = Pattern.compile("(?s)'rule' is(.*?); 'detail'");
 
     /** A rule's word: lower camel case, as the contract and the page write it. */
     private static final Pattern RULE = Pattern.compile("\\b[a-z]+(?:[A-Z][a-z]*)+\\b");
@@ -50,32 +52,18 @@ class RightsPageTest {
         return Files.readAllLines(Path.of("../doc/rights.md"), StandardCharsets.UTF_8);
     }
 
-    /**
-     * The contract's common part, which holds the rights, and the core's, which holds the rules.
-     */
-    private static String contract() throws IOException {
-        final StringBuilder text = new StringBuilder();
-        for (final String part : List.of("10-common", "15-task")) {
-            text.append(
-                    Files.readString(
-                            Path.of(
-                                    "../tasks-contract/src/main/resources/varlink/"
-                                            + "org.fuin.porelo.Tasks1/"
-                                            + part
-                                            + ".varlink"),
-                            StandardCharsets.UTF_8));
-        }
-        return text.toString();
+    private static List<String> contractRights() {
+        return Arrays.stream(Right.values()).map(Right::text).toList();
     }
 
-    private static List<String> contractRights() throws IOException {
-        final String contract = contract();
-        final Matcher type = RIGHT_TYPE.matcher(contract);
-        assertThat(type.find()).as("type Right in the contract").isTrue();
-        return Arrays.stream(type.group(1).split(","))
-                .map(String::strip)
-                .filter(word -> !word.isEmpty())
-                .toList();
+    /** The texts anywhere in a document. */
+    private static Stream<String> texts(final @Nullable Object value) {
+        return switch (value) {
+            case String text -> Stream.of(text);
+            case Map<?, ?> map -> map.values().stream().flatMap(RightsPageTest::texts);
+            case List<?> list -> list.stream().flatMap(RightsPageTest::texts);
+            case null, default -> Stream.empty();
+        };
     }
 
     /** The words of the first column of the table whose header cell is {@code Right}. */
@@ -97,11 +85,27 @@ class RightsPageTest {
         return words;
     }
 
-    /** The rules the contract's comment on {@code StartRuleBroken} names. */
+    /** The rules the contract's description of {@code StartRuleBroken} names. */
     private static List<String> contractRules() throws IOException {
-        final Matcher comment = RULE_COMMENT.matcher(contract());
-        assertThat(comment.find()).as("the comment on StartRuleBroken in the contract").isTrue();
-        return RULE.matcher(comment.group(1)).results().map(MatchResult::group).distinct().toList();
+        final String document;
+        try (InputStream in =
+                Right.class.getResourceAsStream("/porelo-contracts/task-control.json")) {
+            assertThat(in).as("the TaskControl contract on the class path").isNotNull();
+            document = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        final List<String> described =
+                texts(Json.parse(document))
+                        .map(RULE_COMMENT::matcher)
+                        .filter(Matcher::find)
+                        .map(found -> found.group(1))
+                        .distinct()
+                        .toList();
+        assertThat(described).as("the description of StartRuleBroken").hasSize(1);
+        return RULE.matcher(described.getFirst())
+                .results()
+                .map(MatchResult::group)
+                .distinct()
+                .toList();
     }
 
     /** The rules the last column of the table whose header cell is {@code Rule} names. */

@@ -1,2 +1,2 @@
-title: "`Tasks1.Start` with `conversation` and `porelo task start --conversation <name>` name the conversation of its project a task belongs to, kept with the task through a stop, a restart and a bring-back"
+title: "The daemon's `Start` with `conversation` and `porelo task start --conversation <name>` name the conversation of its project a task belongs to, kept with the task through a stop, a restart and a bring-back"
 type: added

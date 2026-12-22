@@ -181,7 +181,7 @@ class TaskActivityTest {
         final String text = "Preparing the image";
         Files.writeString(
                 phase,
-                org.fuin.porelo.wire.Json.write(
+                org.fuin.porelo.contracts.base.Json.write(
                         java.util.Map.of(
                                 "step",
                                 "IMAGE",

@@ -96,6 +96,12 @@ last 40 lines, instead of waiting out its bound.
 Half of what a suite exists for is "does not ask when nobody is there", and a suite that always
 allocates a pty tests one side of every one of them.
 
+A script of several lines (`When a script runs:`) that names `ask_daemon` or `daemon_python` has both functions,
+from the kit's `daemon-calls.sh`. `ask_daemon SECONDS CONTRACT/METHOD [REQUEST]` asks the daemon over HTTP on its
+socket with `curl`, which the machine needs, and prints the answer on one line. `daemon_python` prints what a Python
+script begins with to ask it: `daemon_ask`, `daemon_stream` and `daemon_paths`. A file the script writes for a later
+script takes the shell function along with `declare -f ask_daemon`.
+
 `${NAME}` in a command is replaced from the environment of the machine *running the suite* before
 it is typed - for a model or a version CI chooses per run. A missing variable fails the step by
 name rather than typing the placeholder.

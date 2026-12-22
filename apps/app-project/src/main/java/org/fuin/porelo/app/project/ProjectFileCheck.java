@@ -46,17 +46,7 @@ public final class ProjectFileCheck {
      * @param refusedHere What this machine's follow would refuse.
      * @param warnings What only this machine lacks, or does not know.
      */
-    public record Result(List<String> refused, List<String> refusedHere, List<String> warnings) {
-
-        /**
-         * Returns it as plain values, for a wire.
-         *
-         * @return The answer.
-         */
-        public Map<String, Object> asMap() {
-            return Map.of("refused", refused, "refusedHere", refusedHere, "warnings", warnings);
-        }
-    }
+    public record Result(List<String> refused, List<String> refusedHere, List<String> warnings) {}
 
     private ProjectFileCheck() {}
 

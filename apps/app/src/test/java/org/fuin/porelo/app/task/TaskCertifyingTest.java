@@ -262,17 +262,16 @@ class TaskCertifyingTest {
             final String signedPrincipal) {
         return new CertificateWaits.Asker() {
             @Override
-            public void ask(final java.util.Map<String, Object> reply) {
-                final java.util.Map<?, ?> asked = (java.util.Map<?, ?>) reply.get("certify");
+            public void ask(
+                    final org.fuin.porelo.contracts.daemon.taskcontrol.CertificateAsk asked) {
                 waits.certificate(
-                        String.valueOf(asked.get("start")),
+                        asked.start(),
                         new AgentCertifier(person, socket, LimitFactors.DEFAULT)
                                 .certify(
-                                        String.valueOf(asked.get("key")),
+                                        asked.key(),
                                         signedPrincipal,
-                                        String.valueOf(asked.get("key_id")),
-                                        java.time.Instant.parse(
-                                                String.valueOf(asked.get("valid_before")))));
+                                        asked.key_id(),
+                                        java.time.Instant.parse(asked.valid_before())));
             }
 
             @Override

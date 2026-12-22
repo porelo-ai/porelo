@@ -1,2 +1,0 @@
-title: porelo-tasks-contract ships the resource metadata for the `org.fuin.porelo.Tasks1` parts and their list in its jar, so a native image built with it reads `TasksContract.description()` without hints of its own
-type: changed

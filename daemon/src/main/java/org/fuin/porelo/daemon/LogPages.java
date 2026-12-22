@@ -10,10 +10,11 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.VarlinkConnection;
-import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.app.kernel.AnswerSize;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.daemon.common.Failed;
+import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.contracts.http.InvalidParameter;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -27,7 +28,7 @@ import org.jspecify.annotations.Nullable;
 final class LogPages {
 
     /** How many lines a page holds at most. */
-    static final int MOST_LINES = org.fuin.porelo.app.task.LogBeforeRequest.MOST_LINES;
+    static final int MOST_LINES = TaskCallChecks.MOST_LINES;
 
     /** How much is read at a time while looking for line starts. */
     static final int BLOCK = 64 * 1024;
@@ -37,9 +38,9 @@ final class LogPages {
 
     /**
      * How many bytes a page's lines take at most as they go on the wire, escaped as JSON: a reply
-     * is one message, and a client refuses one larger than {@link VarlinkConnection#MAX_MESSAGE}.
+     * is one message, and a client refuses one larger than {@link AnswerSize#MOST}.
      */
-    static final int MOST_SENT = VarlinkConnection.MAX_MESSAGE - ENVELOPE;
+    static final int MOST_SENT = AnswerSize.MOST - ENVELOPE;
 
     /**
      * How many bytes of the log a page reads at most. Its lines stay whole; only a line longer than
@@ -128,13 +129,13 @@ final class LogPages {
      * @param gone What to throw when the position lies past the end.
      * @return The page.
      * @throws IOException When the bytes cannot be read.
-     * @throws VarlinkException InvalidParameter naming {@code before}, or {@code gone}.
+     * @throws ContractException InvalidParameter naming {@code before}, or {@code gone}.
      */
     static Page before(
             final Bytes bytes,
             final long before,
             final int lines,
-            final java.util.function.Supplier<VarlinkException> gone)
+            final java.util.function.Supplier<ContractException> gone)
             throws IOException {
         final long start = bytes.start();
         if (before > bytes.end()) {
@@ -153,7 +154,7 @@ final class LogPages {
             // A piece of a line longer than a page: the page ends where the piece after it starts.
             end = before;
         } else {
-            throw invalid("before");
+            throw new InvalidParameter("before");
         }
         final long first = firstOf(bytes, start, end, lines);
         final byte[] page = new byte[(int) Math.min(end - first, MOST_BYTES)];
@@ -448,13 +449,13 @@ final class LogPages {
      * @param lines How many lines at most.
      * @param gone What to throw when the log is no longer what the position was given for.
      * @return The page.
-     * @throws VarlinkException As {@link #before(Bytes, long, int, java.util.function.Supplier)}.
+     * @throws ContractException As {@link #before(Bytes, long, int, java.util.function.Supplier)}.
      */
     static Page ofLog(
             final Path log,
             final long before,
             final int lines,
-            final java.util.function.Supplier<VarlinkException> gone) {
+            final java.util.function.Supplier<ContractException> gone) {
         final FileChannel file;
         try {
             // Never through a link: one put in its place would read a file elsewhere as the log.
@@ -486,14 +487,14 @@ final class LogPages {
      * @param gone What to throw when the position lies past the end or the bytes were cut.
      * @param failed The text Failed carries.
      * @return The page.
-     * @throws VarlinkException As {@link #before(Bytes, long, int, java.util.function.Supplier)},
+     * @throws ContractException As {@link #before(Bytes, long, int, java.util.function.Supplier)},
      *     or Failed.
      */
     static Page read(
             final Bytes bytes,
             final long before,
             final int lines,
-            final java.util.function.Supplier<VarlinkException> gone,
+            final java.util.function.Supplier<ContractException> gone,
             final String failed) {
         try {
             return before(bytes, before, lines, gone);
@@ -510,12 +511,7 @@ final class LogPages {
      * @param message What failed, naming no path.
      * @return The error.
      */
-    static VarlinkException failed(final String message) {
-        return new VarlinkException(PoreloDaemon.INTERFACE + ".Failed", Map.of("message", message));
-    }
-
-    private static VarlinkException invalid(final String parameter) {
-        return new VarlinkException(
-                "org.varlink.service.InvalidParameter", Map.of("parameter", parameter));
+    static ContractException failed(final String message) {
+        return new Failed(message);
     }
 }

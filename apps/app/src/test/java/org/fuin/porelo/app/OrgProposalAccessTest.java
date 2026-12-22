@@ -136,7 +136,7 @@ class OrgProposalAccessTest {
         Files.createDirectories(declarations.getParent());
         Files.writeString(
                 declarations,
-                org.fuin.porelo.wire.Json.write(
+                org.fuin.porelo.contracts.base.Json.write(
                                 Map.of(
                                         "credentials",
                                         java.util.Arrays.stream(records)

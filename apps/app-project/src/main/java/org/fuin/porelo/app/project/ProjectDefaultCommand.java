@@ -97,7 +97,7 @@ public class ProjectDefaultCommand implements Callable<Integer>, PoreloFactory.C
                 for (final DefaultProject.Entry entry : project.entries()) {
                     if (!project.usableEntries().contains(entry)) {
                         out.println(
-                                org.fuin.porelo.wire.Json.write(entry.name())
+                                org.fuin.porelo.contracts.base.Json.write(entry.name())
                                         + "  (no task can use it, by its name or its upstream:"
                                         + " take it out with 'porelo project default remove')");
                         continue;
@@ -241,7 +241,7 @@ public class ProjectDefaultCommand implements Callable<Integer>, PoreloFactory.C
             row.put("claimedBy", claimed == null ? null : claimed.said());
             rows.add(row);
         }
-        out.println(org.fuin.porelo.wire.Json.write(rows));
+        out.println(org.fuin.porelo.contracts.base.Json.write(rows));
         out.flush();
         return 0;
     }

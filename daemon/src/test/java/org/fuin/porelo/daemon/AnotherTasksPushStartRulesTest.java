@@ -9,9 +9,9 @@ import java.nio.file.Path;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -62,9 +62,9 @@ class AnotherTasksPushStartRulesTest {
 
     @Test
     void aStartAtAnotherTasksWaitingPushWithClearanceAllowIsRefusedBeforeAnythingIsMade() {
-        final VarlinkException refused =
+        final ContractException refused =
                 catchThrowableOfType(
-                        VarlinkException.class,
+                        ContractException.class,
                         () ->
                                 StartCalls.taken(
                                         context,
@@ -80,10 +80,8 @@ class AnotherTasksPushStartRulesTest {
                                         null));
 
         assertThat(refused).as("the start").isNotNull();
-        assertThat(refused.getErrorName())
-                .as("the refusal")
-                .isEqualTo(PoreloDaemon.INTERFACE + ".StartRuleBroken");
-        assertThat(refused.getParameters())
+        assertThat(refused.error()).as("the refusal").isEqualTo("StartRuleBroken");
+        assertThat(refused.parameters())
                 .as("the rule and the part that breaks it")
                 .isEqualTo(Map.of("rule", "foreignWorkLeadsOut", "detail", "clearance allow"));
         assertThat(Files.exists(dir.resolve("data").resolve("mirrors")))

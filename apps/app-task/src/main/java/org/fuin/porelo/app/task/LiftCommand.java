@@ -125,12 +125,12 @@ public class LiftCommand implements Callable<Integer> {
                 return 0;
             }
             final StartsHolds.Hold hold = standing.getFirst();
-            final org.fuin.porelo.wire.varlink.@org.jspecify.annotations.Nullable VarlinkClient
+            final org.fuin.porelo.contracts.http.@org.jspecify.annotations.Nullable HttpClient
                     porelod = porelod();
             if (porelod != null) {
                 try (porelod) {
                     return liftedByPorelod(porelod, hold, out, err);
-                } catch (IOException | RuntimeException ex) {
+                } catch (final IOException | RuntimeException ex) {
                     err.println("porelo: porelod did not answer the lift: " + ex.getMessage());
                     err.flush();
                     return 70;
@@ -167,33 +167,35 @@ public class LiftCommand implements Callable<Integer> {
          * them back at once.
          */
         private int liftedByPorelod(
-                final org.fuin.porelo.wire.varlink.VarlinkClient client,
+                final org.fuin.porelo.contracts.http.HttpClient client,
                 final StartsHolds.Hold hold,
                 final PrintWriter out,
-                final PrintWriter err) {
-            final java.util.Map<String, Object> answer;
+                final PrintWriter err)
+                throws IOException {
+            final List<String> listed;
             try {
-                answer =
-                        client.call(
-                                org.fuin.porelo.wire.varlink.TasksContract.INTERFACE
-                                        + ".LiftStartsHold",
-                                java.util.Map.of("kind", hold.kind(), "id", hold.id()));
-            } catch (org.fuin.porelo.wire.varlink.VarlinkException ex) {
-                final String name = String.valueOf(ex.getErrorName());
-                if (name.endsWith(".NotHeld")) {
-                    err.println("porelo: the hold changed while it was lifted; run it again");
-                    err.flush();
-                    return 75;
-                }
-                err.println("porelo: porelod could not lift it: " + ex.getMessage());
+                listed =
+                        new org.fuin.porelo.contracts.daemon.taskcare.TaskCareClient(client)
+                                .liftStartsHold(
+                                        new org.fuin.porelo.contracts.daemon.taskcare
+                                                .LiftStartsHoldRequest(hold.kind(), hold.id()),
+                                        org.fuin.porelo.contracts.http.Limits.within(
+                                                org.fuin.porelo.wire.LimitFactors.CALL))
+                                .listed();
+            } catch (final org.fuin.porelo.contracts.daemon.taskcare.NotHeld ex) {
+                err.println("porelo: the hold changed while it was lifted; run it again");
+                err.flush();
+                return 75;
+            } catch (final org.fuin.porelo.contracts.daemon.common.Failed ex) {
+                err.println("porelo: porelod could not lift it: " + ex.message());
+                err.flush();
+                return 70;
+            } catch (final org.fuin.porelo.contracts.http.ContractException ex) {
+                err.println("porelo: porelod could not lift it: " + ErrorSaid.of(ex));
                 err.flush();
                 return 70;
             }
             out.println("unattended starts of this account go on");
-            final List<String> listed =
-                    answer.get("listed") instanceof List<?> names
-                            ? names.stream().map(String::valueOf).toList()
-                            : List.of();
             if (!listed.isEmpty()) {
                 out.println(
                         "porelod brings back what the restart interrupted: "
@@ -306,16 +308,18 @@ public class LiftCommand implements Callable<Integer> {
         }
 
         /** Connects to porelod, or answers {@code null} where none answers. */
-        private org.fuin.porelo.wire.varlink.@org.jspecify.annotations.Nullable VarlinkClient
+        private org.fuin.porelo.contracts.http.@org.jspecify.annotations.Nullable HttpClient
                 porelod() {
             final java.nio.file.Path socket = context.paths().daemonSocket();
             if (!java.nio.file.Files.exists(socket)) {
                 return null;
             }
             try {
-                return new org.fuin.porelo.wire.varlink.VarlinkClient(
-                        socket, java.time.Duration.ofSeconds(2));
-            } catch (RuntimeException ex) {
+                return org.fuin.porelo.contracts.http.HttpClient.of(
+                                new org.fuin.porelo.contracts.http.HttpClient.Settings(
+                                        socket, java.time.Duration.ofSeconds(2), null))
+                        .connect();
+            } catch (final org.fuin.porelo.contracts.http.CallFailedException ex) {
                 return null;
             }
         }

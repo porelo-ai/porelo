@@ -1,23 +1,14 @@
 package org.fuin.porelo.build.api;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.net.StandardProtocolFamily;
-import java.net.UnixDomainSocketAddress;
-import java.nio.ByteBuffer;
-import java.nio.channels.ServerSocketChannel;
-import java.nio.channels.SocketChannel;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 
 /**
- * A forge adapter the tests start that writes its frames by hand, so it can answer what no {@link
- * ReviewReader} built on the server could: a frame that is not JSON, a page past its bound, facts
+ * A forge adapter the tests start that writes its answers by hand, so it can answer what no {@link
+ * ReviewReader} built on the server could: an answer that is not JSON, a page past its bound, facts
  * no record holds, an error with a null field.
  *
  * <p>It describes itself as the adapter {@code fake} serving both services. Every other answer is
@@ -32,7 +23,7 @@ public final class RawReviewAdapter {
     /** A decision time as the contract writes one. */
     private static final String TIME = "2026-11-20T10:15:30Z";
 
-    /** Each key's whole frame, without its NUL. */
+    /** Each key's answer: its parameters and, for a refusal, its error. */
     static final Map<String, String> ANSWERS =
             Map.ofEntries(
                     Map.entry(
@@ -64,20 +55,18 @@ public final class RawReviewAdapter {
                     Map.entry("thread-missing", "{\"parameters\":{}}"),
                     Map.entry(
                             "field-null",
-                            "{\"error\":\"org.fuin.porelo.Review2.NotInProfile\","
-                                    + "\"parameters\":{\"field\":null}}"),
+                            "{\"error\":\"NotInProfile\"," + "\"parameters\":{\"field\":null}}"),
                     Map.entry(
                             "field-long",
                             Json.write(
                                     Map.of(
                                             "error",
-                                            "org.fuin.porelo.Review2.NotInProfile",
+                                            "NotInProfile",
                                             "parameters",
                                             Map.of("field", LONG)))),
                     Map.entry(
                             "outcome-unknown",
-                            "{\"error\":\"org.fuin.porelo.Review2.WriteOutcomeUnknown\","
-                                    + "\"parameters\":{}}"),
+                            "{\"error\":\"WriteOutcomeUnknown\"," + "\"parameters\":{}}"),
                     Map.entry("evil", url("http://evil.example/o/n/pull/1")),
                     Map.entry("file", url("file:///etc/passwd")),
                     Map.entry("blank", url(" ")),
@@ -107,6 +96,14 @@ public final class RawReviewAdapter {
                     Map.entry(
                             "https://forge.example/o/n/pull/8",
                             facts("https://forge.example/o/n", "closed", null, "2026-11-20")));
+
+    /** The member of each call whose value is the answer's key. */
+    private static final Map<String, String> MEMBERS =
+            Map.of(
+                    ReviewProtocol.POST, "document",
+                    ReviewProtocol.COMMENTS, "cursor",
+                    ReviewProtocol.PULL_REQUEST, "url",
+                    ReviewProtocol.PULL_REQUEST_OF, "branch");
 
     /** What it describes itself as. */
     private static final AdapterDescription DESCRIBE =
@@ -156,81 +153,27 @@ public final class RawReviewAdapter {
     }
 
     /**
-     * Serves one connection after another until the process is ended.
+     * Serves until the process is ended.
      *
      * @param arguments {@code --limits <line> serve <socket>}: the socket comes last.
      * @throws IOException When the socket cannot be served.
      */
     public static void main(final String[] arguments) throws IOException {
-        if (arguments[arguments.length - 1].equals("describe")) {
-            System.out.println(org.fuin.porelo.wire.Json.write(DESCRIBE.asMap()));
-            return;
-        }
-        final Path socket = Path.of(arguments[arguments.length - 1]);
-        Files.deleteIfExists(socket);
-        try (ServerSocketChannel server = ServerSocketChannel.open(StandardProtocolFamily.UNIX)) {
-            server.bind(UnixDomainSocketAddress.of(socket));
-            System.out.println("ready " + socket);
-            System.out.flush();
-            while (true) {
-                try (SocketChannel connection = server.accept()) {
-                    serve(connection);
-                } catch (IOException ex) {
-                    // The caller went; the next one connects anew.
-                }
-            }
-        }
-    }
-
-    private static void serve(final SocketChannel connection) throws IOException {
-        while (true) {
-            final String frame = frame(connection);
-            if (frame == null) {
-                return;
-            }
-            final Map<?, ?> call = (Map<?, ?>) Json.parseExact(frame);
-            final String method = String.valueOf(call.get("method"));
-            final Map<?, ?> parameters =
-                    call.get("parameters") instanceof Map<?, ?> given ? given : Map.of();
-            final String answer;
-            if (method.endsWith(".Describe")) {
-                answer = Json.write(Map.of("parameters", DESCRIBE.asMap()));
-            } else {
-                final Object key;
-                if (ReviewProtocol.POST.equals(method)) {
-                    key = parameters.get("document");
-                } else if (ReviewProtocol.COMMENTS.equals(method)) {
-                    key = parameters.get("cursor");
-                } else if (ReviewProtocol.PULL_REQUEST.equals(method)) {
-                    key = parameters.get("url");
-                } else if (ReviewProtocol.PULL_REQUEST_OF.equals(method)) {
-                    key = parameters.get("branch");
-                } else {
-                    key = null;
-                }
-                answer = ANSWERS.getOrDefault(String.valueOf(key), "not-json");
-            }
-            final byte[] bytes = (answer + "\0").getBytes(StandardCharsets.UTF_8);
-            final ByteBuffer buffer = ByteBuffer.wrap(bytes);
-            while (buffer.hasRemaining()) {
-                connection.write(buffer);
-            }
-        }
-    }
-
-    private static String frame(final SocketChannel connection) throws IOException {
-        final ByteArrayOutputStream read = new ByteArrayOutputStream();
-        final ByteBuffer one = ByteBuffer.allocate(1);
-        while (true) {
-            one.clear();
-            if (connection.read(one) < 0) {
-                return null;
-            }
-            final byte got = one.get(0);
-            if (got == 0) {
-                return read.toString(StandardCharsets.UTF_8);
-            }
-            read.write(got);
-        }
+        ScriptedAdapter.run(
+                arguments,
+                DESCRIBE,
+                server ->
+                        server.otherwise(
+                                (received, answering) -> {
+                                    final String member =
+                                            MEMBERS.getOrDefault(received.target(), "none");
+                                    final String answer =
+                                            ANSWERS.get(
+                                                    String.valueOf(
+                                                            received.document().get(member)));
+                                    ScriptedAdapter.written(
+                                            answering,
+                                            answer == null ? "not-json" : Json.parseExact(answer));
+                                }));
     }
 }

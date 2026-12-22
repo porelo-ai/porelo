@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 import org.fuin.porelo.agent.api.Waiting;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.contracts.base.Json;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -79,7 +79,7 @@ public record RunResult(String text, Kind kind, boolean cut) {
                 return bounded(said, Kind.ANSWER);
             }
         }
-        // The last lines alone are formatted, in parts, so no call nears a Varlink message's limit.
+        // The last lines alone are formatted, in parts, so no call nears an answer's limit.
         final List<String> recent =
                 lines.subList(Math.max(0, lines.size() - LAST_LINES * 10), lines.size());
         final List<String> kept = new ArrayList<>();

@@ -1,7 +1,6 @@
 package org.fuin.porelo.daemon;
 
 import java.nio.file.Path;
-import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.base.BadRequest;
@@ -10,11 +9,20 @@ import org.fuin.porelo.app.gate.OwnPullRequests;
 import org.fuin.porelo.app.gate.RunPlaceCheck;
 import org.fuin.porelo.app.model.StartParts;
 import org.fuin.porelo.app.task.StartAsks;
-import org.fuin.porelo.app.task.StartPlace;
 import org.fuin.porelo.app.task.TaskBranch;
+import org.fuin.porelo.contracts.daemon.common.GatePush;
+import org.fuin.porelo.contracts.daemon.common.NoPullRequest;
+import org.fuin.porelo.contracts.daemon.common.NoSuchPullRequest;
+import org.fuin.porelo.contracts.daemon.common.NotTheTasksPush;
+import org.fuin.porelo.contracts.daemon.common.Place;
+import org.fuin.porelo.contracts.daemon.common.PlaceUnreadable;
+import org.fuin.porelo.contracts.daemon.common.UnknownForge;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartRuleBroken;
+import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.contracts.http.InvalidParameter;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.review.TaskParts;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -31,7 +39,7 @@ final class RunPlaces {
      * as for a place.
      *
      * @param context The machine.
-     * @return The reader, throwing {@link VarlinkException} for such a forge.
+     * @return The reader, throwing {@link ContractException} for such a forge.
      */
     static org.fuin.porelo.app.model.GoesOnIn.Reader pullRequests(final PoreloContext context) {
         return (project, repository, address) -> {
@@ -39,9 +47,29 @@ final class RunPlaces {
                 return org.fuin.porelo.app.gate.PullRequestToGoOnIn.of(context)
                         .read(project, repository, address);
             } catch (RunPlaceCheck.Refused refused) {
-                throw new VarlinkException(refused.refusal().error(), refused.refusal().fields());
+                throw refusal(refused.refusal());
             }
         };
+    }
+
+    /**
+     * Returns the parts and place a start names, with the check every start asks.
+     *
+     * @param context The machine.
+     * @param asked What the start asks.
+     * @param projectFile The start's project file.
+     * @param task The task's name within the project.
+     * @param repository The task's repository, or {@code null} when the start names none.
+     * @return The parts and place.
+     * @throws ContractException As the form below.
+     */
+    static StartParts taken(
+            final PoreloContext context,
+            final StartRequest asked,
+            final Path projectFile,
+            final String task,
+            final @Nullable String repository) {
+        return taken(context, StartAsks.of(asked), projectFile, task, repository);
     }
 
     /**
@@ -53,7 +81,7 @@ final class RunPlaces {
      * @param task The task's name within the project.
      * @param repository The task's repository, or {@code null} when the start names none.
      * @return The parts and place.
-     * @throws VarlinkException As {@link #taken(PoreloContext, StartAsks, Path, String, String,
+     * @throws ContractException As {@link #taken(PoreloContext, StartAsks, Path, String, String,
      *     RunPlaceCheck.Forges, RunPlaceCheck.PullRequestStarts)}.
      */
     static StartParts taken(
@@ -87,7 +115,7 @@ final class RunPlaces {
      * @param forges This machine's forges, adapters and vault, for a pull request's place.
      * @param starts Told of a start at a pull request once its checks passed.
      * @return The parts and place.
-     * @throws VarlinkException {@code InvalidParameter}, {@code StartRuleBroken}, {@code
+     * @throws ContractException {@code InvalidParameter}, {@code StartRuleBroken}, {@code
      *     PlaceUnreadable}, {@code UnknownForge}, {@code NoPullRequest} or {@code NotTheTasksPush}.
      */
     static StartParts taken(
@@ -121,7 +149,7 @@ final class RunPlaces {
      * @param pullRequests Reads the pull request a start goes on in.
      * @param starts Told of a start at a pull request once its checks passed.
      * @return The parts and place.
-     * @throws VarlinkException As the other forms.
+     * @throws ContractException As the other forms.
      */
     static StartParts taken(
             final PoreloContext context,
@@ -151,7 +179,7 @@ final class RunPlaces {
             final @Nullable String repository,
             final RunPlaceCheck check,
             final org.fuin.porelo.app.model.GoesOnIn.Reader pullRequests) {
-        final TaskParts.Asked asked = asked(parameters);
+        final TaskParts.Asked asked = parameters.parts();
         final RunPlaceCheck.Place place = place(parameters);
         final Once recorded = new Once(() -> recorded(context, projectFile, task));
         // An existing task is checked at the repository and branch it recorded, whatever the call
@@ -192,24 +220,7 @@ final class RunPlaces {
                                 : found.parts() != null ? found.parts() : TaskParts.unrecorded();
                     });
         } catch (RunPlaceCheck.Refused refused) {
-            throw new VarlinkException(refused.refusal().error(), refused.refusal().fields());
-        }
-    }
-
-    /**
-     * Returns what a Start or CanStart names of its task's parts, each member named or absent, with
-     * its choice of workspace; a member the contract no longer has is refused by its name.
-     *
-     * @param parameters What the call asks.
-     * @return What it names.
-     * @throws VarlinkException {@code InvalidParameter} naming a member of the wrong shape, or
-     *     {@code role}, {@code reads} or {@code writeAs}.
-     */
-    static TaskParts.Asked asked(final StartAsks parameters) {
-        try {
-            return parameters.parts();
-        } catch (final BadRequest bad) {
-            throw TypedMethods.invalid(bad);
+            throw refusal(refused.refusal());
         }
     }
 
@@ -246,7 +257,7 @@ final class RunPlaces {
                     RunPlaceCheck.unreadable(
                             org.fuin.porelo.gate.review.PlaceUnreadable.Reason.UNREACHABLE,
                             String.valueOf(unreadable.getMessage()));
-            throw new VarlinkException(refusal.error(), refusal.fields());
+            throw refusal(refusal);
         }
     }
 
@@ -258,8 +269,14 @@ final class RunPlaces {
             final String task,
             final @Nullable String repository,
             final org.fuin.porelo.app.model.GoesOnIn.Reader pullRequests) {
+        final String goesOnIn;
         try {
-            final String goesOnIn = parameters.goesOnInAsked();
+            goesOnIn = parameters.goesOnInAsked();
+        } catch (BadRequest malformed) {
+            // Refused where the start asks for it.
+            return null;
+        }
+        try {
             if (goesOnIn != null) {
                 final org.fuin.porelo.core.project.Project project =
                         projectReader.read(projectFile);
@@ -278,8 +295,9 @@ final class RunPlaces {
                     task,
                     parameters.values(),
                     parameters.branchAsked());
-        } catch (VarlinkException ex) {
-            // A forge that is not known or cannot be read, answered as for a place.
+        } catch (ContractException | BadRequest ex) {
+            // A forge that is not known or cannot be read, answered as for a place; a member the
+            // start refuses too.
             throw ex;
         } catch (RuntimeException | org.fuin.porelo.app.model.GoesOnIn.Refused ex) {
             // Values the launch refuses are refused by it, in its own words.
@@ -287,19 +305,30 @@ final class RunPlaces {
         }
     }
 
-    private static VarlinkException invalid(final String parameter) {
-        return new VarlinkException(
-                RunPlaceCheck.INVALID_PARAMETER, Map.of("parameter", parameter));
+    /** What the check refuses, as the contract's error of that name. */
+    private static ContractException refusal(final RunPlaceCheck.Refusal refusal) {
+        final String error = refusal.error();
+        return switch (error) {
+            case "InvalidParameter" -> new InvalidParameter(text(refusal, "parameter"));
+            case "StartRuleBroken" ->
+                    new StartRuleBroken(text(refusal, "rule"), text(refusal, "detail"));
+            case "PlaceUnreadable" ->
+                    new PlaceUnreadable(text(refusal, "reason"), text(refusal, "detail"));
+            case "UnknownForge" -> new UnknownForge(text(refusal, "host"));
+            case "NoPullRequest" -> new NoPullRequest(text(refusal, "branch"));
+            case "NoSuchPullRequest" -> new NoSuchPullRequest(text(refusal, "url"));
+            case "NotTheTasksPush" -> new NotTheTasksPush(text(refusal, "head"));
+            default -> throw new IllegalStateException("no error of the contract: " + error);
+        };
+    }
+
+    private static String text(final RunPlaceCheck.Refusal refusal, final String parameter) {
+        return String.valueOf(refusal.fields().get(parameter));
     }
 
     /** The place as given, with exactly one field set, or {@code null} when none was given. */
     private static RunPlaceCheck.@Nullable Place place(final StartAsks parameters) {
-        final StartPlace given;
-        try {
-            given = parameters.placeAsked();
-        } catch (final BadRequest bad) {
-            throw TypedMethods.invalid(bad);
-        }
+        final Place given = parameters.placeAsked();
         if (given == null) {
             return null;
         }
@@ -310,10 +339,10 @@ final class RunPlaces {
         if (given.ownPullRequest() != null) {
             return new RunPlaceCheck.Place.OwnPullRequest();
         }
-        final StartPlace.GatePush push = Objects.requireNonNull(given.gatePush(), "one is set");
+        final GatePush push = Objects.requireNonNull(given.gatePush(), "one is set");
         final String commit = push.commit();
         if (commit != null && !RunPlaceCheck.Place.GatePush.fullCommit(commit)) {
-            throw invalid("place");
+            throw new InvalidParameter("place");
         }
         return new RunPlaceCheck.Place.GatePush(push.repository(), push.name(), commit);
     }

@@ -8,6 +8,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.messaging.PersonNote;
 import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.gate.GateException;
@@ -16,7 +17,6 @@ import org.fuin.porelo.gate.review.ProfileRefused;
 import org.fuin.porelo.gate.review.Push;
 import org.fuin.porelo.gate.review.ReviewStore;
 import org.fuin.porelo.gate.review.ReviewWriter;
-import org.fuin.porelo.wire.varlink.Caller;
 import org.jspecify.annotations.Nullable;
 
 /**

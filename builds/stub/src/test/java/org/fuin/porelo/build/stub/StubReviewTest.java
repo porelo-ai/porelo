@@ -13,12 +13,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import org.fuin.porelo.build.api.BuildProtocol;
 import org.fuin.porelo.build.api.BuildServer;
 import org.fuin.porelo.build.api.Catalogs;
 import org.fuin.porelo.build.api.ConversationPage;
@@ -28,8 +28,14 @@ import org.fuin.porelo.build.api.InstalledReviewReader;
 import org.fuin.porelo.build.api.PullRequest;
 import org.fuin.porelo.build.api.ReviewFacts;
 import org.fuin.porelo.build.api.ReviewProtocol;
-import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
+import org.fuin.porelo.contracts.adapter.build.BuildClient;
+import org.fuin.porelo.contracts.adapter.build.HeadRequest;
+import org.fuin.porelo.contracts.adapter.review.CommentsRequest;
+import org.fuin.porelo.contracts.adapter.review.ReviewClient;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.http.HttpClient;
+import org.fuin.porelo.contracts.http.Limits;
+import org.fuin.porelo.wire.adapter.AdapterHttp;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -552,27 +558,29 @@ class StubReviewTest {
     }
 
     @Test
-    void theBuildServiceStillAnswersBesideTheReviewOnTheSameSocket() throws IOException {
+    void theBuildServiceStillAnswersBesideTheReviewOnTheSameSocket() throws Exception {
         try (BuildServer server = new BuildServer(new StubReader(answers()), socket())) {
             Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (HttpClient client =
+                    AdapterHttp.client(server.socketPath(), Duration.ofSeconds(10))) {
+                final Limits limits = AdapterHttp.within(Duration.ofSeconds(10));
                 assertThat(
-                                client.call(
-                                        BuildProtocol.HEAD,
-                                        Map.of(
-                                                "upstream", "git@forge.example:shop/app.git",
-                                                "api", "",
-                                                "token", TOKEN,
-                                                "branch", "porelo/fix-login")))
+                                new BuildClient(client)
+                                        .head(
+                                                new HeadRequest(
+                                                        "git@forge.example:shop/app.git",
+                                                        "",
+                                                        TOKEN,
+                                                        "porelo/fix-login"),
+                                                limits)
+                                        .commit())
                         .as("the build contract")
-                        .isEqualTo(Map.of("commit", HEAD));
+                        .isEqualTo(HEAD);
                 assertThat(
-                                client.call(
-                                                ReviewProtocol.COMMENTS,
-                                                Map.of("api", "", "token", TOKEN, "url", PR))
-                                        .get("document"))
+                                new ReviewClient(client)
+                                        .comments(new CommentsRequest("", TOKEN, PR, null), limits)
+                                        .document())
                         .as("the review contract, on the same connection")
-                        .asString()
                         .contains(THREAD);
             }
         }
@@ -766,7 +774,7 @@ class StubReviewTest {
     private static JsonSchema profile2() {
         try (InputStream in =
                 StubReviewTest.class.getResourceAsStream(
-                        "/org/fuin/porelo/build/api/review/review-profile-2.schema.json")) {
+                        "/porelo-contracts/json-schema/review/review-profile-2.schema.json")) {
             return JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012)
                     .getSchema(Objects.requireNonNull(in, "profile 2's schema"));
         } catch (final IOException e) {

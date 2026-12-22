@@ -1,14 +1,16 @@
 package org.fuin.porelo.clearance;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
-import org.fuin.porelo.wire.varlink.Caller;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
+import org.fuin.porelo.contracts.http.Caller;
+import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.testing.DaemonClient;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -27,10 +29,10 @@ class ClearanceServiceTest {
         hub.onDecision(journal::record);
         try (ClearanceService service = new ClearanceService(dir.resolve("c.sock"), hub)) {
             service.start();
-            try (VarlinkClient client = new VarlinkClient(dir.resolve("c.sock"))) {
+            try (DaemonClient client = new DaemonClient(dir.resolve("c.sock"))) {
                 final Map<String, Object> answer =
                         client.call(
-                                ClearanceService.INTERFACE + ".Verdict",
+                                "Clearance/Verdict",
                                 Map.of(
                                         "key",
                                         "tcp/198.51.100.7/443",
@@ -66,10 +68,10 @@ class ClearanceServiceTest {
                     Thread.ofVirtual()
                             .start(
                                     () -> {
-                                        try (VarlinkClient client =
-                                                new VarlinkClient(dir.resolve("c.sock"))) {
+                                        try (DaemonClient client =
+                                                new DaemonClient(dir.resolve("c.sock"))) {
                                             client.callMore(
-                                                    ClearanceService.INTERFACE + ".Subscribe",
+                                                    "Clearance/Subscribe",
                                                     Map.of(),
                                                     event ->
                                                             events.add(event) && events.size() < 2);
@@ -80,9 +82,9 @@ class ClearanceServiceTest {
             for (int i = 0; i < 50 && service.subscriberCount() == 0; i++) {
                 Thread.sleep(20);
             }
-            try (VarlinkClient reporter = new VarlinkClient(dir.resolve("c.sock"))) {
+            try (DaemonClient reporter = new DaemonClient(dir.resolve("c.sock"))) {
                 reporter.call(
-                        ClearanceService.INTERFACE + ".Report",
+                        "Clearance/Report",
                         Map.of(
                                 "destination",
                                 "1.1.1.1",
@@ -155,10 +157,10 @@ class ClearanceServiceTest {
         hub.onDecision(decided::add);
         try (ClearanceService service = new ClearanceService(dir.resolve("c.sock"), hub)) {
             service.start();
-            try (VarlinkClient client = new VarlinkClient(dir.resolve("c.sock"))) {
+            try (DaemonClient client = new DaemonClient(dir.resolve("c.sock"))) {
                 for (final String login : List.of("person", "latecomer")) {
                     client.call(
-                            ClearanceService.INTERFACE + ".Verdict",
+                            "Clearance/Verdict",
                             Map.of(
                                     "key",
                                     ClearanceService.key("tcp", "1.1.1.1", 443),
@@ -167,7 +169,7 @@ class ClearanceServiceTest {
                                     "allow",
                                     true,
                                     "by",
-                                    ClearanceService.by(new Caller.Owner(login))));
+                                    ClearanceService.by(new Caller.Owner(login)).toDocument()));
                 }
             }
         }
@@ -200,9 +202,9 @@ class ClearanceServiceTest {
         final Caller task = new Caller.Task("uc", "porelo-uc-lead");
         try (ClearanceService service = new ClearanceService(dir.resolve("c.sock"), hub)) {
             service.start();
-            try (VarlinkClient client = new VarlinkClient(dir.resolve("c.sock"))) {
+            try (DaemonClient client = new DaemonClient(dir.resolve("c.sock"))) {
                 client.call(
-                        ClearanceService.INTERFACE + ".Verdict",
+                        "Clearance/Verdict",
                         Map.of(
                                 "key",
                                 ClearanceService.key("tcp", "9.9.9.9", 53),
@@ -211,7 +213,7 @@ class ClearanceServiceTest {
                                 "allow",
                                 false,
                                 "by",
-                                ClearanceService.by(task)));
+                                ClearanceService.by(task).toDocument()));
             }
         }
 
@@ -222,6 +224,48 @@ class ClearanceServiceTest {
                 .isEqualTo(task);
     }
 
+    @Test
+    void aPortNoSocketHasIsRefusedAndNeverAskedAsAnother(@TempDir Path dir) throws Exception {
+        final List<ClearanceRequest> asked = new CopyOnWriteArrayList<>();
+        final ClearanceHub hub =
+                new ClearanceHub(
+                        "uc",
+                        "shell",
+                        request -> {
+                            asked.add(request);
+                            return Verdict.DENY;
+                        },
+                        (address, name, sequence) -> ClearanceHub.AllowResult.APPLIED);
+        try (ClearanceService service = new ClearanceService(dir.resolve("c.sock"), hub)) {
+            service.start();
+            try (DaemonClient client = new DaemonClient(dir.resolve("c.sock"))) {
+                // Cut to 16 or 32 bits this is port 443, which a person might allow.
+                for (final long port : new long[] {65_979L, 4_294_967_739L, -1L}) {
+                    assertThatThrownBy(
+                                    () ->
+                                            client.call(
+                                                    "Clearance/Report",
+                                                    Map.of(
+                                                            "destination",
+                                                            "198.51.100.7",
+                                                            "protocol",
+                                                            "tcp",
+                                                            "port",
+                                                            port)))
+                            .as("port %s", port)
+                            .isInstanceOfSatisfying(
+                                    ContractException.class,
+                                    ex -> {
+                                        assertThat(ex.error()).isEqualTo("InvalidParameter");
+                                        assertThat(ex.parameters())
+                                                .containsEntry("parameter", "port");
+                                    });
+                }
+            }
+        }
+        assertThat(asked).isEmpty();
+    }
+
     /** Takes what arrives within a second, at most this many events. */
     private static void subscribe(Path dir, List<Map<String, Object>> events, int most)
             throws InterruptedException {
@@ -229,10 +273,10 @@ class ClearanceServiceTest {
                 Thread.ofVirtual()
                         .start(
                                 () -> {
-                                    try (VarlinkClient client =
-                                            new VarlinkClient(dir.resolve("c.sock"))) {
+                                    try (DaemonClient client =
+                                            new DaemonClient(dir.resolve("c.sock"))) {
                                         client.callMore(
-                                                ClearanceService.INTERFACE + ".Subscribe",
+                                                "Clearance/Subscribe",
                                                 Map.of(),
                                                 event -> events.add(event) && events.size() < most);
                                     } catch (Exception ex) {
@@ -270,10 +314,10 @@ class ClearanceServiceTest {
                     Thread.ofVirtual()
                             .start(
                                     () -> {
-                                        try (VarlinkClient reporter =
-                                                new VarlinkClient(dir.resolve("c.sock"))) {
+                                        try (DaemonClient reporter =
+                                                new DaemonClient(dir.resolve("c.sock"))) {
                                             reporter.call(
-                                                    ClearanceService.INTERFACE + ".Report",
+                                                    "Clearance/Report",
                                                     Map.of(
                                                             "destination",
                                                             "1.1.1.1",

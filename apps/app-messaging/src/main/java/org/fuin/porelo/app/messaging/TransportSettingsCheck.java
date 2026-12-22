@@ -9,6 +9,8 @@ import java.util.Set;
 import org.fuin.porelo.app.kernel.GitCredentialNames;
 import org.fuin.porelo.app.kernel.LentEntry;
 import org.fuin.porelo.app.messaging.TransportLifecycle.Refused;
+import org.fuin.porelo.contracts.base.Reading;
+import org.fuin.porelo.contracts.messaging.transport.SettingsAnswer;
 import org.jspecify.annotations.Nullable;
 
 /** Validates transport settings and capabilities without running a transport. */
@@ -49,21 +51,24 @@ public final class TransportSettingsCheck {
      * @throws Refused When its value is no feature's name; the value is not repeated, as the
      *     transport chose it.
      */
-    private static @Nullable String feature(String scheme, @Nullable Object named) throws Refused {
+    private static @Nullable String feature(String scheme, @Nullable String named) throws Refused {
         if (named == null) {
             return null;
         }
-        if (!(named instanceof String text)
-                || !org.fuin.porelo.core.feature.Features.NAME.matcher(text).matches()) {
-            throw new Refused(
-                    "the "
-                            + scheme
-                            + " transport's settings answer gives 'feature' a value that is no"
-                            + " feature's name, "
-                            + org.fuin.porelo.core.feature.Features.NAME.pattern(),
-                    70);
+        if (!org.fuin.porelo.core.feature.Features.NAME.matcher(named).matches()) {
+            throw noFeature(scheme);
         }
-        return text;
+        return named;
+    }
+
+    private static Refused noFeature(String scheme) {
+        return new Refused(
+                "the "
+                        + scheme
+                        + " transport's settings answer gives 'feature' a value that is no"
+                        + " feature's name, "
+                        + org.fuin.porelo.core.feature.Features.NAME.pattern(),
+                70);
     }
 
     /**
@@ -72,37 +77,38 @@ public final class TransportSettingsCheck {
      * hyphen as its percent-encoded bytes, so that two servers never share a name and a name reads
      * back as its server.
      */
-    static @Nullable String accountName(String scheme, Map<?, ?> said) throws Refused {
-        final Object named = said.get("instance");
+    static @Nullable String accountName(String scheme, SettingsAnswer said) throws Refused {
+        final String named = said.instance();
         if (named != null) {
-            if (!(named instanceof String text)
-                    || text.isEmpty()
-                    || text.length() > MAX_INSTANCE
-                    || text.chars().anyMatch(Character::isISOControl)) {
-                throw new Refused(
-                        "the "
-                                + scheme
-                                + " transport's instance is not a text of 1 to "
-                                + MAX_INSTANCE
-                                + " characters without control characters",
-                        70);
+            if (named.isEmpty()
+                    || named.length() > MAX_INSTANCE
+                    || named.chars().anyMatch(Character::isISOControl)) {
+                throw noInstance(scheme);
             }
             // Its own prefix, so no name the transport chooses is a person-derived one.
-            return "i-" + encoded(text);
+            return "i-" + encoded(named);
         }
-        final String person = personInstance(scheme, said.get("person"));
+        final String person = personInstance(scheme, said.person());
         if (person == null) {
             return null;
         }
-        final String scoped =
-                said.get("person") instanceof String address
-                        ? GitCredentialNames.helperScopeOf(address)
-                        : null;
+        final String address = said.person();
+        final String scoped = address == null ? null : GitCredentialNames.helperScopeOf(address);
         String key = (scoped == null ? person : scoped).toLowerCase(java.util.Locale.ROOT);
         if (key.startsWith("https://") && key.endsWith(":443")) {
             key = key.substring(0, key.length() - ":443".length());
         }
         return encoded(key);
+    }
+
+    private static Refused noInstance(String scheme) {
+        return new Refused(
+                "the "
+                        + scheme
+                        + " transport's instance is not a text of 1 to "
+                        + MAX_INSTANCE
+                        + " characters without control characters",
+                70);
     }
 
     /** The longest instance a transport may name. */
@@ -137,41 +143,86 @@ public final class TransportSettingsCheck {
             return Map.of();
         }
         if (!(said instanceof Map<?, ?> named)) {
-            throw new Refused("the " + scheme + " transport's lent is not an object", 70);
+            throw noLent(scheme);
         }
         final Map<String, String> found = new LinkedHashMap<>();
         for (final Map.Entry<?, ?> each : named.entrySet()) {
             final String name = String.valueOf(each.getKey());
             final String instance = LentEntry.instance(each.getValue());
             if (!lendable.contains(name) || instance == null) {
-                throw new Refused(
-                        "the "
-                                + scheme
-                                + " transport names no instance it may be lent at for a"
-                                + " credential it did not describe",
-                        70);
+                throw notLendable(scheme);
             }
             found.put(name, instance);
         }
         return found;
     }
 
+    private static Refused noLent(String scheme) {
+        return new Refused("the " + scheme + " transport's lent is not an object", 70);
+    }
+
+    private static Refused notLendable(String scheme) {
+        return new Refused(
+                "the "
+                        + scheme
+                        + " transport names no instance it may be lent at for a credential it did"
+                        + " not describe",
+                70);
+    }
+
+    private static Refused noPerson(String scheme) {
+        return new Refused("the " + scheme + " transport's person is no instance", 70);
+    }
+
     /** Reads the instance a person registers at, as {@link LentEntry} reads an address. */
-    static @Nullable String personInstance(String scheme, @Nullable Object said) throws Refused {
+    static @Nullable String personInstance(String scheme, @Nullable String said) throws Refused {
         if (said == null) {
             return null;
         }
         final String instance = LentEntry.invitationInstance(said);
         if (instance == null) {
-            throw new Refused("the " + scheme + " transport's person is no instance", 70);
+            throw noPerson(scheme);
         }
         return instance;
     }
 
-    static List<String> strings(@org.jspecify.annotations.Nullable Object listed) {
-        return listed instanceof List<?> each
-                ? each.stream().map(String::valueOf).toList()
-                : List.of();
+    /**
+     * Reads a settings answer. One that refuses the settings is taken for its words alone, since
+     * settings it refuses name nothing else Porelo would use.
+     *
+     * @param scheme The transport.
+     * @param said Its answer.
+     * @return What it says.
+     * @throws Refused 70 for a member of a wrong type, by its name and never its value.
+     */
+    static SettingsAnswer answer(String scheme, Map<?, ?> said) throws Refused {
+        final SettingsAnswer words = read(scheme, AnswerMembers.only(said, "refused", "warnings"));
+        return refused(words).isEmpty() ? read(scheme, said) : words;
+    }
+
+    private static SettingsAnswer read(String scheme, Map<?, ?> said) throws Refused {
+        final Reading<SettingsAnswer> reading = SettingsAnswer.read(said);
+        final SettingsAnswer answer = reading.value();
+        if (answer != null) {
+            return answer;
+        }
+        // A member with a rule of its own is refused in that rule's words, whatever is wrong.
+        switch (AnswerMembers.unread(reading)) {
+            case "feature" -> throw noFeature(scheme);
+            case "instance" -> throw noInstance(scheme);
+            case "person" -> throw noPerson(scheme);
+            case "lent" ->
+                    throw said.get("lent") instanceof Map<?, ?>
+                            ? notLendable(scheme)
+                            : noLent(scheme);
+            default -> throw new Refused(AnswerMembers.wrong(scheme, "settings", reading), 70);
+        }
+    }
+
+    /** What a settings answer refuses; empty when it refuses nothing. */
+    static List<String> refused(SettingsAnswer answer) {
+        final List<String> refused = answer.refused();
+        return refused == null ? List.of() : refused;
     }
 
     /**
@@ -264,18 +315,25 @@ public final class TransportSettingsCheck {
     SettingsCheck settings(
             String scheme, Map<?, ?> said, Map<String, String> lent, @Nullable String person)
             throws Refused {
-        final List<String> refused = strings(said.get("refused"));
+        return settings(scheme, answer(scheme, said), lent, person);
+    }
+
+    SettingsCheck settings(
+            String scheme, SettingsAnswer said, Map<String, String> lent, @Nullable String person)
+            throws Refused {
+        final List<String> refused = refused(said);
+        final List<String> warned = said.warnings();
+        final List<String> warnings = warned == null ? List.of() : warned;
         if (!refused.isEmpty()) {
-            return new SettingsCheck(
-                    refused, strings(said.get("warnings")), Map.of(), null, null, null);
+            return new SettingsCheck(refused, warnings, Map.of(), null, null, null);
         }
         return new SettingsCheck(
                 refused,
-                strings(said.get("warnings")),
+                warnings,
                 lent,
                 person,
                 accountName(scheme, said),
-                feature(scheme, said.get("feature")));
+                feature(scheme, said.feature()));
     }
 
     static Path installed(String scheme, @Nullable Path adapter) throws Refused {

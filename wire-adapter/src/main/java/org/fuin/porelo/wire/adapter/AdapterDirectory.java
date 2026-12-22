@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.fuin.porelo.contracts.base.Contract;
 import org.fuin.porelo.wire.AdapterWords;
 import org.jspecify.annotations.Nullable;
 
@@ -182,7 +183,7 @@ public final class AdapterDirectory {
      * @return The adapters sorted by name.
      */
     public List<Found> serving(
-            final String service, final List<ServiceContract> known, final Duration wait) {
+            final String service, final List<Contract> known, final Duration wait) {
         return serving(all(wait), service, known);
     }
 
@@ -196,7 +197,7 @@ public final class AdapterDirectory {
      * @return The adapters sorted by name.
      */
     public static List<Found> serving(
-            final List<Found> all, final String service, final List<ServiceContract> known) {
+            final List<Found> all, final String service, final List<Contract> known) {
         final List<Found> found = new ArrayList<>();
         for (final Found each : all) {
             if (each.description() == null) {

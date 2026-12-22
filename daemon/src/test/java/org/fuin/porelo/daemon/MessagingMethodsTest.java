@@ -11,12 +11,11 @@ import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.Conversations;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.file.ProjectReader;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,8 +28,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 class MessagingMethodsTest {
 
     /** The account's owner, who decides about a held message. */
-    private static final org.fuin.porelo.wire.varlink.Caller.Owner PERSON =
-            new org.fuin.porelo.wire.varlink.Caller.Owner("person");
+    private static final org.fuin.porelo.contracts.http.Caller.Owner PERSON =
+            new org.fuin.porelo.contracts.http.Caller.Owner("person");
 
     @TempDir Path dir;
 
@@ -41,15 +40,17 @@ class MessagingMethodsTest {
         // A mark read from the message would be the sender's word; a lying sender leaves it out.
         final Map<String, Object> marked =
                 MessagingMethods.talkEvent(
-                        "porelo-p-t",
-                        Map.of(
-                                "at", "2026-11-13T00:00:00Z",
-                                "event", "held",
-                                "message", "m.json",
-                                "mark", "unsigned"));
+                                "porelo-p-t",
+                                Map.of(
+                                        "at", "2026-11-13T00:00:00Z",
+                                        "event", "held",
+                                        "message", "m.json",
+                                        "mark", "unsigned"))
+                        .toDocument();
         final Map<String, Object> unmarked =
                 MessagingMethods.talkEvent(
-                        "porelo-p-t", Map.of("event", "delivered", "message", "m.json"));
+                                "porelo-p-t", Map.of("event", "delivered", "message", "m.json"))
+                        .toDocument();
 
         assertThat(marked).containsEntry("mark", "unsigned").containsEntry("event", "held");
         assertThat(unmarked)
@@ -82,7 +83,7 @@ class MessagingMethodsTest {
 
         final java.util.List<Map<String, Object>> lines =
                 new org.fuin.porelo.app.messaging.MessageRecord(mailbox).entries();
-        assertThat(MessagingMethods.talkEvent("porelo-p-t", lines.getLast()))
+        assertThat(MessagingMethods.talkEvent("porelo-p-t", lines.getLast()).toDocument())
                 .containsEntry("event", org.fuin.porelo.app.messaging.MessageRecord.REFUSED)
                 .containsEntry("mark", org.fuin.porelo.app.model.TrustMark.UNSIGNED);
     }
@@ -169,7 +170,7 @@ class MessagingMethodsTest {
                                                     "person",
                                                     "alice")))
                     .as("the conversation '" + name + "'")
-                    .isInstanceOf(VarlinkException.class);
+                    .isInstanceOf(ContractException.class);
         }
         assertThat(runner.invocations().subList(before, runner.invocations().size()))
                 .as("no transport was run")
@@ -197,12 +198,12 @@ class MessagingMethodsTest {
                                                 "person",
                                                 "alice")))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
+                            assertThat(ex.error())
                                     .as("the named refusal")
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".ConversationRefused");
-                            assertThat(((Number) ex.getParameters().get("code")).intValue())
+                                    .isEqualTo("ConversationRefused");
+                            assertThat(((Number) ex.parameters().get("code")).intValue())
                                     .as("a refused login's code")
                                     .isEqualTo(78);
                         });
@@ -235,12 +236,11 @@ class MessagingMethodsTest {
                                                 person)))
                 .as("a join for '" + person + "'")
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex ->
-                                assertThat(ex.getErrorName())
+                                assertThat(ex.error())
                                         .as("the named refusal")
-                                        .isEqualTo(
-                                                PoreloDaemon.INTERFACE + ".ConversationRefused"));
+                                        .isEqualTo("ConversationRefused"));
         assertThat(runner.invocations().subList(before, runner.invocations().size()))
                 .as("no transport is run for '" + person + "'")
                 .noneMatch(command -> command.arguments().contains("--person"))
@@ -272,10 +272,10 @@ class MessagingMethodsTest {
             final PoreloContext context, final String method, final Map<String, Object> parameters)
             throws Exception {
         final Path socket = dir.resolve("porelod.sock");
-        try (VarlinkServer server = PoreloDaemon.serving(context, socket)) {
+        try (DaemonSocket server = PoreloDaemon.serving(context, socket)) {
             final Thread thread = Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(socket)) {
-                return client.call(PoreloDaemon.INTERFACE + "." + method, parameters);
+            try (DaemonClient client = new DaemonClient(socket)) {
+                return client.call(method, parameters);
             } finally {
                 server.close();
                 thread.join(java.time.Duration.ofSeconds(5));

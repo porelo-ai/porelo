@@ -36,6 +36,7 @@ import java.util.regex.Pattern;
 import org.fuin.porelo.app.signing.AllowedSigner;
 import org.fuin.porelo.app.signing.Revocations;
 import org.fuin.porelo.app.signing.SignedBy;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
@@ -44,7 +45,6 @@ import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.RegistryText;
 import org.fuin.porelo.vault.SshCertificate;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**

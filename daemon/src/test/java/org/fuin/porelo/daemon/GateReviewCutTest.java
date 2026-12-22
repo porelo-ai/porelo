@@ -12,21 +12,20 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * A review larger than one varlink message, through the daemon: it shows the whole diff or says
- * where it was cut, every changed file stays listed and ranked from the whole change, and what
- * cannot be sent whole comes in pages ReviewPage gives.
+ * A review larger than one answer, through the daemon: it shows the whole diff or says where it was
+ * cut, every changed file stays listed and ranked from the whole change, and what cannot be sent
+ * whole comes in pages ReviewPage gives.
  */
 class GateReviewCutTest {
 
@@ -42,7 +41,7 @@ class GateReviewCutTest {
 
     private static final int MIB = 1024 * 1024;
 
-    /** The largest message a varlink peer accepts, as the wire bounds it. */
+    /** The largest answer a client accepts. */
     private static final int LIMIT = 4 * MIB;
 
     @Test
@@ -316,11 +315,10 @@ class GateReviewCutTest {
 
         assertThatThrownBy(() -> push.page(Map.of("commit", reviewed, "part", "files", "from", 0)))
                 .isInstanceOfSatisfying(
-                        VarlinkException.class,
+                        ContractException.class,
                         ex -> {
-                            assertThat(ex.getErrorName())
-                                    .isEqualTo(PoreloDaemon.INTERFACE + ".MovedSinceReview");
-                            assertThat(ex.getParameters())
+                            assertThat(ex.error()).isEqualTo("MovedSinceReview");
+                            assertThat(ex.parameters())
                                     .containsEntry("name", "t")
                                     .containsEntry("reviewed", reviewed);
                         });
@@ -342,10 +340,8 @@ class GateReviewCutTest {
             assertThatThrownBy(() -> push.page(asked))
                     .as("%s", asked)
                     .isInstanceOfSatisfying(
-                            VarlinkException.class,
-                            ex ->
-                                    assertThat(ex.getParameters())
-                                            .containsEntry("parameter", "from"));
+                            ContractException.class,
+                            ex -> assertThat(ex.parameters()).containsEntry("parameter", "from"));
         }
         assertThat(push.page(Map.of("commit", commit, "part", "files", "from", 0)))
                 .as("a position at an entry is answered")
@@ -508,9 +504,9 @@ class GateReviewCutTest {
                 throws Exception {
             final Path socket = dir.resolve("porelod.sock");
             final List<Map<String, Object>> answers = new ArrayList<>();
-            try (VarlinkServer server = PoreloDaemon.serving(context, socket)) {
+            try (DaemonSocket server = PoreloDaemon.serving(context, socket)) {
                 final Thread thread = Thread.ofVirtual().start(server);
-                try (VarlinkClient client = new VarlinkClient(socket)) {
+                try (DaemonClient client = new DaemonClient(socket)) {
                     String commit = "";
                     for (final Map.Entry<String, Map<String, Object>> one : asked) {
                         final Map<String, Object> parameters =
@@ -529,9 +525,7 @@ class GateReviewCutTest {
                         parameters.putAll(one.getValue());
                         final Map<String, Object> answer =
                                 client.call(
-                                        PoreloDaemon.INTERFACE + "." + one.getKey(),
-                                        parameters,
-                                        java.time.Duration.ofMinutes(2));
+                                        one.getKey(), parameters, java.time.Duration.ofMinutes(2));
                         if ("Review".equals(one.getKey())) {
                             commit = String.valueOf(answer.get("commit"));
                         }
@@ -551,13 +545,10 @@ class GateReviewCutTest {
                             Map.of("project", "default", "repository", "app", "name", "t"));
             parameters.putAll(more);
             final Path socket = dir.resolve("porelod.sock");
-            try (VarlinkServer server = PoreloDaemon.serving(context, socket)) {
+            try (DaemonSocket server = PoreloDaemon.serving(context, socket)) {
                 final Thread thread = Thread.ofVirtual().start(server);
-                try (VarlinkClient client = new VarlinkClient(socket)) {
-                    return client.call(
-                            PoreloDaemon.INTERFACE + "." + method,
-                            parameters,
-                            java.time.Duration.ofMinutes(2));
+                try (DaemonClient client = new DaemonClient(socket)) {
+                    return client.call(method, parameters, java.time.Duration.ofMinutes(2));
                 } finally {
                     server.close();
                     thread.join(java.time.Duration.ofSeconds(5));
@@ -667,7 +658,7 @@ class GateReviewCutTest {
 
     /** What a reply takes on the wire, as the daemon frames it, without the NUL after it. */
     private static int bytes(Map<String, Object> reply) {
-        return org.fuin.porelo.wire.Json.write(Map.of("parameters", reply))
+        return org.fuin.porelo.contracts.base.Json.write(Map.of("parameters", reply))
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8)
                 .length;
     }

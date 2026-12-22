@@ -9,7 +9,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -28,6 +27,7 @@ import org.fuin.porelo.app.base.ForgeAdapters;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.build.api.ForgeAccess;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialAccountDiffers;
 import org.fuin.porelo.core.credential.CredentialException;
@@ -37,7 +37,6 @@ import org.fuin.porelo.core.credential.CredentialsCollide;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
 import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.jspecify.annotations.Nullable;
 
@@ -169,22 +168,7 @@ public final class CredentialDeclarations {
             @Nullable String collidesWith,
             String identity,
             String detail,
-            List<String> storeCommand) {
-        /** Returns the agreed daemon response. */
-        public Map<String, Object> asMap(CredentialDeclarations declarations) {
-            final Map<String, Object> result = new LinkedHashMap<>();
-            result.put("record", declarations.asMap(record));
-            result.put("storeCommand", storeCommand);
-            result.put("storeStdin", stdinFor(record, storeCommand));
-            result.put("replaced", replaced);
-            result.put("recorded", recorded);
-            result.put("outcome", outcome);
-            if (collidesWith != null) result.put("collidesWith", collidesWith);
-            result.put("identity", identity);
-            result.put("detail", detail);
-            return result;
-        }
-    }
+            List<String> storeCommand) {}
 
     /**
      * Names what a store command expects on standard input, in words; empty when it expects none.
@@ -1278,20 +1262,6 @@ public final class CredentialDeclarations {
     /** Quotes one scalar as accepted by YAML. */
     static String quoted(String value) {
         return Json.write(value);
-    }
-
-    /** Returns every record with its local availability, for the agreed wire shape. */
-    public List<Map<String, Object>> asMaps() {
-        return context.credentialRegistry().all().stream().map(this::asMap).toList();
-    }
-
-    /** Returns one record without carried values or its secret. */
-    public Map<String, Object> asMap(Credential record) {
-        final Map<String, Object> map = new LinkedHashMap<>(record.asMap());
-        map.put("carried", record.carried().keySet().stream().sorted().toList());
-        map.put("protected", record.protectedHere());
-        map.put("present", holdsValue(record));
-        return map;
     }
 
     /** Checks presence without giving out a value. */

@@ -1,31 +1,24 @@
 package org.fuin.porelo.build.api;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.net.StandardProtocolFamily;
-import java.net.UnixDomainSocketAddress;
-import java.nio.ByteBuffer;
-import java.nio.channels.ServerSocketChannel;
-import java.nio.channels.SocketChannel;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.wire.Json;
+import java.util.concurrent.ConcurrentHashMap;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 
 /**
- * A forge adapter the tests start that writes its frames by hand, so it can answer what no reader
+ * A forge adapter the tests start that writes its answers by hand, so it can answer what no reader
  * built on the typed server could: a deploy key without its key, a reach with a need missing, a
  * permission that holds the lent token, a failure that holds it too.
  *
  * <p>It describes itself as the adapter {@code raw} serving the directory, the administration, the
  * review and the build. Its answers are a JSON file, named by the environment variable {@link
- * #ANSWERS}: each method's name maps to a list of frames, one per call of that method and the last
- * one repeated. A frame is an object ({@code parameters} and, for a refusal, {@code error}), or a
- * string written as it stands; a method not named is answered with {@code not-json}.
+ * #ANSWERS}: each call's path maps to a list of answers, one per call of it and the last one
+ * repeated. An answer is an object ({@code parameters} and, for a refusal, {@code error}), or a
+ * string written as it stands; a call not named is answered with {@code not-json}.
  */
 public final class RawForgeAdapter {
 
@@ -69,7 +62,7 @@ public final class RawForgeAdapter {
      * Writes an executable that starts the adapter with the answers it is given.
      *
      * @param folder A folder of the test's.
-     * @param answers The answers: a method's name, and its frames.
+     * @param answers The answers: a call's path, and what it is answered.
      * @return The executable.
      * @throws IOException When it cannot be written.
      */
@@ -84,78 +77,31 @@ public final class RawForgeAdapter {
     }
 
     /**
-     * Serves one connection after another until the process is ended.
+     * Serves until the process is ended.
      *
      * @param arguments {@code --limits <line> serve <socket>}: the socket comes last.
      * @throws IOException When the socket cannot be served.
      */
     public static void main(final String[] arguments) throws IOException {
-        if (arguments[arguments.length - 1].equals("describe")) {
-            System.out.println(org.fuin.porelo.wire.Json.write(DESCRIBE.asMap()));
-            return;
-        }
-        final Path socket = Path.of(arguments[arguments.length - 1]);
         final Map<?, ?> answers =
                 (Map<?, ?>) Json.parseExact(Files.readString(Path.of(System.getenv(ANSWERS))));
-        final Map<String, Integer> calls = new HashMap<>();
-        Files.deleteIfExists(socket);
-        try (ServerSocketChannel server = ServerSocketChannel.open(StandardProtocolFamily.UNIX)) {
-            server.bind(UnixDomainSocketAddress.of(socket));
-            System.out.println("ready " + socket);
-            System.out.flush();
-            while (true) {
-                try (SocketChannel connection = server.accept()) {
-                    serve(connection, answers, calls);
-                } catch (IOException ex) {
-                    // The caller went; the next one connects anew.
-                }
-            }
-        }
-    }
-
-    private static void serve(
-            final SocketChannel connection,
-            final Map<?, ?> answers,
-            final Map<String, Integer> calls)
-            throws IOException {
-        while (true) {
-            final String frame = frame(connection);
-            if (frame == null) {
-                return;
-            }
-            final Map<?, ?> call = (Map<?, ?>) Json.parseExact(frame);
-            final String method = String.valueOf(call.get("method"));
-            final String answer;
-            if (method.endsWith(".Describe")) {
-                answer = Json.write(Map.of("parameters", DESCRIBE.asMap()));
-            } else if (answers.get(method) instanceof List<?> frames && !frames.isEmpty()) {
-                final int at = calls.merge(method, 1, Integer::sum) - 1;
-                final Object chosen = frames.get(Math.min(at, frames.size() - 1));
-                answer = chosen instanceof String text ? text : Json.write(chosen);
-            } else {
-                answer = "not-json";
-            }
-            final ByteBuffer buffer =
-                    ByteBuffer.wrap((answer + "\0").getBytes(StandardCharsets.UTF_8));
-            while (buffer.hasRemaining()) {
-                connection.write(buffer);
-            }
-        }
-    }
-
-    private static String frame(final SocketChannel connection) throws IOException {
-        final ByteArrayOutputStream read = new ByteArrayOutputStream();
-        final ByteBuffer one = ByteBuffer.allocate(1);
-        while (true) {
-            one.clear();
-            if (connection.read(one) < 0) {
-                return null;
-            }
-            final byte got = one.get(0);
-            if (got == 0) {
-                return read.toString(StandardCharsets.UTF_8);
-            }
-            read.write(got);
-        }
+        final Map<String, Integer> calls = new ConcurrentHashMap<>();
+        ScriptedAdapter.run(
+                arguments,
+                DESCRIBE,
+                server ->
+                        server.otherwise(
+                                (received, answering) -> {
+                                    final String call = received.target();
+                                    if (answers.get(call) instanceof List<?> given
+                                            && !given.isEmpty()) {
+                                        final int at = calls.merge(call, 1, Integer::sum) - 1;
+                                        ScriptedAdapter.written(
+                                                answering,
+                                                given.get(Math.min(at, given.size() - 1)));
+                                    } else {
+                                        ScriptedAdapter.raw(answering, "not-json");
+                                    }
+                                }));
     }
 }

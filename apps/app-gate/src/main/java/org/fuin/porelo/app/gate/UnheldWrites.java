@@ -3,6 +3,7 @@ package org.fuin.porelo.app.gate;
 import java.util.List;
 import java.util.Objects;
 import org.fuin.porelo.app.base.EventLog;
+import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.gate.review.HeldState;
 import org.fuin.porelo.gate.review.ProfileRefused;
 import org.fuin.porelo.gate.review.ReviewComment;
@@ -11,7 +12,6 @@ import org.fuin.porelo.gate.review.ReviewItem;
 import org.fuin.porelo.gate.review.ReviewRefused;
 import org.fuin.porelo.gate.review.Run;
 import org.fuin.porelo.gate.review.Task;
-import org.fuin.porelo.wire.varlink.Caller;
 
 /**
  * Writes a run's checked items that wait for nobody, as {@link HoldingRule} chose, and records each

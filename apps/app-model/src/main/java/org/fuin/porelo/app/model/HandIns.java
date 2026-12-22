@@ -24,10 +24,10 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.TaskPaths;
 import org.fuin.porelo.app.taskstate.ReviewText;
 import org.fuin.porelo.app.taskstate.TaskRunner;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.runtime.Containerfile;
 import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**

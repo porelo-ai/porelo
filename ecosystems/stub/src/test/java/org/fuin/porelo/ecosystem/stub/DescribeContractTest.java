@@ -17,7 +17,7 @@ class DescribeContractTest {
         final StubEcosystem ecosystem = new StubEcosystem(Path.of("unused-answers.json"));
         assertThat(ecosystem.describe().service("build-tool").orElseThrow())
                 .extracting(Service::version, Service::minor)
-                .containsExactly(EcosystemContracts.BUILD_TOOL.version(), 0);
+                .containsExactly(EcosystemContracts.BUILD_TOOL.major(), 0);
         final var overridden =
                 java.util.Arrays.stream(StubEcosystem.class.getMethods())
                         .filter(method -> method.getDeclaringClass() != Ecosystem.class)

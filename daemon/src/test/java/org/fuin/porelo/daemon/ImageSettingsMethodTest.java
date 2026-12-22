@@ -11,9 +11,8 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.runtime.ImageSettings;
+import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -22,7 +21,7 @@ class ImageSettingsMethodTest {
 
     private static final String TASK = "porelo-uc-shell";
 
-    private static final String METHOD = PoreloDaemon.INTERFACE + ".ImageSettings";
+    private static final String METHOD = "ImageSettings";
 
     private static final ImageSettings BUILT =
             new ImageSettings(
@@ -60,10 +59,10 @@ class ImageSettingsMethodTest {
     }
 
     private Map<String, Object> ask(final Path dir, final String task) throws Exception {
-        try (VarlinkServer server =
+        try (DaemonSocket server =
                 PoreloDaemon.serving(context(dir), dir.resolve("porelod.sock"))) {
             Thread.ofVirtual().start(server);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+            try (DaemonClient client = new DaemonClient(server.socket())) {
                 return client.call(METHOD, Map.of("task", task));
             }
         }
