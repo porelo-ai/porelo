@@ -315,10 +315,6 @@ final class KeywordExceptions {
                             "a test that mirrors the forge literal of main code, which still names that forge",
                             "github"),
                     outside(
-                            "organization/git-tree/src/main/java/org/fuin/porelo/organization/gittree/GitTreeStore.java",
-                            "main code's own literal that names a forge host, adapter or data it works with",
-                            "github"),
-                    outside(
                             "pom.xml",
                             "CI and build environment: GitHub Actions' own variable names and the project's metadata",
                             "github"),

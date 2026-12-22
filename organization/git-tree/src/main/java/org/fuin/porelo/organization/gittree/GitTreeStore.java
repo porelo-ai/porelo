@@ -69,12 +69,9 @@ public final class GitTreeStore implements KeptStore {
         this.organisation = organisation;
         this.access = access;
         this.state = state;
-        final String vouchedBy = "github.com".equals(forge) ? "GitHub" : forge;
         this.description =
                 new OrganizationQuestions.Description(
-                        organisation,
-                        "the " + vouchedBy + " organization " + organisation,
-                        vouchedBy);
+                        organisation, "the " + forge + " organization " + organisation, forge);
     }
 
     private static GitTreeStore opened(
