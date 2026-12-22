@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.model.HostForgeLending;
 import org.fuin.porelo.build.api.Build;
 import org.fuin.porelo.build.api.BuildReader;
 import org.fuin.porelo.build.api.InstalledBuildReader;
@@ -153,7 +154,8 @@ public class BuildStatusCommand implements Callable<Integer>, PoreloFactory.Cont
                         forge,
                         new AdapterDirectory(context.paths().adapterRoots()),
                         socket,
-                        context.limits()));
+                        context.limits(),
+                        HostForgeLending.forReview(context)));
     }
 
     private record Installed(InstalledBuildReader reader) implements Reader {

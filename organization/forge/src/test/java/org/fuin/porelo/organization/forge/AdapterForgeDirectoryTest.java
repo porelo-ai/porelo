@@ -70,6 +70,81 @@ class AdapterForgeDirectoryTest {
                 .isEqualTo(new ForgeDirectory.TokenAccount(TokenState.NOT_REACHED, null));
     }
 
+    /** What each question answers when no token may go to the forge's address. */
+    private static void saysNothing(final ForgeDirectory forge) {
+        assertThat(forge.keys("alice")).as("keys").isEmpty();
+        assertThat(forge.cannotSay()).as("why no keys").contains("no answer");
+        assertThat(forge.owns("acme", "alice")).as("owner").isEmpty();
+        assertThat(forge.cannotSay()).as("why no owner").contains("no answer");
+        assertThat(forge.profile("alice")).as("profile").isEmpty();
+        assertThat(forge.authenticationKeys("alice")).as("authentication keys").isEmpty();
+        assertThat(forge.signingKeys("alice")).as("signing keys").isEmpty();
+        assertThat(forge.tokenReach("acme", "app"))
+                .as("reach")
+                .hasSize(4)
+                .extracting(ForgeDirectory.Reach::state)
+                .containsOnly(ForgeDirectory.ReachState.CANNOT_TELL);
+    }
+
+    private ForgeDirectory lent(
+            final String api, final org.fuin.porelo.build.api.Lending lending, final String token)
+            throws IOException {
+        new StubForgeFixture(directory).adapter("");
+        return new AdapterForgeDirectory(
+                new InstalledForgeAdapter(
+                        org.fuin.porelo.testing.Adapters.catalogOf(
+                                directory.resolve(org.fuin.porelo.build.stub.StubReader.FORGE),
+                                org.fuin.porelo.build.stub.StubReader.FORGE),
+                        org.fuin.porelo.build.stub.StubReader.FORGE,
+                        directory.resolve("sockets"),
+                        LimitFactors.DEFAULT,
+                        lending),
+                api,
+                token);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {77, 75, 69})
+    void aWithheldLoanIsNoAnswerToAnyQuestionOfTheDirectory(final int code) throws IOException {
+        saysNothing(
+                lent(
+                        "http://127.0.0.1:32123",
+                        address -> {
+                            throw new org.fuin.porelo.build.api.LendingRefused(
+                                    "the forge loan is withheld", code);
+                        },
+                        StubForgeFixture.TOKEN));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {"http://[::1]:3000", "http://localhost:3000", "http://other.example:3000"})
+    void anAddressNoTokenIsLentToIsNoAnswerToAnyQuestionOfTheDirectory(final String api)
+            throws IOException {
+        saysNothing(lent(api, address -> () -> {}, StubForgeFixture.TOKEN));
+    }
+
+    @Test
+    void aLoanWithheldBetweenTheTwoKeyListsLeavesTheListIncomplete() throws IOException {
+        final java.util.concurrent.atomic.AtomicInteger holds =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final ForgeDirectory forge =
+                lent(
+                        API,
+                        address -> {
+                            if (holds.incrementAndGet() > 1) {
+                                throw new org.fuin.porelo.build.api.LendingRefused(
+                                        "the forge is being taken out", 75);
+                            }
+                            return () -> {};
+                        },
+                        StubForgeFixture.TOKEN);
+
+        assertThat(forge.keys("alice"))
+                .as("the keys read before, never called complete")
+                .contains(new IdentitySource.Keys(List.of("ssh-ed25519 AAAAone"), false));
+    }
+
     @Test
     void anAdaptersOwnIllegalArgumentStillSurfaces() {
         final IllegalArgumentException own = new IllegalArgumentException("the adapter's marker");

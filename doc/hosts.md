@@ -470,6 +470,10 @@ is missing (absent when none answers) and `porelo host forge-token`. A locked or
 fetches exactly `refs/pull/<number>/head` from that repository's loopback copy into
 `$XDG_STATE_HOME/porelo/reviews/<project>/<repository>.git`.
 
+The fetch goes only to the host's own forge at `http://127.0.0.1:<port>`, checked against the forge-settings file
+again and held until git has ended. When the port has changed, the file or the forge's lock is missing, or the forge
+is being removed, no git process starts and the answer is `HostPullRequestsRefused` with reason `forge`.
+
 The fetched ref must name exactly the row's head before
 its makers are read. The person token reaches git only in its environment, with no proxy or redirects. The gate's
 mirror is never written. Neither method is available to a task through MCP: they use the person's forge identity

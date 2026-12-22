@@ -96,12 +96,17 @@ final class StubAdapter {
      * @return A new started adapter each time.
      */
     Supplier<InstalledAdminWriter> admin() {
+        return admin(address -> () -> {});
+    }
+
+    Supplier<InstalledAdminWriter> admin(final org.fuin.porelo.build.api.Lending lending) {
         return () ->
                 new InstalledAdminWriter(
                         StubReader.FORGE,
                         org.fuin.porelo.testing.Adapters.catalogOf(executable, StubReader.FORGE),
                         directory.resolve("a" + sockets++ + ".sock"),
-                        LimitFactors.DEFAULT);
+                        LimitFactors.DEFAULT,
+                        lending);
     }
 
     /**

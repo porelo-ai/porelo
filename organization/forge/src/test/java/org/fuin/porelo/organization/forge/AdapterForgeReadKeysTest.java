@@ -229,6 +229,62 @@ class AdapterForgeReadKeysTest {
         return Map.of("id", "9", "title", "porelo host", "key", key, "readOnly", readOnly);
     }
 
+    private ForgeReadKeys at(final String forge, final org.fuin.porelo.build.api.Lending lending)
+            throws IOException {
+        fixture().adapter("");
+        return AdapterForgeReadKeys.of(
+                new InstalledForgeAdapter(
+                        org.fuin.porelo.testing.Adapters.catalogOf(
+                                directory.resolve(org.fuin.porelo.build.stub.StubReader.FORGE),
+                                org.fuin.porelo.build.stub.StubReader.FORGE),
+                        org.fuin.porelo.build.stub.StubReader.FORGE,
+                        directory.resolve("sockets"),
+                        LimitFactors.DEFAULT,
+                        lending),
+                java.net.URI.create(forge),
+                "acme",
+                "app",
+                StubForgeFixture.TOKEN);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {77, 75, 69})
+    void aWithheldLoanRefusesTheChangeInItsOwnWordsAndCarriesItsCode(final int code)
+            throws IOException {
+        final var withheld =
+                new org.fuin.porelo.build.api.LendingRefused("the forge loan is withheld", code);
+        final ForgeReadKeys keys =
+                at(
+                        "http://127.0.0.1:32123",
+                        address -> {
+                            throw withheld;
+                        });
+
+        assertThatThrownBy(() -> keys.add(NEW, "porelo host"))
+                .isInstanceOfSatisfying(
+                        Refused.class,
+                        refused -> {
+                            assertThat(refused.reason()).isEqualTo(Refused.CANNOT_SAY);
+                            assertThat(refused.getCause())
+                                    .as("the exit code is read from it")
+                                    .isSameAs(withheld);
+                        })
+                .hasMessage("the forge loan is withheld");
+        assertThat(fixture().writes()).isEmpty();
+    }
+
+    @Test
+    void anAddressNoTokenIsLentToRefusesTheChange() throws IOException {
+        final ForgeReadKeys keys = at("http://localhost:3000", address -> () -> {});
+
+        assertThatThrownBy(() -> keys.add(NEW, "porelo host"))
+                .isInstanceOfSatisfying(
+                        Refused.class,
+                        refused -> assertThat(refused.reason()).isEqualTo(Refused.CANNOT_SAY))
+                .hasMessageContaining("no token is lent");
+        assertThat(fixture().writes()).isEmpty();
+    }
+
     @Test
     void aKeyTheAdapterSaysWasThereAlreadyIsRefusedWhenItTurnsOutToWrite() throws IOException {
         final ForgeReadKeys keys =

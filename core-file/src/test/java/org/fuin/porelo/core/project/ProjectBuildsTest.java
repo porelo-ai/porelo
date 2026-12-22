@@ -226,7 +226,7 @@ class ProjectBuildsTest {
                             api)
                     .isInstanceOf(ProjectException.class)
                     .hasMessageContaining("'builds.api'")
-                    .hasMessageContaining("this machine's loopback");
+                    .hasMessageContaining("http://127.0.0.1:<port>/ for this host's own forge");
         }
     }
 
@@ -248,7 +248,7 @@ class ProjectBuildsTest {
                     .as("a malformed API URI is refused as a project error: %s", api)
                     .isInstanceOf(ProjectException.class)
                     .hasMessageContaining("'builds.api'")
-                    .hasMessageContaining("this machine's loopback");
+                    .hasMessageContaining("http://127.0.0.1:<port>/ for this host's own forge");
         }
     }
 

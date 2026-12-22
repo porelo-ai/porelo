@@ -56,8 +56,6 @@ public final class InstalledReviewReader extends InstalledService {
 
     private static final String SERVICE = ForgeContracts.REVIEW.service();
 
-    private final Lending lending;
-
     /**
      * Finds, starts and checks the installed adapter of a forge in the running account's catalog,
      * on a socket in a fresh owner-only directory removed at {@link #close()}.
@@ -71,8 +69,7 @@ public final class InstalledReviewReader extends InstalledService {
     public InstalledReviewReader(
             final String forge, final LimitFactors limits, final Lending lending) {
         Objects.requireNonNull(lending);
-        super(SERVICE, forge, limits);
-        this.lending = lending;
+        super(SERVICE, forge, limits, lending);
     }
 
     /**
@@ -92,8 +89,14 @@ public final class InstalledReviewReader extends InstalledService {
             final LimitFactors limits,
             final Lending lending) {
         Objects.requireNonNull(lending);
-        super(SERVICE, forge, AdapterDirectory.account(), socket, limits);
-        this.lending = lending;
+        super(
+                SERVICE,
+                forge,
+                AdapterDirectory.account(),
+                socket,
+                limits,
+                ForgeContracts.HELD,
+                lending);
     }
 
     /**
@@ -133,8 +136,7 @@ public final class InstalledReviewReader extends InstalledService {
             final LimitFactors limits,
             final Lending lending) {
         Objects.requireNonNull(lending);
-        super(SERVICE, forge, catalog, socket, limits);
-        this.lending = lending;
+        super(SERVICE, forge, catalog, socket, limits, ForgeContracts.HELD, lending);
     }
 
     /** Starts with the contracts held by the caller, used by contract compatibility tests. */
@@ -146,8 +148,7 @@ public final class InstalledReviewReader extends InstalledService {
             final List<Contract> known,
             final Lending lending) {
         Objects.requireNonNull(lending);
-        super(SERVICE, forge, catalog, socket, limits, known);
-        this.lending = lending;
+        super(SERVICE, forge, catalog, socket, limits, known, lending);
     }
 
     /**
@@ -232,7 +233,7 @@ public final class InstalledReviewReader extends InstalledService {
         final OpenPullRequestAnswer answer =
                 lent(
                         access,
-                        web(access, upstream),
+                        destination(access.api(), upstream),
                         false,
                         http ->
                                 new ReviewClient(http)
@@ -395,7 +396,7 @@ public final class InstalledReviewReader extends InstalledService {
             final String upstream,
             final String branch,
             final @Nullable String from) {
-        lendable(access);
+        requireLendable(access.api());
         if (!AdapterText.sameHost(access.api(), upstream)) {
             throw new IllegalArgumentException(
                     "the upstream lies on another host than the instance, or over plain http at"
@@ -404,7 +405,7 @@ public final class InstalledReviewReader extends InstalledService {
         final String url =
                 lent(
                                 access,
-                                web(access, upstream),
+                                destination(access.api(), upstream),
                                 false,
                                 http ->
                                         new ReviewClient(http)
@@ -583,7 +584,7 @@ public final class InstalledReviewReader extends InstalledService {
         final PullRequestsAnswer answer =
                 lent(
                         access,
-                        web(access, upstream),
+                        destination(access.api(), upstream),
                         false,
                         http ->
                                 new ReviewClient(http)
@@ -673,7 +674,7 @@ public final class InstalledReviewReader extends InstalledService {
         final ForkAnswer answer =
                 lent(
                         access,
-                        web(access, upstream),
+                        destination(access.api(), upstream),
                         true,
                         http ->
                                 new ReviewClient(http)
@@ -688,22 +689,11 @@ public final class InstalledReviewReader extends InstalledService {
     }
 
     /**
-     * Refuses, before the token goes out, a call lent for an instance that is neither the forge's
-     * own public API, nor https, nor this machine's forge.
-     */
-    private static void lendable(final ForgeAccess access) {
-        if (!ReviewAddress.isLendable(access.api())) {
-            throw new IllegalArgumentException(
-                    "a token is lent only to an https instance or at http://127.0.0.1:<port>");
-        }
-    }
-
-    /**
      * Refuses, before the token goes out, a call for a pull request at another origin than the
      * instance it was lent for: its scheme, host and port.
      */
     private static void bound(final ForgeAccess access, final String url) {
-        lendable(access);
+        requireLendable(access.api());
         if (!ReviewAddress.isAt(url, access.api())) {
             throw new IllegalArgumentException(
                     "the pull request lies at another scheme, host or port than the instance");
@@ -732,14 +722,6 @@ public final class InstalledReviewReader extends InstalledService {
     }
 
     /**
-     * The repository's own address where the instance is named by none: with an empty API the token
-     * goes to the host the repository lies at.
-     */
-    private static @Nullable String web(final ForgeAccess access, final String upstream) {
-        return access.api().isEmpty() && ReviewAddress.isWeb(upstream) ? upstream : null;
-    }
-
-    /**
      * Asks a question that lends the token, its destinations held meanwhile. Every one passes here,
      * after its own checks.
      *
@@ -753,14 +735,7 @@ public final class InstalledReviewReader extends InstalledService {
             final @Nullable String destination,
             final boolean write,
             final Question<T> question) {
-        lendable(access);
-        try (Lending.Held instance = Objects.requireNonNull(lending.hold(access.api()));
-                Lending.Held named =
-                        destination == null
-                                ? () -> {}
-                                : Objects.requireNonNull(lending.hold(destination))) {
-            return asked(access.token(), write, question);
-        }
+        return lent(access.api(), destination, access.token(), write, question);
     }
 
     @Override

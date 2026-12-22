@@ -1128,8 +1128,8 @@ public final class ProjectFileCheck {
         if (api != null && !api.isEmpty() && !permittedApi(api)) {
             fault(
                     "builds.api",
-                    "'builds.api' must be an https:// address, or http:// on this machine's"
-                            + " loopback (127.0.0.1, ::1, localhost), not '"
+                    "'builds.api' must be an https:// address, or"
+                            + " http://127.0.0.1:<port>/ for this host's own forge, not '"
                             + shown(api)
                             + "'");
         }

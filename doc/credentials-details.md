@@ -984,15 +984,16 @@ porelo credentials check git@forge.example:acme/x.git    # what would be used, a
   instance's own address implies, never to an adapter's default public host, and an adapter's answer for the task's
   own branch is accepted only at the project's repository: a pull request of a sibling repository at the same
   instance is refused, and no credential is asked for it.
-- **A review token goes over plain http only to the host's own forge while it is held.** Every token call
-  in the installed review reader takes that hold before sending anything, including account checks, pull
-  request opening, listing, closing and forking. The host's root-owned `forge.conf` must name exactly one
-  `git_port` from 1 to 65535, matching the address's literal `127.0.0.1` and port. The reader holds the forge
-  before reading that file and releases it after the call. A missing file or feature lock, an unchecked
-  file owner or mode, and another port refuse the loan. A removal in progress refuses it with exit code
-  75, an uncheckable hold with 69, and an address outside that rule with 77. An omitted API still checks
-  the plain-http upstream the adapter derives its instance from. HTTPS and the forge's public API hold
-  nothing.
+- **A forge token goes over plain http only to the host's own forge while it is held.** Every token call in the
+  installed review, build, directory and admin readers takes that hold before sending anything, including
+  account checks, pull request opening, listing, closing and forking. The fetch of a review head from the host's
+  forge takes it before git starts and keeps it until git has ended. The host's root-owned `forge.conf` must
+  name exactly one `git_port` from 1 to 65535, matching the address's literal `127.0.0.1` and port. The reader
+  holds the forge before reading that file and releases it after the call. A missing file or feature lock, an
+  unchecked file owner or mode, and another port refuse the loan. A removal in progress refuses it with exit
+  code 75, an uncheckable hold with 69, and an address outside that rule with 77. In the review and build
+  readers an omitted API still checks the plain-http upstream the adapter derives its instance from. HTTPS and
+  the forge's public API hold nothing.
 - **A pull request's head is fetched with the git `fetch` credential of the repository's instance,** never with the
   review token, which stays with the review calls. When no git credential answers, the pin is refused as
   `MissingForgeToken` in the words of the need.

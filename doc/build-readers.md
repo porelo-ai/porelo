@@ -201,7 +201,10 @@ adapter's fault:
 - **Lending over plain http:** The caller lends a token for a `http://127.0.0.1:<port>/` address only at the port
   the host's root-owned forge file names, and only while that forge is held, as it lends git's token for the
   forge; any other loopback port is refused before a token is sent, naming the address, since anybody on the
-  machine may listen on it.
+  machine may listen on it. The build, directory and admin readers keep the same rule for every call that carries a
+  token, with the instance's `api` as the address. A reader started without a `Lending` refuses every plain http
+  address with `LendingRefused` and exit code 77, and asks https and the public API as any other. The base
+  `InstalledService` constructors open to other services hold nothing: such a service checks its own addresses.
 - **Bounds:** A page is UTF-8 of at most 1 MiB, a cursor at most 256 characters, a thread's id 1 to 64 digits, a
   field `NotInProfile` names at most 128 characters, and the branch a pull request merged onto a name git accepts;
   none holds a control character. A parameter answered as `null` is absent.

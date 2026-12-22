@@ -121,6 +121,21 @@ class ForgeRepositoriesTest {
         };
     }
 
+    // Harm: a token withheld on this machine reads as a forge that is down.
+    @Test
+    void aWithheldTokenIsRefusedInItsOwnWords() {
+        final ForgeRefusal refusal =
+                refusalOf(
+                        failing(
+                                new org.fuin.porelo.build.api.LendingRefused(
+                                        "this host's forge is being taken out", 75)));
+
+        assertThat(refusal.reason()).as("why").isEqualTo(Reason.UNREACHABLE);
+        assertThat(refusal.detail())
+                .as("the words of the refusal, after the credential asked with")
+                .isEqualTo("credential forge-token: this host's forge is being taken out");
+    }
+
     // Harm: one forge that is down hides every other forge's repositories.
     @Test
     void anInstanceThatCannotAnswerIsNamedAndTheOthersStillAnswer() {

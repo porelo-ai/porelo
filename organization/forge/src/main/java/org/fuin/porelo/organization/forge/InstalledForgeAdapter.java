@@ -35,7 +35,7 @@ public final class InstalledForgeAdapter implements ForgeAdapter {
      * @param name The adapter's name, which is the forge kind it serves.
      * @param socketFolder An owner-only folder its sockets are made in.
      * @param limits The factors its time limits follow.
-     * @param lending What holds each review call while its token is lent.
+     * @param lending What holds each call while its token is lent.
      */
     public InstalledForgeAdapter(
             final AdapterDirectory catalog,
@@ -55,7 +55,7 @@ public final class InstalledForgeAdapter implements ForgeAdapter {
      * @param limits The factors its time limits follow.
      * @param covering Whether the describe the adapter gives at its handshake still covers what it
      *     was chosen for; one that does not is refused before anything is asked of it.
-     * @param lending What holds each review call while its token is lent.
+     * @param lending What holds each call while its token is lent.
      */
     public InstalledForgeAdapter(
             final AdapterDirectory catalog,
@@ -82,7 +82,7 @@ public final class InstalledForgeAdapter implements ForgeAdapter {
     @Override
     public <T> T directory(final Function<InstalledDirectoryReader, T> ask) {
         try (InstalledDirectoryReader reader =
-                new InstalledDirectoryReader(name, catalog, socket(), limits)) {
+                new InstalledDirectoryReader(name, catalog, socket(), limits, lending)) {
             cover(reader.description());
             return ask.apply(reader);
         }
@@ -100,7 +100,7 @@ public final class InstalledForgeAdapter implements ForgeAdapter {
     @Override
     public <T> T admin(final Function<InstalledAdminWriter, T> ask) {
         try (InstalledAdminWriter writer =
-                new InstalledAdminWriter(name, catalog, socket(), limits)) {
+                new InstalledAdminWriter(name, catalog, socket(), limits, lending)) {
             cover(writer.description());
             return ask.apply(writer);
         }

@@ -205,8 +205,9 @@ final class ProjectSchema {
                     key(
                             "builds",
                             "api",
-                            "The forge API's https:// address, or http:// on this machine's"
-                                    + " loopback (127.0.0.1, ::1, localhost) without user information;"
+                            "The forge API's https:// address, or"
+                                    + " http://127.0.0.1:<port>/ for this host's own forge, without"
+                                    + " user information;"
                                     + " unset is the forge's own public one.",
                             "string",
                             "",

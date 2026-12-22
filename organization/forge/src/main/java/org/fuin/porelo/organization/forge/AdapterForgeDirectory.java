@@ -10,6 +10,7 @@ import org.fuin.porelo.build.api.DirectoryReader;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.ForgeDirectoryRefused;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
+import org.fuin.porelo.build.api.LendingRefused;
 import org.fuin.porelo.build.api.OptionalAccess;
 import org.fuin.porelo.build.api.PersonProfile;
 import org.fuin.porelo.build.api.TokenReach;
@@ -67,9 +68,13 @@ public final class AdapterForgeDirectory implements ForgeDirectory {
     @Override
     public Optional<Keys> keys(final String login) {
         unanswered.remove();
+        if (withheld()) {
+            unanswered.set(NO_ANSWER);
+            return Optional.empty();
+        }
         try {
             return adapter.directory(reader -> keysOf(reader, login));
-        } catch (ForgeDirectoryRefused | BuildReaderException ex) {
+        } catch (ForgeDirectoryRefused | BuildReaderException | LendingRefused ex) {
             unanswered.set(kind(ex));
             return Optional.empty();
         }
@@ -95,7 +100,7 @@ public final class AdapterForgeDirectory implements ForgeDirectory {
             merged.addAll(reader.keys(access, login, DirectoryReader.KeyKind.SIGNING));
         } catch (FunctionNotSupported ex) {
             // The forge lists no signing keys: the authentication keys are all it keeps.
-        } catch (ForgeDirectoryRefused | BuildReaderException ex) {
+        } catch (ForgeDirectoryRefused | BuildReaderException | LendingRefused ex) {
             // What the list does not show may be a signing key the forge did not say.
             unanswered.set(kind(ex));
             return Optional.of(new Keys(List.copyOf(merged), false));
@@ -108,6 +113,10 @@ public final class AdapterForgeDirectory implements ForgeDirectory {
         unanswered.remove();
         if (token == null) {
             unanswered.set(NO_TOKEN);
+            return Optional.empty();
+        }
+        if (withheld()) {
+            unanswered.set(NO_ANSWER);
             return Optional.empty();
         }
         try {
@@ -123,7 +132,7 @@ public final class AdapterForgeDirectory implements ForgeDirectory {
                             ? BLIND_TOKEN
                             : kind(ex));
             return Optional.empty();
-        } catch (BuildReaderException ex) {
+        } catch (BuildReaderException | LendingRefused ex) {
             unanswered.set(kind(ex));
             return Optional.empty();
         }
@@ -146,7 +155,7 @@ public final class AdapterForgeDirectory implements ForgeDirectory {
         } catch (ForgeReviewRefused
                 | BuildReaderException
                 | FunctionNotSupported
-                | org.fuin.porelo.build.api.LendingRefused ex) {
+                | LendingRefused ex) {
             return Optional.empty();
         }
     }
@@ -170,7 +179,7 @@ public final class AdapterForgeDirectory implements ForgeDirectory {
             // An adapter that does not describe account leaves it unsaid: never none, never
             // accepted.
             return new TokenAccount(TokenState.CANNOT_SAY, null);
-        } catch (BuildReaderException | org.fuin.porelo.build.api.LendingRefused ex) {
+        } catch (BuildReaderException | LendingRefused ex) {
             // An adapter that is missing, too slow, fails or answers no account with an id and a
             // login did not answer: that is its availability, not a word about the token.
             return new TokenAccount(TokenState.NOT_REACHED, null);
@@ -178,8 +187,16 @@ public final class AdapterForgeDirectory implements ForgeDirectory {
     }
 
     /**
-     * Tells whether the review reader lends a token to this directory's address at all, the check
-     * it makes before anything is sent; any other refusal of the adapter's is its own.
+     * Tells whether this directory's token may not go to its address, so that nothing is asked;
+     * without a token there is nothing to withhold.
+     */
+    private boolean withheld() {
+        return token != null && !lendable();
+    }
+
+    /**
+     * Tells whether a forge reader lends a token to this directory's address at all, the check it
+     * makes before anything is sent; any other refusal of the adapter's is its own.
      */
     private boolean lendable() {
         return org.fuin.porelo.build.api.ReviewAddress.isLendable(api);
@@ -210,6 +227,9 @@ public final class AdapterForgeDirectory implements ForgeDirectory {
         if (token == null) {
             return List.of();
         }
+        if (withheld()) {
+            return untold();
+        }
         try {
             return adapter.directory(
                     reader ->
@@ -218,13 +238,21 @@ public final class AdapterForgeDirectory implements ForgeDirectory {
                                     .stream()
                                     .map(AdapterForgeDirectory::reach)
                                     .toList());
-        } catch (ForgeDirectoryRefused | BuildReaderException | FunctionNotSupported ex) {
-            final List<Reach> untold = new ArrayList<>();
-            for (final TokenReach.Need need : TokenReach.Need.values()) {
-                untold.add(new Reach(need.wire(), need.wire(), ReachState.CANNOT_TELL));
-            }
-            return List.copyOf(untold);
+        } catch (ForgeDirectoryRefused
+                | BuildReaderException
+                | FunctionNotSupported
+                | LendingRefused ex) {
+            return untold();
         }
+    }
+
+    /** Every need, none of which could be told. */
+    private static List<Reach> untold() {
+        final List<Reach> untold = new ArrayList<>();
+        for (final TokenReach.Need need : TokenReach.Need.values()) {
+            untold.add(new Reach(need.wire(), need.wire(), ReachState.CANNOT_TELL));
+        }
+        return List.copyOf(untold);
     }
 
     private static Reach reach(final TokenReach each) {
@@ -240,12 +268,18 @@ public final class AdapterForgeDirectory implements ForgeDirectory {
 
     @Override
     public Optional<Profile> profile(final String login) {
+        if (withheld()) {
+            return Optional.empty();
+        }
         try {
             final PersonProfile profile =
                     adapter.directory(
                             reader -> reader.profile(new OptionalAccess(api, token), login));
             return Optional.of(new Profile(profile.login(), profile.name(), profile.email()));
-        } catch (ForgeDirectoryRefused | BuildReaderException | FunctionNotSupported ex) {
+        } catch (ForgeDirectoryRefused
+                | BuildReaderException
+                | FunctionNotSupported
+                | LendingRefused ex) {
             return Optional.empty();
         }
     }
@@ -266,6 +300,9 @@ public final class AdapterForgeDirectory implements ForgeDirectory {
     }
 
     private Optional<List<String>> list(final String login, final DirectoryReader.KeyKind kind) {
+        if (withheld()) {
+            return Optional.empty();
+        }
         try {
             return Optional.of(
                     adapter.directory(
@@ -276,7 +313,7 @@ public final class AdapterForgeDirectory implements ForgeDirectory {
             return ex.reason() == ForgeDirectoryRefused.Reason.NO_SUCH_ACCOUNT && token == null
                     ? Optional.of(List.of())
                     : Optional.empty();
-        } catch (BuildReaderException ex) {
+        } catch (BuildReaderException | LendingRefused ex) {
             return Optional.empty();
         }
     }

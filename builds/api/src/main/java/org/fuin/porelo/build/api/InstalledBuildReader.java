@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.fuin.porelo.contracts.adapter.build.BuildAnswer;
 import org.fuin.porelo.contracts.adapter.build.BuildClient;
 import org.fuin.porelo.contracts.adapter.build.BuildRequest;
@@ -22,6 +23,10 @@ import org.jspecify.annotations.Nullable;
  * started again at the next question.
  *
  * <p>One caller at a time: a question and its answer share one connection.
+ *
+ * <p>A call that lends a token over plain http goes only to an address the {@link Lending} given at
+ * the start holds for the whole call. Started without one it asks https and the forge's public API
+ * alone, and refuses every plain http address with {@link LendingRefused} before anything is sent.
  */
 public final class InstalledBuildReader extends InstalledService {
 
@@ -161,6 +166,28 @@ public final class InstalledBuildReader extends InstalledService {
         super(SERVICE, forge, catalog, socket, limits);
     }
 
+    /**
+     * Finds, starts and checks the installed adapter of a forge in a catalog, for an instance that
+     * may be the host's own forge over plain http.
+     *
+     * @param forge The adapter that must serve the forge, by name.
+     * @param catalog Where the installed adapters are found.
+     * @param socket Where it creates its socket; owner-only, since every call may carry the token.
+     * @param limits The factors its time limits follow.
+     * @param lending What holds each address while a token is lent to it.
+     * @throws BuildReaderException When that adapter is not installed, is refused, serves no build
+     *     service or does not start.
+     */
+    public InstalledBuildReader(
+            final String forge,
+            final AdapterDirectory catalog,
+            final Path socket,
+            final LimitFactors limits,
+            final Lending lending) {
+        Objects.requireNonNull(lending);
+        super(SERVICE, forge, catalog, socket, limits, ForgeContracts.HELD, lending);
+    }
+
     /** Starts with the contracts held by the caller, used by contract compatibility tests. */
     InstalledBuildReader(
             final String forge,
@@ -168,7 +195,7 @@ public final class InstalledBuildReader extends InstalledService {
             final Path socket,
             final LimitFactors limits,
             final List<Contract> known) {
-        super(SERVICE, forge, catalog, socket, limits, known);
+        super(SERVICE, forge, catalog, socket, limits, known, null);
     }
 
     /**
@@ -190,7 +217,9 @@ public final class InstalledBuildReader extends InstalledService {
      * @throws BuildReaderException When the reader failed.
      */
     public String head(final Target target, final String branch) {
-        return asked(
+        return lent(
+                        target.api(),
+                        destination(target.api(), target.upstream()),
                         target.token(),
                         false,
                         http ->
@@ -222,7 +251,9 @@ public final class InstalledBuildReader extends InstalledService {
         final Build.Logs served =
                 serves(ForgeContracts.BUILD.function("read-log").name()) ? logs : Build.Logs.NONE;
         final BuildAnswer answer =
-                asked(
+                lent(
+                        target.api(),
+                        destination(target.api(), target.upstream()),
                         target.token(),
                         false,
                         http ->

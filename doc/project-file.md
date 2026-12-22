@@ -245,10 +245,11 @@ credentials:
 # Optional, and for an ONLINE project only - this example is guarded, which refuses it. The forge
 # that builds what a task pushes, as the adapter `porelo forge list` names it and the instance's
 # https://host[:port]/ address; each build's verdict, and the log of each failed job, arrive in the
-# task's /porelo/files. HTTP is allowed only on loopback (127.0.0.1, ::1 or localhost), without user
-# information. credential is a credential's id, set only where a person settled which token reads
-# the builds; unset, the person's credential at the address's instance that answers the need
-# "build: read-status" and "build: read-log" reads them.
+# task's /porelo/files. A token goes over plain http only to this host's own forge, named as
+# http://127.0.0.1:<port>/ in address and api, without user information. credential is a
+# credential's id, set only where a person settled which token reads the builds; unset, the
+# person's credential at the address's instance that answers the need "build: read-status" and
+# "build: read-log" reads them.
 # builds:
 #   adapter: forge-a
 #   address: https://forge.example/

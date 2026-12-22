@@ -289,15 +289,20 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
         // removes its socket, which a signal to this helper alone would leave behind.
         // The review service of the same adapter opens the pull request, started at the first
         // opening: an adapter that serves builds alone is still watched.
+        final Lending lending = HostForgeLending.forReview(context);
         final ReviewSide review =
                 new ReviewSide(
                         () -> new ReviewAdapter(catalog, forge),
                         state.resolve("review.sock"),
                         context.limits(),
-                        HostForgeLending.forReview(context));
+                        lending);
         try (InstalledBuildReader reader =
                         new InstalledBuildReader(
-                                forge, catalog, state.resolve(name + ".sock"), context.limits());
+                                forge,
+                                catalog,
+                                state.resolve(name + ".sock"),
+                                context.limits(),
+                                lending);
                 ReviewSide closingReview = review;
                 Teardown closing =
                         Teardown.arm(

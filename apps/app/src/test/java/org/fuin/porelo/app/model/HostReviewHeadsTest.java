@@ -15,6 +15,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.build.api.Lending;
+import org.fuin.porelo.build.api.LendingRefused;
+import org.fuin.porelo.core.feature.FeatureLocks;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -54,7 +57,8 @@ class HostReviewHeadsTest {
                     7,
                     head,
                     "test-token",
-                    LimitFactors.DEFAULT);
+                    LimitFactors.DEFAULT,
+                    address -> () -> {});
             long packed = 0;
             try (var packs = Files.list(store.resolve("objects/pack"))) {
                 for (final Path each : packs.toList())
@@ -158,6 +162,7 @@ class HostReviewHeadsTest {
                                         "a".repeat(40),
                                         "marker",
                                         LimitFactors.DEFAULT,
+                                        address -> () -> {},
                                         builder -> {
                                             commands.add(builder.command());
                                             if (builder.command().contains("fetch"))
@@ -172,6 +177,121 @@ class HostReviewHeadsTest {
                         "http://127.0.0.1:3456/demo/demo.git",
                         "+refs/pull/7/head:refs/porelo/review")
                 .noneMatch(argument -> argument.contains("/api/"));
+    }
+
+    private static final String COPY = "http://127.0.0.1:3456/demo/demo.git";
+
+    /** The forge's lock and its port file, as an installation leaves them. */
+    private FeatureLocks installedForge() throws IOException {
+        Files.writeString(directory.resolve("forge.conf"), "git_port=3456\n");
+        final Path features = Files.createDirectory(directory.resolve("features"));
+        Files.createFile(features.resolve("forge.lock"));
+        Files.createDirectory(features.resolve("forge.d"));
+        return FeatureLocks.at(features);
+    }
+
+    private Lending lending(final FeatureLocks locks) {
+        return HostForgeLending.forReview(
+                directory.resolve("forge.conf"),
+                locks,
+                path -> Map.of("uid", 0, "mode", Files.isDirectory(path) ? 0040755 : 0100644));
+    }
+
+    private void fetchFrom(
+            final String repository,
+            final Lending lending,
+            final LimitFactors limits,
+            final HostReviewHeads.Starter starter)
+            throws IOException {
+        HostReviewHeads.fetch(
+                directory.resolve("kept.git"),
+                URI.create(repository),
+                7,
+                "a".repeat(40),
+                "marker",
+                limits,
+                lending,
+                starter);
+    }
+
+    // Harm: the person's token goes to whoever listens on a port that is not the host's forge.
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "another-port, 77",
+        "no-forge-file, 77",
+        "no-lock-file, 77",
+        "https, 77",
+        "localhost, 77",
+        "removal, 75"
+    })
+    void aHeadIsFetchedOnlyFromTheHostsOwnForgeAndNoProcessStartsForAnyOther(
+            final String problem, final int code) throws Exception {
+        final FeatureLocks locks = installedForge();
+        String repository = COPY;
+        AutoCloseable removal = () -> {};
+        switch (problem) {
+            case "another-port" ->
+                    Files.writeString(directory.resolve("forge.conf"), "git_port=3457\n");
+            case "no-forge-file" -> Files.delete(directory.resolve("forge.conf"));
+            case "no-lock-file" -> Files.delete(locks.lockFile("forge"));
+            case "https" -> repository = "https://forge.example/demo/demo.git";
+            case "localhost" -> repository = "http://localhost:3456/demo/demo.git";
+            default -> removal = ((FeatureLocks.Taken) locks.take("forge")).lock();
+        }
+        final String asked = repository;
+        try (AutoCloseable held = removal) {
+            assertThatThrownBy(
+                            () ->
+                                    fetchFrom(
+                                            asked,
+                                            lending(locks),
+                                            LimitFactors.DEFAULT,
+                                            builder -> {
+                                                throw new AssertionError("a process was started");
+                                            }))
+                    .isInstanceOfSatisfying(
+                            LendingRefused.class,
+                            refused -> assertThat(refused.exitCode()).isEqualTo(code));
+        }
+    }
+
+    // Harm: the forge is removed and its port taken by another program while git holds the token.
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"ends", "times-out"})
+    void theForgeIsHeldWhileEachProcessRunsAndLetGoWhenTheFetchEndsOrTimesOut(final String end)
+            throws Exception {
+        final FeatureLocks locks = installedForge();
+        final List<Boolean> heldAtStart = new ArrayList<>();
+        final HostReviewHeads.Starter starter =
+                builder -> {
+                    heldAtStart.add(locks.take("forge") instanceof FeatureLocks.HeldBy);
+                    return new ProcessBuilder(
+                                    end.equals("ends")
+                                            ? List.of("printf", "%s", "a".repeat(40))
+                                            : List.of("sleep", "60"))
+                            .start();
+                };
+        if (end.equals("ends")) {
+            fetchFrom(COPY, lending(locks), LimitFactors.DEFAULT, starter);
+            assertThat(heldAtStart)
+                    .as("held at init, fetch and rev-parse")
+                    .containsExactly(true, true, true);
+        } else {
+            assertThatThrownBy(
+                            () ->
+                                    fetchFrom(
+                                            COPY,
+                                            lending(locks),
+                                            LimitFactors.parse("machines=0.1"),
+                                            starter))
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContaining("within its bound");
+            assertThat(heldAtStart).as("held at the process that hung").containsExactly(true);
+        }
+
+        final FeatureLocks.TakeOutcome after = locks.take("forge");
+        assertThat(after).as("the forge after the fetch").isInstanceOf(FeatureLocks.Taken.class);
+        ((FeatureLocks.Taken) after).lock().close();
     }
 
     @Test

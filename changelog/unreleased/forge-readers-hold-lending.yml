@@ -1,0 +1,2 @@
+title: "The build, directory and admin readers and the fetch of a review head send a forge token over plain http only to this host's own forge at http://127.0.0.1:<port>, checked against its root-owned forge file and held while it is asked; any other plain http address is refused before anything is sent"
+type: security

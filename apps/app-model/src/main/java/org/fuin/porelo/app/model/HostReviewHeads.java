@@ -15,6 +15,9 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.fuin.porelo.build.api.Lending;
+import org.fuin.porelo.build.api.LendingRefused;
+import org.fuin.porelo.build.api.ReviewAddress;
 import org.fuin.porelo.wire.LimitFactors;
 
 /** Fetches a review head into a store owned by the reader, never the gate's mirror. */
@@ -40,12 +43,45 @@ final class HostReviewHeads {
 
     /** Runs under the store's lock, including the caller's subsequent maker read. */
     static void fetch(
-            Path store, URI repository, long number, String head, String token, LimitFactors limits)
+            Path store,
+            URI repository,
+            long number,
+            String head,
+            String token,
+            LimitFactors limits,
+            Lending lending)
             throws IOException {
-        fetch(store, repository, number, head, token, limits, ProcessBuilder::start);
+        fetch(store, repository, number, head, token, limits, lending, ProcessBuilder::start);
     }
 
+    /**
+     * Fetches the head from this host's own forge alone, held until the last process ended.
+     *
+     * @throws LendingRefused When the repository lies elsewhere, or the forge is not held; no
+     *     process is started.
+     */
     static void fetch(
+            Path store,
+            URI repository,
+            long number,
+            String head,
+            String token,
+            LimitFactors limits,
+            Lending lending,
+            Starter starter)
+            throws IOException {
+        if (!ReviewAddress.isLoopback(repository.toString())) {
+            throw new LendingRefused(
+                    "a review head is fetched only from this host's own forge at"
+                            + " http://127.0.0.1:<port>",
+                    77);
+        }
+        try (Lending.Held held = lending.hold(repository.toString())) {
+            fetchHeld(store, repository, number, head, token, limits, starter);
+        }
+    }
+
+    private static void fetchHeld(
             Path store,
             URI repository,
             long number,

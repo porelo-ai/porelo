@@ -167,11 +167,12 @@ public final class HostForgeLending implements GitCredentials {
     }
 
     /**
-     * Returns what holds each review call's destination on this machine. The public API and https
-     * hold nothing; plain http requires the installed forge's lock and its root-owned port file.
+     * Returns what holds the destination of each call of a forge reader, and of a review head's
+     * fetch, on this machine. The public API and https hold nothing; plain http requires the
+     * installed forge's lock and its root-owned port file.
      *
      * @param context The machine.
-     * @return The lending check for every call of a review reader.
+     * @return The lending check for every call that lends a token.
      */
     public static Lending forReview(final PoreloContext context) {
         return forReview(

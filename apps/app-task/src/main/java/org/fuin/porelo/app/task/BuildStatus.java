@@ -28,6 +28,7 @@ import org.fuin.porelo.app.model.WorkOrigin;
 import org.fuin.porelo.build.api.Build;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.BuildRefused;
+import org.fuin.porelo.build.api.LendingRefused;
 import org.fuin.porelo.build.api.Target;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.project.Project;
@@ -102,15 +103,26 @@ public record BuildStatus(
     public static final class Refused extends RuntimeException {
         private static final long serialVersionUID = 1L;
         private final Reason reason;
+        private final int code;
 
         Refused(final Reason reason, final String sentence) {
+            this(reason, sentence, reason.code);
+        }
+
+        private Refused(final Reason reason, final String sentence, final int code) {
             super(sentence);
             this.reason = reason;
+            this.code = code;
+        }
+
+        /** A token withheld from the forge's address, under the exit code its refusal names. */
+        static Refused withheld(final String sentence, final int code) {
+            return new Refused(Reason.CREDENTIAL_UNAVAILABLE, sentence, code);
         }
 
         /** Public for the tests that use it, which live in another package. */
         public int code() {
-            return reason.code;
+            return code;
         }
     }
 
@@ -276,6 +288,9 @@ public record BuildStatus(
             throw forgeRefusal(ex, refusedCredential, hostPerson, target);
         } catch (Refused ex) {
             throw new Refused(ex.reason, redacted(String.valueOf(ex.getMessage()), target));
+        } catch (LendingRefused ex) {
+            throw Refused.withheld(
+                    redacted(String.valueOf(ex.getMessage()), target), ex.exitCode());
         } catch (RuntimeException ex) {
             // An adapter can echo its token in any exception or cause; none may reach CliErrors.
             throw new BuildReaderException(

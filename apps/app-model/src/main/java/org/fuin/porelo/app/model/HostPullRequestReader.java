@@ -15,6 +15,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.build.api.Lending;
+import org.fuin.porelo.build.api.LendingRefused;
 import org.fuin.porelo.build.api.PullRequestRow;
 import org.fuin.porelo.build.api.ReviewFacts;
 import org.fuin.porelo.contracts.base.Json;
@@ -33,6 +35,8 @@ public final class HostPullRequestReader {
     private final Path conf;
     private final RootOwnedFile.Attributes attributes;
     private final java.util.function.Supplier<HostReview> reviews;
+
+    private final Lending lending;
 
     /**
      * A repository whose reviews could not be read this round, while the others' were.
@@ -203,22 +207,22 @@ public final class HostPullRequestReader {
                 context,
                 context.paths().hostDirectory().resolve("forge.conf"),
                 HostCentral.ATTRIBUTES,
-                HostReview.installed(context));
+                HostReview.installed(context),
+                HostForgeLending.forReview(context));
     }
 
+    /** With the machine's files, the adapter and what holds the forge supplied by a local test. */
     HostPullRequestReader(
             PoreloContext context,
             Path conf,
             RootOwnedFile.Attributes attributes,
-            java.util.function.Supplier<HostReview> reviews) {
+            java.util.function.Supplier<HostReview> reviews,
+            Lending lending) {
         this.context = context;
         this.conf = conf;
         this.attributes = attributes;
         this.reviews = reviews;
-    }
-
-    HostPullRequestReader(PoreloContext context, Path conf, RootOwnedFile.Attributes attributes) {
-        this(context, conf, attributes, HostReview.installed(context));
+        this.lending = lending;
     }
 
     /** Reads a named project's open reviews, including one not yet placed by a start. */
@@ -448,7 +452,7 @@ public final class HostPullRequestReader {
      * only the repository asked, whose reason says whether the forge or its answer failed.
      */
     private static RuntimeException translated(HostReviews.Refusal ex, boolean repository) {
-        if (ex.getCause() instanceof org.fuin.porelo.build.api.LendingRefused) {
+        if (ex.getCause() instanceof LendingRefused) {
             return new Refused("forge", String.valueOf(ex.getMessage()));
         }
         return switch (ex.kind()) {
@@ -592,10 +596,13 @@ public final class HostPullRequestReader {
                                     // Not fetched yet: a head kept from an earlier round is read
                                     // again, never fetched again.
                                 }
-                                HostReviewHeads.fetch(store, source, number, commit, token, limits);
+                                HostReviewHeads.fetch(
+                                        store, source, number, commit, token, limits, lending);
                                 return makers(store, commit, limits);
                             })
                     .orElseThrow(HostPullRequestReader::noMakers);
+        } catch (LendingRefused ex) {
+            throw new Refused("forge", String.valueOf(ex.getMessage()));
         } catch (IOException ex) {
             throw noMakers();
         }

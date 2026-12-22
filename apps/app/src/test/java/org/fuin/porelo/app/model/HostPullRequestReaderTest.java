@@ -26,6 +26,7 @@ import org.fuin.porelo.build.api.PullRequestRow;
 import org.fuin.porelo.build.api.ReviewFacts;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.feature.FeatureLocks;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.core.project.Project;
@@ -235,8 +236,69 @@ class HostPullRequestReaderTest {
         return new HostPullRequestReader(
                 context,
                 conf,
-                path -> Map.of("uid", 0, "mode", Files.isDirectory(path) ? 0040755 : 0100644),
-                review);
+                HostPullRequestReaderTest::roots,
+                review,
+                HostForgeLending.forReview(
+                        conf, FeatureLocks.at(features()), HostPullRequestReaderTest::roots));
+    }
+
+    private static Map<String, Object> roots(Path path) {
+        return Map.of("uid", 0, "mode", Files.isDirectory(path) ? 0040755 : 0100644);
+    }
+
+    /** The host's feature folder, with the forge's lock as its installation leaves it. */
+    private Path features() {
+        final Path features = conf.resolveSibling("features");
+        try {
+            if (Files.notExists(features)) {
+                Files.createDirectories(features.resolve("forge.d"));
+                Files.createFile(features.resolve("forge.lock"));
+            }
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+        return features;
+    }
+
+    // Harm: the forge is removed between the list and the fetch, another program takes its port,
+    // and the person's token goes there.
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {"another-port", "no-forge-file", "no-lock-file"})
+    void aForgeThatChangedAfterTheListWasReadIsAskedForNoHead(String change) throws Exception {
+        final Path mirror = GateSupport.mirror(context, project);
+        final Path forge = mirror.resolveSibling("forge.git");
+        Files.move(mirror, forge);
+        git(forge, "update-ref", "refs/pull/7/head", head);
+        try (var server = new ReviewForge(forge)) {
+            final var reader =
+                    reader(
+                            ask -> {
+                                final var listed = openList(ask);
+                                try {
+                                    switch (change) {
+                                        case "another-port" ->
+                                                Files.writeString(
+                                                        conf,
+                                                        Files.readString(conf)
+                                                                .replaceAll(
+                                                                        "git_port=\\d+",
+                                                                        "git_port=3001"));
+                                        case "no-forge-file" -> Files.delete(conf);
+                                        default -> Files.delete(features().resolve("forge.lock"));
+                                    }
+                                } catch (java.io.IOException ex) {
+                                    throw new java.io.UncheckedIOException(ex);
+                                }
+                                return listed;
+                            });
+            assertThatThrownBy(() -> reader.open(project))
+                    .isInstanceOfSatisfying(
+                            HostPullRequestReader.Refused.class,
+                            refused -> assertThat(refused.reason()).isEqualTo("forge"))
+                    .hasMessageContaining("no token is lent");
+            assertThat(server.asked).as("requests git made of the port").isEmpty();
+        }
     }
 
     /** The port the host's forge settings name now. */

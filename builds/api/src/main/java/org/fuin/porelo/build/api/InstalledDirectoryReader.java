@@ -3,6 +3,7 @@ package org.fuin.porelo.build.api;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.fuin.porelo.contracts.adapter.directory.DirectoryClient;
 import org.fuin.porelo.contracts.adapter.directory.InstallationRequest;
 import org.fuin.porelo.contracts.adapter.directory.KeyKind;
@@ -33,6 +34,10 @@ import org.jspecify.annotations.Nullable;
  * reads another forge than the one asked for is refused here, with its own name in the message,
  * before anything is asked of it. A function the describe leaves out is never sent. The token is
  * lent in a call's request alone and is in no message.
+ *
+ * <p>A call that lends a token over plain http goes only to an address the {@link Lending} given at
+ * the start holds for the whole call. Started without one it asks https and the forge's public API
+ * alone, and refuses every plain http address with {@link LendingRefused} before anything is sent.
  */
 public final class InstalledDirectoryReader extends InstalledService {
 
@@ -84,6 +89,28 @@ public final class InstalledDirectoryReader extends InstalledService {
         super(SERVICE, forge, catalog, socket, limits);
     }
 
+    /**
+     * Finds, starts and checks the installed adapter of a forge in a catalog, for an instance that
+     * may be the host's own forge over plain http.
+     *
+     * @param forge The adapter that must serve the forge, by name.
+     * @param catalog Where the installed adapters are found.
+     * @param socket Where it creates its socket; owner-only, since every call may carry the token.
+     * @param limits The factors its time limits follow.
+     * @param lending What holds each address while a token is lent to it.
+     * @throws BuildReaderException When that adapter is not installed, is refused, serves no
+     *     directory service or does not start.
+     */
+    public InstalledDirectoryReader(
+            final String forge,
+            final AdapterDirectory catalog,
+            final Path socket,
+            final LimitFactors limits,
+            final Lending lending) {
+        Objects.requireNonNull(lending);
+        super(SERVICE, forge, catalog, socket, limits, ForgeContracts.HELD, lending);
+    }
+
     /** Starts with the contracts held by the caller, used by contract compatibility tests. */
     InstalledDirectoryReader(
             final String forge,
@@ -91,7 +118,7 @@ public final class InstalledDirectoryReader extends InstalledService {
             final Path socket,
             final LimitFactors limits,
             final List<Contract> known) {
-        super(SERVICE, forge, catalog, socket, limits, known);
+        super(SERVICE, forge, catalog, socket, limits, known, null);
     }
 
     /**
@@ -118,7 +145,9 @@ public final class InstalledDirectoryReader extends InstalledService {
         requireCall(ForgeContracts.DIRECTORY, Operation.PROFILE);
 
         final ProfileAnswer answer =
-                asked(
+                lent(
+                        access.api(),
+                        null,
                         access.token(),
                         false,
                         http ->
@@ -148,7 +177,9 @@ public final class InstalledDirectoryReader extends InstalledService {
     public List<String> keys(
             final OptionalAccess access, final String login, final DirectoryReader.KeyKind kind) {
         requireCall(ForgeContracts.DIRECTORY, Operation.KEYS);
-        return asked(
+        return lent(
+                        access.api(),
+                        null,
                         access.token(),
                         false,
                         http ->
@@ -176,7 +207,9 @@ public final class InstalledDirectoryReader extends InstalledService {
             final ForgeAccess access, final String organization, final @Nullable String login) {
         requireCall(ForgeContracts.DIRECTORY, Operation.MEMBERSHIP);
         return DirectoryReader.Role.valueOf(
-                asked(
+                lent(
+                                access.api(),
+                                null,
                                 access.token(),
                                 false,
                                 http ->
@@ -205,7 +238,9 @@ public final class InstalledDirectoryReader extends InstalledService {
             final ForgeAccess access, final String organization, final String repository) {
         requireCall(ForgeContracts.DIRECTORY, Operation.REACH);
         final ReachAnswer answer =
-                asked(
+                lent(
+                        access.api(),
+                        null,
                         access.token(),
                         false,
                         http ->
@@ -258,7 +293,9 @@ public final class InstalledDirectoryReader extends InstalledService {
             final ForgeAccess access, final String organization, final @Nullable String cursor) {
         requireCall(ForgeContracts.DIRECTORY, Operation.REPOSITORIES);
         final RepositoriesAnswer answer =
-                asked(
+                lent(
+                        access.api(),
+                        null,
                         access.token(),
                         false,
                         http ->
@@ -288,7 +325,9 @@ public final class InstalledDirectoryReader extends InstalledService {
      */
     public boolean installation(final ForgeAccess access) {
         requireCall(ForgeContracts.DIRECTORY, Operation.INSTALLATION);
-        return asked(
+        return lent(
+                        access.api(),
+                        null,
                         access.token(),
                         false,
                         http ->
@@ -312,7 +351,9 @@ public final class InstalledDirectoryReader extends InstalledService {
     public @Nullable String revision(final ForgeAccess access, final String repository) {
         requireCall(ForgeContracts.DIRECTORY, Operation.REVISION);
         final String commit =
-                asked(
+                lent(
+                                access.api(),
+                                plainHttp(repository),
                                 access.token(),
                                 false,
                                 http ->
@@ -346,7 +387,9 @@ public final class InstalledDirectoryReader extends InstalledService {
             final @Nullable String cursor) {
         requireCall(ForgeContracts.DIRECTORY, Operation.REACHABLE);
         final ReachableAnswer answer =
-                asked(
+                lent(
+                        access.api(),
+                        null,
                         access.token(),
                         false,
                         http ->

@@ -794,6 +794,19 @@ class BuildStatusCommandTest {
                 .contains("test-forge", "Install the package");
     }
 
+    // Harm: a token withheld on this machine sends the person to repair a reader that is well.
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {77, 75, 69})
+    void aWithheldTokenKeepsItsWordsAndItsExitCode(int code) {
+        reader.problem =
+                new org.fuin.porelo.build.api.LendingRefused("the forge loan is withheld", code);
+        assertThat(execute("build", "status", "-p", "acme", "--branch=main")).isEqualTo(code);
+        assertThat(err.toString())
+                .contains("the forge loan is withheld")
+                .doesNotContain("reader installation");
+        assertThat(reader.closed).as("the reader is ended").isTrue();
+    }
+
     @Test
     void anUnknownProjectIsRefusedBeforeTheForgeIsAsked() {
         // A mistyped project must never query some other project's forge.

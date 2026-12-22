@@ -56,6 +56,9 @@ import org.jspecify.annotations.Nullable;
  * or broken off, only so that each of them in a line the adapter writes reaches the caller's log as
  * {@code [token]}. A call lending a token to a service whose describe names no credential kind
  * {@code token} is refused before it is sent.
+ *
+ * <p>The forge readers of this package lend a token through {@link #lent}, the one place that
+ * checks and holds where it goes; {@link #asked} and a {@link Line} hold nothing.
  */
 public abstract class InstalledService implements AutoCloseable {
 
@@ -97,6 +100,9 @@ public abstract class InstalledService implements AutoCloseable {
 
     private final Limits callLimits;
 
+    /** What holds an address while a token is lent to it; {@code null} when nothing does. */
+    private final @Nullable Lending lending;
+
     private volatile @Nullable AdapterDescription description;
 
     /**
@@ -117,18 +123,40 @@ public abstract class InstalledService implements AutoCloseable {
             final AdapterDirectory catalog,
             final Path socket,
             final LimitFactors limits) {
-        this(service, implementation, catalog, socket, limits, null, ForgeContracts.HELD);
+        this(service, implementation, catalog, socket, limits, null, ForgeContracts.HELD, null);
     }
 
-    /** Starts with the contracts held by the caller, used by contract compatibility tests. */
+    /**
+     * Starts a forge reader with what holds each address its token is lent to.
+     *
+     * @param known The contracts held: {@link ForgeContracts#HELD}, or a compatibility test's own.
+     * @param lending What holds the address of each call that lends a token; {@code null} to refuse
+     *     every plain http address.
+     */
     InstalledService(
             final String service,
             final @Nullable String implementation,
             final AdapterDirectory catalog,
             final Path socket,
             final LimitFactors limits,
-            final List<Contract> known) {
-        this(service, implementation, catalog, socket, limits, null, List.copyOf(known));
+            final List<Contract> known,
+            final @Nullable Lending lending) {
+        this(service, implementation, catalog, socket, limits, null, List.copyOf(known), lending);
+    }
+
+    /** As {@link #InstalledService(String, String, LimitFactors)}, with what holds each address. */
+    InstalledService(
+            final String service,
+            final @Nullable String implementation,
+            final LimitFactors limits,
+            final Lending lending) {
+        this(
+                service,
+                implementation,
+                AdapterDirectory.account(),
+                limits,
+                privateDirectory(),
+                lending);
     }
 
     /**
@@ -145,7 +173,7 @@ public abstract class InstalledService implements AutoCloseable {
             final String service,
             final @Nullable String implementation,
             final LimitFactors limits) {
-        this(service, implementation, AdapterDirectory.account(), limits, privateDirectory());
+        this(service, implementation, AdapterDirectory.account(), limits, privateDirectory(), null);
     }
 
     private InstalledService(
@@ -153,7 +181,8 @@ public abstract class InstalledService implements AutoCloseable {
             final @Nullable String implementation,
             final AdapterDirectory catalog,
             final LimitFactors limits,
-            final Path directory) {
+            final Path directory,
+            final @Nullable Lending lending) {
         this(
                 service,
                 implementation,
@@ -161,7 +190,8 @@ public abstract class InstalledService implements AutoCloseable {
                 directory.resolve("adapter.sock"),
                 limits,
                 directory,
-                ForgeContracts.HELD);
+                ForgeContracts.HELD,
+                lending);
     }
 
     private InstalledService(
@@ -171,7 +201,9 @@ public abstract class InstalledService implements AutoCloseable {
             final Path socket,
             final LimitFactors limits,
             final @Nullable Path ownDirectory,
-            final List<Contract> known) {
+            final List<Contract> known,
+            final @Nullable Lending lending) {
+        this.lending = lending;
         this.service = Objects.requireNonNull(service, "service");
         this.ownDirectory = ownDirectory;
         this.callLimits = AdapterHttp.within(InstalledBuildReader.callLimit(limits));
@@ -317,6 +349,95 @@ public abstract class InstalledService implements AutoCloseable {
     protected final <T> T asked(
             final @Nullable String token, final boolean write, final Question<T> question) {
         return asked(process.first(), token, write, question);
+    }
+
+    /**
+     * Asks a forge reader's question, every address its token goes to held from before anything is
+     * sent until the answer came or the call failed. Without a {@link Lending} no plain http
+     * address is asked at all, so a caller that forgets it is refused rather than lending unheld.
+     *
+     * @param <T> What the question gives.
+     * @param api The instance's address as lent; "" for the forge's public one.
+     * @param destination The address the call names beside the instance, or {@code null}.
+     * @param token The lent token, or {@code null}, which leaves nothing to hold.
+     * @param write Whether the call changes something outside.
+     * @param question The question.
+     * @return What it gave.
+     * @throws LendingRefused When an address may not be lent a token now; nothing is sent.
+     * @throws IllegalArgumentException When the instance is no address a token may be lent for;
+     *     nothing is sent.
+     */
+    final <T> T lent(
+            final String api,
+            final @Nullable String destination,
+            final @Nullable String token,
+            final boolean write,
+            final Question<T> question) {
+        final Lending holding = lending;
+        if (holding == null) {
+            requireNoPlainHttp(api);
+            requireNoPlainHttp(destination);
+        }
+        if (token == null) {
+            return asked(null, write, question);
+        }
+        requireLendable(api);
+        if (holding == null) {
+            return asked(token, write, question);
+        }
+        try (Lending.Held instance = Objects.requireNonNull(holding.hold(api));
+                Lending.Held named =
+                        destination == null
+                                ? () -> {}
+                                : Objects.requireNonNull(holding.hold(destination))) {
+            return asked(token, write, question);
+        }
+    }
+
+    private static void requireNoPlainHttp(final @Nullable String address) {
+        if (address != null && plainHttp(address) != null) {
+            throw new LendingRefused(
+                    "nothing is asked over plain http: this adapter was started without what holds"
+                            + " the host's own forge while a token is lent to it",
+                    77);
+        }
+    }
+
+    /**
+     * Refuses, before the token goes out, a call lent for an instance that is neither the forge's
+     * own public API, nor https, nor this machine's forge.
+     *
+     * @param api The instance's address as lent.
+     */
+    static void requireLendable(final String api) {
+        if (!ReviewAddress.isLendable(api)) {
+            throw new IllegalArgumentException(
+                    "a token is lent only to an https instance or at http://127.0.0.1:<port>");
+        }
+    }
+
+    /**
+     * Returns the repository's own address where the instance is named by none: with an empty API
+     * the token goes to the host the repository lies at.
+     *
+     * @param api The instance's address as lent.
+     * @param repository The repository's address.
+     * @return The repository's address over plain http, or {@code null} when the instance is named
+     *     or the repository lies elsewhere, where nothing is held.
+     */
+    static @Nullable String destination(final String api, final String repository) {
+        return api.isEmpty() ? plainHttp(repository) : null;
+    }
+
+    /**
+     * Returns an address a call names beside the instance when it is over plain http, the only kind
+     * that must be held.
+     *
+     * @param address The address.
+     * @return The address, or {@code null} for any other.
+     */
+    static @Nullable String plainHttp(final String address) {
+        return ReviewAddress.isWeb(address) && !ReviewAddress.isSecure(address) ? address : null;
     }
 
     /**

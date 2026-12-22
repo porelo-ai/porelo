@@ -9,6 +9,8 @@ import org.fuin.porelo.build.api.DeployKey;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.ForgeAdminRefused;
 import org.fuin.porelo.build.api.InstalledAdminWriter;
+import org.fuin.porelo.build.api.LendingRefused;
+import org.fuin.porelo.build.api.ReviewAddress;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.ForgeReadKeys;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
@@ -228,6 +230,12 @@ public final class AdapterForgeReadKeys implements ForgeReadKeys {
      */
     private boolean changing(
             final java.util.function.Function<InstalledAdminWriter, Boolean> change) {
+        if (!ReviewAddress.isLendable(access.api())) {
+            throw new Refused(
+                    Refused.CANNOT_SAY,
+                    "no token is lent to the forge's address; nothing was asked of it",
+                    null);
+        }
         try {
             return adapter.admin(change);
         } catch (ForgeAdminRefused refused) {
@@ -237,6 +245,11 @@ public final class AdapterForgeReadKeys implements ForgeReadKeys {
                     Refused.CANNOT_SAY, "the forge's adapter does not keep deploy keys", null);
         } catch (BuildReaderException ex) {
             throw new Refused(Refused.CANNOT_SAY, "the forge's adapter failed", null);
+        } catch (LendingRefused ex) {
+            final Refused refused =
+                    new Refused(Refused.CANNOT_SAY, String.valueOf(ex.getMessage()), null);
+            refused.initCause(ex);
+            throw refused;
         }
     }
 

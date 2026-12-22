@@ -9,6 +9,7 @@ import org.fuin.porelo.app.model.MissingCredential;
 import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.build.api.ReviewAddress;
 import org.fuin.porelo.build.api.Target;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialRefusal;
@@ -132,7 +133,7 @@ final class BuildTarget {
      * @throws BuildWatch.NotNow When no credential answers, the vault is shut, or the value is not
      *     held, each told as the person fixes it.
      * @throws ProjectException When the API is at another host than the instance's and no installed
-     *     adapter declares it for the instance's host.
+     *     adapter declares it for the instance's host, or is no address a token is lent to.
      */
     static Target of(
             final PoreloContext context,
@@ -147,6 +148,13 @@ final class BuildTarget {
                         .apiElsewhere(builds.address(), api, builds.adapter());
         if (elsewhere != null) {
             throw new ProjectException(elsewhere);
+        }
+        if (!ReviewAddress.isLendable(api)) {
+            throw new ProjectException(
+                    "'builds.api' is "
+                            + api
+                            + ", to which no token is lent: over plain http only this host's own"
+                            + " forge is, named as http://127.0.0.1:<port>/");
         }
         final NeedCredentials needs = new NeedCredentials(context);
         final Credential found;

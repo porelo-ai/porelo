@@ -1436,6 +1436,20 @@ class InstalledServiceTest {
                                 InstalledService.class.getDeclaredMethod("line").getModifiers()))
                 .as("a subclass opens the lines")
                 .isTrue();
+        for (final java.lang.reflect.Constructor<?> constructor :
+                List.of(
+                        InstalledService.class.getDeclaredConstructor(
+                                String.class,
+                                String.class,
+                                AdapterDirectory.class,
+                                Path.class,
+                                LimitFactors.class),
+                        InstalledService.class.getDeclaredConstructor(
+                                String.class, String.class, LimitFactors.class))) {
+            assertThat(Modifier.isProtected(constructor.getModifiers()))
+                    .as("a service of another repository starts with %s", constructor)
+                    .isTrue();
+        }
         assertThat(Modifier.isPublic(InstalledService.Line.class.getModifiers())).isTrue();
         assertThat(
                         InstalledService.Line.class.getMethod(

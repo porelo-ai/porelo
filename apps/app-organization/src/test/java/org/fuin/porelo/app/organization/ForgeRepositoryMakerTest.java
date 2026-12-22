@@ -62,6 +62,61 @@ class ForgeRepositoryMakerTest {
         assertThat(stub.recorded()).as("never the token").doesNotContain(StubAdapter.TOKEN);
     }
 
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {77, 75, 69})
+    void aWithheldLoanKeepsItsWordsAndExitCodeAndMakesNothing(final int code) throws IOException {
+        final var withheld =
+                new org.fuin.porelo.build.api.LendingRefused("the forge loan is withheld", code);
+        final ForgeRepositoryMaker maker =
+                new ForgeRepositoryMaker(
+                        StubReader.FORGE,
+                        stub.admin(
+                                address -> {
+                                    throw withheld;
+                                }));
+
+        assertThatThrownBy(() -> maker.make(FORGE, StubAdapter.ACCESS, "acme", "demo"))
+                .isInstanceOfSatisfying(
+                        Refused.class,
+                        refused -> {
+                            assertThat(refused.reason()).isEqualTo(Refused.CANNOT_SAY);
+                            final var command =
+                                    new picocli.CommandLine(
+                                            picocli.CommandLine.Model.CommandSpec.create()
+                                                    .name("test"));
+                            command.setOut(new java.io.PrintWriter(java.io.Writer.nullWriter()));
+                            command.setErr(new java.io.PrintWriter(java.io.Writer.nullWriter()));
+                            assertThat(OrgOutput.refuse(command.getCommandSpec(), false, refused))
+                                    .as("the command's exit code")
+                                    .isEqualTo(code);
+                        })
+                .hasMessage("the forge loan is withheld");
+        assertThat(stub.calls()).as("nothing is made").isEmpty();
+    }
+
+    @Test
+    void anAddressNoTokenIsLentToIsRefusedBeforeTheAdapterIsStarted() {
+        final ForgeRepositoryMaker maker =
+                new ForgeRepositoryMaker(
+                        StubReader.FORGE,
+                        () -> {
+                            throw new AssertionError("no adapter is started");
+                        });
+
+        assertThatThrownBy(
+                        () ->
+                                maker.make(
+                                        URI.create("http://localhost:3000"),
+                                        new org.fuin.porelo.build.api.ForgeAccess(
+                                                "http://localhost:3000", StubAdapter.TOKEN),
+                                        "acme",
+                                        "demo"))
+                .isInstanceOfSatisfying(
+                        Refused.class,
+                        refused -> assertThat(refused.reason()).isEqualTo(Refused.CANNOT_SAY))
+                .hasMessageContaining("no token is lent");
+    }
+
     @Test
     void aRepositoryAlreadyThereIsAnsweredAsOneThatExists() throws IOException {
         answers.put("repositories", List.of("acme/demo"));

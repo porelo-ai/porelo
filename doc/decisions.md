@@ -79,7 +79,7 @@ would change the answer.
 | No editor is attached to a task's container | no editor vendor's hosts declared, no editor server copied in; `gate checkout` is the way to look at the work | [entry](#no-editor-is-attached-to-a-tasks-container) |
 | The pre-push guard catches an accident, not the owner of the machine | four ways round it and a spoofable author are accepted; `--no-verify` is the named way past | [entry](#the-pre-push-guard-catches-an-accident-not-the-owner-of-the-machine) |
 | A clearance question waits 60 seconds, and an expired one can still be answered | the silence refuses and is recorded; `Decide` answers it later; `shield watch --timeout` waits longer | [entry](#a-clearance-question-waits-60-seconds-and-an-expired-one-can-still-be-answered) |
-| A review token goes over plain http only to the host's own forge | `http://127.0.0.1:<port>` only, lent only at the root-owned forge file's port while the forge is held; the calls carrying a pull request's address bound to scheme, host and port; Fork stays https | [entry](#a-review-token-goes-over-plain-http-only-to-the-hosts-own-forge) |
+| A review token goes over plain http only to the host's own forge | `http://127.0.0.1:<port>` only, lent only at the root-owned forge file's port while the forge is held; the calls carrying a pull request's address bound to scheme, host and port; Fork stays https; the build, directory and admin readers and the review head's fetch keep it too | [entry](#a-review-token-goes-over-plain-http-only-to-the-hosts-own-forge) |
 | **The vault and credentials** | | |
 | A provider is a declaration; an agent is a package | providers are YAML data paired with agents by dialect; the vault is keyed by provider | [entry](#a-provider-is-a-declaration-an-agent-is-a-package) |
 | A service that is not a model provider is a destination | its own kind and file, not a widened provider; a provider resolves as one too | [entry](#a-service-that-is-not-a-model-provider-is-a-destination) |
@@ -2167,3 +2167,9 @@ from a branch, comments, post, resolve, approve, merge and close) are bound to t
 instance their token was lent for, so an answer cannot move a later call to another port. A credential declared
 for a plain http address without a port stands for no address that names one. A fork stays https only: a fork is
 made on a forge the person reaches over the network, never on the host's own.
+
+The build, directory and admin readers and the fetch of a review head keep the same rule, since each carries the
+person's token to the same port. The hold lies in the readers' shared base, `InstalledService`, so no reader can
+leave it out. Https to any forge is allowed and holds nothing. A reader started without what holds the forge refuses
+every plain http address; the host's own program, which runs as root and asks forges over https alone, starts its
+reader so.

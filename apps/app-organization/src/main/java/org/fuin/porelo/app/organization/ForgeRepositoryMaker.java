@@ -7,7 +7,9 @@ import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.ForgeAdminRefused;
 import org.fuin.porelo.build.api.InstalledAdminWriter;
+import org.fuin.porelo.build.api.LendingRefused;
 import org.fuin.porelo.build.api.RepositoryCreated;
+import org.fuin.porelo.build.api.ReviewAddress;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 
@@ -50,6 +52,12 @@ public final class ForgeRepositoryMaker {
             final ForgeAccess access,
             final String organisation,
             final String name) {
+        if (!ReviewAddress.isLendable(access.api())) {
+            throw new Refused(
+                    Refused.CANNOT_SAY,
+                    "no token is lent to the forge's address; nothing was asked of the forge",
+                    null);
+        }
         final InstalledAdminWriter started;
         try {
             started = adapters.get();
@@ -67,6 +75,11 @@ public final class ForgeRepositoryMaker {
             made = writer.createRepository(access, organisation, name, true);
         } catch (ForgeAdminRefused ex) {
             throw refused(ex.reason());
+        } catch (LendingRefused ex) {
+            final Refused refused =
+                    new Refused(Refused.CANNOT_SAY, String.valueOf(ex.getMessage()), null);
+            refused.initCause(ex);
+            throw refused;
         } catch (FunctionNotSupported ex) {
             throw new Refused(
                     Refused.CANNOT_SAY,

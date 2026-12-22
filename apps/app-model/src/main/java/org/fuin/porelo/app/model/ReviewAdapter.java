@@ -77,7 +77,8 @@ public final class ReviewAdapter {
                 adapter,
                 ForgeAdapters.of(context).catalog(),
                 socket(context, adapter),
-                context.limits());
+                context.limits(),
+                HostForgeLending.forReview(context));
     }
 
     private static Path socket(final PoreloContext context, final String adapter) {

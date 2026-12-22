@@ -18,6 +18,7 @@ import org.fuin.porelo.build.api.Build;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.BuildRefused;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
+import org.fuin.porelo.build.api.LendingRefused;
 import org.fuin.porelo.build.api.PullRequest;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
@@ -377,6 +378,13 @@ public final class BuildWatch {
             troubled(String.valueOf(ex.getMessage()));
             tellAll(Build.unknown(String.valueOf(ex.getMessage())));
             return poll;
+        } catch (LendingRefused ex) {
+            // Nothing was sent. A removal under way ends by itself, so it is asked again as a forge
+            // that does not answer is; an address refused waits as a refused credential does.
+            final String why = "the forge was not asked: " + ex.getMessage();
+            troubled(why);
+            tellAll(Build.unknown(why));
+            return ex.exitCode() == 77 ? refusedWait : poll;
         } catch (BuildReaderException ex) {
             // The installation, not the forge: every commit waiting says so, and the watch tries
             // again later.
@@ -504,10 +512,7 @@ public final class BuildWatch {
                     ("branch: " + branch + "\nurl: " + opened.url() + "\n")
                             .getBytes(StandardCharsets.UTF_8));
             builds.pullRequest(container, opened.url(), "");
-        } catch (BuildRefused
-                | BuildReaderException
-                | ForgeReviewRefused
-                | org.fuin.porelo.build.api.LendingRefused ex) {
+        } catch (BuildRefused | BuildReaderException | ForgeReviewRefused | LendingRefused ex) {
             pullRequestSettled = false;
             pullRequestAgain = now.plus(refusedWait);
             final String why =

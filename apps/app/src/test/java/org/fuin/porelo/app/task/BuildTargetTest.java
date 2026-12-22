@@ -188,6 +188,23 @@ class BuildTargetTest {
         }
     }
 
+    // Harm: a project that names its own machine's forge as localhost is told its reader is broken.
+    @Test
+    void anApiNoTokenIsLentToIsRefusedByNameBeforeTheVaultIsAsked() {
+        final Builds builds =
+                new Builds(
+                        "test-forge",
+                        "http://localhost:3000/",
+                        "http://localhost:3000/api/v1/",
+                        Builds.FAILURE,
+                        null);
+
+        assertThatThrownBy(() -> BuildTarget.of(context, UPSTREAM, builds.api(), builds))
+                .isInstanceOf(org.fuin.porelo.core.project.ProjectException.class)
+                .hasMessageContaining("'builds.api' is http://localhost:3000/api/v1/")
+                .hasMessageContaining("http://127.0.0.1:<port>/");
+    }
+
     @Test
     void noCredentialForTheInstanceKeepsTheWatchWaitingAndNamesTheNeed() {
         try {

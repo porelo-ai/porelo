@@ -27,6 +27,7 @@ import org.fuin.porelo.app.project.ForgeRefusal.Reason;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.ForgeDirectoryRefused;
+import org.fuin.porelo.build.api.LendingRefused;
 import org.fuin.porelo.build.api.ReachablePage;
 import org.fuin.porelo.build.api.ReachableRepository;
 import org.fuin.porelo.core.process.CommandException;
@@ -432,6 +433,9 @@ public final class ForgeRepositories {
                                     Reason.UNREACHABLE,
                                     "the adapter " + instance.adapter() + " refused the call",
                                     null);
+            case LendingRefused ex ->
+                    new ForgeRefusal(
+                            address, Reason.UNREACHABLE, String.valueOf(ex.getMessage()), null);
             // Only an answer that came is one that could not be read.
             case BuildReaderException ex ->
                     ex.unanswered()

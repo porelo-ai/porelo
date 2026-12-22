@@ -3,6 +3,7 @@ package org.fuin.porelo.build.api;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.fuin.porelo.contracts.adapter.admin.AddDeployKeyAnswer;
 import org.fuin.porelo.contracts.adapter.admin.AddDeployKeyRequest;
 import org.fuin.porelo.contracts.adapter.admin.AdminClient;
@@ -27,6 +28,10 @@ import org.jspecify.annotations.Nullable;
  * request out, is {@link ForgeAdminRefused.Reason#WRITE_OUTCOME_UNKNOWN}: the caller reads the
  * deploy keys before it decides, and never sends the write again blindly. The token is lent in a
  * call's request alone and is in no message.
+ *
+ * <p>A call that lends a token over plain http goes only to an address the {@link Lending} given at
+ * the start holds for the whole call. Started without one it asks https and the forge's public API
+ * alone, and refuses every plain http address with {@link LendingRefused} before anything is sent.
  */
 public final class InstalledAdminWriter extends InstalledService {
 
@@ -78,6 +83,28 @@ public final class InstalledAdminWriter extends InstalledService {
         super(SERVICE, forge, catalog, socket, limits);
     }
 
+    /**
+     * Finds, starts and checks the installed adapter of a forge in a catalog, for an instance that
+     * may be the host's own forge over plain http.
+     *
+     * @param forge The adapter that must serve the forge, by name.
+     * @param catalog Where the installed adapters are found.
+     * @param socket Where it creates its socket; owner-only, since every call may carry the token.
+     * @param limits The factors its time limits follow.
+     * @param lending What holds each address while a token is lent to it.
+     * @throws BuildReaderException When that adapter is not installed, is refused, serves no admin
+     *     service or does not start.
+     */
+    public InstalledAdminWriter(
+            final String forge,
+            final AdapterDirectory catalog,
+            final Path socket,
+            final LimitFactors limits,
+            final Lending lending) {
+        Objects.requireNonNull(lending);
+        super(SERVICE, forge, catalog, socket, limits, ForgeContracts.HELD, lending);
+    }
+
     /** Starts with the contracts held by the caller, used by contract compatibility tests. */
     InstalledAdminWriter(
             final String forge,
@@ -85,7 +112,7 @@ public final class InstalledAdminWriter extends InstalledService {
             final Path socket,
             final LimitFactors limits,
             final List<Contract> known) {
-        super(SERVICE, forge, catalog, socket, limits, known);
+        super(SERVICE, forge, catalog, socket, limits, known, null);
     }
 
     /**
@@ -109,7 +136,9 @@ public final class InstalledAdminWriter extends InstalledService {
     public List<DeployKey> deployKeys(final ForgeAccess access, final String repository) {
         requireCall(ForgeContracts.ADMIN, Operation.DEPLOY_KEYS);
         final DeployKeysAnswer answer =
-                asked(
+                lent(
+                        access.api(),
+                        plainHttp(repository),
                         access.token(),
                         false,
                         http ->
@@ -144,7 +173,9 @@ public final class InstalledAdminWriter extends InstalledService {
             final boolean readOnly) {
         requireCall(ForgeContracts.ADMIN, Operation.ADD_DEPLOY_KEY);
         final AddDeployKeyAnswer answer =
-                asked(
+                lent(
+                        access.api(),
+                        plainHttp(repository),
                         access.token(),
                         true,
                         http ->
@@ -176,7 +207,9 @@ public final class InstalledAdminWriter extends InstalledService {
     public void removeDeployKey(
             final ForgeAccess access, final String repository, final String id) {
         requireCall(ForgeContracts.ADMIN, Operation.REMOVE_DEPLOY_KEY);
-        asked(
+        lent(
+                access.api(),
+                plainHttp(repository),
                 access.token(),
                 true,
                 http ->
@@ -208,7 +241,9 @@ public final class InstalledAdminWriter extends InstalledService {
             final boolean isPrivate) {
         requireCall(ForgeContracts.ADMIN, Operation.CREATE_REPOSITORY);
         final CreateRepositoryAnswer answer =
-                asked(
+                lent(
+                        access.api(),
+                        null,
                         access.token(),
                         true,
                         http ->

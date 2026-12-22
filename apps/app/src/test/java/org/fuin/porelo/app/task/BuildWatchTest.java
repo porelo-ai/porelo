@@ -85,6 +85,9 @@ class BuildWatchTest {
 
     private BuildWatch.NotNow notNow;
 
+    /** What withholds the token from every call of the watch. */
+    private org.fuin.porelo.build.api.LendingRefused withheld;
+
     /** What keeps the watch from asking, each time it changed; "" once it asks again. */
     private final List<String> troubles = new ArrayList<>();
 
@@ -190,6 +193,9 @@ class BuildWatchTest {
         }
         if (notNow != null) {
             throw notNow;
+        }
+        if (withheld != null) {
+            throw withheld;
         }
     }
 
@@ -1047,6 +1053,31 @@ class BuildWatchTest {
         assertThat(builds.view(TASK).pullRequest())
                 .isEqualTo("https://forge.example/owner/name/pulls/7");
         assertThat(builds.view(TASK).pullRequestProblem()).isEmpty();
+    }
+
+    // Harm: a removal of the host's forge ends the watcher, and no later build is ever told.
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {77, 75, 69})
+    void aWithheldTokenIsARoundThatCouldNotAskAndTheNextOneTellsTheBuild(final int code)
+            throws IOException {
+        final BuildWatch watch = watch();
+        watch.round();
+        head = FIRST;
+        forge.put(FIRST, new Build(Build.RUNNING, ""));
+        watch.round();
+        withheld = new org.fuin.porelo.build.api.LendingRefused("the forge loan is withheld", code);
+
+        assertThat(watch.round())
+                .as("asked again at the next round, an address refused after a longer wait")
+                .isEqualTo(code == 77 ? BuildWatch.REFUSED : BuildWatch.POLL);
+        assertThat(troubles.getLast()).contains("the forge loan is withheld");
+        assertThat(files.get("build-111111111111.txt")).contains("the forge loan is withheld");
+
+        withheld = null;
+        forge.put(FIRST, new Build(Build.SUCCESS, ""));
+        watch.round();
+        assertThat(files.get("build-111111111111.txt")).contains("verdict: success");
+        assertThat(troubles.getLast()).as("the forge answers again").isEmpty();
     }
 
     @org.junit.jupiter.params.ParameterizedTest
