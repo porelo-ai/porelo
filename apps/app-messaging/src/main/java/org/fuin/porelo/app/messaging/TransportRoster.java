@@ -496,7 +496,22 @@ final class TransportRoster {
         }
     }
 
-    void remember(String scheme, Chat chat, Conversation conversation) throws Refused {
+    /** What the record of a conversation names the login whose setup made it under. */
+    private static final String MADE_BY = "madeBy";
+
+    /**
+     * Keeps what a setup said of a conversation, and the login of the setup that made it: the first
+     * that kept it, which every later setup leaves as it is.
+     *
+     * @param scheme The transport.
+     * @param chat The conversation.
+     * @param conversation What the setup said.
+     * @param login This account's login, or "" when it is none a transport takes.
+     * @throws Refused If it cannot be recorded.
+     */
+    void remember(String scheme, Chat chat, Conversation conversation, String login)
+            throws Refused {
+        final String made = madeBy(scheme, chat);
         final Map<String, Object> written = new LinkedHashMap<>();
         written.put("conversation", conversation.conversation());
         written.put("reaches", conversation.reaches());
@@ -504,6 +519,7 @@ final class TransportRoster {
         written.put("admitted", conversation.admitted());
         written.put("address", conversation.address());
         written.put("room", conversation.room());
+        written.put(MADE_BY, made.isEmpty() ? login : made);
         try {
             final Path file = state(scheme, chat);
             Directories.create(file.getParent());
@@ -511,6 +527,29 @@ final class TransportRoster {
         } catch (IOException ex) {
             throw new Refused("the " + chat + " cannot be recorded: " + ex.getMessage(), 0);
         }
+    }
+
+    /**
+     * Returns the login whose setup made a conversation, as its record keeps it.
+     *
+     * @param scheme The transport.
+     * @param chat The conversation.
+     * @return It, or "" when the record names none.
+     */
+    String madeBy(String scheme, Chat chat) {
+        final Path file = state(scheme, chat);
+        if (!Files.isRegularFile(file)) {
+            return "";
+        }
+        try {
+            if (Json.parse(Files.readString(file, StandardCharsets.UTF_8)) instanceof Map<?, ?> read
+                    && read.get(MADE_BY) instanceof String login) {
+                return login;
+            }
+        } catch (IOException | RuntimeException ex) {
+            // Unreadable: the record names nobody.
+        }
+        return "";
     }
 
     /**
@@ -597,6 +636,166 @@ final class TransportRoster {
         return names.stream().map(name -> new Chat(project, name)).toList();
     }
 
+    /**
+     * Where the names of a project's closed conversations are kept: one file for the project, never
+     * a kind {@link #chats} lists, and left in place by {@link #forget}, since a closed name is
+     * never free again.
+     */
+    Path retiredFile(String scheme, String project) {
+        return directory(scheme).resolve("retired").resolve(project + ".json");
+    }
+
+    /** Where the conversations of a project whose close is to be tried again are kept. */
+    Path closingFile(String scheme, String project) {
+        return directory(scheme).resolve("closing").resolve(project + ".json");
+    }
+
+    /**
+     * Where the conversations of a project are kept that the transport closed while what Porelo
+     * keeps of them is not all taken down yet: refused as a closed name is, and finished at the
+     * next removal of a task of the project without asking the transport again.
+     */
+    Path closedFile(String scheme, String project) {
+        return directory(scheme).resolve("closed").resolve(project + ".json");
+    }
+
+    /**
+     * Returns the names of a project's closed conversations, those whose record is still to be
+     * finished included.
+     *
+     * @param scheme The transport.
+     * @param project The project.
+     * @return Them, empty when none was closed.
+     * @throws IOException If a record cannot be read: a name it may hold is then refused too.
+     */
+    java.util.Set<String> retired(String scheme, String project) throws IOException {
+        final java.util.Set<String> names =
+                new java.util.TreeSet<>(listed(retiredFile(scheme, project)));
+        names.addAll(listed(closedFile(scheme, project)));
+        return names;
+    }
+
+    /**
+     * Returns the names of a project's conversations the transport closed whose record is still to
+     * be finished.
+     *
+     * @param scheme The transport.
+     * @param project The project.
+     * @return Them.
+     * @throws IOException If the record cannot be read.
+     */
+    java.util.Set<String> closed(String scheme, String project) throws IOException {
+        return listed(closedFile(scheme, project));
+    }
+
+    /**
+     * Returns the conversations of a project whose close is to be tried again, or whose record is
+     * to be finished.
+     *
+     * @param scheme The transport.
+     * @param project The project.
+     * @return Them; empty when none is.
+     * @throws IOException If a record cannot be read, naming its file: a pending close is never
+     *     dropped unsaid.
+     */
+    List<Chat> closing(String scheme, String project) throws IOException {
+        final java.util.Set<String> names =
+                new java.util.TreeSet<>(listed(closingFile(scheme, project)));
+        names.addAll(listed(closedFile(scheme, project)));
+        return names.stream()
+                .filter(
+                        name ->
+                                org.fuin.porelo.app.kernel.ConversationName.PATTERN
+                                        .matcher(name)
+                                        .matches())
+                .map(name -> new Chat(project, name))
+                .toList();
+    }
+
+    /**
+     * Records a conversation as closed, so its name is refused from then on.
+     *
+     * @param scheme The transport.
+     * @param chat The conversation.
+     * @throws IOException If it cannot be recorded.
+     */
+    void retire(String scheme, Chat chat) throws IOException {
+        change(retiredFile(scheme, chat.project()), chat.name(), true);
+    }
+
+    /**
+     * Records whether a conversation's close is to be tried again.
+     *
+     * @param scheme The transport.
+     * @param chat The conversation.
+     * @param pending Whether it is.
+     * @throws IOException If it cannot be recorded.
+     */
+    void closing(String scheme, Chat chat, boolean pending) throws IOException {
+        pending(closingFile(scheme, chat.project()), chat, pending);
+    }
+
+    /**
+     * Records whether the transport closed a conversation whose record is still to be finished.
+     *
+     * @param scheme The transport.
+     * @param chat The conversation.
+     * @param pending Whether it is.
+     * @throws IOException If it cannot be recorded.
+     */
+    void closed(String scheme, Chat chat, boolean pending) throws IOException {
+        pending(closedFile(scheme, chat.project()), chat, pending);
+    }
+
+    private static void pending(Path file, Chat chat, boolean pending) throws IOException {
+        if (!pending && !Files.exists(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        change(file, chat.name(), pending);
+    }
+
+    /** Adds a name to a list kept in a file, or takes it out, under the file's own lock. */
+    private static void change(Path file, String name, boolean add) throws IOException {
+        Directories.create(file.getParent());
+        FileLocks.holding(
+                lockOf(file),
+                () -> {
+                    final java.util.Set<String> names = new java.util.TreeSet<>(listed(file));
+                    if (add ? names.add(name) : names.remove(name)) {
+                        whole(file, Json.write(new ArrayList<>(names)));
+                    }
+                    return Boolean.TRUE;
+                });
+    }
+
+    /** Reads a list of names kept in a file; none when there is no file. */
+    private static java.util.Set<String> listed(Path file) throws IOException {
+        if (!Files.exists(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            return java.util.Set.of();
+        }
+        final Object read;
+        try {
+            read = Json.parse(Files.readString(file, StandardCharsets.UTF_8));
+        } catch (IOException ex) {
+            throw new IOException(file + " cannot be read: " + ex.getMessage(), ex);
+        } catch (RuntimeException ex) {
+            throw new IOException(file + " is not a list of names: " + ex.getMessage(), ex);
+        }
+        if (!(read instanceof List<?> names)) {
+            throw new IOException(file + " is not a list of names");
+        }
+        final java.util.Set<String> listed = new java.util.TreeSet<>();
+        names.forEach(name -> listed.add(String.valueOf(name)));
+        return listed;
+    }
+
+    /** Says whether a task of a conversation still holds a name in it, as its enroll recorded. */
+    boolean held(String scheme, Chat chat) {
+        return !names(addressesFile(scheme, chat)).isEmpty()
+                || !names(displaysFile(scheme, chat)).isEmpty()
+                || !names(enrolledFile(scheme, chat)).isEmpty();
+    }
+
     /** Returns the conversation a task is enrolled in, as its enroll recorded it. */
     @Nullable Chat enrolledIn(String scheme, String project, String task) {
         for (final Chat chat : chats(scheme, project)) {
@@ -607,8 +806,14 @@ final class TransportRoster {
         return null;
     }
 
-    /** Removes every record of a project's conversations. */
+    /**
+     * Removes every record of a project's conversations, the closes still to be tried among them;
+     * the names of its closed conversations stay, since a closed name is never free again.
+     */
     void forget(String scheme, String project) throws IOException {
+        final Path closing = closingFile(scheme, project);
+        Files.deleteIfExists(closing);
+        Files.deleteIfExists(lockOf(closing));
         final List<String> kinds = new ArrayList<>(KINDS);
         kinds.add("inbound");
         for (final String kind : kinds) {

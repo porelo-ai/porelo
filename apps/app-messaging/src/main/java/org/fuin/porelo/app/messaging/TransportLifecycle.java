@@ -33,8 +33,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Runs a transport's lifecycle - including {@code setup}, {@code enroll}, {@code retire}, {@code
- * join}, {@code part} and {@code members} - for a transport that keeps a conversation of its own,
- * and keeps what it hands back.
+ * close}, {@code join}, {@code part} and {@code members} - for a transport that keeps a
+ * conversation of its own, and keeps what it hands back.
  *
  * <p><strong>Porelo knows no transport here.</strong> What a room is, how an account is made, which
  * server runs where: all the transport's, behind its lifecycle verbs. Porelo hands each verb the
@@ -530,6 +530,7 @@ public final class TransportLifecycle {
     private Conversation setupHeld(
             String scheme, Chat chat, Map<String, Object> settings, boolean offline)
             throws Refused {
+        ended(scheme, chat);
         // The account's and the project's, as they were printed: so it keeps what it made - the
         // project's relay
         // - rather than making it again (asked on 2026-09-30).
@@ -568,8 +569,273 @@ public final class TransportLifecycle {
         }
         // Kept even when this machine is not admitted yet: the account the transport registered is
         // in the vault by now, and the name a person needs to let it in is in what is remembered.
-        roster.remember(scheme, chat, found);
+        roster.remember(scheme, chat, found, ownLogin());
+        endedSince(scheme, chat);
         return found;
+    }
+
+    /**
+     * Refuses a setup whose conversation a removal closed while the transport set it up: asked
+     * again under the lock a close records the name under, since a setup runs under the account's
+     * lock alone. What the setup kept of the conversation then goes, as the close took it down.
+     */
+    private void endedSince(String scheme, Chat chat) throws Refused {
+        final Refused[] refused = new Refused[1];
+        try {
+            FileLocks.holding(
+                    TransportRoster.lockOf(roster.addressesFile(scheme, chat)),
+                    () -> {
+                        try {
+                            ended(scheme, chat);
+                        } catch (Refused ex) {
+                            refused[0] = ex;
+                            Files.deleteIfExists(roster.state(scheme, chat));
+                            try {
+                                execution.forget(scheme, chat.scope());
+                            } catch (Refused notForgotten) {
+                                refused[0] =
+                                        new Refused(
+                                                ex.getMessage()
+                                                        + "; and what its setup kept in the vault"
+                                                        + " is still there: "
+                                                        + notForgotten.getMessage(),
+                                                78);
+                            }
+                        }
+                        return Boolean.TRUE;
+                    });
+        } catch (IOException ex) {
+            throw new Refused(
+                    "what this machine keeps of the "
+                            + chat
+                            + " could not be read or kept: "
+                            + ex.getMessage(),
+                    78);
+        }
+        if (refused[0] != null) {
+            throw refused[0];
+        }
+    }
+
+    /** This account's login, or "" when it is none a transport takes. */
+    private static String ownLogin() {
+        try {
+            return login();
+        } catch (Refused ex) {
+            return "";
+        }
+    }
+
+    /**
+     * Refuses a conversation that was closed when its last task was removed: its name is never
+     * taken again in its project.
+     *
+     * @param scheme The transport.
+     * @param chat The conversation.
+     * @throws Refused If it was closed, or the record of closed names cannot be read.
+     */
+    void ended(String scheme, Chat chat) throws Refused {
+        final Set<String> retired;
+        try {
+            retired = roster.retired(scheme, chat.project());
+        } catch (IOException ex) {
+            throw new Refused(
+                    "the closed conversations of "
+                            + chat.project()
+                            + " cannot be read, so no name is taken: "
+                            + ex.getMessage(),
+                    78);
+        }
+        if (retired.contains(chat.name())) {
+            throw new Refused(
+                    "the "
+                            + chat
+                            + " has ended: its room was closed when its last task was removed, and"
+                            + " its name is not used again; name another conversation",
+                    78);
+        }
+    }
+
+    /**
+     * Closes a conversation once its last task is removed: the room becomes read-only on the
+     * transport, the conversation's relay secrets go, and its name is recorded as closed, so no
+     * start takes it again. Asked under the lock {@link #retire} releases a task's name under and
+     * {@link #enrollHeld} enrolls one under: a task that still holds a name in it, or that is still
+     * recorded on this machine as one of it, stopped ones included, keeps it open, and a start
+     * after the close is refused.
+     *
+     * <p>Only the account's secrets of the login whose setup made the conversation are handed to
+     * the transport. A transport that answers 75 is asked again at a later removal; until then the
+     * name is not recorded. Any other refusal records nothing. A close the transport answered 0
+     * whose record could not be finished is finished at a later removal, and its name is refused
+     * meanwhile.
+     *
+     * @param scheme The transport.
+     * @param chat The conversation.
+     * @param removed The task being removed, which counts as gone already.
+     * @param settings What the project says to this transport.
+     * @return Whether it was closed now; {@code false} while a task still holds a name in it.
+     * @throws Refused If the transport offers no close, or refused it.
+     */
+    boolean close(String scheme, Chat chat, String removed, Map<String, Object> settings)
+            throws Refused {
+        final boolean[] closed = new boolean[1];
+        final Refused[] refused = new Refused[1];
+        try {
+            FileLocks.holding(
+                    TransportRoster.lockOf(roster.addressesFile(scheme, chat)),
+                    () -> {
+                        try {
+                            closed[0] = closeHeld(scheme, chat, removed, settings);
+                        } catch (Refused ex) {
+                            refused[0] = ex;
+                        }
+                        return Boolean.TRUE;
+                    });
+        } catch (IOException ex) {
+            throw new Refused(
+                    "what this machine keeps of the "
+                            + chat
+                            + " could not be read or kept: "
+                            + ex.getMessage(),
+                    0);
+        }
+        if (refused[0] != null) {
+            throw refused[0];
+        }
+        return closed[0];
+    }
+
+    /** Closes a conversation no task holds a name in; under the addresses file's lock. */
+    private boolean closeHeld(
+            String scheme, Chat chat, String removed, Map<String, Object> settings)
+            throws Refused, IOException {
+        if (roster.closed(scheme, chat.project()).contains(chat.name())) {
+            // The transport closed it already; only what Porelo keeps of it is still to go.
+            finishClose(scheme, chat);
+            return true;
+        }
+        if (roster.retired(scheme, chat.project()).contains(chat.name())) {
+            roster.closing(scheme, chat, false);
+            return false;
+        }
+        if (roster.held(scheme, chat)) {
+            // A task is in it again: its own removal closes it.
+            roster.closing(scheme, chat, false);
+            return false;
+        }
+        final boolean recorded;
+        try {
+            recorded = recorded(chat, removed);
+        } catch (Refused ex) {
+            roster.closing(scheme, chat, true);
+            throw ex;
+        }
+        if (recorded) {
+            // A stopped task that left its room holds no name, but is still one of it: the close
+            // waits for its removal, which finds the conversation here as it holds no name.
+            roster.closing(scheme, chat, true);
+            return false;
+        }
+        offered(scheme, "close");
+        if (parts.vault().get().exists() && parts.opener().get().isEmpty()) {
+            roster.closing(scheme, chat, true);
+            throw new Refused(
+                    "the vault is locked, and closing the " + chat + " needs the account's secrets",
+                    75);
+        }
+        final List<String> verb = chat.verb("close");
+        final Path adapter = transports.find(scheme);
+        if (adapter != null && execution.description(adapter).takes(LOGIN)) {
+            final String made = roster.madeBy(scheme, chat);
+            verb.add("--" + LOGIN);
+            verb.add(made.isEmpty() ? login() : login(made));
+        }
+        try {
+            // The account's secrets alone: neither the relay's nor any task's.
+            execution.run(
+                    scheme,
+                    settings,
+                    secrets(scheme, accountScope(scheme, settings)),
+                    verb.toArray(String[]::new));
+        } catch (Refused ex) {
+            if (ex.code() == 75) {
+                roster.closing(scheme, chat, true);
+            }
+            throw ex;
+        }
+        // Closed on the transport: from here its name is refused, whatever of the rest fails.
+        roster.closed(scheme, chat, true);
+        roster.closing(scheme, chat, false);
+        finishClose(scheme, chat);
+        return true;
+    }
+
+    /**
+     * Takes down what Porelo keeps of a conversation the transport closed: its relay's secrets,
+     * then its name is recorded as closed. Whatever fails leaves it to be finished at the next
+     * removal, its name refused meanwhile.
+     */
+    private void finishClose(String scheme, Chat chat) throws Refused, IOException {
+        execution.forget(scheme, chat.scope());
+        roster.retire(scheme, chat);
+        roster.closed(scheme, chat, false);
+    }
+
+    /**
+     * Says whether a task of the conversation other than the one being removed is still recorded on
+     * this machine: its name is claimed and its record names the conversation, whether it runs or
+     * was stopped.
+     */
+    private boolean recorded(Chat chat, String removed) throws Refused {
+        final TaskReservations reservations = parts.reservations().get();
+        final java.util.Set<String> names;
+        try {
+            names = reservations.protectedNames();
+        } catch (IOException ex) {
+            throw new Refused(
+                    "the tasks of "
+                            + chat.project()
+                            + " cannot be read, so whether the "
+                            + chat
+                            + " still has one is not known: "
+                            + ex.getMessage(),
+                    75);
+        }
+        for (final String name : names) {
+            if (name.equals(removed)) {
+                continue;
+            }
+            final TaskReservations.Owner owner = reservations.owner(name);
+            if (owner != null
+                    && chat.project().equals(owner.project())
+                    && chat.equals(parts.chats().of(chat.project(), name))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns the conversations of a project whose close the transport could not do yet, or whose
+     * record is still to be finished.
+     *
+     * @param scheme The transport.
+     * @param project The project.
+     * @return Them, to be closed at the next removal of a task of it.
+     * @throws Refused If the record of them cannot be read, naming its file.
+     */
+    List<Chat> closing(String scheme, String project) throws Refused {
+        try {
+            return roster.closing(scheme, project);
+        } catch (IOException ex) {
+            throw new Refused(
+                    "the conversations of "
+                            + project
+                            + " still to be closed are not known: "
+                            + ex.getMessage(),
+                    75);
+        }
     }
 
     /**
@@ -673,6 +939,8 @@ public final class TransportLifecycle {
             Path file,
             Path shownFile)
             throws Refused, IOException {
+        // Under the lock a close records the name under: a start never lands in a closed room.
+        ended(scheme, chat);
         final String project = chat.project();
         final Map<String, String> held = new LinkedHashMap<>(TransportRoster.names(shownFile));
         final String shown =

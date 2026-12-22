@@ -47,6 +47,34 @@ Feature: The tasks of a conversation talk to each other, and to nobody else
         Then it exits zero
 
     @slow
+    Scenario: removing the last task of a conversation closes its room, and its name is not taken again
+        Given the suite runs as an unprivileged user
+        And the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
+        And a vault of this scenario's own, unlocked with the passphrase "acceptance"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
+        And a message transport "rooms" that keeps conversations is installed
+        And a project called "plans" of class "guarded" with a file in it
+        And a daemon of this scenario's own
+        And the scenario's vault is open to its daemon
+        When a certified task called "reader" is started in "plans" for the stub agent in the conversation "plan-ended" and left running
+        And a certified task called "writer" is started in "plans" for the stub agent in the conversation "plan-ended" and left running
+        # The first removal leaves the writer in the room: it stays open.
+        And a script runs "porelo task remove porelo-plans_reader --force && test ! -e ${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/rooms/rooms/plans+plan-ended/closed"
+        Then it exits zero
+        When a script runs "porelo task remove porelo-plans_writer --force && test -e ${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/rooms/rooms/plans+plan-ended/closed && echo closed"
+        Then it exits zero
+        And its output contains "closed"
+        When a script runs "timeout 900 porelo task start late --project plans --repository plans --conversation plan-ended --agent stub --detach --clearance deny"
+        Then it exits non-zero
+        And its output contains "plan-ended"
+        And its output contains "has ended"
+        # The refused start leaves nothing to finish: no task of its name, and no unfinished start
+        # holds the project.
+        When a script runs "porelo task remove porelo-plans_late --force"
+        Then it exits zero
+        And its output contains "No task porelo-plans_late; nothing to remove."
+
+    @slow
     Scenario: a start in the built-in project takes part in the conversation it names
         Given the suite runs as an unprivileged user
         And the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set

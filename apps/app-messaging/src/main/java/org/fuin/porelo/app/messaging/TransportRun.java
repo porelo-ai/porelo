@@ -305,6 +305,7 @@ final class TransportRun {
         // it, so two persons' tasks of the same name never share one.
         // Never what setup answered, and never a machine's name: a person reaches the host from any
         // machine, and their Porelo runs once, in their own account there.
+        // close names the login whose setup made the conversation itself.
         if ("members".equals(verb[0])
                 && (!described.offers("members") || !described.takes(TransportInput.INPUT))) {
             throw new Refused(
@@ -313,7 +314,10 @@ final class TransportRun {
         final Map<String, String> borrowed = borrowed(scheme, described, verb[0], settings);
         final Map<String, String> secrets = new LinkedHashMap<>(kept);
         secrets.putAll(borrowed);
-        if (!"settings".equals(verb[0]) && !"part".equals(verb[0]) && described.takes(LOGIN)) {
+        if (!"settings".equals(verb[0])
+                && !"part".equals(verb[0])
+                && !"close".equals(verb[0])
+                && described.takes(LOGIN)) {
             arguments.add("--" + LOGIN);
             arguments.add(login());
         }

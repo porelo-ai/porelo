@@ -811,15 +811,15 @@ public final class TaskPartsSteps {
         if verb == "describe":
             print(json.dumps({"adapter": "SCHEME", "services": [{"name": "transport",
                 "contract": "Transport", "version": 1,
-                "functions": ["send", "poll", "setup", "enroll", "retire", "clear"],
+                "functions": ["send", "poll", "setup", "enroll", "retire", "close", "clear"],
                 "credentialKinds": ["token"]}], "scheme": "SCHEME", "poll": True,
                 "confirms": "handover", "max_bytes": 1048576, "hosts": [], "attests": [],
                 "credentials": [{"name": "PORELO_SCHEME_KEY", "as": "env"}],
                 "secrets": "input", "conversations": True,
-                "lifecycle": ["setup", "enroll", "retire", "clear"], "takes": []}))
+                "lifecycle": ["setup", "enroll", "retire", "close", "clear"], "takes": []}))
             sys.exit(0)
         project, chat = option("--project"), option("--conversation")
-        if verb in ("setup", "enroll", "retire"):
+        if verb in ("setup", "enroll", "retire", "close"):
             handed()
             if not project or not chat:
                 print("this transport needs --conversation", file=sys.stderr)
@@ -832,9 +832,20 @@ public final class TaskPartsSteps {
                     "reaches": ["/run/porelo-SCHEME/client.sock"], "admitted": True}))
             elif verb == "enroll":
                 task = option("--task")
+                (room / "tasks").mkdir(exist_ok=True)
+                (room / "tasks" / task).touch()
                 print(json.dumps({"secrets": {"PORELO_SCHEME_KEY": room.name + "/" + task},
                     "address": "@" + task}))
+            elif verb == "close":
+                # Read-only from now on; a room that still holds a task is refused, as close takes
+                # none out.
+                if any((room / "tasks").glob("*")):
+                    print("the room still has a task in it", file=sys.stderr)
+                    sys.exit(78)
+                (room / "closed").touch()
+                print(json.dumps({"closed": room.name}))
             else:
+                (room / "tasks" / option("--task")).unlink(missing_ok=True)
                 print("{}")
             sys.exit(0)
         if verb == "clear":
@@ -1000,8 +1011,10 @@ public final class TaskPartsSteps {
     }
 
     /**
-     * Removes the transport the steps installed, whether the scenario passed or not; the tasks they
-     * started go with {@link ScenarioTasks}. Best effort, logged.
+     * Removes the transport the steps installed, and what Porelo kept of its conversations, the
+     * names of the closed ones among them, so a later run of the scenario starts in them again;
+     * whether the scenario passed or not. The tasks they started go with {@link ScenarioTasks}.
+     * Best effort, logged.
      *
      * @param scenario The scenario that ended.
      */
@@ -1012,6 +1025,8 @@ public final class TaskPartsSteps {
             try {
                 world.run(
                         "rm -rf -- \"${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/"
+                                + installed
+                                + "\" \"${XDG_STATE_HOME:-$HOME/.local/state}/porelo/transport/"
                                 + installed
                                 + "\"");
             } catch (final IOException | RuntimeException ex) {

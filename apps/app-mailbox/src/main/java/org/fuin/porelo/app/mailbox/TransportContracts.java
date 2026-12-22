@@ -19,6 +19,7 @@ public final class TransportContracts {
                             Function.optional("setup", "setup"),
                             Function.optional("enroll", "enroll"),
                             Function.optional("retire", "retire"),
+                            Function.optional("close", "close"),
                             Function.optional("join", "join"),
                             Function.optional("part", "part"),
                             Function.optional("members", "members"),

@@ -6153,6 +6153,74 @@ public class TaskRunCommandTest {
     }
 
     @Test
+    void aStartIntoAClosedConversationIsRefusedAndLeavesNothingOfTheTask(@TempDir Path dir)
+            throws IOException {
+
+        // Harm: the refused start kept its claim on the name, so the task's removal and the
+        // project's had an unfinished start to finish that never made anything.
+        final char[] passphrase = "test-passphrase".toCharArray();
+        final PoreloContext context = countingContext(dir).asking(shown -> passphrase.clone());
+        Files.createDirectories(context.vault().path().getParent());
+        ProviderRecords.write(context, java.util.Map.of(), passphrase.clone());
+        context.openerAsking(false, new PrintWriter(new StringWriter()));
+        final Path adapters =
+                TransportDirectory.of(context.paths().messaging()).locations().getFirst();
+        Files.createDirectories(adapters);
+        final Path adapter = org.fuin.porelo.testing.Adapters.file(adapters, "room");
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
+        adapter.toFile().setExecutable(true);
+        runner.answering(
+                "describe",
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"conversations\":true,"
+                        + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"close\"]}");
+        final Path closed = context.paths().xdg().state().resolve("transport/room/retired/uc.json");
+        Files.createDirectories(closed.getParent());
+        Files.writeString(closed, "[\"plan-1\"]");
+
+        final int started =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "-p",
+                        projectFile(
+                                dir,
+                                MINIMAL
+                                        + "mail:\n  transports:\n    room: {}\n"
+                                        + "  peers:\n    reviewer: { address: 'room:',"
+                                        + " trust: vouched }\n"),
+                        "--agent",
+                        "preview",
+                        "--no-gate",
+                        "--conversation",
+                        "plan-1");
+
+        assertThat(started).as("refused: %s", err).isNotZero();
+        assertThat(err.toString()).as("said why").contains("plan-1", "has ended");
+        assertThat(runner.lines())
+                .as("no transport verb and no container: %s", runner.lines())
+                .noneMatch(line -> line.contains(" setup ") || line.contains(" enroll "))
+                .noneMatch(line -> line.contains("podman create"));
+        assertThat(new TaskReservations(context).protectedNames())
+                .as("the name is free again")
+                .isEmpty();
+        assertThat(new TaskReservations(context).projectBusy("uc"))
+                .as("no unfinished start holds the project")
+                .isNull();
+        assertThat(context.paths().tasks().containerState("porelo-uc_shell"))
+                .as("no state of it")
+                .doesNotExist();
+        assertThat(
+                        new TransportLifecycle(
+                                        context, TransportDirectory.of(context.paths().messaging()))
+                                .secrets("room", "task/porelo-uc_shell"))
+                .as("and nothing of it in the vault")
+                .isEmpty();
+    }
+
+    @Test
     void aStartThatFailsBeforeItsContainerLeavesAContainerOfItsNameItDidNotMake(@TempDir Path dir)
             throws IOException {
 

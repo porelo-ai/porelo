@@ -4502,17 +4502,21 @@ public final class TaskLaunch {
                                                         steps,
                                                         ReviewerStart.reviewing(
                                                                 options.startParts().parts()));
-                                        return unreachable == null
-                                                ? null
-                                                : new Enrolling.Unreachable(
-                                                        conversations.refusedWith()
-                                                                == StartRefusal.VAULT_NEEDED
-                                                                        .exitCode(),
-                                                        unreachable,
-                                                        conversations.refusedWith()
-                                                                == StartRefusal
-                                                                        .CONVERSATION_BEING_TAKEN_OUT
-                                                                        .exitCode());
+                                        if (unreachable == null) {
+                                            return null;
+                                        }
+                                        // Refused by the conversations themselves, a closed one
+                                        // among them: no transport kept anything of the task, so
+                                        // its claim is withdrawn as for a start refused before it
+                                        // began to enroll, and no unfinished start is left.
+                                        enrolling = false;
+                                        return new Enrolling.Unreachable(
+                                                conversations.refusedWith()
+                                                        == StartRefusal.VAULT_NEEDED.exitCode(),
+                                                unreachable,
+                                                conversations.refusedWith()
+                                                        == StartRefusal.CONVERSATION_BEING_TAKEN_OUT
+                                                                .exitCode());
                                     }
 
                                     /** {@inheritDoc} */

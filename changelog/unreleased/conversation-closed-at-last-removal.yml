@@ -1,0 +1,2 @@
+title: "Removing the last task of a conversation, by `task remove` or `prune`, while no stopped task of it is left, runs the transport's `close`, which leaves its room read-only; the conversation's relay secrets go, and its name is refused in that project from then on"
+type: added

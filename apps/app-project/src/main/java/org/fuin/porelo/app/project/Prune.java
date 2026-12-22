@@ -17,6 +17,7 @@ import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.messaging.MessageLookup;
+import org.fuin.porelo.app.messaging.TaskConversations;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.ProjectInventory;
@@ -568,6 +569,9 @@ public final class Prune {
                         container,
                         () -> {
                             reservations.retainBeforeRemoval(container);
+                            // Out of its project's conversations as a removal takes it, closing
+                            // each it was the last task of.
+                            new TaskConversations(context).retire(context, container, null);
                             new TaskState(context).forget(container);
                             new TaskSession(context).forget(container);
                             deleteTree(context.paths().tasks().containerState(container));

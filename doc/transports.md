@@ -51,7 +51,7 @@ transport kit or varlink service to implement.
       "name": "transport",
       "contract": "Transport",
       "version": 1,
-      "functions": ["send", "poll", "receipt", "read", "setup", "enroll", "retire", "join", "part", "members", "clear", "settings", "admit", "dismiss"],
+      "functions": ["send", "poll", "receipt", "read", "setup", "enroll", "retire", "close", "join", "part", "members", "clear", "settings", "admit", "dismiss"],
       "credentialKinds": ["token"]
     }
   ],
@@ -61,7 +61,7 @@ transport kit or varlink service to implement.
   "credentials": [],
   "hosts": [],
   "attests": [],
-  "lifecycle": ["setup", "enroll", "retire", "join", "part", "members", "clear", "settings", "admit", "dismiss"],
+  "lifecycle": ["setup", "enroll", "retire", "close", "join", "part", "members", "clear", "settings", "admit", "dismiss"],
   "takes": ["login"],
   "secrets": "input"
 }
@@ -75,8 +75,8 @@ transport kit or varlink service to implement.
   refuses a `describe` whose shape is wrong. It runs neither `keeps` command; it reads `sockets` for one thing:
   `porelo service connect <name>` on a host connects to the socket of a role that exactly one installed transport
   reports, else, when `<name>` is a transport's own name, to its only socket; no role name is special.
-- **`send` is mandatory.** Optional functions are `poll`, `receipt`, `read`, `setup`, `enroll`, `retire`, `join`,
-  `part`, `members`, `clear`, `settings`, `admit` and `dismiss`, each naming the verb it supports. `describe` is the
+- **`send` is mandatory.** Optional functions are `poll`, `receipt`, `read`, `setup`, `enroll`, `retire`, `close`,
+  `join`, `part`, `members`, `clear`, `settings`, `admit` and `dismiss`, each naming the verb it supports. `describe` is the
   common handshake, not a function of `Transport`.
 - **`credentialKinds` names the kinds of credential the transport takes, and at least one.** A description with none
   is refused; a credential of a kind it does not name is never lent to it.
@@ -170,7 +170,7 @@ shown, logged or put into a task.
 **A conversation belongs to one project and is named by its tasks' starts** (`porelo task start --conversation N`). Its
 name is `[a-z][a-z0-9-]{0,47}`, and the same name in two projects is two conversations. A project has no conversation of
 its own: a task started without one is in none, and no verb runs for it. `--conversation N` stands right after
-`--project P` on `setup`, `enroll`, `retire`, `join`, `part` and `members`; `poll`, `send`, `read` and `receipt` take
+`--project P` on `setup`, `enroll`, `retire`, `close`, `join`, `part` and `members`; `poll`, `send`, `read` and `receipt` take
 none, since the secrets they are handed say whose they are.
 
 **Which transport keeps them:** the one the project names under `mail.transports` or in a peer's address, else the one
@@ -243,6 +243,7 @@ under `secrets` or `account` is dropped, and it stays where the person put it.
 | `setup --project P --conversation N` | before each task of the conversation starts | the account's secrets | `secrets` (the conversation's), `account` (the account's), `conversation`, `reaches`, and where a person lets the account in, `login`, `address`, `room`, `admitted` |
 | `enroll --project P --conversation N --task T` | when a task starts, before its container exists; `T` is `porelo-<P>-<task>`, the task's own name, whatever its container is called, and `retire` gets the same | account and conversation secrets | `secrets` (the task's), `address`, and `leaves` (`true` when a stop of the task takes it out of its room, as `retire` does; kept with the task, absent or not `true` means it does not) |
 | `retire --project P --conversation N --task T` | when the task is removed; and when it is stopped with `task stop` or the daemon's `Stop`, on a transport whose `enroll` answered `"leaves": true` for the task (where the next start's `enroll` brings the account back), never in a bulk stop; on such a transport also by `porelod` for a task whose container ended without a stop (it exited, crashed, or the machine was off), at the daemon's start, once a minute and when the vault opens, while no start of it is unfinished | account, conversation and task secrets | `{}` |
+| `close --project P --conversation N [--login L]` | when the last task of the conversation is removed, by `task remove` or by `prune`, after each task's `retire`, while no task of it holds a name in it and no other task of it is still recorded on this machine, a stopped one that left its room included; never for a start that failed before its container was made; `L`, for a transport that `takes` `login`, is the login whose `setup` made the conversation | the account's secrets alone | `{"closed":"<room>"}`, not kept; exit 0 also when it was closed before. It leaves the room read-only and takes no task out, so a room that still holds one is refused (78). After a 0 Porelo drops the conversation's relay secrets and records the name as closed in the project: `setup` and `enroll` refuse it from then on, a `setup` that ran while the close did included, and clearing the project leaves the record and drops the closes still to be tried. A 0 whose record cannot be finished refuses the name all the same and is finished at the next removal of a task of the project, without running `close` again. A 75 records nothing and is tried again at the next removal of a task of the project; any other refusal, or a transport that does not offer `close`, is said at the removal and records nothing |
 | `join --project P --conversation N --person L` | on `porelo talk join` | account and conversation secrets | `where`, `user` (the account made, which Porelo lists for the person), `room` and `shown` (for the command line), answered once |
 | `part --project P --conversation N --person L` | on `porelo talk remove`; `L`, as `join`'s, is always a login, `[a-z][a-z0-9-]{0,31}` | account and conversation secrets | `{"removed":"<account>"}`, or `{}` when nothing remains; any other answer is refused (76) and the person stays listed |
 | `members --project P --conversation N` | on the daemon's `RoomMembers` | account and conversation secrets on stdin; requires `"secrets": "input"` | `{"room":"<room>","members":[{"id":"<account>","shown":"<name>","state":"join\|invite","kind":"task\|person\|helper\|other","task":"<container>"}]}`; `task` only for a task; `members: []` with no room before setup |
@@ -278,7 +279,7 @@ under `secrets` or `account` is dropped, and it stays where the person put it.
 ### Login and membership rules
 
 - **`--login LOGIN`** is added to `setup`, `enroll`, `retire`, `join`, `members` and `clear` for a transport that `takes`
-  it. `LOGIN` is this account's
+  it, and to `close` as the login whose `setup` made the conversation. `LOGIN` is this account's
   login on the host, which is the person's, always, never the `login` a `setup` answered; Porelo refuses (78) before
   running the transport when it is not a lowercase letter followed by at most 31 lowercase letters, digits or `-`
   (`[a-z][a-z0-9-]{0,31}`), the rule of every other login of Porelo. No verb is given this machine's name.

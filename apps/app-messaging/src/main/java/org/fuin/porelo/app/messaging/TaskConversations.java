@@ -320,14 +320,28 @@ public final class TaskConversations {
      * @return Whether every conversation took it out.
      */
     public boolean retire(Project project, String container, PrintWriter err) {
+        return retire(project, container, err, false);
+    }
+
+    /**
+     * Takes a task out of its project's conversations, and where it was removed, closes each one no
+     * task holds a name in any more, and each whose close the transport could not do before.
+     */
+    boolean retire(Project project, String container, PrintWriter err, boolean removed) {
         boolean all = true;
         for (final String scheme : schemes(project)) {
+            final java.util.Set<Chat> ending = new java.util.LinkedHashSet<>();
             try {
                 final Chat chat = enrolledIn(scheme, project.name(), container);
-                if (chat == null) {
-                    continue;
+                if (removed) {
+                    ending.addAll(closing(project, scheme, err));
                 }
-                lifecycle.retire(scheme, chat, container, leaving(project, scheme));
+                if (chat != null) {
+                    lifecycle.retire(scheme, chat, container, leaving(project, scheme));
+                    if (removed) {
+                        ending.add(chat);
+                    }
+                }
             } catch (TransportLifecycle.Refused ex) {
                 all = false;
                 // Its secrets stay in the vault, so the account can still be retired: nothing is
@@ -341,8 +355,59 @@ public final class TaskConversations {
                                 + ex.getMessage());
                 err.flush();
             }
+            for (final Chat chat : ending) {
+                close(project, scheme, chat, container, err);
+            }
         }
         return all;
+    }
+
+    /**
+     * Returns the conversations of a project whose close is still to be done, saying loudly when
+     * the record of them cannot be read: such a close is never dropped unsaid.
+     */
+    private List<Chat> closing(Project project, String scheme, PrintWriter err) {
+        try {
+            return lifecycle.closing(scheme, project.name());
+        } catch (TransportLifecycle.Refused ex) {
+            err.println("porelo: " + ex.getMessage());
+            err.flush();
+            return List.of();
+        }
+    }
+
+    /**
+     * Closes a conversation no task holds a name in any more. Never stops the removal: a close the
+     * transport refused is said, and one it could not do yet is tried again at the next removal.
+     */
+    private void close(
+            Project project, String scheme, Chat chat, String container, PrintWriter err) {
+        try {
+            lifecycle.close(scheme, chat, container, leaving(project, scheme));
+        } catch (TransportLifecycle.Refused ex) {
+            err.println(
+                    "porelo: "
+                            + container
+                            + " is removed, and the "
+                            + chat
+                            + " it was the last task of is not closed: "
+                            + ex.getMessage()
+                            + (ex.code() == 75
+                                    ? "; it is tried again at the next removal of a task of "
+                                            + project.name()
+                                    : ""));
+            err.flush();
+        } catch (RuntimeException ex) {
+            // Its words are not shown, since a process's output may quote what it was lent.
+            err.println(
+                    "porelo: "
+                            + container
+                            + " is removed, and the "
+                            + chat
+                            + " it was the last task of is not closed: the transport could not be"
+                            + " run");
+            err.flush();
+        }
     }
 
     /**
@@ -357,7 +422,8 @@ public final class TaskConversations {
     }
 
     /**
-     * Takes a removed task out of its project's conversations.
+     * Takes a removed task out of its project's conversations, and closes each it was the last task
+     * of.
      *
      * <p>Only the verified project can select the conversations to retire.
      *
@@ -391,7 +457,7 @@ public final class TaskConversations {
             }
         }
         final Project found = owner == null ? null : projectNamed(context, owner);
-        if (found != null) retire(found, container, new PrintWriter(System.err, true));
+        if (found != null) retire(found, container, new PrintWriter(System.err, true), true);
     }
 
     /**
