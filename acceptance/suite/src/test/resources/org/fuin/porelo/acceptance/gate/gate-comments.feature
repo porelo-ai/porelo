@@ -34,7 +34,7 @@ Feature: Review comments on waiting work, carried back to the task that pushed i
         # Rejected, the work's open threads go back to the task with the note; the resolved one does not.
         When a script runs about the task:
             """
-            printf 'see the open thread' | porelo gate reject answers --project commented --reason
+            printf 'see the open thread' | porelo gate reject answers --project commented --commit "$(cat "$HOME/comments-head")" --reason
             sleep 2
             podman exec --user agent {task} sh -c 'cat /run/porelo/mail/inbox/new/* /run/porelo/mail/inbox/cur/* 2>/dev/null; true'
             """

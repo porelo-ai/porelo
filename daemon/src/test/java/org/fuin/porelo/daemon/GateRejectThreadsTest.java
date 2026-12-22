@@ -68,6 +68,9 @@ class GateRejectThreadsTest {
 
     @TempDir Path dir;
 
+    /** Runs after each git command of the context, as another writer would meanwhile. */
+    private java.util.function.Consumer<Command> afterGit = command -> {};
+
     @Test
     void aRejectInARepositoryNotTheProjectsOwnAsksTheReviewAboutThatRepositorysPush()
             throws Exception {
@@ -78,7 +81,15 @@ class GateRejectThreadsTest {
         final Map<String, Object> reply =
                 GateMethods.reject(
                         org.fuin.porelo.app.gate.RejectRequest.from(
-                                Map.of("project", "uc", "name", "t", "repository", "backend")),
+                                Map.of(
+                                        "project",
+                                        "uc",
+                                        "name",
+                                        "t",
+                                        "repository",
+                                        "backend",
+                                        "reviewed",
+                                        waiting.head())),
                         waiting.context(),
                         store,
                         (push, threads, cursor) -> {
@@ -122,7 +133,15 @@ class GateRejectThreadsTest {
 
         GateMethods.reject(
                 org.fuin.porelo.app.gate.RejectRequest.from(
-                        Map.of("project", "uc", "name", "t", "repository", "backend")),
+                        Map.of(
+                                "project",
+                                "uc",
+                                "name",
+                                "t",
+                                "repository",
+                                "backend",
+                                "reviewed",
+                                waiting.head())),
                 waiting.context(),
                 threads,
                 (asked, open, cursor) -> new ReviewWriter.Page("{\"runs\":[]}", null),
@@ -145,7 +164,15 @@ class GateRejectThreadsTest {
 
         GateMethods.reject(
                 org.fuin.porelo.app.gate.RejectRequest.from(
-                        Map.of("project", "uc", "name", "t", "repository", "backend")),
+                        Map.of(
+                                "project",
+                                "uc",
+                                "name",
+                                "t",
+                                "repository",
+                                "backend",
+                                "reviewed",
+                                waiting.head())),
                 waiting.context(),
                 new Store(),
                 (push, threads, cursor) -> {
@@ -166,7 +193,15 @@ class GateRejectThreadsTest {
         final Map<String, Object> reply =
                 GateMethods.reject(
                         org.fuin.porelo.app.gate.RejectRequest.from(
-                                Map.of("project", "uc", "name", "t", "repository", "backend")),
+                                Map.of(
+                                        "project",
+                                        "uc",
+                                        "name",
+                                        "t",
+                                        "repository",
+                                        "backend",
+                                        "reviewed",
+                                        waiting.head())),
                         waiting.context(),
                         new Store(),
                         (push, threads, cursor) -> {
@@ -185,13 +220,161 @@ class GateRejectThreadsTest {
     }
 
     @Test
+    void aPushThatCameAfterTheRejectWasReadIsNeverAnsweredAsRejected() throws Exception {
+        // Answered as a reject, the person and the task would read that work nobody saw was
+        // discarded.
+        final Waiting waiting = waiting();
+        final Path work = dir.resolve("work");
+        final String[] newer = {null};
+        afterGit =
+                command -> {
+                    if (newer[0] == null && command.arguments().contains("--format=%H%n%s")) {
+                        git(
+                                work,
+                                "-c",
+                                "user.email=t@example.com",
+                                "-c",
+                                "user.name=T",
+                                "commit",
+                                "-q",
+                                "--allow-empty",
+                                "-m",
+                                "pushed meanwhile");
+                        git(
+                                work,
+                                "push",
+                                "-q",
+                                waiting.mirror().toString(),
+                                "HEAD:refs/porelo/incoming/t");
+                        newer[0] = git(work, "rev-parse", "HEAD");
+                    }
+                };
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                GateMethods.reject(
+                                        org.fuin.porelo.app.gate.RejectRequest.from(
+                                                Map.of(
+                                                        "project",
+                                                        "uc",
+                                                        "name",
+                                                        "t",
+                                                        "repository",
+                                                        "backend",
+                                                        "reviewed",
+                                                        waiting.head())),
+                                        waiting.context(),
+                                        new Store(),
+                                        (push, threads, cursor) -> {
+                                            throw new IllegalStateException(
+                                                    "no open thread to write");
+                                        },
+                                        PERSON))
+                .isInstanceOfSatisfying(
+                        org.fuin.porelo.wire.varlink.VarlinkException.class,
+                        refused -> {
+                            assertThat(refused.getErrorName())
+                                    .as("the contract's typed error, never a reject")
+                                    .isEqualTo(PoreloDaemon.INTERFACE + ".NewerPushWaits");
+                            assertThat(refused.getParameters())
+                                    .isEqualTo(
+                                            Map.of(
+                                                    "name",
+                                                    "t",
+                                                    "reviewed",
+                                                    waiting.head(),
+                                                    "now",
+                                                    java.util.Objects.requireNonNull(newer[0])));
+                        });
+
+        assertThat(newer[0]).as("the newer push really arrived").isNotNull();
+        assertThat(git(waiting.mirror(), "rev-parse", "refs/porelo/incoming/t"))
+                .as("the newer push waits")
+                .isEqualTo(newer[0]);
+        assertThat(ends(waiting).read(RECORDED)).as("no end kept for the task").isEmpty();
+        assertThat(
+                        !Files.exists(waiting.context().paths().eventLog())
+                                || byOf(waiting, "rejected").isEmpty())
+                .as("no reject in the event log")
+                .isTrue();
+    }
+
+    @Test
+    void aRejectWhoseReviewedCommitIsOlderThanWhatWaitsIsAnsweredAsNewerPushWaits()
+            throws Exception {
+        final Waiting waiting = waiting();
+        final Path work = dir.resolve("work");
+        git(
+                work,
+                "-c",
+                "user.email=t@example.com",
+                "-c",
+                "user.name=T",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "pushed after the review");
+        git(work, "push", "-q", waiting.mirror().toString(), "HEAD:refs/porelo/incoming/t");
+        final String now = git(work, "rev-parse", "HEAD");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                GateMethods.reject(
+                                        org.fuin.porelo.app.gate.RejectRequest.from(
+                                                Map.of(
+                                                        "project",
+                                                        "uc",
+                                                        "name",
+                                                        "t",
+                                                        "repository",
+                                                        "backend",
+                                                        "reviewed",
+                                                        waiting.head())),
+                                        waiting.context(),
+                                        new Store(),
+                                        (push, threads, cursor) -> {
+                                            throw new IllegalStateException(
+                                                    "no open thread to write");
+                                        },
+                                        PERSON))
+                .isInstanceOfSatisfying(
+                        org.fuin.porelo.wire.varlink.VarlinkException.class,
+                        refused -> {
+                            assertThat(refused.getErrorName())
+                                    .isEqualTo(PoreloDaemon.INTERFACE + ".NewerPushWaits");
+                            assertThat(refused.getParameters())
+                                    .isEqualTo(
+                                            Map.of(
+                                                    "name",
+                                                    "t",
+                                                    "reviewed",
+                                                    waiting.head(),
+                                                    "now",
+                                                    now));
+                        });
+        assertThat(git(waiting.mirror(), "rev-parse", "refs/porelo/incoming/t"))
+                .as("the newer push waits")
+                .isEqualTo(now);
+        assertThat(ends(waiting).read(RECORDED)).as("no end kept for the task").isEmpty();
+    }
+
+    @Test
     void aRejectWhoseEndWasKeptHasNoEndUnkeptInItsReply() throws Exception {
         final Waiting waiting = waiting();
 
         final Map<String, Object> reply =
                 GateMethods.reject(
                         org.fuin.porelo.app.gate.RejectRequest.from(
-                                Map.of("project", "uc", "name", "t", "repository", "backend")),
+                                Map.of(
+                                        "project",
+                                        "uc",
+                                        "name",
+                                        "t",
+                                        "repository",
+                                        "backend",
+                                        "reviewed",
+                                        waiting.head())),
                         waiting.context(),
                         new Store(),
                         (push, threads, cursor) -> {
@@ -347,20 +530,23 @@ class GateRejectThreadsTest {
     private record Waiting(PoreloContext context, Project project, Path mirror, String head) {
 
         Push push() {
+            final org.fuin.porelo.gate.GitGate gate =
+                    org.fuin.porelo.app.model.GateSupport.gate(
+                            context,
+                            project,
+                            java.util.Objects.requireNonNull(
+                                    project.repository("backend"), "backend"),
+                            null,
+                            null);
             return java.util.Objects.requireNonNull(
                     org.fuin.porelo.app.messaging.PersonNote.Rejected.waitingIn(
                                     context,
                                     project,
                                     java.util.Objects.requireNonNull(
                                             project.repository("backend"), "backend"),
-                                    org.fuin.porelo.app.model.GateSupport.gate(
-                                            context,
-                                            project,
-                                            java.util.Objects.requireNonNull(
-                                                    project.repository("backend"), "backend"),
-                                            null,
-                                            null),
-                                    "t")
+                                    gate,
+                                    "t",
+                                    gate.waiting("t"))
                             .push(RECORDED),
                     "the push waits");
         }
@@ -435,10 +621,14 @@ class GateRejectThreadsTest {
         final FakeCommandRunner others = new FakeCommandRunner();
         final ProcessCommandRunner real = new ProcessCommandRunner();
         return new PoreloContext(
-                        command ->
-                                "git".equals(command.describe().split(" ", 2)[0])
-                                        ? real.run(command)
-                                        : others.run(command),
+                        command -> {
+                            if (!"git".equals(command.describe().split(" ", 2)[0])) {
+                                return others.run(command);
+                            }
+                            final CommandResult result = real.run(command);
+                            afterGit.accept(command);
+                            return result;
+                        },
                         new PoreloPaths(xdg, dir.resolve("bin")),
                         arguments -> 0)
                 .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);

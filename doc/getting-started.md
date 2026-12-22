@@ -191,7 +191,7 @@ Back in the checkout where you started the task:
 ```
 porelo gate pending                           # what waits, in every project
 porelo gate review  -p default myproject      # the full diff
-porelo gate reject  -p default myproject      # discard it
+porelo gate reject  -p default --commit <full-id> myproject  # discard the reviewed commit
 porelo approve                                # bring it into this checkout as porelo/myproject
 ```
 

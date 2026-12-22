@@ -1,0 +1,2 @@
+title: gate reject takes the commit the person reviewed with --commit, and the daemon's Reject with the required reviewed, and discards only that commit; when the push is no longer that commit, the rejection is refused, NewerPushWaits over the daemon, with nothing discarded, recorded or told, so a push that arrived meanwhile waits for its own review.
+type: changed

@@ -48,6 +48,16 @@ public class GateRejectCommand implements Callable<Integer>, PoreloFactory.Conte
     private String name;
 
     @Option(
+            names = "--commit",
+            paramLabel = "<id>",
+            required = true,
+            description =
+                    "The commit you reviewed, as 'gate review' shows it; required. Only it is"
+                            + " discarded: refused when the push has moved since, so what goes is"
+                            + " what you read.")
+    private String commit;
+
+    @Option(
             names = "--reason",
             description =
                     "Why, in your words, read from standard input - a process list is"
@@ -105,6 +115,7 @@ public class GateRejectCommand implements Callable<Integer>, PoreloFactory.Conte
                                             chosen,
                                             gate,
                                             name,
+                                            commit.strip(),
                                             force,
                                             said,
                                             GateCaller.TERMINAL,
@@ -115,7 +126,9 @@ public class GateRejectCommand implements Callable<Integer>, PoreloFactory.Conte
                                 + name
                                 + "' is already on the upstream: somebody pushed it there by hand,"
                                 + " past the gate, so discarding it would record the opposite of what happened. Nothing was"
-                                + " discarded; 'porelo gate reject --force "
+                                + " discarded; 'porelo gate reject --force --commit "
+                                + commit.strip()
+                                + " "
                                 + name
                                 + "' clears the ref anyway.");
                 err.flush();

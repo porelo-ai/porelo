@@ -83,6 +83,7 @@ class GateRejectCommandTest {
                 "-q",
                 gate.mirror().toString(),
                 "HEAD:" + GitGate.INCOMING + "writer");
+        final String reviewed = git(checkout, "rev-parse", "HEAD").strip();
         // Pushed by hand, past the gate, and measured as the watch measures it.
         git(checkout, "push", "-q", "origin", "HEAD:main");
         new UpstreamRecords(context.paths().projects().upstreamRecords())
@@ -117,6 +118,8 @@ class GateRejectCommandTest {
                         choice.project(),
                         "--repository",
                         choice.repository(),
+                        "--commit",
+                        reviewed,
                         "writer");
         assertThat(refused.code()).as(refused.out()).isNotZero();
         assertThat(refused.err()).contains("--force");
@@ -134,6 +137,8 @@ class GateRejectCommandTest {
                         "--repository",
                         choice.repository(),
                         "--force",
+                        "--commit",
+                        reviewed,
                         "writer");
         assertThat(forced.code()).as(forced.err()).isZero();
         assertThat(git(gate.mirror(), "for-each-ref", GitGate.INCOMING))

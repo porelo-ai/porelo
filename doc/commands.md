@@ -306,7 +306,7 @@ You want to review a task’s push and send it upstream.
    `porelo gate approve -p PROJECT -r REPOSITORY --commit FULL_ID NAME`.
    On a host forge, the result includes the pull request’s URL.
 
-To send work back instead, run `porelo gate reject -p PROJECT NAME`.
+To send work back instead, run `porelo gate reject -p PROJECT --commit FULL_ID NAME` with the commit you reviewed.
 The task receives the rejection.
 
 Use `-p PROJECT` and `-r REPOSITORY` to choose a repository for pending work, reviews, comments, checkouts, approvals, rejections, backups and restores.
@@ -326,7 +326,7 @@ For a reply, `--reply-to=THREAD` replaces the comment’s path, side and lines.
 | `porelo gate decide TASK ID release\|refuse\|pass\|dismiss --digest=DIGEST` | Decides a held item. |
 | `porelo gate checkout NAME` | Opens a copy of waiting work to read. |
 | `porelo gate approve NAME [--branch=NAME] [--commit=ID] [--signed]` | Sends the reviewed commit to the task’s upstream branch. |
-| `porelo gate reject NAME [--reason] [--force]` | Discards waiting work and tells the task. |
+| `porelo gate reject NAME --commit=ID [--reason] [--force]` | Discards the reviewed commit and tells the task. |
 | `porelo gate protect` | Adds a pre-push check to a checkout. |
 | `porelo gate check` | Runs the pre-push check. |
 | `porelo gate backup` | Saves a mirror as a verifiable bundle. |

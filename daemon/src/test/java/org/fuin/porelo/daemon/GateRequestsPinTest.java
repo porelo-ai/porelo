@@ -402,8 +402,29 @@ class GateRequestsPinTest {
         serving(
                 client -> {
                     final Map<String, Object> asked =
-                            Map.of("project", "uc", "repository", "backend", "name", "t");
-                    gateFields(client, "Reject", Map.of("name", "t"));
+                            Map.of(
+                                    "project",
+                                    "uc",
+                                    "repository",
+                                    "backend",
+                                    "name",
+                                    "t",
+                                    "reviewed",
+                                    head);
+                    gateFields(client, "Reject", Map.of("name", "t", "reviewed", head));
+                    invalid(
+                            client,
+                            "Reject",
+                            Map.of("project", "uc", "repository", "backend", "name", "t"),
+                            "reviewed");
+                    invalid(client, "Reject", with(asked, Map.of("reviewed", 5)), "reviewed");
+                    // Harm: a push nobody reviewed is discarded in place of the one that was.
+                    error(
+                            client,
+                            "Reject",
+                            with(asked, Map.of("reviewed", OTHER)),
+                            "NewerPushWaits",
+                            Map.of("name", "t", "reviewed", OTHER, "now", head));
                     // What the gate last measured: the upstream holds the work.
                     new org.fuin.porelo.app.model.UpstreamRecords(
                                     context.paths().projects().upstreamRecords())

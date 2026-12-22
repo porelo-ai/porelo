@@ -27,6 +27,12 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class GateRejectingTest {
 
+    /** The commit the fakes say waits. */
+    private static final String READ = "a".repeat(40);
+
+    /** The commit the person reviewed. */
+    private static final String REVIEWED = READ;
+
     @TempDir Path dir;
 
     private Project project;
@@ -96,8 +102,9 @@ class GateRejectingTest {
         assertThat(parts.calls)
                 .containsExactly(
                         "upstream t",
-                        "waiting t",
-                        "discard t upstream=true force=true",
+                        "read t",
+                        "waiting t " + READ,
+                        "discard t " + READ + " upstream=true force=true",
                         "kept t: discarded, already upstream, through the daemon; reason=why;"
                                 + " by=person");
     }
@@ -111,8 +118,9 @@ class GateRejectingTest {
         assertThat(parts.calls)
                 .containsExactly(
                         "upstream t",
-                        "waiting t",
-                        "discard t upstream=false force=false",
+                        "read t",
+                        "waiting t " + READ,
+                        "discard t " + READ + " upstream=false force=false",
                         "kept t: discarded; reason=why; by=person");
     }
 
@@ -127,14 +135,71 @@ class GateRejectingTest {
         assertThat(parts.calls)
                 .containsExactly(
                         "upstream t",
-                        "waiting t",
-                        "discard t upstream=false force=false",
+                        "read t",
+                        "waiting t " + READ,
+                        "discard t " + READ + " upstream=false force=false",
                         "kept t: discarded; reason=why; by=person");
         assertThat(parts.told)
                 .as("the task is told with a review that says it could not be read")
                 .isNotNull();
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> parts.told.push("a".repeat(64)))
                 .hasMessageContaining("could not be looked up");
+    }
+
+    @Test
+    void aReviewedCommitOlderThanWhatWaitsIsRefusedBeforeTheThreadsAreRead() {
+        // Discarded as reviewed, a push nobody saw went with the threads of another.
+        final String now = "b".repeat(40);
+        parts.waits = new GitGate.Waiting(now, "pushed after the review");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> new GateRejecting(parts).reject(request(false, GateCaller.DAEMON)))
+                .isInstanceOf(org.fuin.porelo.gate.GateException.NewerPushWaits.class)
+                .satisfies(
+                        thrown -> {
+                            final var waits =
+                                    (org.fuin.porelo.gate.GateException.NewerPushWaits) thrown;
+                            assertThat(waits.reviewed()).isEqualTo(REVIEWED);
+                            assertThat(waits.now()).isEqualTo(now);
+                        });
+        assertThat(parts.calls)
+                .as("no threads read, nothing discarded, recorded or told")
+                .containsExactly("upstream t", "read t");
+        assertThat(parts.told).isNull();
+    }
+
+    @Test
+    void aReviewedCommitWithNothingWaitingIsRefusedWithNothingDone() {
+        parts.waits = null;
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> new GateRejecting(parts).reject(request(false, GateCaller.DAEMON)))
+                .isInstanceOf(org.fuin.porelo.gate.GateException.NewerPushWaits.class)
+                .hasMessageContaining("nothing waits under it now");
+        assertThat(parts.calls).containsExactly("upstream t", "read t");
+    }
+
+    @Test
+    void aShortReviewedCommitIsRefusedBeforeAnythingIsAsked() {
+        // git would resolve a short id to whatever it matches.
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                new GateRejecting(parts)
+                                        .reject(
+                                                new GateRejecting.Request(
+                                                        project,
+                                                        repository,
+                                                        gate,
+                                                        "t",
+                                                        REVIEWED.substring(0, 7),
+                                                        false,
+                                                        "why",
+                                                        GateCaller.TERMINAL,
+                                                        new org.fuin.porelo.wire.varlink.Caller
+                                                                .Owner("person"))))
+                .isInstanceOf(org.fuin.porelo.gate.GateException.class)
+                .hasMessageContaining("in full");
+        assertThat(parts.calls).isEmpty();
     }
 
     @Test
@@ -148,12 +213,161 @@ class GateRejectingTest {
         assertThat(answer).isEqualTo(new GateRejecting.Discarded(parts.outcome));
     }
 
+    @Test
+    void aPushLandingBetweenTheReviewsReadAndTheRejectStaysAndNothingIsRecordedOrTold()
+            throws Exception {
+        // Read apart from what was deleted, the threads of one commit went to the task while
+        // the newer one was deleted unseen.
+        final Path mirror = dir.resolve("mirror.git");
+        final Path work = dir.resolve("work");
+        git(dir, "init", "-q", "--bare", mirror.toString());
+        git(dir, "init", "-q", work.toString());
+        git(work, "commit", "--allow-empty", "-q", "-m", "the work");
+        git(work, "push", "-q", mirror.toString(), "HEAD:" + GitGate.INCOMING + "t");
+        final String read = git(work, "rev-parse", "HEAD");
+        final String[] newer = {null};
+        final org.fuin.porelo.core.process.CommandRunner racing =
+                command -> {
+                    final var result = processes.run(command.withEnvironment(GIT));
+                    if (newer[0] == null && command.arguments().contains("--format=%H%n%s")) {
+                        // Right after the reject read the commit it discards.
+                        git(work, "commit", "--allow-empty", "-q", "-m", "pushed meanwhile");
+                        git(
+                                work,
+                                "push",
+                                "-q",
+                                "-f",
+                                mirror.toString(),
+                                "HEAD:" + GitGate.INCOMING + "t");
+                        newer[0] = git(work, "rev-parse", "HEAD");
+                    }
+                    return result;
+                };
+        final GitGate real =
+                new GitGate(racing, mirror, org.fuin.porelo.gate.GateMode.GATEKEEPING, null);
+        parts.real = true;
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                new GateRejecting(parts)
+                                        .reject(
+                                                new GateRejecting.Request(
+                                                        project,
+                                                        repository,
+                                                        real,
+                                                        "t",
+                                                        read,
+                                                        false,
+                                                        "why",
+                                                        GateCaller.TERMINAL,
+                                                        new org.fuin.porelo.wire.varlink.Caller
+                                                                .Owner("person"))))
+                .isInstanceOf(org.fuin.porelo.gate.GateException.NewerPushWaits.class)
+                .hasMessageContaining(read)
+                .hasMessageContaining("Nothing was discarded");
+
+        assertThat(newer[0]).as("the newer push really arrived").isNotNull();
+        assertThat(real.waiting("t")).isNotNull();
+        assertThat(java.util.Objects.requireNonNull(real.waiting("t")).commit())
+                .as("the newer push waits")
+                .isEqualTo(newer[0]);
+        assertThat(parts.calls)
+                .as("nothing recorded, nobody told")
+                .noneMatch(call -> call.startsWith("kept"));
+        assertThat(parts.told).isNull();
+    }
+
+    @Test
+    void aRefHoldingNoCommitIsRefusedAndNothingIsRecordedOrTold() throws Exception {
+        // Read as nothing waiting, it was recorded as discarded and the task told while the ref
+        // stayed. The commit the person reviewed cannot be what it holds.
+        final Path mirror = dir.resolve("mirror.git");
+        git(dir, "init", "-q", "--bare", mirror.toString());
+        final String blob =
+                processes
+                        .runOrFail(
+                                org.fuin.porelo.core.process.Command.of(
+                                                "git",
+                                                "--git-dir",
+                                                mirror.toString(),
+                                                "hash-object",
+                                                "-w",
+                                                "--stdin")
+                                        .withEnvironment(GIT)
+                                        .withInput("echo marker\n"))
+                        .standardOutput()
+                        .strip();
+        git(dir, "--git-dir", mirror.toString(), "update-ref", GitGate.INCOMING + "t", blob);
+        final GitGate real =
+                new GitGate(
+                        command -> processes.run(command.withEnvironment(GIT)),
+                        mirror,
+                        org.fuin.porelo.gate.GateMode.GATEKEEPING,
+                        null);
+        parts.real = true;
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                new GateRejecting(parts)
+                                        .reject(
+                                                new GateRejecting.Request(
+                                                        project,
+                                                        repository,
+                                                        real,
+                                                        "t",
+                                                        REVIEWED,
+                                                        false,
+                                                        "why",
+                                                        GateCaller.TERMINAL,
+                                                        new org.fuin.porelo.wire.varlink.Caller
+                                                                .Owner("person"))))
+                .isInstanceOf(org.fuin.porelo.gate.GateException.class)
+                .isNotInstanceOf(org.fuin.porelo.gate.GateException.NewerPushWaits.class);
+
+        assertThat(git(dir, "--git-dir", mirror.toString(), "rev-parse", GitGate.INCOMING + "t"))
+                .as("the ref stays")
+                .isEqualTo(blob);
+        assertThat(parts.calls)
+                .as("nothing recorded, nobody told")
+                .noneMatch(call -> call.startsWith("kept"));
+        assertThat(parts.told).isNull();
+    }
+
+    /** Without the machine's own configuration, as every git a test runs. */
+    private static final java.util.Map<String, String> GIT =
+            java.util.Map.of(
+                    "GIT_CONFIG_GLOBAL",
+                    "/dev/null",
+                    "GIT_CONFIG_NOSYSTEM",
+                    "1",
+                    "GIT_AUTHOR_NAME",
+                    "T",
+                    "GIT_AUTHOR_EMAIL",
+                    "t@example.com",
+                    "GIT_COMMITTER_NAME",
+                    "T",
+                    "GIT_COMMITTER_EMAIL",
+                    "t@example.com");
+
+    private final org.fuin.porelo.core.process.ProcessCommandRunner processes =
+            new org.fuin.porelo.core.process.ProcessCommandRunner();
+
+    private String git(final Path in, final String... args) {
+        final List<String> all = new ArrayList<>(List.of("git", "-C", in.toString()));
+        all.addAll(List.of(args));
+        return processes
+                .runOrFail(new org.fuin.porelo.core.process.Command(all, in, GIT, null))
+                .standardOutput()
+                .strip();
+    }
+
     private GateRejecting.Request request(final boolean force, final String through) {
         return new GateRejecting.Request(
                 project,
                 repository,
                 gate,
                 "t",
+                REVIEWED,
                 force,
                 "why",
                 through,
@@ -164,8 +378,10 @@ class GateRejectingTest {
     private static final class Fake implements GateRejecting.Parts {
 
         private final List<String> calls = new ArrayList<>();
+        private boolean real;
         private boolean upstream;
         private boolean unreadable;
+        private GitGate.@Nullable Waiting waits = new GitGate.Waiting(READ, "the work");
         private PushRejection.@Nullable Outcome outcome;
         private PersonNote.@Nullable Rejected told;
 
@@ -177,12 +393,19 @@ class GateRejectingTest {
         }
 
         @Override
+        public GitGate.@Nullable Waiting read(final GitGate gate, final String name) {
+            calls.add("read " + name);
+            return real ? gate.waiting(name) : waits;
+        }
+
+        @Override
         public PersonNote.Rejected waiting(
                 final Project project,
                 final Repository repository,
                 final GitGate gate,
-                final String name) {
-            calls.add("waiting " + name);
+                final String name,
+                final GitGate.Waiting waiting) {
+            calls.add("waiting " + name + " " + waiting.commit());
             if (unreadable) {
                 throw new IllegalStateException("no such ref");
             }
@@ -193,9 +416,21 @@ class GateRejectingTest {
         public void discard(
                 final GitGate gate,
                 final String name,
+                final String commit,
                 final boolean upstreamHas,
                 final boolean force) {
-            calls.add("discard " + name + " upstream=" + upstreamHas + " force=" + force);
+            calls.add(
+                    "discard "
+                            + name
+                            + " "
+                            + commit
+                            + " upstream="
+                            + upstreamHas
+                            + " force="
+                            + force);
+            if (real) {
+                gate.reject(name, commit, upstreamHas, force);
+            }
         }
 
         @Override

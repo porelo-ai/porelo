@@ -136,6 +136,60 @@ public class GateException extends RuntimeException {
     }
 
     /**
+     * A reject named the commit the person reviewed, and the push under its name is no longer that
+     * commit: nothing was discarded, recorded or told, and what waits now waits for its own review.
+     */
+    public static final class NewerPushWaits extends GateException {
+
+        private static final long serialVersionUID = 1L;
+
+        /** The commit the person reviewed. */
+        private final String reviewed;
+
+        /** The commit that waits now, or {@code null} when nothing does. */
+        private final @org.jspecify.annotations.Nullable String now;
+
+        /**
+         * Constructor.
+         *
+         * @param name The waiting work's name.
+         * @param reviewed The commit the person reviewed.
+         * @param now The commit that waits now, or {@code null} when nothing does.
+         */
+        public NewerPushWaits(
+                final String name,
+                final String reviewed,
+                final @org.jspecify.annotations.Nullable String now) {
+            super(
+                    "'"
+                            + name
+                            + "' is no longer the commit that was reviewed: "
+                            + reviewed
+                            + " was read, "
+                            + (now == null
+                                    ? "nothing waits under it now"
+                                    : now + " waits for its own review")
+                            + ". Nothing was discarded");
+            this.reviewed = reviewed;
+            this.now = now;
+        }
+
+        /**
+         * @return The commit the person reviewed.
+         */
+        public String reviewed() {
+            return reviewed;
+        }
+
+        /**
+         * @return The commit that waits now, or {@code null} when nothing does.
+         */
+        public @org.jspecify.annotations.Nullable String now() {
+            return now;
+        }
+    }
+
+    /**
      * A push moved after a person reviewed it, so nothing was forwarded: what goes is what was
      * read.
      */

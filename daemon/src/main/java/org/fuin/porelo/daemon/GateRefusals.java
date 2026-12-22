@@ -117,6 +117,26 @@ final class GateRefusals {
     }
 
     /**
+     * A reject whose reviewed commit no longer waits under the name: nothing was discarded,
+     * recorded or told.
+     *
+     * @param name The push.
+     * @param ex The refusal.
+     * @return {@code NewerPushWaits}, with what waits now when anything does.
+     */
+    static VarlinkException newerPushWaits(
+            final String name, final org.fuin.porelo.gate.GateException.NewerPushWaits ex) {
+        final Map<String, Object> details = new LinkedHashMap<>();
+        details.put("name", name);
+        details.put("reviewed", ex.reviewed());
+        final String now = ex.now();
+        if (now != null) {
+            details.put("now", now);
+        }
+        return new VarlinkException(INTERFACE + ".NewerPushWaits", details);
+    }
+
+    /**
      * A bundle larger than a reply may be.
      *
      * @param bytes What it would take.

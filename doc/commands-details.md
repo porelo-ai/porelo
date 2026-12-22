@@ -1453,7 +1453,7 @@ Nothing an agent pushes reaches a real upstream without passing here.
 | `porelo gate resolve NAME THREAD [--reopen]` | Marks a thread resolved, or open again with `--reopen`. It changes only the thread's state: it clears no finding, changes no approval and approves nothing. |
 | `porelo gate decide TASK ID release\|refuse\|pass\|dismiss --digest=DIGEST` | Decides one held item: `release` or `refuse` an outgoing one, `pass` or `dismiss` an incoming one, if its content is still the one `--digest` names, as `gate held` showed it. It prints nothing when decided. A refusal is named as the daemon names it, `NoSuchItem`, `DigestChanged`, `AlreadyDecided` or `Lapsed`, with the item's id, exit 70; a decision that does not fit the item's direction, or none, exits 64. |
 | `porelo gate checkout NAME` | Opens waiting work as a read copy. It can only go back to the gate. |
-| `porelo gate reject NAME [--reason] [--force]` | Discards a push and tells the task. `--reason` reads why from standard input. A push somebody pushed upstream by hand, which `gate pending` marks "already upstream", is refused without `--force`, since discarding it would record the opposite of what happened. When the push was discarded and how it ended could not be kept for the task that pushed it, it says so on standard error and exits 74. |
+| `porelo gate reject NAME --commit=ID [--reason] [--force]` | Discards a push and tells the task. `--commit` is the full commit you reviewed, as `gate review` shows it, and only it is discarded: when the push is no longer that commit, a newer push waits for its own review and the reject is refused, exit 70, with nothing discarded, recorded or told. `--reason` reads why from standard input. A push somebody pushed upstream by hand, which `gate pending` marks "already upstream", is refused without `--force`, since discarding it would record the opposite of what happened. When the push was discarded and how it ended could not be kept for the task that pushed it, it says so on standard error and exits 74. |
 | `porelo gate protect` | Installs a pre-push hook that catches unapproved agent work. |
 | `porelo gate check` | The check that hook runs. A push it cannot judge - the installed agents cannot be asked, the push cannot be read, git cannot list its commits - is refused like one carrying unapproved agent work; `--no-verify` pushes anyway. |
 | `porelo gate backup` | Writes the mirror to a verifiable bundle file. |
@@ -1504,7 +1504,8 @@ For a task on [a checkout made of several repositories](how-it-works-details.md#
 
 All but `protect`, `check`, `held` and `decide` take `-p PROJECT` and `-r REPOSITORY`.
 
-`gate review` and `gate pending` show each waiting commit by its full id, which is what `gate approve --commit` takes;
+`gate review` and `gate pending` show each waiting commit by its full id, which is what `gate approve --commit` and
+`gate reject --commit` take;
 a shortened id is refused, since another commit could be made to share it. Use the command printed at the end of the review, such as
 `porelo gate approve -p PROJECT -r REPOSITORY --commit FULL_ID NAME`. The patch, log and command all use
 the same captured revision, even if another push arrives while they are read; a newer push is refused as
@@ -1517,6 +1518,10 @@ Tasks1 `Review.commit` names the revision whose evidence was returned. `Approve.
 the wire schema, but an omitted, null or blank value is refused as `CommitNotNamed(name, waiting)`. A client
 must review the waiting revision and submit a separate authenticated approval naming that full ID.
 SARIF verdicts, suppressions, baselines and empty findings never authorize forwarding.
+
+Tasks1 `Reject.reviewed` is required: the full ID of the revision the person reviewed. Only it is discarded. When
+the push is no longer that revision, the reject is refused as `NewerPushWaits(name, reviewed, now)`, with nothing
+discarded, recorded or told; `now` is what waits, for its own review, and is absent when nothing waits.
 
 ### Comment protocol
 

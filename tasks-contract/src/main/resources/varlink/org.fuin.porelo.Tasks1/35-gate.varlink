@@ -532,8 +532,18 @@ error BundleTooLarge(bytes: int, limit: int)
 # 'endUnkept' says, as a sentence for a person, that the push was discarded but its end could not be kept
 # for the task that pushed it; absent when the end was kept or there was none to keep.
 # x-mcp: false the person's own judgement
-method Reject(project: string, upstream: ?string, repository: ?string, name: string, reason: ?string, force: ?bool)
-    -> (rejected: string, told: bool, endUnkept: ?string)
+method Reject(
+  project: string,
+  upstream: ?string,
+  repository: ?string,
+  name: string,
+  # The full lowercase 40- or 64-digit commit the person reviewed, as Review.commit answers it.
+  # Only it is discarded: refused as NewerPushWaits when the push is no longer that commit, so what
+  # goes is what was read.
+  reviewed: string,
+  reason: ?string,
+  force: ?bool
+) -> (rejected: string, told: bool, endUnkept: ?string)
 
 # Reject was asked to discard a push the upstream already has, and was not given 'force': nothing was discarded.
 error AlreadyUpstream(name: string)
@@ -543,6 +553,11 @@ error AlreadyUpstream(name: string)
 # holds) and approve that. Comment and Reply are refused the same way, and keep nothing; ReviewSummary
 # too, and counts nothing.
 error MovedSinceReview(name: string, reviewed: string, now: string)
+
+# Reject was given the commit the person reviewed, and the push under name is no longer that commit:
+# nothing was discarded, recorded or told. now is what waits, for its own review; absent when nothing
+# waits.
+error NewerPushWaits(name: string, reviewed: string, now: ?string)
 
 # No approval was attempted. waiting is the full commit that waits now and could be forwarded; a name
 # nothing waits under, or a gate that forwards nothing, is refused as Failed instead, with what does wait.

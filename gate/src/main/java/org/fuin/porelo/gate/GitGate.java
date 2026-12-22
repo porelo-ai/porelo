@@ -1474,16 +1474,8 @@ public class GitGate {
     }
 
     /**
-     * Discards an incoming ref without forwarding it.
-     *
-     * @param name Incoming ref name, without the namespace prefix.
-     */
-    public void reject(String name) {
-        forwarder.reject(name);
-    }
-
-    /**
-     * Discards an incoming ref without forwarding it.
+     * Discards an incoming ref without forwarding it, only while it holds the commit the rejection
+     * was read from.
      *
      * <p><strong>Refused when the upstream already has the work.</strong> A push made by hand does
      * what {@code approve} does to the upstream and not what it does to the queue, so the ref stays
@@ -1491,13 +1483,24 @@ public class GitGate {
      * the opposite of what happened, which is the dangerous one of the three things a hand push
      * breaks. Whoever means it says {@code force}.
      *
+     * <p>Only the commit the person reviewed is discarded: a push that arrived since waits for its
+     * own review.
+     *
      * @param name Incoming ref name, without the namespace prefix.
+     * @param reviewed The full commit the person reviewed, as {@link #waiting} answered it.
      * @param alreadyUpstream Whether the upstream is known to have this work.
      * @param force Whether to discard it anyway.
-     * @throws GateException If it is upstream and force was not given.
+     * @throws GateException If it is upstream and force was not given, the commit is not written in
+     *     full, the ref holds no commit, or the ref could not be deleted.
+     * @throws GateException.NewerPushWaits If the ref no longer holds that commit, or is gone:
+     *     nothing was discarded.
      */
-    public void reject(String name, boolean alreadyUpstream, boolean force) {
-        forwarder.reject(name, alreadyUpstream, force);
+    public void reject(
+            final String name,
+            final String reviewed,
+            final boolean alreadyUpstream,
+            final boolean force) {
+        forwarder.reject(name, reviewed, alreadyUpstream, force);
     }
 
     /**

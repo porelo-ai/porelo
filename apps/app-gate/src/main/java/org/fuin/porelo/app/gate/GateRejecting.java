@@ -18,8 +18,10 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>Work the upstream already has is refused unless the caller forces it, and a forced discard is
  * recorded as one of work already upstream: a record saying "discarded" of work that is live says
- * the opposite of what happened. A review that cannot be looked up never stops the discard; the
- * task is told without its threads.
+ * the opposite of what happened. Only the commit the person reviewed is discarded: when what waits
+ * cannot be read, or is not that commit, the reject refuses before anything is recorded or told. A
+ * review base that cannot be looked up never stops the discard; the task is told without its
+ * threads.
  */
 public final class GateRejecting {
 
@@ -37,26 +39,43 @@ public final class GateRejecting {
         boolean upstreamHas(Project project, Repository repository, String name);
 
         /**
-         * Reads the push's review before its ref is gone.
+         * Reads the commit that waits under the push's name: the one the reject discards.
+         *
+         * @param gate The gate.
+         * @param name The push.
+         * @return What waits, or {@code null}.
+         */
+        GitGate.@Nullable Waiting read(GitGate gate, String name);
+
+        /**
+         * Reads the push's review before its ref is gone, for the commit that was read.
          *
          * @param project The project.
          * @param repository Its repository the gate is for.
          * @param gate The gate.
          * @param name The push.
+         * @param waiting What was read under its name: the commit the person reviewed.
          * @return Its open threads, as the task is told them.
          */
         PersonNote.Rejected waiting(
-                Project project, Repository repository, GitGate gate, String name);
+                Project project,
+                Repository repository,
+                GitGate gate,
+                String name,
+                GitGate.Waiting waiting);
 
         /**
-         * Deletes the push's ref.
+         * Deletes the push's ref while it holds the commit the person reviewed.
          *
          * @param gate The gate.
          * @param name The push.
+         * @param reviewed The commit the person reviewed.
          * @param upstreamHas Whether the upstream has it.
          * @param force Whether the caller forced it.
+         * @throws org.fuin.porelo.gate.GateException.NewerPushWaits If the ref moved since.
          */
-        void discard(GitGate gate, String name, boolean upstreamHas, boolean force);
+        void discard(
+                GitGate gate, String name, String reviewed, boolean upstreamHas, boolean force);
 
         /**
          * Records the reject, keeps the end for the task and tells it.
@@ -85,6 +104,7 @@ public final class GateRejecting {
      * @param repository Its repository the gate is for.
      * @param gate The gate, opened and held by the caller.
      * @param name The push.
+     * @param reviewed The full commit the person reviewed; only it is discarded.
      * @param force Whether work already upstream is discarded anyway.
      * @param reason The person's words for the task, or {@code null}.
      * @param through How the event log names where it came from, a {@link GateCaller} name.
@@ -95,6 +115,7 @@ public final class GateRejecting {
             Repository repository,
             GitGate gate,
             String name,
+            String reviewed,
             boolean force,
             @Nullable String reason,
             String through,
@@ -106,6 +127,7 @@ public final class GateRejecting {
             Objects.requireNonNull(repository, "repository");
             Objects.requireNonNull(gate, "gate");
             Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(reviewed, "reviewed");
             Objects.requireNonNull(through, "through");
             Objects.requireNonNull(by, "by");
         }
@@ -152,22 +174,29 @@ public final class GateRejecting {
                     }
 
                     @Override
+                    public GitGate.@Nullable Waiting read(final GitGate gate, final String name) {
+                        return gate.waiting(name);
+                    }
+
+                    @Override
                     public PersonNote.Rejected waiting(
                             final Project project,
                             final Repository repository,
                             final GitGate gate,
-                            final String name) {
+                            final String name,
+                            final GitGate.Waiting waiting) {
                         return PersonNote.Rejected.waitingIn(
-                                context, project, repository, gate, name);
+                                context, project, repository, gate, name, waiting);
                     }
 
                     @Override
                     public void discard(
                             final GitGate gate,
                             final String name,
+                            final String reviewed,
                             final boolean upstreamHas,
                             final boolean force) {
-                        gate.reject(name, upstreamHas, force);
+                        gate.reject(name, reviewed, upstreamHas, force);
                     }
 
                     @Override
@@ -190,16 +219,31 @@ public final class GateRejecting {
      *
      * @param request The reject.
      * @return What it answered.
-     * @throws org.fuin.porelo.gate.GateException If the gate cannot delete the ref.
+     * @throws org.fuin.porelo.gate.GateException If the reviewed commit is not named in full, or
+     *     the gate cannot read or delete the ref.
+     * @throws org.fuin.porelo.gate.GateException.NewerPushWaits If what waits under the name is not
+     *     the commit the person reviewed: nothing was discarded, recorded or told.
      */
     public Answer reject(final Request request) {
+        // Named in full, or refused as the gate refuses a short one git would resolve to whatever
+        // it matches.
+        final String reviewed = new GitGate.Waiting(request.reviewed(), "").commit();
         final boolean upstreamHas =
                 parts.upstreamHas(request.project(), request.repository(), request.name());
         if (upstreamHas && !request.force()) {
             return new AlreadyUpstream();
         }
-        // Read before the ref is gone: the review's threads belong to the commit that waited. A
-        // lookup that fails never stops the reject.
+        // Only the commit the person reviewed is discarded, and its review's threads are what the
+        // task is told. Anything else under the name - a push that came after, or none - waits
+        // for its own review, and the reject refuses before its threads are read, or anything is
+        // recorded or told.
+        final GitGate.@Nullable Waiting read = parts.read(request.gate(), request.name());
+        if (read == null || !read.commit().equals(reviewed)) {
+            throw new org.fuin.porelo.gate.GateException.NewerPushWaits(
+                    request.name(), reviewed, read == null ? null : read.commit());
+        }
+        // A review base that cannot be looked up never stops the reject: the task is told without
+        // the threads. The commit itself was read above, and a failure there refuses it.
         PersonNote.Rejected rejected;
         try {
             rejected =
@@ -207,11 +251,12 @@ public final class GateRejecting {
                             request.project(),
                             request.repository(),
                             request.gate(),
-                            request.name());
+                            request.name(),
+                            read);
         } catch (final RuntimeException ex) {
             rejected = PersonNote.Rejected.unreadable(ex);
         }
-        parts.discard(request.gate(), request.name(), upstreamHas, request.force());
+        parts.discard(request.gate(), request.name(), reviewed, upstreamHas, request.force());
         // The end is kept before the task is told, so a note that cannot be written loses none.
         final PushRejection.Outcome outcome =
                 parts.kept(

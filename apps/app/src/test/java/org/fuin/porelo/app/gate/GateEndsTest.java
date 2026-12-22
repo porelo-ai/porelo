@@ -123,7 +123,7 @@ class GateEndsTest {
 
     @Test
     void aRejectOnTheCommandLineWithNoOpenThreadIsKeptWithNone() throws Exception {
-        final Run reject = run("reject");
+        final Run reject = run("reject", "--commit", waiting);
 
         assertThat(reject.code()).as(reject.err()).isZero();
         final PushEnd end = ends().read(RECORDED).orElseThrow();
@@ -147,10 +147,42 @@ class GateEndsTest {
     }
 
     @Test
+    void aRejectOnTheCommandLineNamingAnOlderCommitThanWhatWaitsIsRefusedAndKeepsNoEnd()
+            throws Exception {
+        // The person reviewed one commit; another arrived since, which nobody saw.
+        final String reviewed = waiting;
+        final String now = push("pushed after the review");
+
+        final Run reject = run("reject", "--commit", reviewed);
+
+        assertThat(reject.code()).as(reject.out()).isEqualTo(70);
+        assertThat(reject.err())
+                .contains(reviewed + " was read, " + now + " waits for its own review")
+                .contains("Nothing was discarded");
+        assertThat(reject.out()).doesNotContain("discarded writer");
+        assertThat(git(gate.mirror(), "rev-parse", GitGate.INCOMING + "writer"))
+                .as("the newer push waits")
+                .isEqualTo(now);
+        assertThat(ends().read(RECORDED).map(PushEnd::end))
+                .as("no reject kept for the task")
+                .isNotEqualTo(java.util.Optional.of(PushEnd.End.REJECTED));
+    }
+
+    @Test
+    void aRejectOnTheCommandLineWithoutTheReviewedCommitIsRefusedAndDiscardsNothing()
+            throws Exception {
+        final Run reject = run("reject");
+
+        assertThat(reject.code()).as(reject.out()).isEqualTo(2);
+        assertThat(reject.err()).contains("--commit");
+        assertThat(git(gate.mirror(), "rev-parse", GitGate.INCOMING + "writer")).isEqualTo(waiting);
+    }
+
+    @Test
     void aRejectWhoseEndCannotBeKeptExitsWithTheUnkeptCodeAndStillDiscards() throws Exception {
         unwritableEnds();
 
-        final Run reject = run("reject");
+        final Run reject = run("reject", "--commit", waiting);
 
         assertThat(reject.code()).as(reject.err()).isEqualTo(GateEnds.UNKEPT).isEqualTo(74);
         assertThat(reject.err())
@@ -187,7 +219,7 @@ class GateEndsTest {
 
     @Test
     void theNextPushThatWaitsReplacesTheEndWithWhenItWasTakenAndIsStillTold() throws Exception {
-        assertThat(run("reject").code()).as("rejected").isZero();
+        assertThat(run("reject", "--commit", waiting).code()).as("rejected").isZero();
         assertThat(ends().read(RECORDED)).as("the reject is kept").isPresent();
         final String next = push("the work again");
         final List<String> told = new ArrayList<>();
@@ -213,7 +245,7 @@ class GateEndsTest {
         GateServeCommand.waits(context, "default", "writer", commit -> {}).taken(waiting);
         final Instant taken = ends().read(RECORDED).orElseThrow().waitingSince();
 
-        assertThat(run("reject").code()).as("rejected").isZero();
+        assertThat(run("reject", "--commit", waiting).code()).as("rejected").isZero();
 
         final PushEnd end = ends().read(RECORDED).orElseThrow();
         assertThat(end.end()).as("rejected").isEqualTo(PushEnd.End.REJECTED);
@@ -222,7 +254,7 @@ class GateEndsTest {
 
     @Test
     void aTaskStartedLaterUnderTheSameNameFindsNoEndOfTheEarlierOne() throws Exception {
-        assertThat(run("reject").code()).as("rejected").isZero();
+        assertThat(run("reject", "--commit", waiting).code()).as("rejected").isZero();
 
         // The earlier task is removed and a new one of the same name runs in another container.
         record(LATER);

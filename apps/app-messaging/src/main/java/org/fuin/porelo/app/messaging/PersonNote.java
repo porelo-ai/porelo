@@ -54,17 +54,18 @@ public final class PersonNote {
         @Nullable Push push(String recordedId);
 
         /**
-         * Reads the push that waits under a name, before a reject discards it.
+         * Names the push that waits under a name, as the reject read it before it discards that
+         * commit and no other.
          *
-         * <p>Never refuses: a reject goes ahead when the waiting commit or its review base cannot
-         * be read, and the push answers why when it is asked for, so the note says the threads
-         * could not be attached.
+         * <p>Never refuses: a reject goes ahead when the review base cannot be read, and the push
+         * answers why when it is asked for, so the note says the threads could not be attached.
          *
          * @param context This machine.
          * @param project The project the push waits in.
          * @param repository The repository of the gate it waits at.
          * @param gate That gate.
          * @param work The waiting push's name.
+         * @param waiting What waited under it when the reject read it, or {@code null}.
          * @return The push, given the task's recorded container id.
          */
         static Rejected waitingIn(
@@ -72,21 +73,16 @@ public final class PersonNote {
                 final org.fuin.porelo.core.project.Project project,
                 final org.fuin.porelo.core.project.Repository repository,
                 final org.fuin.porelo.gate.GitGate gate,
-                final String work) {
-            final org.fuin.porelo.gate.GitGate.@Nullable Waiting waiting;
-            final @Nullable String base;
-            try {
-                waiting = gate.waiting(work);
-                base =
-                        waiting == null
-                                ? null
-                                : gate.reviewBase(
-                                        TaskBase.reviewAgainst(context, project, work, gate));
-            } catch (final RuntimeException ex) {
-                return unreadable(ex);
-            }
+                final String work,
+                final org.fuin.porelo.gate.GitGate.@Nullable Waiting waiting) {
             if (waiting == null) {
                 return recorded -> null;
+            }
+            final @Nullable String base;
+            try {
+                base = gate.reviewBase(TaskBase.reviewAgainst(context, project, work, gate));
+            } catch (final RuntimeException ex) {
+                return unreadable(ex);
             }
             final String head = waiting.commit();
             return recorded ->

@@ -73,7 +73,7 @@ For a project named `myproject` and a task named `backend`:
 ```
 porelo gate pending                       # what is waiting
 porelo gate review -p myproject backend   # what it would change
-porelo gate reject -p myproject backend   # discard it, and tell the task
+porelo gate reject -p myproject --commit <full-id> backend   # discard the reviewed commit, and tell the task
 porelo gate approve -p myproject --commit <full-id> backend  # forward the reviewed commit
 ```
 

@@ -182,9 +182,56 @@ Feature: Work waiting at the gate, reviewed, backed up and restored
         Then its output contains "MEASURED"
         When a script runs "porelo gate pending --project carried"
         Then its output has a line matching "past .*already upstream.*"
-        When a script runs "porelo gate reject past --project carried"
+        When a script runs:
+            """
+            mirror="${XDG_DATA_HOME:-$HOME/.local/share}/porelo/mirrors/carried.git"
+            porelo gate reject past --project carried --commit "$(git --git-dir "$mirror" rev-parse refs/porelo/incoming/past)"
+            """
         Then it exits non-zero
         And its output contains "--force"
         When a script runs "porelo gate pending --project carried"
         Then its output has a line matching "past .*already upstream.*"
         And a script runs "porelo task remove {task} --force" about the task
+
+    # A reject names the commit the person reviewed. A push that came after it is not discarded unseen: the reject
+    # answers NewerPushWaits with what waits now, and with nothing once nothing waits.
+    Scenario: a reject of a commit that no longer waits discards nothing and says what waits
+        Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
+        And a vault of this scenario's own, unlocked with the passphrase "acceptance"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
+        And a daemon of this scenario's own
+        And a project called "stale" of class "guarded" with a file in it
+        When a task called "twice" is started in "stale" for the "stub" agent and left running
+        And a script runs about the task:
+            """
+            podman exec --user agent {task} sh -c 'cd /workspace && echo one >> README.md && git add -A && git -c user.email=agent@localhost -c user.name=agent commit -qm "acceptance: the reviewed push" && timeout 30 git push -q porelo HEAD:"$PORELO_TASK_REF" && git rev-parse HEAD' > "$HOME/stale-reviewed"
+            podman exec --user agent {task} sh -c 'cd /workspace && echo two >> README.md && git add -A && git -c user.email=agent@localhost -c user.name=agent commit -qm "acceptance: the newer push" && timeout 30 git push -q porelo HEAD:"$PORELO_TASK_REF" && git rev-parse HEAD' > "$HOME/stale-newer"
+            """
+        Then it exits zero
+        When a script runs:
+            """
+            porelo gate reject twice --project stale --commit "$(cat "$HOME/stale-reviewed")"; echo "exit $?"
+            printf '%s\0' "{\"method\":\"org.fuin.porelo.Tasks1.Reject\",\"parameters\":{\"project\":\"stale\",\"name\":\"twice\",\"reviewed\":\"$(cat "$HOME/stale-reviewed")\"}}" \
+                | timeout 120 porelo daemon connect | tr -d '\0' > "$HOME/stale-answer"
+            cat "$HOME/stale-answer"
+            grep -q "\"now\":\"$(cat "$HOME/stale-newer")\"" "$HOME/stale-answer" && echo "NOW IS THE NEWER PUSH"
+            """
+        Then its output contains "exit 70"
+        And its output contains "org.fuin.porelo.Tasks1.NewerPushWaits"
+        And its output contains "NOW IS THE NEWER PUSH"
+        When a script runs "porelo gate pending --project stale"
+        Then its output has a line matching "twice .*"
+        When a script runs "porelo gate reject twice --project stale --commit $(cat $HOME/stale-newer)"
+        Then it exits zero
+        When a script runs:
+            """
+            printf '%s\0' "{\"method\":\"org.fuin.porelo.Tasks1.Reject\",\"parameters\":{\"project\":\"stale\",\"name\":\"twice\",\"reviewed\":\"$(cat "$HOME/stale-newer")\"}}" \
+                | timeout 120 porelo daemon connect | tr -d '\0' > "$HOME/stale-answer"
+            cat "$HOME/stale-answer"
+            grep -q '"now"' "$HOME/stale-answer" || echo "NOTHING WAITS NOW"
+            """
+        Then its output contains "org.fuin.porelo.Tasks1.NewerPushWaits"
+        And its output contains "NOTHING WAITS NOW"
+        And a script runs "porelo task remove {task} --force" about the task
+        When a script runs "rm -f $HOME/stale-reviewed $HOME/stale-newer $HOME/stale-answer"
+        Then it exits zero

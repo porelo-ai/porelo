@@ -378,6 +378,9 @@
       "type": "org.fuin.porelo.app.gate.GateRejectCommand",
       "fields": [
         {
+          "name": "commit"
+        },
+        {
           "name": "force"
         },
         {

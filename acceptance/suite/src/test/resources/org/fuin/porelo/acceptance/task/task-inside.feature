@@ -58,7 +58,11 @@ Feature: Being inside a task, the way a person is
         When I run "exit"
         Then the terminal shows "ready$"
         # Rejected, not left behind: a new task called shell is refused while work of an earlier one waits at the gate.
-        And a script runs "porelo gate reject shell --project accept --repository accept"
+        And a script runs:
+            """
+            reviewed=$(porelo gate review shell --project accept --repository accept | sed -n 's/^reviewed  //p')
+            porelo gate reject shell --project accept --repository accept --commit "$reviewed"
+            """
         And a script runs "porelo task remove porelo-accept_shell --force"
 
     # The trailer is the agent's to print and Porelo's one commit-msg hook's to apply; the agent's command is

@@ -767,25 +767,7 @@ final class Forwarder {
                             + " yet: push the merge first,"
                             + " or it went to another branch");
         }
-        try {
-            // git compares and deletes under the ref's lock: only the commit that was checked goes.
-            access.gitIn("update-ref", "-d", ref, commit);
-        } catch (GateException ex) {
-            final String now;
-            try {
-                now = reader.commitAt(ref);
-            } catch (RuntimeException read) {
-                read.addSuppressed(ex);
-                throw read;
-            }
-            if (now == null) {
-                // Gone meanwhile: what was checked is on the branch and waits no more.
-                return new Landing(true, commit, "");
-            }
-            if (now.equals(commit)) {
-                // Nothing newer waits under the name: the delete itself failed.
-                throw ex;
-            }
+        if (deleteIfStill(ref, commit) != null) {
             return new Landing(
                     false,
                     commit,
@@ -794,16 +776,50 @@ final class Forwarder {
                             + "' while it was checked, so nothing was cleared: the newer work"
                             + " waits for its own review");
         }
+        // Deleted, or gone meanwhile: what was checked is on the branch and waits no more.
         return new Landing(true, commit, "");
     }
 
-    /** Discards an incoming ref without forwarding it. */
-    void reject(String name) {
-        reject(name, false, false);
+    /**
+     * Deletes a waiting ref only while it holds the commit that was read: git compares and deletes
+     * under the ref's lock.
+     *
+     * @param ref The ref.
+     * @param commit The full commit read before.
+     * @return {@code null} when the ref was deleted or was gone meanwhile, else the newer commit it
+     *     holds, which stays.
+     * @throws GateException If the delete failed while the ref still holds that commit, or the ref
+     *     cannot be read again; the failed delete is kept beside a failed read.
+     */
+    private @Nullable String deleteIfStill(final String ref, final String commit) {
+        try {
+            access.gitIn("update-ref", "-d", ref, commit);
+            return null;
+        } catch (GateException ex) {
+            final String now;
+            try {
+                now = reader.commitAt(ref);
+            } catch (RuntimeException read) {
+                read.addSuppressed(ex);
+                throw read;
+            }
+            if (now != null && now.equals(commit)) {
+                // Nothing newer waits under the name: the delete itself failed.
+                throw ex;
+            }
+            return now;
+        }
     }
 
-    /** Discards an incoming ref without forwarding it. */
-    void reject(String name, boolean alreadyUpstream, boolean force) {
+    /**
+     * Discards an incoming ref without forwarding it, only while it holds the commit the person
+     * reviewed: one pushed after it waits for its own review.
+     */
+    void reject(
+            final String name,
+            final String reviewed,
+            final boolean alreadyUpstream,
+            final boolean force) {
         if (alreadyUpstream && !force) {
             throw new GateException(
                     "'"
@@ -812,7 +828,54 @@ final class Forwarder {
                             + " would record the opposite of what happened. Somebody pushed it by hand"
                             + " rather than approving it here. Use force to clear the ref anyway.");
         }
-        access.gitIn("update-ref", "-d", GitGate.refOf(name));
+        if (!GitGate.COMMIT_ID.matcher(reviewed).matches()) {
+            // A short id git would resolve to whatever it matches.
+            throw new GateException("a reject names the reviewed commit in full");
+        }
+        final String ref = GitGate.refOf(name);
+        try {
+            // git compares and deletes under the ref's lock.
+            access.gitIn("update-ref", "-d", ref, reviewed);
+        } catch (GateException ex) {
+            final String now;
+            try {
+                now = reader.commitAt(ref);
+            } catch (RuntimeException read) {
+                read.addSuppressed(ex);
+                throw read;
+            }
+            if (reviewed.equals(now)) {
+                throw ex;
+            }
+            if (now == null && holdsSomething(ref)) {
+                // Discarded in words while the ref stays, the record and the task would be told
+                // the opposite of what happened.
+                final GateException none =
+                        new GateException(
+                                "'"
+                                        + name
+                                        + "' holds no commit a reject can discard - an object of"
+                                        + " another kind, or a name that leads nowhere - so nothing"
+                                        + " was discarded");
+                none.addSuppressed(ex);
+                throw none;
+            }
+            throw new GateException.NewerPushWaits(name, reviewed, now);
+        }
+    }
+
+    /** Whether a ref is there at all: holding an object of any kind, or naming another ref. */
+    private boolean holdsSomething(final String ref) {
+        return !access.gitIn("for-each-ref", "--format=%(refname)", ref).standardOutput().isBlank()
+                || runner.run(
+                                Command.of(
+                                        "git",
+                                        "--git-dir",
+                                        mirror.toString(),
+                                        "symbolic-ref",
+                                        "--quiet",
+                                        ref))
+                        .successful();
     }
 
     /**

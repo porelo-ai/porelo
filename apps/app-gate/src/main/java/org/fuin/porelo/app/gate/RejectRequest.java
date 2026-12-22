@@ -11,6 +11,7 @@ import org.jspecify.annotations.Nullable;
  * @param upstream The upstream, or {@code null} when the call sent none.
  * @param repository The repository, or {@code null} when the call sent none.
  * @param name The pending push.
+ * @param reviewed The commit the person reviewed, as the call names it.
  * @param reason The person's words, or {@code null} when the call sent none, empty ones or no
  *     string.
  * @param force Whether to discard work the upstream holds, or {@code null} when the call sent no
@@ -21,6 +22,7 @@ public record RejectRequest(
         @Nullable String upstream,
         @Nullable String repository,
         String name,
+        String reviewed,
         @Nullable String reason,
         @Nullable Boolean force)
         implements GateNaming {
@@ -37,6 +39,7 @@ public record RejectRequest(
                 RequestFields.optionalText(fields, "upstream"),
                 RequestFields.optionalText(fields, "repository"),
                 RequestFields.text(fields, "name"),
+                RequestFields.text(fields, "reviewed"),
                 RequestFields.empty(fields, "reason"),
                 RequestFields.optionalFlag(fields, "force"));
     }

@@ -907,18 +907,26 @@ final class GateMethods {
         final org.fuin.porelo.core.project.Project project =
                 GateSupport.project(
                         context.projectReader(), projectFile(request.project(), context));
-        final org.fuin.porelo.app.gate.GateRejecting.Answer answer =
-                org.fuin.porelo.app.gate.GateRejecting.of(context, store, writer)
-                        .reject(
-                                new org.fuin.porelo.app.gate.GateRejecting.Request(
-                                        project,
-                                        GateSupport.repository(project, request.repositoryName()),
-                                        gate,
-                                        name,
-                                        request.forced(),
-                                        request.reason(),
-                                        org.fuin.porelo.app.gate.GateCaller.DAEMON,
-                                        caller));
+        final org.fuin.porelo.app.gate.GateRejecting.Answer answer;
+        try {
+            answer =
+                    org.fuin.porelo.app.gate.GateRejecting.of(context, store, writer)
+                            .reject(
+                                    new org.fuin.porelo.app.gate.GateRejecting.Request(
+                                            project,
+                                            GateSupport.repository(
+                                                    project, request.repositoryName()),
+                                            gate,
+                                            name,
+                                            request.reviewed(),
+                                            request.forced(),
+                                            request.reason(),
+                                            org.fuin.porelo.app.gate.GateCaller.DAEMON,
+                                            caller));
+        } catch (org.fuin.porelo.gate.GateException.NewerPushWaits ex) {
+            // Typed, so an interface says nothing was discarded and offers the review again.
+            throw GateRefusals.newerPushWaits(name, ex);
+        }
         if (!(answer instanceof org.fuin.porelo.app.gate.GateRejecting.Discarded discarded)) {
             throw GateRefusals.alreadyUpstream(name);
         }

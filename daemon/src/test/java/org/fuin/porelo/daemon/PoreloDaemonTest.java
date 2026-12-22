@@ -4408,6 +4408,7 @@ class PoreloDaemonTest {
                                 "-q",
                                 mirror.toString(),
                                 "HEAD:refs/porelo/incoming/writer");
+                        final String reviewed = git(work, "rev-parse", "HEAD");
 
                         assertThat(
                                         (List<?>)
@@ -4430,8 +4431,12 @@ class PoreloDaemonTest {
                                                 client.call(
                                                         PoreloDaemon.INTERFACE + ".Reject",
                                                         Map.of(
-                                                                "project", PROJECT, "name",
-                                                                "writer")))
+                                                                "project",
+                                                                PROJECT,
+                                                                "name",
+                                                                "writer",
+                                                                "reviewed",
+                                                                reviewed)))
                                 .isInstanceOfSatisfying(
                                         VarlinkException.class,
                                         refused ->
@@ -4447,8 +4452,14 @@ class PoreloDaemonTest {
                                         client.call(
                                                 PoreloDaemon.INTERFACE + ".Reject",
                                                 Map.of(
-                                                        "project", PROJECT, "name", "writer",
-                                                        "force", true)))
+                                                        "project",
+                                                        PROJECT,
+                                                        "name",
+                                                        "writer",
+                                                        "reviewed",
+                                                        reviewed,
+                                                        "force",
+                                                        true)))
                                 .containsEntry("rejected", "writer");
                         assertThat(git(mirror, "for-each-ref", "refs/porelo/incoming/"))
                                 .doesNotContain("writer");

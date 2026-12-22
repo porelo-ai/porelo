@@ -800,7 +800,7 @@ class ForwarderTest extends GitGateFixture {
             git(work, "push", url(server), "HEAD:" + GitGate.INCOMING + "task-1");
         }
 
-        gate.reject("task-1");
+        gate.reject("task-1", gate.pendingWork("task-1").commit(), false, false);
 
         assertThat(gate.pending()).isEmpty();
     }
@@ -882,6 +882,276 @@ class ForwarderTest extends GitGateFixture {
     }
 
     @Test
+    void aPushArrivingWhileItsNameIsRejectedStaysAndTheRejectSaysSo() throws IOException {
+
+        // Deleted with no expected value, the newer push was gone before anybody saw it.
+        final Path upstream = upstreamWithMain();
+        final GitGate plain = gate(GateMode.GATEKEEPING, upstream.toString());
+        pendingEnrolment(plain);
+        final String rejected = plain.pendingWork("enroll-second").commit();
+        final String[] newer = {null};
+        final CommandRunner racing =
+                command -> {
+                    if (newer[0] == null
+                            && command.arguments().contains("update-ref")
+                            && command.arguments().contains("-d")) {
+                        try {
+                            makeCommit("newer.txt", "pushed while the reject was decided");
+                        } catch (IOException ex) {
+                            throw new java.io.UncheckedIOException(ex);
+                        }
+                        git(
+                                work,
+                                "push",
+                                "--quiet",
+                                mirror.toString(),
+                                "HEAD:" + GitGate.INCOMING + "enroll-second");
+                        newer[0] = git(work, "rev-parse", "HEAD").standardOutput().strip();
+                    }
+                    return runner.run(command);
+                };
+        final GitGate gate = new GitGate(racing, mirror, GateMode.GATEKEEPING, upstream.toString());
+
+        assertThatThrownBy(
+                        () ->
+                                gate.reject(
+                                        "enroll-second",
+                                        gate.pendingWork("enroll-second").commit(),
+                                        false,
+                                        false))
+                .isInstanceOf(GateException.NewerPushWaits.class)
+                .hasMessageContaining(rejected)
+                .hasMessageContaining("waits for its own review")
+                .hasMessageContaining("Nothing was discarded");
+
+        assertThat(newer[0]).as("the newer push really arrived").isNotNull();
+        assertThat(plain.pending()).containsExactly("enroll-second");
+        assertThat(plain.pendingWork("enroll-second").commit())
+                .as("the newer push waits")
+                .isEqualTo(newer[0]);
+    }
+
+    @Test
+    void aRejectOfAPushThatWentMeanwhileIsRefusedAsNothingWaits() throws IOException {
+
+        final Path upstream = upstreamWithMain();
+        final GitGate plain = gate(GateMode.GATEKEEPING, upstream.toString());
+        pendingEnrolment(plain);
+        final boolean[] gone = {false};
+        final CommandRunner racing =
+                command -> {
+                    if (!gone[0]
+                            && command.arguments().contains("update-ref")
+                            && command.arguments().contains("-d")) {
+                        git(
+                                root,
+                                "--git-dir",
+                                mirror.toString(),
+                                "update-ref",
+                                "-d",
+                                GitGate.INCOMING + "enroll-second");
+                        gone[0] = true;
+                    }
+                    return runner.run(command);
+                };
+        final GitGate gate = new GitGate(racing, mirror, GateMode.GATEKEEPING, upstream.toString());
+
+        // Nothing was discarded here, so nothing may be recorded or told as discarded.
+        assertThatThrownBy(
+                        () ->
+                                gate.reject(
+                                        "enroll-second",
+                                        gate.pendingWork("enroll-second").commit(),
+                                        false,
+                                        false))
+                .isInstanceOf(GateException.NewerPushWaits.class)
+                .hasMessageContaining("nothing waits under it now")
+                .satisfies(
+                        thrown ->
+                                assertThat(((GateException.NewerPushWaits) thrown).now()).isNull());
+
+        assertThat(gone[0]).as("the ref really went before the delete").isTrue();
+        assertThat(plain.pending()).isEmpty();
+    }
+
+    @Test
+    void aRejectWhoseDeleteFailsWhileTheRefStaysFailsLoud() throws IOException {
+
+        // Not a move: the delete itself failed.
+        final Path upstream = upstreamWithMain();
+        final GitGate plain = gate(GateMode.GATEKEEPING, upstream.toString());
+        pendingEnrolment(plain);
+        final String rejected = plain.pendingWork("enroll-second").commit();
+        final CommandRunner failing =
+                command ->
+                        command.arguments().contains("update-ref")
+                                        && command.arguments().contains("-d")
+                                ? new org.fuin.porelo.core.process.CommandResult(
+                                        command, 128, "", "fatal: the disk said no")
+                                : runner.run(command);
+        final GitGate gate =
+                new GitGate(failing, mirror, GateMode.GATEKEEPING, upstream.toString());
+
+        assertThatThrownBy(
+                        () ->
+                                gate.reject(
+                                        "enroll-second",
+                                        gate.pendingWork("enroll-second").commit(),
+                                        false,
+                                        false))
+                .isInstanceOf(GateException.class)
+                .isNotInstanceOf(GateException.NewerPushWaits.class)
+                .hasMessageContaining("the disk said no");
+        assertThat(plain.pendingWork("enroll-second").commit()).isEqualTo(rejected);
+    }
+
+    @Test
+    void aRejectWhoseReadAgainFailsKeepsTheFailedDeleteBesideIt() throws IOException {
+
+        final Path upstream = upstreamWithMain();
+        pendingEnrolment(gate(GateMode.GATEKEEPING, upstream.toString()));
+        final boolean[] deleteFailed = {false};
+        final CommandRunner failing =
+                command -> {
+                    if (command.arguments().contains("update-ref")
+                            && command.arguments().contains("-d")) {
+                        deleteFailed[0] = true;
+                        return new org.fuin.porelo.core.process.CommandResult(
+                                command, 128, "", "fatal: the disk said no");
+                    }
+                    if (deleteFailed[0] && command.arguments().contains("rev-parse")) {
+                        return new org.fuin.porelo.core.process.CommandResult(
+                                command, 128, "", "fatal: nor could it be read");
+                    }
+                    return runner.run(command);
+                };
+        final GitGate gate =
+                new GitGate(failing, mirror, GateMode.GATEKEEPING, upstream.toString());
+
+        assertThatThrownBy(
+                        () ->
+                                gate.reject(
+                                        "enroll-second",
+                                        gate.pendingWork("enroll-second").commit(),
+                                        false,
+                                        false))
+                .hasMessageContaining("nor could it be read")
+                .satisfies(
+                        thrown ->
+                                assertThat(thrown.getSuppressed())
+                                        .singleElement()
+                                        .isInstanceOf(GateException.class)
+                                        .extracting(Throwable::getMessage)
+                                        .asString()
+                                        .contains("the disk said no"));
+    }
+
+    @Test
+    void aRejectWhoseReviewedCommitIsOlderThanWhatWaitsRefusesAndLeavesThePush() throws Exception {
+
+        // What waits now is a push nobody reviewed.
+        final GitGate gate = gate(GateMode.GATEKEEPING, null);
+        pushWork("shell", "one.txt");
+        final String reviewed = gate.pendingWork("shell").commit();
+        makeCommit("two.txt", "pushed after the review");
+        git(work, "push", "--quiet", mirror.toString(), "HEAD:" + GitGate.refOf("shell"));
+        final String now = gate.pendingWork("shell").commit();
+
+        assertThatThrownBy(() -> gate.reject("shell", reviewed, false, false))
+                .isInstanceOf(GateException.NewerPushWaits.class)
+                .hasMessageContaining(reviewed)
+                .hasMessageContaining(now + " waits for its own review")
+                .satisfies(
+                        thrown -> {
+                            final GateException.NewerPushWaits waits =
+                                    (GateException.NewerPushWaits) thrown;
+                            assertThat(waits.reviewed()).isEqualTo(reviewed);
+                            assertThat(waits.now()).isEqualTo(now);
+                        });
+        assertThat(gate.pendingWork("shell").commit()).isEqualTo(now);
+    }
+
+    @Test
+    void aRejectWhenNothingWaitsDeletesNothing() throws Exception {
+
+        final GitGate gate = gate(GateMode.GATEKEEPING, null);
+        pushWork("other", "one.txt");
+        final String reviewed = gate.pendingWork("other").commit();
+
+        assertThatThrownBy(() -> gate.reject("shell", reviewed, false, false))
+                .isInstanceOf(GateException.NewerPushWaits.class)
+                .hasMessageContaining("nothing waits under it now");
+
+        assertThat(gate.pending()).as("another push's ref").containsExactly("other");
+        assertThat(gate.pendingWork("other").commit()).isEqualTo(reviewed);
+    }
+
+    @Test
+    void aRejectNamingAShortCommitIsRefusedAndDeletesNothing() throws Exception {
+
+        // git would resolve a short id to whatever it matches.
+        final GitGate gate = gate(GateMode.GATEKEEPING, null);
+        pushWork("shell", "one.txt");
+        final String pushed = gate.pendingWork("shell").commit();
+
+        assertThatThrownBy(() -> gate.reject("shell", pushed.substring(0, 7), false, false))
+                .isInstanceOf(GateException.class)
+                .hasMessageContaining("in full");
+        assertThat(gate.pendingWork("shell").commit()).isEqualTo(pushed);
+    }
+
+    @Test
+    void aRejectOfARefHoldingNoCommitRefusesAndLeavesTheRef() {
+
+        // Answered as discarded, the record and the task were told so while the ref stayed.
+        final GitGate gate = gate(GateMode.GATEKEEPING, null);
+        final String blob = object("blob", "echo marker\n");
+        git(root, "--git-dir", mirror.toString(), "update-ref", GitGate.INCOMING + "shell", blob);
+
+        assertThatThrownBy(() -> gate.reject("shell", "a".repeat(40), false, false))
+                .isInstanceOf(GateException.class)
+                .isNotInstanceOf(GateException.NewerPushWaits.class)
+                .hasMessageContaining("holds no commit");
+        assertThat(
+                        git(
+                                        root,
+                                        "--git-dir",
+                                        mirror.toString(),
+                                        "rev-parse",
+                                        GitGate.INCOMING + "shell")
+                                .standardOutput()
+                                .strip())
+                .isEqualTo(blob);
+    }
+
+    @Test
+    void aRejectOfARefNamingNoTargetRefusesAndLeavesTheRef() {
+
+        final GitGate gate = gate(GateMode.GATEKEEPING, null);
+        git(
+                root,
+                "--git-dir",
+                mirror.toString(),
+                "symbolic-ref",
+                GitGate.INCOMING + "shell",
+                "refs/heads/nowhere");
+
+        assertThatThrownBy(() -> gate.reject("shell", "a".repeat(40), false, false))
+                .isInstanceOf(GateException.class)
+                .hasMessageContaining("holds no commit");
+        assertThat(
+                        git(
+                                        root,
+                                        "--git-dir",
+                                        mirror.toString(),
+                                        "symbolic-ref",
+                                        GitGate.INCOMING + "shell")
+                                .standardOutput()
+                                .strip())
+                .isEqualTo("refs/heads/nowhere");
+    }
+
+    @Test
     void refusesToDiscardWorkTheUpstreamAlreadyHas() throws Exception {
 
         // The dangerous one of the three things a hand push breaks. approve pushes AND deletes the
@@ -890,7 +1160,8 @@ class ForwarderTest extends GitGateFixture {
         final GitGate gate = gate(GateMode.GATEKEEPING, null);
         pushWork("shell", "one.txt");
 
-        assertThatThrownBy(() -> gate.reject("shell", true, false))
+        assertThatThrownBy(
+                        () -> gate.reject("shell", gate.pendingWork("shell").commit(), true, false))
                 .isInstanceOf(GateException.class)
                 .hasMessageContaining("already on the upstream")
                 .hasMessageContaining("force");
@@ -906,7 +1177,7 @@ class ForwarderTest extends GitGateFixture {
         final GitGate gate = gate(GateMode.GATEKEEPING, null);
         pushWork("shell", "one.txt");
 
-        gate.reject("shell", true, true);
+        gate.reject("shell", gate.pendingWork("shell").commit(), true, true);
 
         assertThat(gate.pending()).isEmpty();
     }
@@ -919,7 +1190,7 @@ class ForwarderTest extends GitGateFixture {
         final GitGate gate = gate(GateMode.GATEKEEPING, null);
         pushWork("shell", "one.txt");
 
-        gate.reject("shell", false, false);
+        gate.reject("shell", gate.pendingWork("shell").commit(), false, false);
 
         assertThat(gate.pending()).isEmpty();
     }

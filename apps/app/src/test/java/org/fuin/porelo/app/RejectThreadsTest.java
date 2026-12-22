@@ -250,7 +250,8 @@ class RejectThreadsTest {
                         null);
 
         final PersonNote.Rejected rejected =
-                PersonNote.Rejected.waitingIn(context, project, project.ownRepository(), gate, "t");
+                PersonNote.Rejected.waitingIn(
+                        context, project, project.ownRepository(), gate, "t", gate.waiting("t"));
         final int read = git.invocations().size();
         final Push push = rejected.push(RECORDED);
 
@@ -267,8 +268,7 @@ class RejectThreadsTest {
             throws Exception {
         final org.fuin.porelo.gate.GitGate gate =
                 new org.fuin.porelo.gate.GitGate(
-                        new org.fuin.porelo.testing.FakeCommandRunner()
-                                .failing("log -1", 128, "fatal: bad object"),
+                        new org.fuin.porelo.testing.FakeCommandRunner().timingOut("HEAD^{commit}"),
                         dir.resolve("mirror.git"),
                         org.fuin.porelo.gate.GateMode.GATEKEEPING,
                         null);
@@ -281,7 +281,12 @@ class RejectThreadsTest {
                                 "t",
                                 null,
                                 PersonNote.Rejected.waitingIn(
-                                        context, project, project.ownRepository(), gate, "t"),
+                                        context,
+                                        project,
+                                        project.ownRepository(),
+                                        gate,
+                                        "t",
+                                        new org.fuin.porelo.gate.GitGate.Waiting(HEAD, "the work")),
                                 store,
                                 new Writer(sarif("t-1"), null)))
                 .isTrue();
