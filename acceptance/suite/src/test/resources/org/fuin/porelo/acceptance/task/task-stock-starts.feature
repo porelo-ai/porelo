@@ -18,6 +18,7 @@ Feature: Starts that draw from a stock of keys certified ahead each make their t
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
         And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "released" of class "guarded" with a file in it
+        And a daemon of this scenario's own
         When one key of "released" is certified ahead to read the whole project only
         Then a start in "released" from its stock is refused as not released, spending no key
         When one key of "released" is certified ahead for its repository too
