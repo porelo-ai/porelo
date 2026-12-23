@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.OrganizationAccess;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationUnreachable;
@@ -135,8 +136,8 @@ public abstract class OrgWriting extends OrgReading {
             throws IOException {
         if (!Refusals.couldNotJudge(refused)
                 || machine.readableCredentials().isPresent()
-                || OrgAccess.repository(machine)
-                        .map(at -> OrganizationAccess.forgeToken(machine, ForgeAddress.of(at)))
+                || OrgAccess.organization(machine)
+                        .map(at -> OrganizationAccess.forgeToken(machine, at))
                         .isPresent()) {
             return refused;
         }
@@ -248,40 +249,33 @@ public abstract class OrgWriting extends OrgReading {
     }
 
     private static Session real(final PoreloContext machine) throws IOException {
-        final String repository =
-                OrgAccess.repository(machine)
-                        .orElseThrow(
-                                () ->
-                                        new Refused(
-                                                Refused.NO_ORGANIZATION,
-                                                "this machine has no organization: run porelo setup"
-                                                        + " first",
-                                                null));
-        return at(machine, repository);
+        return at(machine, OrgAccess.required(machine));
     }
 
     /**
      * Opens the changes of the organization at an address, for this machine's person.
      *
      * @param machine The machine.
-     * @param repository The address.
+     * @param organization The address and its forge's adapter.
      * @return Who acts, and what they act on.
      * @throws IOException When the person's card cannot be read.
      */
-    static Session at(final PoreloContext machine, final String repository) throws IOException {
+    static Session at(final PoreloContext machine, final OrganizationForge organization)
+            throws IOException {
         final PersonCard card = ownCard(machine);
         final String socket = machine.environment().apply(AGENT);
         final AgentKey key = served(socket, card.fingerprint());
         final String own = PersonCard.keyLine(key);
-        final OrgAccess.Opened opened = OrgAccess.real(machine, repository);
-        final FetchAccess pushing = OrganizationAccess.lent(machine, String.valueOf(socket));
+        final OrgAccess.Opened opened = OrgAccess.real(machine, organization);
+        final FetchAccess pushing =
+                OrganizationAccess.lent(machine, String.valueOf(socket), organization);
         final CommitSigning signing = CommitSigning.agent(String.valueOf(socket));
         return new Session(
                 OrganizationKeeping.found()
                         .writes(
                                 machine.runner(),
-                                repository,
-                                ForgeAddress.of(repository).organization(),
+                                organization.repository(),
+                                organization.address().organization(),
                                 pushing,
                                 opened.identities(),
                                 signing),

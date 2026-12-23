@@ -34,8 +34,12 @@ class HostForgeAdaptersTest {
                                         path.startsWith(directory)
                                                 ? (int) Files.getAttribute(path, "unix:mode")
                                                 : 0700),
-                        LimitFactors.DEFAULT);
+                        LimitFactors.DEFAULT,
+                        () -> settings);
     }
+
+    /** The organization's settings on the host; none until a test writes some. */
+    private @org.jspecify.annotations.Nullable String settings;
 
     @Test
     void a_root_owned_file_and_its_directories_are_accepted() throws Exception {
@@ -197,7 +201,8 @@ class HostForgeAdaptersTest {
                                         path.startsWith(directory)
                                                 ? (int) Files.getAttribute(path, "unix:mode")
                                                 : 0700),
-                        LimitFactors.DEFAULT);
+                        LimitFactors.DEFAULT,
+                        () -> settings);
         nested.socketDirectory();
         assertThat((int) Files.getAttribute(sockets.getParent(), "unix:mode") & 0777)
                 .as("the common runtime parent remains traversable")
@@ -216,5 +221,99 @@ class HostForgeAdaptersTest {
                 .as("the link target is checked as well as the path used")
                 .isInstanceOf(HostRefusal.class)
                 .hasMessageContaining("not owned by root");
+    }
+
+    private static final String CENTRAL_SETTINGS =
+            "adapter: git\nsettings:\n  repository: git@forge.example.org:acme/organization.git\n";
+
+    /** Installs an adapter for any host; every start but its describe leaves a marker. */
+    private Path install(final String name) throws Exception {
+        final Path folder = Files.createDirectory(directory.resolve(name));
+        Files.setAttribute(folder, "unix:mode", 0700);
+        final Path answers = Files.writeString(folder.resolve("answers.json"), "{}");
+        Files.setAttribute(answers, "unix:mode", 0600);
+        final Path marker = directory.resolveSibling(directory.getFileName() + "-" + name);
+        final var stub = new org.fuin.porelo.build.stub.StubReader(answers).describe();
+        final Path file =
+                Files.writeString(
+                        folder.resolve("adapter"),
+                        "#!/bin/sh\nif [ \"$1\" = describe ]; then cat <<'EOF'\n"
+                                + org.fuin.porelo.contracts.base.Json.write(
+                                        new org.fuin.porelo.wire.adapter.AdapterDescription(
+                                                        name,
+                                                        stub.services(),
+                                                        java.util.List.of("https://<host>/"))
+                                                .asMap())
+                                + "\nEOF\nexit 0; fi\necho started > '"
+                                + marker
+                                + "'\nexit 1\n");
+        Files.setAttribute(file, "unix:mode", 0700);
+        return marker;
+    }
+
+    private Throwable listing(final String origin) throws Exception {
+        try (var forge = adapters.open(origin, "marker-token".toCharArray())) {
+            return org.assertj.core.api.Assertions.catchThrowable(
+                    () -> forge.list(ProjectAddress.parse(ProjectFixture.ADDRESS)));
+        }
+    }
+
+    // Harm: a host with two adapters lends the central token to neither, or to the wrong one.
+    @Test
+    void the_adapter_the_organizations_settings_name_gets_the_token_among_two() throws Exception {
+        final Path first = install("forge-a");
+        final Path second = install("forge-b");
+        settings = CENTRAL_SETTINGS + "  forge_adapter: forge-b\n";
+
+        listing("https://forge.example.org");
+
+        assertThat(second).as("the named adapter was started").exists();
+        assertThat(first).as("the other never").doesNotExist();
+    }
+
+    // Harm: a host without the named adapter hands the token to another, or blames the token.
+    @Test
+    void a_named_adapter_that_is_not_installed_is_refused_by_its_name() throws Exception {
+        final Path other = install("forge-a");
+        settings = CENTRAL_SETTINGS + "  forge_adapter: forge-b\n";
+
+        assertThat(listing("https://forge.example.org"))
+                .isInstanceOf(HostRefusal.class)
+                .hasMessageContaining("forge-b")
+                .hasMessageContaining("not installed")
+                .hasMessageNotContaining("token");
+        assertThat(other).doesNotExist();
+    }
+
+    // Harm: the organization's choice decides at a forge that is not its own.
+    @Test
+    void another_forge_is_chosen_by_its_address() throws Exception {
+        final Path only = install("forge-a");
+        settings = CENTRAL_SETTINGS + "  forge_adapter: forge-b\n";
+
+        listing("https://other.example.org");
+
+        assertThat(only).exists();
+    }
+
+    // Harm: an account that can write the settings chooses who gets the central token.
+    @Test
+    void settings_an_account_could_write_name_nobody() throws Exception {
+        final ProjectFiles files =
+                new ProjectFiles(directory, (int) Files.getAttribute(directory, "unix:uid"));
+        final Path folder = Files.createDirectories(files.etc.resolve("organization"));
+        for (final Path each : java.util.List.of(directory.resolve("etc"), files.etc, folder)) {
+            Files.setAttribute(each, "unix:mode", 0755);
+        }
+        final Path file =
+                Files.writeString(
+                        folder.resolve("organization.yml"),
+                        CENTRAL_SETTINGS + "  forge_adapter: forge-b\n");
+        Files.setAttribute(file, "unix:mode", 0600);
+        assertThat(HostForgeAdapters.settings(files)).contains("forge-b");
+
+        Files.setAttribute(file, "unix:mode", 0666);
+
+        assertThatThrownBy(() -> HostForgeAdapters.settings(files)).isInstanceOf(HostRefusal.class);
     }
 }

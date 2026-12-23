@@ -21,6 +21,7 @@ final class OrgOutput {
                     Map.entry(Refused.MOVED_ON, 65),
                     Map.entry(Refused.LOCKED, 65),
                     Map.entry(Refused.EXISTS, 65),
+                    Map.entry(Refused.SEVERAL_FORGE_ADAPTERS, 65),
                     Map.entry(Refused.LAST_OF_ITS_KIND, 65),
                     Map.entry(Refused.RESERVED_NAME, 65),
                     Map.entry(Refused.ON_ANOTHER_HOST, 65),
@@ -62,9 +63,16 @@ final class OrgOutput {
             final boolean json,
             final Refused refused,
             final Map<String, @Nullable Object> extra) {
+        if (json && Refused.SEVERAL_FORGE_ADAPTERS.equals(refused.reason())) {
+            final Map<String, @Nullable Object> several = new LinkedHashMap<>();
+            several.put("reason", refused.reason());
+            several.put("words", refused.getMessage());
+            several.put("forge_adapters", refused.forgeAdapters());
+            answer(spec, several);
+        }
         return say(
                 spec,
-                json,
+                json && !Refused.SEVERAL_FORGE_ADAPTERS.equals(refused.reason()),
                 refused.reason(),
                 String.valueOf(refused.getMessage()),
                 refused.revision(),

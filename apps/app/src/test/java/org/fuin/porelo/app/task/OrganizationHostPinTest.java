@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.app.task.OrganizationHostPin.Listed;
 import org.fuin.porelo.app.task.OrganizationHostPin.Pin;
 import org.fuin.porelo.organization.Organization;
@@ -172,5 +173,32 @@ class OrganizationHostPinTest {
                     .extracting(ex -> ((OrganizationHostPin.Refused) ex).code())
                     .isEqualTo(65);
         }
+    }
+
+    // Harm: a person whose machine lacks the adapter the organization names is sent to restore an
+    // access that is there, instead of installing it.
+    @Test
+    void whyTheOrganizationCannotBeReadIsSaidInItsOwnWords(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws Exception {
+        final org.fuin.porelo.app.base.PoreloContext context =
+                new org.fuin.porelo.app.base.PoreloContext(
+                        new org.fuin.porelo.testing.FakeCommandRunner(),
+                        new org.fuin.porelo.app.kernel.PoreloPaths(
+                                org.fuin.porelo.core.config.XdgPaths.of(name -> null, dir),
+                                dir.resolve("bin")),
+                        arguments -> 0);
+        final java.nio.file.Path file = OrganizationForge.file(context);
+        java.nio.file.Files.createDirectories(file.getParent());
+        java.nio.file.Files.writeString(
+                file,
+                "adapter: git\nsettings:\n  repository: git@forge.example:acme/organization.git\n"
+                        + "  forge_adapter: forge-b\n");
+
+        final Throwable refused =
+                org.assertj.core.api.Assertions.catchThrowable(
+                        () -> OrganizationHostPin.ORGANIZATION.read(context));
+
+        assertThat(refused).isInstanceOf(OrganizationHostPin.Refused.class);
+        assertThat(refused.getMessage()).contains("forge-b", "not installed");
     }
 }

@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.List;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.app.organization.OrgAccess;
 import org.fuin.porelo.app.testsupport.YamlRoundTrip;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -52,7 +53,8 @@ class OrganizationYamlTest {
                 # Last note
                 """);
 
-        OrgAccess.settle(context, "git@forge.example:acme/organization.git");
+        OrgAccess.settle(
+                context, new OrganizationForge("git@forge.example:acme/organization.git", null));
 
         final String written = Files.readString(file);
         assertThat(written)
@@ -83,8 +85,8 @@ class OrganizationYamlTest {
                         """));
         try (var entries = Files.list(file.getParent())) {
             assertThat(entries.toList())
-                    .as("no temporary write is left behind")
-                    .containsExactly(file);
+                    .as("no temporary write is left behind, only the settings' lock")
+                    .containsExactlyInAnyOrder(file, file.resolveSibling("organization.lock"));
         }
     }
 
@@ -102,7 +104,12 @@ class OrganizationYamlTest {
         Files.createDirectories(file.getParent());
         Files.writeString(file, original);
 
-        assertThatThrownBy(() -> OrgAccess.settle(context, "git@forge.example:acme/o.git"))
+        assertThatThrownBy(
+                        () ->
+                                OrgAccess.settle(
+                                        context,
+                                        new OrganizationForge(
+                                                "git@forge.example:acme/o.git", null)))
                 .as("an unreadable file must be refused rather than losing its contents")
                 .isInstanceOf(Refused.class)
                 .hasMessageContaining("organization.yml");
@@ -134,7 +141,7 @@ class OrganizationYamlTest {
         Files.createDirectories(file.getParent());
         Files.writeString(file, original);
 
-        OrgAccess.settle(context, "git@forge.example:acme/o.git");
+        OrgAccess.settle(context, new OrganizationForge("git@forge.example:acme/o.git", null));
 
         assertThat(OrgAccess.repository(context))
                 .as("the address is usable")
@@ -192,7 +199,7 @@ class OrganizationYamlTest {
         Files.createDirectories(file.getParent());
         Files.writeString(file, "extra: &shared {repository: old}\nsettings: *shared\n");
 
-        OrgAccess.settle(context, "git@forge.example:acme/o.git");
+        OrgAccess.settle(context, new OrganizationForge("git@forge.example:acme/o.git", null));
 
         assertThat(new Yaml().<Object>load(Files.readString(file)))
                 .as("an alias must not let an owned edit change somebody else's settings")
@@ -215,7 +222,12 @@ class OrganizationYamlTest {
         Files.createDirectories(file.getParent());
         Files.writeString(file, original);
 
-        assertThatThrownBy(() -> OrgAccess.settle(context, "git@forge.example:acme/o.git"))
+        assertThatThrownBy(
+                        () ->
+                                OrgAccess.settle(
+                                        context,
+                                        new OrganizationForge(
+                                                "git@forge.example:acme/o.git", null)))
                 .as("comments on aliases must never be silently discarded")
                 .isInstanceOf(Refused.class)
                 .hasMessageContaining("comments");

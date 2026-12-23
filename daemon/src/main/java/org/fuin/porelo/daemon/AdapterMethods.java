@@ -10,6 +10,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import org.fuin.porelo.app.base.ForgeAdapters;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.contracts.daemon.gate.AdapterInfo;
@@ -58,8 +59,18 @@ final class AdapterMethods {
                         answer(
                                 ForgeAdapters.of(context)
                                         .described(context.limits().machines(DESCRIBE_WAIT)),
-                                projects(context)))
+                                projects(context),
+                                organization(context)))
                 .build();
+    }
+
+    /** The organization; settings that do not read name no adapter for its forge here. */
+    private static @Nullable OrganizationForge organization(final PoreloContext context) {
+        try {
+            return OrganizationForge.stated(context).orElse(null);
+        } catch (java.io.IOException | RuntimeException ex) {
+            return null;
+        }
     }
 
     /**
@@ -89,10 +100,13 @@ final class AdapterMethods {
      *
      * @param adapters Every adapter, the built-in git first.
      * @param projects The readable projects.
+     * @param organization The organization, whose forge its named adapter serves, or {@code null}.
      * @return The {@code adapters} member.
      */
     static List<AdapterInfo> answer(
-            final List<ForgeAdapters.Described> adapters, final List<Named> projects) {
+            final List<ForgeAdapters.Described> adapters,
+            final List<Named> projects,
+            final @Nullable OrganizationForge organization) {
         final List<AdapterDescription> described = new ArrayList<>();
         for (final ForgeAdapters.Described adapter : adapters) {
             if (adapter.description() != null) {
@@ -102,8 +116,9 @@ final class AdapterMethods {
         // adapter -> service -> address -> projects
         final Map<String, Map<String, Map<Instance, TreeSet<String>>>> named = new TreeMap<>();
         for (final Named project : projects) {
-            instance(named, described, project, "git", project.project().git());
-            instance(named, described, project, "review", project.project().reviews());
+            instance(named, described, project, "git", project.project().git(), organization);
+            instance(
+                    named, described, project, "review", project.project().reviews(), organization);
         }
         final List<AdapterInfo> answer = new ArrayList<>();
         for (final ForgeAdapters.Described adapter : adapters) {
@@ -160,7 +175,8 @@ final class AdapterMethods {
             final List<AdapterDescription> described,
             final Named project,
             final String service,
-            final @Nullable ServiceInstance declared) {
+            final @Nullable ServiceInstance declared,
+            final @Nullable OrganizationForge organization) {
         if (declared != null) {
             add(
                     named,
@@ -172,11 +188,17 @@ final class AdapterMethods {
             return;
         }
         // A project naming no instance has the one whose adapter hosts git at each upstream; an
-        // upstream no adapter, or two, cover names none here.
+        // upstream no adapter, or two, cover names none here. At the organization's forge it is the
+        // adapter its settings name.
         for (final String upstream : upstreams(project.project())) {
+            final String central = OrganizationForge.adapterAt(organization, upstream);
             final AddressInstance.Found found =
                     AddressInstance.of(
                             described.stream()
+                                    .filter(
+                                            each ->
+                                                    central == null
+                                                            || central.equals(each.adapter()))
                                     .map(
                                             each ->
                                                     new AddressInstance.Hosting(

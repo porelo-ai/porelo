@@ -5,6 +5,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.OrganizationAccess;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationUnreachable;
@@ -46,10 +47,22 @@ final class OrgCreating {
         /**
          * Says which organization this machine has.
          *
-         * @return Its address, or empty when it has none.
+         * @return What the settings state, or empty when it has none.
          * @throws IOException When the settings cannot be read.
          */
-        Optional<String> held() throws IOException;
+        Optional<OrganizationForge> held() throws IOException;
+
+        /**
+         * Settles the adapter of the forge at an address.
+         *
+         * @param address The organization's address.
+         * @param named The adapter a person names, or {@code null}.
+         * @param held What the settings state, or {@code null}.
+         * @return The address with its adapter.
+         * @throws Refused When several adapters fit and none is named.
+         */
+        OrganizationForge chosen(
+                String address, @Nullable String named, @Nullable OrganizationForge held);
 
         /**
          * Reads this machine's own card.
@@ -62,27 +75,27 @@ final class OrgCreating {
         /**
          * Opens the changes at an address.
          *
-         * @param address The organization's address.
+         * @param organization The organization's address and its forge's adapter.
          * @return The opened changes.
          * @throws IOException When they cannot be opened.
          */
-        Opened open(String address) throws IOException;
+        Opened open(OrganizationForge organization) throws IOException;
 
         /**
-         * Writes the address into this machine's settings.
+         * Writes the address and its forge's adapter into this machine's settings.
          *
-         * @param address The address.
+         * @param organization Both.
          * @throws IOException When they cannot be written.
          */
-        void settle(String address) throws IOException;
+        void settle(OrganizationForge organization) throws IOException;
 
         /**
          * Says whether a token for the forge is declared on this machine.
          *
-         * @param origin The forge.
+         * @param organization The organization at the forge.
          * @return Whether one is.
          */
-        boolean hasToken(ForgeAddress origin);
+        boolean hasToken(OrganizationForge organization);
     }
 
     /**
@@ -91,8 +104,10 @@ final class OrgCreating {
      * @param address The organization's empty repository, settable.
      * @param id Names the change, or {@code null} for a fresh one.
      * @param replace Whether it may take the place of the organization this machine has.
+     * @param forgeAdapter The adapter of the forge a person names, or {@code null}.
      */
-    record Request(String address, @Nullable String id, boolean replace) {}
+    record Request(
+            String address, @Nullable String id, boolean replace, @Nullable String forgeAdapter) {}
 
     private final Parts parts;
 
@@ -111,8 +126,16 @@ final class OrgCreating {
         return new OrgCreating(
                 new Parts() {
                     @Override
-                    public Optional<String> held() throws IOException {
-                        return OrgAccess.repository(machine);
+                    public Optional<OrganizationForge> held() throws IOException {
+                        return OrganizationForge.stated(machine);
+                    }
+
+                    @Override
+                    public OrganizationForge chosen(
+                            final String address,
+                            final @Nullable String named,
+                            final @Nullable OrganizationForge held) {
+                        return OrgAccess.chosen(machine, address, named, held);
                     }
 
                     @Override
@@ -121,8 +144,8 @@ final class OrgCreating {
                     }
 
                     @Override
-                    public Opened open(final String address) throws IOException {
-                        final OrgWriting.Session session = founder.open(machine, address);
+                    public Opened open(final OrganizationForge organization) throws IOException {
+                        final OrgWriting.Session session = founder.open(machine, organization);
                         return new Opened() {
                             @Override
                             public OrganizationWrites.Acting acting() {
@@ -139,13 +162,13 @@ final class OrgCreating {
                     }
 
                     @Override
-                    public void settle(final String address) throws IOException {
-                        OrgAccess.settle(machine, address);
+                    public void settle(final OrganizationForge organization) throws IOException {
+                        OrgAccess.settle(machine, organization);
                     }
 
                     @Override
-                    public boolean hasToken(final ForgeAddress origin) {
-                        return OrganizationAccess.forgeToken(machine, origin) != null;
+                    public boolean hasToken(final OrganizationForge organization) {
+                        return OrganizationAccess.forgeToken(machine, organization) != null;
                     }
                 });
     }
@@ -162,16 +185,17 @@ final class OrgCreating {
     OrganizationWrites.Written create(final Request request) throws IOException {
         final String address = request.address();
         // The same address goes on: the store says whether this is the same change asked again.
-        final String held = parts.held().orElse(null);
-        if (held != null && !held.equals(address) && !request.replace()) {
+        final OrganizationForge held = parts.held().orElse(null);
+        if (held != null && !held.repository().equals(address) && !request.replace()) {
             throw new Refused(
                     Refused.EXISTS,
                     "this machine has an organization already: --replace puts this one in its"
                             + " place",
                     null);
         }
+        final OrganizationForge organization = parts.chosen(address, request.forgeAdapter(), held);
         final String card = parts.card();
-        final Opened opened = parts.open(address);
+        final Opened opened = parts.open(organization);
         final String named = request.id() == null ? "org-" + UUID.randomUUID() : request.id();
         final OrganizationWrites.Change change;
         try {
@@ -183,7 +207,7 @@ final class OrgCreating {
         try {
             written = opened.create(change, card);
         } catch (Refused ex) {
-            throw needingToken(address, ex);
+            throw needingToken(organization, ex);
         } catch (OrganizationUnreachable ex) {
             throw OrgAccess.unreached(
                     ex,
@@ -192,16 +216,16 @@ final class OrgCreating {
                             + named,
                     address);
         }
-        parts.settle(address);
+        parts.settle(organization);
         return written;
     }
 
     /** The founder's ownership is the forge's to say, and it says so only to a token. */
-    private Refused needingToken(final String address, final Refused refused) {
-        final ForgeAddress origin = ForgeAddress.of(address);
+    private Refused needingToken(final OrganizationForge organization, final Refused refused) {
+        final ForgeAddress origin = organization.address();
         final String revision = refused.revision();
         final String standing = revision == null || revision.isEmpty() ? null : revision;
-        if (!Refused.CANNOT_SAY.equals(refused.reason()) || parts.hasToken(origin)) {
+        if (!Refused.CANNOT_SAY.equals(refused.reason()) || parts.hasToken(organization)) {
             return new Refused(refused.reason(), String.valueOf(refused.getMessage()), standing);
         }
         return new Refused(

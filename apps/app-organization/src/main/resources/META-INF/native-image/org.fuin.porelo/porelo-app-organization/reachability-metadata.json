@@ -113,6 +113,9 @@
           "name": "check"
         },
         {
+          "name": "forgeAdapter"
+        },
+        {
           "name": "id"
         },
         {
@@ -595,6 +598,9 @@
       "fields": [
         {
           "name": "address"
+        },
+        {
+          "name": "forgeAdapter"
         },
         {
           "name": "json"

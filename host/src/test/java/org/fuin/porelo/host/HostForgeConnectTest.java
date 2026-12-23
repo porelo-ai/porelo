@@ -30,6 +30,9 @@ class HostForgeConnectTest {
             ProjectFixture.KEY.substring(0, ProjectFixture.KEY.length() - 1)
                     + (ProjectFixture.KEY.endsWith("A") ? "B" : "A");
 
+    /** The organization's settings on the host; none until a test writes some. */
+    private @org.jspecify.annotations.Nullable String settings;
+
     @Test
     void connect_lends_the_token_only_in_parameters_to_the_build_stub() throws Exception {
         // Not a @TempDir: the adapter's socket path must stay short, under the sockaddr limit.
@@ -55,7 +58,7 @@ class HostForgeConnectTest {
         }
     }
 
-    private static void connectAndCheck(Path root, Path sockets) throws Exception {
+    private void connectAndCheck(Path root, Path sockets) throws Exception {
         final Path directory = Files.createDirectories(root.resolve("adapters/stub-forge"));
         final Path answers =
                 Files.writeString(
@@ -97,7 +100,8 @@ class HostForgeConnectTest {
                         directory.getParent(),
                         sockets,
                         path -> new HostForgeAdapters.FileOwner(0, 0700),
-                        LimitFactors.DEFAULT);
+                        LimitFactors.DEFAULT,
+                        () -> settings);
         try (CentralForge forge = adapters.open(ORIGIN, TOKEN.toCharArray())) {
             assertThat(forge.list(ADDRESS))
                     .as("the selected adapter receives the token in its call parameters")

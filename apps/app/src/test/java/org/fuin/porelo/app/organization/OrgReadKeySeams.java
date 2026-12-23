@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.organization;
 
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.organization.ForgeReadKeys;
 
 /**
@@ -18,11 +19,11 @@ public final class OrgReadKeySeams {
          * Returns the forge's read keys for the repository.
          *
          * @param machine The machine.
-         * @param address The repository's ssh address.
+         * @param organization The repository's ssh address and its forge's adapter.
          * @param token The token the command read.
          * @return The read keys.
          */
-        ForgeReadKeys at(PoreloContext machine, String address, String token);
+        ForgeReadKeys at(PoreloContext machine, OrganizationForge organization, String token);
     }
 
     /**

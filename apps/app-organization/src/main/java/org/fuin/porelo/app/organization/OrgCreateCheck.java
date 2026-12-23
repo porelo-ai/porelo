@@ -10,6 +10,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.ForgeServices;
 import org.fuin.porelo.app.model.HostKeys;
 import org.fuin.porelo.app.model.OrganizationAccess;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.ForgeDirectory;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
@@ -100,14 +101,15 @@ final class OrgCreateCheck {
     /** Opens what is asked at an address; replaced by a test. */
     @FunctionalInterface
     interface Asker {
-        Forge ask(PoreloContext machine, String address);
+        Forge ask(PoreloContext machine, OrganizationForge organization);
     }
 
     private OrgCreateCheck() {}
 
     /** The forge at an address, by the same calls a founding makes. */
-    static Forge real(final PoreloContext machine, final String address) {
-        final ForgeAddress origin = ForgeAddress.of(address);
+    static Forge real(final PoreloContext machine, final OrganizationForge organization) {
+        final String address = organization.repository();
+        final ForgeAddress origin = organization.address();
         return new Forge() {
             private @Nullable ForgeDirectory asked;
 
@@ -117,8 +119,9 @@ final class OrgCreateCheck {
                     asked =
                             ForgeServices.directory(
                                     machine,
+                                    organization,
                                     origin,
-                                    OrganizationAccess.adminToken(machine, origin));
+                                    OrganizationAccess.adminToken(machine, organization));
                 }
                 return asked;
             }
@@ -135,7 +138,9 @@ final class OrgCreateCheck {
                                 address,
                                 machine.runner(),
                                 OrganizationAccess.lent(
-                                        machine, machine.environment().apply("SSH_AUTH_SOCK")));
+                                        machine,
+                                        machine.environment().apply("SSH_AUTH_SOCK"),
+                                        organization));
             }
 
             @Override
@@ -176,7 +181,8 @@ final class OrgCreateCheck {
      * @param machine The machine.
      * @param address The address asked about.
      * @param replace Whether the founding would replace the organization this machine has.
-     * @param forge What is asked.
+     * @param forgeAdapter The adapter of the forge a person names, or {@code null}.
+     * @param asker Opens what is asked, once the forge's adapter is settled.
      * @return The answer.
      * @throws IOException When this machine's own files cannot be read.
      */
@@ -184,23 +190,61 @@ final class OrgCreateCheck {
             final PoreloContext machine,
             final String address,
             final boolean replace,
-            final Forge forge)
+            final @Nullable String forgeAdapter,
+            final Asker asker)
             throws IOException {
         final ForgeAddress origin = ForgeAddress.of(address);
         final boolean ssh = !address.startsWith("https://");
-        final List<Map<String, String>> needs = new ArrayList<>();
-        final String held = OrgAccess.repository(machine).orElse(null);
+        final List<Map<String, Object>> needs = new ArrayList<>();
+        final OrganizationForge held = OrganizationForge.stated(machine).orElse(null);
         needs.add(
-                held != null && !held.equals(address) && !replace
+                held != null && !held.repository().equals(address) && !replace
                         ? need(
                                 "this-machine",
                                 MISSING,
                                 "this machine has another organization",
                                 "ask with --replace to put this one in its place")
                         : need("this-machine", READY, "it can follow this address", ""));
+        if (forgeAdapter == null
+                && held != null
+                && held.repository().equals(address)
+                && held.adapter() != null
+                && !held.served(machine)) {
+            return unasked(
+                    machine,
+                    address,
+                    needs,
+                    adapter(
+                            MISSING,
+                            OrgAccess.unserved(held),
+                            "install it, or ask with --forge-adapter NAME",
+                            held.fitting(machine)));
+        }
+        final OrganizationForge organization;
+        try {
+            organization = OrgAccess.chosen(machine, address, forgeAdapter, held);
+        } catch (Refused ex) {
+            if (ex.forgeAdapters().isEmpty()) {
+                throw ex;
+            }
+            return unasked(
+                    machine,
+                    address,
+                    needs,
+                    adapter(
+                            MISSING,
+                            "several installed forge adapters fit " + origin.forge(),
+                            "ask with --forge-adapter NAME",
+                            ex.forgeAdapters()));
+        }
+        final String fitting = organization.adapter();
+        if (fitting != null) {
+            needs.add(adapter(READY, fitting + " serves " + origin.forge(), "", List.of(fitting)));
+        }
+        final Forge forge = asker.ask(machine, organization);
         final @Nullable PersonCard card = card(machine, needs);
         // Asked first, said in its place: reading it opens a shut vault, which the token needs.
-        final List<Map<String, String>> repository = new ArrayList<>();
+        final List<Map<String, Object>> repository = new ArrayList<>();
         repository(address, ssh, held != null, forge, repository);
         token(origin, forge, card, needs);
         if (card != null) {
@@ -213,6 +257,23 @@ final class OrgCreateCheck {
                         NOT_KNOWN,
                         "only the push itself says whether the forge takes it",
                         ""));
+        return answer(address, ssh, needs);
+    }
+
+    /** Answers without the forge: it is asked through its adapter, and none is settled. */
+    private static Map<String, @Nullable Object> unasked(
+            final PoreloContext machine,
+            final String address,
+            final List<Map<String, Object>> needs,
+            final Map<String, Object> adapter)
+            throws IOException {
+        needs.add(adapter);
+        card(machine, needs);
+        return answer(address, !address.startsWith("https://"), needs);
+    }
+
+    private static Map<String, @Nullable Object> answer(
+            final String address, final boolean ssh, final List<Map<String, Object>> needs) {
         final Map<String, @Nullable Object> answer = new LinkedHashMap<>();
         answer.put("address", ForgeAddress.withoutUserinfo(address));
         answer.put("ready", needs.stream().noneMatch(each -> MISSING.equals(each.get("state"))));
@@ -245,7 +306,7 @@ final class OrgCreateCheck {
     }
 
     private static @Nullable PersonCard card(
-            final PoreloContext machine, final List<Map<String, String>> needs) throws IOException {
+            final PoreloContext machine, final List<Map<String, Object>> needs) throws IOException {
         final PersonCard card;
         try {
             card = OrgWriting.ownCard(machine);
@@ -284,7 +345,7 @@ final class OrgCreateCheck {
             final ForgeAddress origin,
             final Forge forge,
             final @Nullable PersonCard card,
-            final List<Map<String, String>> needs) {
+            final List<Map<String, Object>> needs) {
         final String declare =
                 "porelo credentials declare --id ID --instance git@"
                         + origin.forge()
@@ -354,7 +415,7 @@ final class OrgCreateCheck {
      * rented; one the forge does not say is untold, with the step that would show it.
      */
     private static void reach(
-            final List<ForgeDirectory.Reach> reaches, final List<Map<String, String>> needs) {
+            final List<ForgeDirectory.Reach> reaches, final List<Map<String, Object>> needs) {
         final List<String> missing = new ArrayList<>();
         final List<String> untold = new ArrayList<>();
         for (final ForgeDirectory.Reach reach : reaches) {
@@ -391,7 +452,7 @@ final class OrgCreateCheck {
             final PersonCard card,
             final ForgeAddress origin,
             final Forge forge,
-            final List<Map<String, String>> needs) {
+            final List<Map<String, Object>> needs) {
         final Optional<Boolean> owns = forge.owns(card.login());
         if (owns.isEmpty()) {
             needs.add(
@@ -416,7 +477,7 @@ final class OrgCreateCheck {
             final PersonCard card,
             final ForgeAddress origin,
             final Forge forge,
-            final List<Map<String, String>> needs) {
+            final List<Map<String, Object>> needs) {
         final String page = "add it at " + origin.forge() + " for " + card.login();
         final Optional<List<String>> authentication = forge.authenticationKeys(card.login());
         final boolean authenticates =
@@ -448,7 +509,7 @@ final class OrgCreateCheck {
             final boolean ssh,
             final boolean follows,
             final Forge forge,
-            final List<Map<String, String>> needs)
+            final List<Map<String, Object>> needs)
             throws IOException {
         final RepositoryState state;
         try {
@@ -504,9 +565,19 @@ final class OrgCreateCheck {
                                         : "name an empty one"));
     }
 
-    private static Map<String, String> need(
+    private static Map<String, Object> adapter(
+            final String state,
+            final String words,
+            final String next,
+            final List<String> adapters) {
+        final Map<String, Object> need = need("forge-adapter", state, words, next);
+        need.put("forge_adapters", List.copyOf(adapters));
+        return need;
+    }
+
+    private static Map<String, Object> need(
             final String name, final String state, final String words, final String next) {
-        final Map<String, String> need = new LinkedHashMap<>();
+        final Map<String, Object> need = new LinkedHashMap<>();
         need.put("name", name);
         need.put("state", state);
         need.put("words", words);

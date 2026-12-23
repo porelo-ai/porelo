@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.fuin.porelo.build.api.DeployKey;
 import org.fuin.porelo.build.api.DeployKeyAdded;
@@ -21,6 +22,9 @@ import org.fuin.porelo.core.project.AddressInstance;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 /** Root's installed adapters: no account directory or environment-derived executable is run. */
 final class HostForgeAdapters {
@@ -35,6 +39,14 @@ final class HostForgeAdapters {
         FileOwner read(Path path) throws IOException;
     }
 
+    /** The organization's settings on this host; {@code null} where it follows none. */
+    @FunctionalInterface
+    interface Settings {
+        @org.jspecify.annotations.Nullable
+        String read() throws IOException;
+    }
+
+    private final Settings settings;
     private final Path directory;
     private final Path sockets;
     private final Ownership ownership;
@@ -50,14 +62,60 @@ final class HostForgeAdapters {
                                         Files.getAttribute(
                                                 path, "unix:uid", LinkOption.NOFOLLOW_LINKS),
                                 (int) Files.getAttribute(path, "unix:mode")),
-                limits);
+                limits,
+                () -> settings(files));
     }
 
-    HostForgeAdapters(Path directory, Path sockets, Ownership ownership, LimitFactors limits) {
+    HostForgeAdapters(
+            Path directory,
+            Path sockets,
+            Ownership ownership,
+            LimitFactors limits,
+            Settings settings) {
+        this.settings = settings;
         this.directory = directory;
         this.sockets = sockets;
         this.ownership = ownership;
         this.limits = limits;
+    }
+
+    /** Root's own copy, refused when another account could have written it. */
+    static @org.jspecify.annotations.Nullable String settings(ProjectFiles files)
+            throws IOException {
+        final Path file = files.etc.resolve("organization/organization.yml");
+        return files.exists(file) ? files.text(file, true) : null;
+    }
+
+    /**
+     * Returns the adapter the organization's settings name for the forge at an origin, or {@code
+     * null} when they name none or the forge is another.
+     */
+    private @org.jspecify.annotations.Nullable String named(String origin) throws IOException {
+        final String text = settings.read();
+        if (text == null) {
+            return null;
+        }
+        final Object loaded;
+        try {
+            loaded = new Yaml(new SafeConstructor(new LoaderOptions())).load(text);
+        } catch (RuntimeException ex) {
+            // The parser's own message quotes the line.
+            throw new HostRefusal(65, "the organization's settings do not read");
+        }
+        if (!(loaded instanceof Map<?, ?> top)
+                || !(top.get("settings") instanceof Map<?, ?> own)
+                || !(own.get("repository") instanceof String repository)) {
+            throw new HostRefusal(65, "the organization's settings do not read");
+        }
+        final Object adapter = own.get("forge_adapter");
+        if (adapter == null
+                || !ProjectAddress.parse(repository).origin().equalsIgnoreCase(origin)) {
+            return null;
+        }
+        if (adapter instanceof String name && name.matches("[a-z][a-z0-9-]{0,62}")) {
+            return name;
+        }
+        throw new HostRefusal(65, "the organization's settings name no forge adapter");
     }
 
     CentralForge open(String origin, char[] token) {
@@ -153,9 +211,21 @@ final class HostForgeAdapters {
         return address.origin() + "/" + address.owner() + "/" + address.repository();
     }
 
+    private static HostRefusal missing(String adapter) {
+        return new HostRefusal(
+                69,
+                "the forge adapter "
+                        + adapter
+                        + ", which the organization's settings name, is not installed: install the"
+                        + " package porelo-adapter-"
+                        + adapter);
+    }
+
     private CentralForge.Admin connect(ForgeAccess access) {
         try {
+            final String named = named(access.api());
             if (!Files.exists(directory, LinkOption.NOFOLLOW_LINKS)) {
+                if (named != null) throw missing(named);
                 throw new HostRefusal(
                         69,
                         "no installed forge adapter covers "
@@ -165,7 +235,11 @@ final class HostForgeAdapters {
             final List<AdapterDirectory.Found> found =
                     new AdapterDirectory(List.of(directory)).all(limits.services(DESCRIBE));
             final List<AdapterDescription> descriptions = new ArrayList<>();
+            if (named != null && found.stream().noneMatch(each -> each.name().equals(named))) {
+                throw missing(named);
+            }
             for (var adapter : found) {
+                if (named != null && !adapter.name().equals(named)) continue;
                 if (adapter.refusal() != null) throw new HostRefusal(69, adapter.refusal());
                 final AdapterDescription description = adapter.description();
                 if (description != null && description.service("admin").isPresent())
@@ -180,12 +254,21 @@ final class HostForgeAdapters {
                                                             each.adapter(), each.gitAddresses()))
                                     .toList(),
                             access.api() + "/o/r");
+            if (!chosen.found() && named != null) {
+                throw new HostRefusal(
+                        69,
+                        "the forge adapter "
+                                + named
+                                + ", which the organization's settings name, does not serve "
+                                + java.net.URI.create(access.api()).getHost());
+            }
             if (!chosen.found()) {
                 throw new HostRefusal(
                         69,
                         chosen.ambiguous()
                                 ? "several installed forge adapters cover "
                                         + java.net.URI.create(access.api()).getHost()
+                                        + ", and the organization's settings name none for it"
                                 : "no installed forge adapter covers "
                                         + java.net.URI.create(access.api()).getHost());
             }

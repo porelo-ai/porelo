@@ -13,6 +13,7 @@ import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.model.OrganizationAccess;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.app.signing.PinnedHostSsh;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.CommandException;
@@ -95,15 +96,15 @@ public class OrgHostRefreshCommand implements Callable<Integer>, PoreloFactory.C
                         "the vault is shut or unreadable; run porelo vault unlock and retry",
                         null);
             }
-            final String repository = OrgAccess.repository(machine).orElse(null);
-            if (repository == null) {
+            final OrganizationForge organization = OrgAccess.organization(machine).orElse(null);
+            if (organization == null) {
                 return report(78, "this machine has no organization; run porelo setup first", null);
             }
-            final ForgeAddress address = ForgeAddress.of(repository);
+            final ForgeAddress address = organization.address();
             // The card first, read as every organization command reads it: the token is taken out
             // of the vault only for the one process it goes to.
             final Organization.Card card = card(machine);
-            token = OrganizationAccess.adminToken(machine, address);
+            token = OrganizationAccess.adminToken(machine, organization);
             if (token == null) {
                 return report(69, OrganizationAccess.adminMissing(address), null);
             }

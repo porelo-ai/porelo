@@ -1,0 +1,2 @@
+title: The organization's settings name the adapter of its forge as `forge_adapter`, so everything at that forge keeps working with several forge adapters installed; `porelo setup --organization` and `porelo org create` write the one that fits, and take `--forge-adapter NAME` where several do
+type: added

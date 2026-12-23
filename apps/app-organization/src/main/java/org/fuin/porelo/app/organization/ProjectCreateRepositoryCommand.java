@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.function.UnaryOperator;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.OrganizationAccess;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.app.model.ReviewAdapter;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.organization.ForgeAddress;
@@ -36,7 +37,7 @@ public class ProjectCreateRepositoryCommand extends OrgWriting {
     /** Makes the repository; replaced by a test, which has no forge. */
     @FunctionalInterface
     interface Maker {
-        void make(PoreloContext machine, ForgeAddress origin, String name);
+        void make(PoreloContext machine, OrganizationForge organization, String name);
     }
 
     @Parameters(paramLabel = "PROJECT", description = "The project.")
@@ -154,8 +155,8 @@ public class ProjectCreateRepositoryCommand extends OrgWriting {
                             + " --base, and the same --id",
                     state.revision());
         }
-        final String organization = OrgAccess.repository(machine).orElseThrow();
-        final ForgeAddress origin = ForgeAddress.of(organization);
+        final OrganizationForge central = OrgAccess.required(machine);
+        final String organization = central.repository();
         final String at =
                 state.getProjectRepository(project).orElseGet(() -> beside(organization, project));
         final @Nullable String chosen =
@@ -166,7 +167,7 @@ public class ProjectCreateRepositoryCommand extends OrgWriting {
                 opened.files().found(change, OrgAccess.reached(organization, at), first);
             } catch (Refused refused) {
                 if (Refused.NO_REPOSITORY.equals(refused.reason())) {
-                    maker.make(machine, origin, project);
+                    maker.make(machine, central, project);
                     opened.files().found(change, OrgAccess.reached(organization, at), first);
                 } else {
                     throw refused;
@@ -243,16 +244,21 @@ public class ProjectCreateRepositoryCommand extends OrgWriting {
         return trimmed.substring(0, trimmed.lastIndexOf('/') + 1) + project + ending;
     }
 
-    static void made(final PoreloContext machine, final ForgeAddress origin, final String name) {
+    static void made(
+            final PoreloContext machine, final OrganizationForge organization, final String name) {
+        final ForgeAddress origin = organization.address();
         final OrganizationAccess.@Nullable ForgeReach reach;
         try {
-            reach = OrganizationAccess.adminReach(machine, origin);
+            reach = OrganizationAccess.adminReach(machine, organization);
         } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
             throw new Refused(
                     Refused.CANNOT_SAY,
-                    "no single forge adapter answers for "
-                            + OrganizationAccess.instance(origin)
-                            + ": install the forge's adapter, then ask again with the same --id",
+                    organization.adapter() != null
+                            ? String.valueOf(ex.getMessage())
+                            : "no single forge adapter answers for "
+                                    + OrganizationAccess.instance(origin)
+                                    + ": install the forge's adapter, then ask again with the"
+                                    + " same --id",
                     null);
         }
         if (reach == null) {

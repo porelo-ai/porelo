@@ -18,6 +18,7 @@ import org.fuin.porelo.app.RegistryCheckout;
 import org.fuin.porelo.app.TestOrganization;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloBinary;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.task.ProjectTaking;
 import org.fuin.porelo.app.vault.IdentityChange;
@@ -118,7 +119,7 @@ class OrgDisplayTest {
         machine.close();
     }
 
-    private OrgAccess.Opened opened(PoreloContext ignored, String address) {
+    private OrgAccess.Opened opened(PoreloContext ignored, OrganizationForge organization) {
         if (blockOpening) {
             opening.countDown();
             try {
@@ -132,7 +133,7 @@ class OrgDisplayTest {
         return new OrgAccess.Opened(store, machine.forge, () -> FETCH_ENTRY);
     }
 
-    private IdentityOrganization.Opened identity(PoreloContext ignored, String address) {
+    private IdentityOrganization.Opened identity(PoreloContext ignored, OrganizationForge asked) {
         return new IdentityOrganization.Opened(
                 store,
                 machine.forge,
@@ -810,9 +811,9 @@ class OrgDisplayTest {
                 setup,
                 OrgSetup.class,
                 "checked",
-                new Class<?>[] {PoreloContext.class, String.class},
+                new Class<?>[] {PoreloContext.class, OrganizationForge.class},
                 context,
-                TestOrganization.ADDRESS);
+                new OrganizationForge(TestOrganization.ADDRESS, null));
         assertThat(fetches.get()).as("setup checks now").isEqualTo(1);
     }
 

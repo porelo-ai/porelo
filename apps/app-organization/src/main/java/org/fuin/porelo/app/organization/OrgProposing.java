@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.OrganizationAccess;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.app.model.ReviewAdapter;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
@@ -33,16 +34,10 @@ abstract class OrgProposing extends OrgReading {
     Actor actor = OrgProposing::acting;
 
     private static Proposals real(PoreloContext machine) throws IOException {
-        String repository =
-                OrgAccess.repository(machine)
-                        .orElseThrow(
-                                () ->
-                                        new Refused(
-                                                Refused.NO_ORGANIZATION,
-                                                "this machine has no organization: run porelo setup first",
-                                                null));
-        ForgeAddress address = ForgeAddress.of(repository);
-        final OrganizationAccess.ForgeReach reach = reach(machine, address);
+        final OrganizationForge organization = OrgAccess.required(machine);
+        String repository = organization.repository();
+        ForgeAddress address = organization.address();
+        final OrganizationAccess.ForgeReach reach = reach(machine, organization);
         final @Nullable String trusted = OrgWriting.current(machine, OrgAccess::real);
         String socket = machine.environment().apply(OrganizationAccess.AGENT);
         return OrganizationKeeping.found()
@@ -50,8 +45,8 @@ abstract class OrgProposing extends OrgReading {
                         machine.runner(),
                         repository,
                         address.organization(),
-                        OrgProposalAccess.lent(machine, address),
-                        OrgAccess.real(machine, repository).identities(),
+                        OrgProposalAccess.lent(machine, organization),
+                        OrgAccess.real(machine, organization).identities(),
                         CommitSigning.agent(socket == null ? "" : socket),
                         new ForgeCardProposals(
                                 address,
@@ -67,16 +62,18 @@ abstract class OrgProposing extends OrgReading {
      * forge's own instance, is refused before anything is asked.
      */
     private static OrganizationAccess.ForgeReach reach(
-            final PoreloContext machine, final ForgeAddress address) {
+            final PoreloContext machine, final OrganizationForge organization) {
         final OrganizationAccess.@Nullable ForgeReach reach;
         try {
-            reach = OrganizationAccess.forgeReach(machine, address);
+            reach = OrganizationAccess.forgeReach(machine, organization);
         } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
             throw new Refused(
                     Refused.CANNOT_SAY,
-                    "no single forge adapter answers for "
-                            + OrganizationAccess.instance(address)
-                            + ": install the forge's adapter, then ask again",
+                    organization.adapter() != null
+                            ? String.valueOf(ex.getMessage())
+                            : "no single forge adapter answers for "
+                                    + OrganizationAccess.instance(organization.address())
+                                    + ": install the forge's adapter, then ask again",
                     null);
         }
         if (reach == null)

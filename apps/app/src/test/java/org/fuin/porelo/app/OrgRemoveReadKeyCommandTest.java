@@ -87,7 +87,7 @@ class OrgRemoveReadKeyCommandTest {
         assertThat(command).as("org registers remove-read-key").isNotNull();
         OrgReadKeySeams.answering(
                 command.getCommand(),
-                (machine, address, token) -> {
+                (machine, organization, token) -> {
                     if (raw == null) {
                         return keys.askedWith(token);
                     }
@@ -101,7 +101,7 @@ class OrgRemoveReadKeyCommandTest {
                                         Files.createDirectories(dir.resolve("sockets")),
                                         LimitFactors.DEFAULT,
                                         held -> () -> {}),
-                                address,
+                                organization.repository(),
                                 token);
                     } catch (IOException ex) {
                         throw new AssertionError(ex);

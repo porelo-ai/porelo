@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.fuin.porelo.app.InstalledForges;
 import org.fuin.porelo.app.PlacedFixture;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.TestCredentials;
@@ -24,6 +25,7 @@ import org.fuin.porelo.app.kernel.LentEntry;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.OrganizationAccess;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
@@ -1064,6 +1066,8 @@ class OrgReadingCommandsTest {
                 .contains("lory\\nsecond");
     }
 
+    private final List<OrganizationForge> setupAsked = new ArrayList<>();
+
     private int setup(final String... args) {
         out.getBuffer().setLength(0);
         err.getBuffer().setLength(0);
@@ -1072,16 +1076,18 @@ class OrgReadingCommandsTest {
         line.setErr(new PrintWriter(err));
         final CommandLine setup = line.getSubcommands().get("setup");
         ((OrgSetup) setup.getMixins().get("organization")).opener =
-                (machine, ignored) ->
-                        new OrgAccess.Opened(
-                                GitTreeStore.at(
-                                        runner,
-                                        address,
-                                        "acme",
-                                        "forge.example",
-                                        FetchAccess.NONE,
-                                        machine.paths().xdg().state().resolve("organization")),
-                                forge);
+                (machine, asked) -> {
+                    setupAsked.add(asked);
+                    return new OrgAccess.Opened(
+                            GitTreeStore.at(
+                                    runner,
+                                    address,
+                                    "acme",
+                                    "forge.example",
+                                    FetchAccess.NONE,
+                                    machine.paths().xdg().state().resolve("organization")),
+                            forge);
+                };
         return line.execute(args);
     }
 
@@ -1804,7 +1810,7 @@ class OrgReadingCommandsTest {
         assertThat(hosts().of("broken")).as("a host file that does not read").isNull();
     }
 
-    private OrgAccess.Opened opened(final PoreloContext machine, final String ignored) {
+    private OrgAccess.Opened opened(final PoreloContext machine, final OrganizationForge ignored) {
         return new OrgAccess.Opened(
                 GitTreeStore.at(
                         runner,
@@ -1818,5 +1824,170 @@ class OrgReadingCommandsTest {
 
     private ProjectHosts hosts() {
         return ProjectHosts.read(context(), this::opened, dir.resolve("host-files"));
+    }
+
+    private String settingsText() throws IOException {
+        return Files.readString(settings());
+    }
+
+    // Harm: joining asks a question whose only answer is already known, or leaves the name out, so
+    // a second adapter installed later stops everything at the organization's forge.
+    @Test
+    void setupNamesTheOneAdapterThatFitsWithoutAQuestion() throws Exception {
+        InstalledForges.install(context(), dir, "forge-a", InstalledForges.ANY_HOST, true);
+
+        assertThat(setup("setup", "--organization", NAMED, "--json"))
+                .as("what it said: %s", err)
+                .isZero();
+
+        assertThat(setupAsked).containsExactly(new OrganizationForge(NAMED, "forge-a"));
+        assertThat(OrganizationForge.stated(context()))
+                .contains(new OrganizationForge(NAMED, "forge-a"));
+    }
+
+    // Harm: the organization is read through whichever adapter comes first, or a window that reads
+    // the line cannot tell the person which names to choose from.
+    @Test
+    void setupWithSeveralAdaptersIsRefusedInOneLineWithTheirNamesAndNothingIsAsked()
+            throws Exception {
+        InstalledForges.two(context(), dir);
+
+        assertThat(setup("setup", "--organization", NAMED, "--json")).isEqualTo(65);
+
+        assertThat(out.toString().strip().lines()).hasSize(1);
+        assertThat(answer().keySet().stream().map(String::valueOf))
+                .containsExactlyInAnyOrder("reason", "words", "forge_adapters");
+        assertThat(answer().get("reason")).isEqualTo("several-forge-adapters");
+        assertThat(answer().get("forge_adapters")).isEqualTo(List.of("forge-a", "forge-b"));
+        assertThat(answer().get("words")).asString().contains("--forge-adapter NAME");
+        assertThat(setupAsked).isEmpty();
+        assertThat(settings()).doesNotExist();
+    }
+
+    // Harm: settings that name no adapter stop the very command that names one.
+    @Test
+    void setupWithTheAdapterNamedSettlesItInSettingsThatNamedNone() throws Exception {
+        InstalledForges.two(context(), dir);
+        organizationYml("adapter: git\nsettings:\n  repository: " + NAMED + "\n");
+
+        assertThat(setup("setup", "--organization", NAMED, "--forge-adapter", "forge-b", "--json"))
+                .as("what it said: %s", err)
+                .isZero();
+
+        assertThat(setupAsked).containsExactly(new OrganizationForge(NAMED, "forge-b"));
+        assertThat(OrganizationForge.stated(context()))
+                .contains(new OrganizationForge(NAMED, "forge-b"));
+        assertThat(setup("setup", "--organization", NAMED, "--json"))
+                .as("the name kept is taken again")
+                .isZero();
+        assertThat(setupAsked.getLast()).isEqualTo(new OrganizationForge(NAMED, "forge-b"));
+    }
+
+    @Test
+    void anAdapterNotInstalledOrWithoutAnOrganizationIsMisuseInOneLine() throws Exception {
+        assertThat(setup("setup", "--organization", NAMED, "--forge-adapter", "forge-b", "--json"))
+                .isEqualTo(64);
+        assertThat(answer().get("reason")).isEqualTo("usage");
+        assertThat(answer().get("words")).isNotNull();
+        assertThat(setup("setup", "--forge-adapter", "forge-b", "--json")).isEqualTo(64);
+        assertThat(answer().get("reason")).isEqualTo("usage");
+        assertThat(settings()).doesNotExist();
+    }
+
+    // Harm: with nothing fitting installed yet, an organization cannot be joined at all; and the
+    // name is never written once an adapter is there.
+    @Test
+    void withNoAdapterFittingSetupGoesOnAndTheFirstUseNamesTheOneInstalledLater() throws Exception {
+        assertThat(setup("setup", "--organization", NAMED, "--json"))
+                .as("what it said: %s", err)
+                .isZero();
+        assertThat(settingsText()).doesNotContain("forge_adapter");
+        InstalledForges.install(context(), dir, "forge-a", InstalledForges.ANY_HOST, true);
+
+        assertThat(OrgAccess.organization(context()))
+                .contains(new OrganizationForge(NAMED, "forge-a"));
+
+        assertThat(settingsText()).contains("forge_adapter: forge-a");
+    }
+
+    // Harm: a name found for the settings as they were read overwrites what a person changed since.
+    @Test
+    void theNameIsAddedOnlyToSettingsThatStillStateTheSameAddressAndNoAdapter() throws Exception {
+        final OrganizationForge found = new OrganizationForge(NAMED, "forge-a");
+        final String head = "adapter: git\nsettings:\n  repository: ";
+        for (final String changed :
+                List.of(
+                        head + "git@forge.example:other/organization.git\n",
+                        head + NAMED + "\n  forge_adapter: forge-b\n")) {
+            organizationYml(changed);
+            OrgAccess.nameAdapter(context(), found);
+            assertThat(settingsText()).isEqualTo(changed);
+        }
+        Files.delete(settings());
+
+        OrgAccess.nameAdapter(context(), found);
+
+        assertThat(settings()).as("it creates no settings").doesNotExist();
+    }
+
+    // Harm: reading an organization whose settings name none picks one by order.
+    @Test
+    void aUseWithSeveralAdaptersIsRefusedAndTheSettingsStay() throws Exception {
+        InstalledForges.two(context(), dir);
+        final String before = "adapter: git\nsettings:\n  repository: " + NAMED + "\n";
+        organizationYml(before);
+
+        assertThat(run("org", "--json")).as("what it said: %s", err).isEqualTo(65);
+
+        assertThat(answer().get("reason")).isEqualTo("several-forge-adapters");
+        assertThat(answer().get("words"))
+                .asString()
+                .contains("porelo setup --organization " + NAMED + " --forge-adapter NAME");
+        assertThat(settingsText()).isEqualTo(before);
+    }
+
+    // Harm: the settings change after they were read, and the token kept for one adapter goes to
+    // another.
+    @Test
+    void theTokenAndTheForgeAreThoseOfTheSettingsAsTheyWereRead() throws Exception {
+        final String at = "https://forge.example/acme/organization.git";
+        final java.nio.file.Path first =
+                InstalledForges.install(context(), dir, "forge-a", InstalledForges.ANY_HOST, true);
+        final java.nio.file.Path second =
+                InstalledForges.install(context(), dir, "forge-b", InstalledForges.ANY_HOST, true);
+        environment = Map.of("VAR_A", "marker-a", "VAR_B", "marker-b");
+        final List<Map<String, Object>> tokens = new ArrayList<>();
+        for (final String each : List.of("a", "b")) {
+            tokens.add(
+                    new org.fuin.porelo.core.credential.Credential(
+                                    "token-" + each,
+                                    new org.fuin.porelo.core.credential.Credential.Instance(
+                                            "forge-" + each, "https://forge.example/", null),
+                                    null,
+                                    org.fuin.porelo.app.model.NeedCredentials.PERSON,
+                                    null,
+                                    "token",
+                                    Map.of(),
+                                    Map.of(),
+                                    org.fuin.porelo.core.credential.Credential.Source.ENVIRONMENT,
+                                    "VAR_" + each.toUpperCase(java.util.Locale.ROOT),
+                                    null,
+                                    false)
+                            .asMap());
+        }
+        final Path registry = context().paths().vault().credentialRegistry();
+        Files.createDirectories(registry.getParent());
+        Files.writeString(registry, Json.write(Map.of("credentials", tokens)));
+        final String head = "adapter: git\nsettings:\n  repository: " + at + "\n";
+        organizationYml(head + "  forge_adapter: forge-b\n");
+        final OrgAccess.Opened opened =
+                OrgAccess.real(context(), OrgAccess.organization(context()).orElseThrow());
+        organizationYml(head + "  forge_adapter: forge-a\n");
+
+        opened.identities().keys("alice");
+
+        assertThat(opened.entries().forge()).contains("token-b");
+        assertThat(second).exists();
+        assertThat(first).doesNotExist();
     }
 }

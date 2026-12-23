@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationWrites;
@@ -26,7 +27,8 @@ public class OrgCreateCommand extends OrgReading {
     /** Opens the changes at an address; replaced by a test, which has no agent or forge. */
     @FunctionalInterface
     interface Founder {
-        OrgWriting.Session open(PoreloContext machine, String address) throws IOException;
+        OrgWriting.Session open(PoreloContext machine, OrganizationForge organization)
+                throws IOException;
     }
 
     @Parameters(paramLabel = "ADDRESS", description = "The organization's empty repository.")
@@ -37,6 +39,14 @@ public class OrgCreateCommand extends OrgReading {
 
     @Option(names = "--replace", description = "Replaces the organization this machine has.")
     private boolean replace;
+
+    @Option(
+            names = "--forge-adapter",
+            paramLabel = "NAME",
+            description =
+                    "Names the installed adapter of the organization's forge, where several fit its"
+                            + " address.")
+    private @Nullable String forgeAdapter;
 
     @Option(
             names = "--check",
@@ -60,11 +70,11 @@ public class OrgCreateCommand extends OrgReading {
             throw new Refused(Refused.USAGE, "--check changes nothing, so it has no --id", null);
         }
         if (check) {
-            return OrgCreateCheck.answer(machine, settable, replace, asker.ask(machine, settable));
+            return OrgCreateCheck.answer(machine, settable, replace, forgeAdapter, asker);
         }
         final OrganizationWrites.Written written =
                 OrgCreating.of(machine, founder)
-                        .create(new OrgCreating.Request(settable, id, replace));
+                        .create(new OrgCreating.Request(settable, id, replace, forgeAdapter));
         final Map<String, @Nullable Object> answer = new LinkedHashMap<>();
         answer.put("revision", written.revision());
         answer.put("id", written.id());

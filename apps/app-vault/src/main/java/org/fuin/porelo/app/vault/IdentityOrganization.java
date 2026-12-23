@@ -2,16 +2,13 @@ package org.fuin.porelo.app.vault;
 
 import java.io.IOException;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
-import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.ForgeServices;
 import org.fuin.porelo.app.model.OrganizationAccess;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.IdentitySource;
@@ -24,14 +21,9 @@ import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.organization.access.KeptStore;
 import org.fuin.porelo.organization.access.OrganizationKeeping;
 import org.jspecify.annotations.Nullable;
-import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 /** How the identity verbs reach the organization this machine's settings name. */
 public final class IdentityOrganization {
-
-    private static final String ADAPTER = "git";
 
     private static final Map<String, Integer> EXITS =
             Map.ofEntries(
@@ -85,7 +77,7 @@ public final class IdentityOrganization {
     /** Opens the store of an address; replaced by a test, which has no forge to ask. */
     @FunctionalInterface
     public interface Opener {
-        Opened open(PoreloContext context, String repository);
+        Opened open(PoreloContext context, OrganizationForge organization);
     }
 
     /**
@@ -123,19 +115,20 @@ public final class IdentityOrganization {
      */
     public static @Nullable Reading read(final PoreloContext context, final Opener opener)
             throws IdentityChange.Refused, IOException {
-        final Optional<String> repository = repository(context);
-        if (repository.isEmpty()) {
+        final Optional<OrganizationForge> organization = organization(context);
+        if (organization.isEmpty()) {
             return null;
         }
-        final Opened opened = opener.open(context, repository.get());
+        final String repository = organization.get().repository();
+        final Opened opened = opened(context, opener, organization.get());
         try {
-            return fetched(repository.get(), opened);
+            return fetched(repository, opened);
         } catch (OrganizationUnreachable ex) {
             final Optional<OrganizationQuestions> last = opened.store().last();
             if (last.isEmpty()) {
                 throw cannotSay(ex);
             }
-            return new Reading(address(repository.get()), last.get(), opened, true);
+            return new Reading(address(repository), last.get(), opened, true);
         }
     }
 
@@ -151,17 +144,18 @@ public final class IdentityOrganization {
      */
     public static Reading required(final PoreloContext context, final Opener opener)
             throws IdentityChange.Refused, IOException {
-        final Optional<String> repository = repository(context);
-        if (repository.isEmpty()) {
+        final Optional<OrganizationForge> organization = organization(context);
+        if (organization.isEmpty()) {
             throw refused(
                     new OrganizationQuestions.Refused(
                             OrganizationQuestions.Refused.NO_ORGANIZATION,
                             "this machine has no organization: run porelo setup first",
                             null));
         }
-        final Opened opened = opener.open(context, repository.get());
+        final String repository = organization.get().repository();
+        final Opened opened = opened(context, opener, organization.get());
         try {
-            return fetched(repository.get(), opened);
+            return fetched(repository, opened);
         } catch (OrganizationUnreachable ex) {
             throw cannotSay(ex);
         }
@@ -195,13 +189,14 @@ public final class IdentityOrganization {
     public static @Nullable Reading requiredUnlessEmpty(
             final PoreloContext context, final Opener opener)
             throws IdentityChange.Refused, IOException {
-        final Optional<String> repository = repository(context);
-        if (repository.isEmpty()) {
+        final Optional<OrganizationForge> organization = organization(context);
+        if (organization.isEmpty()) {
             return null;
         }
-        final Opened opened = opener.open(context, repository.get());
+        final String repository = organization.get().repository();
+        final Opened opened = opened(context, opener, organization.get());
         try {
-            return fetched(repository.get(), opened);
+            return fetched(repository, opened);
         } catch (OrganizationUnreachable.Empty ex) {
             if (opened.store().last().isPresent()) {
                 throw cannotSay(ex);
@@ -209,6 +204,17 @@ public final class IdentityOrganization {
             return null;
         } catch (OrganizationUnreachable ex) {
             throw cannotSay(ex);
+        }
+    }
+
+    /** Opens the store, a refusal of the forge's adapter answered as the verbs answer theirs. */
+    private static Opened opened(
+            final PoreloContext context, final Opener opener, final OrganizationForge organization)
+            throws IdentityChange.Refused {
+        try {
+            return opener.open(context, organization);
+        } catch (OrganizationQuestions.Refused ex) {
+            throw refused(ex);
         }
     }
 
@@ -346,10 +352,12 @@ public final class IdentityOrganization {
      * push, and the forge its address names for who holds which key.
      *
      * @param context The machine.
-     * @param repository The address.
+     * @param organization The address and the forge's adapter, which the token is found for and the
+     *     directory opened with: the settings are not read again.
      * @return The store and who it asks.
      */
-    public static Opened real(final PoreloContext context, final String repository) {
+    public static Opened real(final PoreloContext context, final OrganizationForge organization) {
+        final String repository = organization.repository();
         final ForgeAddress origin;
         try {
             origin = ForgeAddress.of(repository);
@@ -359,10 +367,17 @@ public final class IdentityOrganization {
                     "the organization's address in the settings is none",
                     null);
         }
-        final FetchAccess access = OrganizationAccess.lent(context);
+        final FetchAccess access =
+                OrganizationAccess.lent(
+                        context,
+                        context.environment().apply(OrganizationAccess.AGENT),
+                        organization);
         final IdentitySource identities =
                 ForgeServices.directory(
-                        context, origin, OrganizationAccess.forgeToken(context, origin));
+                        context,
+                        organization,
+                        origin,
+                        OrganizationAccess.forgeToken(context, organization));
         return new Opened(
                 OrganizationKeeping.found()
                         .open(
@@ -384,6 +399,43 @@ public final class IdentityOrganization {
     }
 
     /**
+     * Reads the organization this machine's settings name, with its forge's adapter: the one named,
+     * or the one installed adapter that fits. It writes nothing.
+     *
+     * @param context The machine.
+     * @return It, or empty when this machine has none.
+     * @throws IdentityChange.Refused 64 as {@link #repository} does, 69 {@code cannot-say} when
+     *     several adapters fit and the settings name none.
+     * @throws IOException When the settings cannot be read.
+     */
+    static Optional<OrganizationForge> organization(final PoreloContext context)
+            throws IdentityChange.Refused, IOException {
+        final Optional<OrganizationForge> stated = stated(context);
+        return stated.isEmpty() ? stated : Optional.of(settled(context, stated.get()));
+    }
+
+    /** Returns an organization with its forge's adapter, as {@link #organization} does. */
+    static OrganizationForge settled(final PoreloContext context, final OrganizationForge stated)
+            throws IdentityChange.Refused {
+        try {
+            return stated.settled(context);
+        } catch (OrganizationQuestions.Refused ex) {
+            throw new IdentityChange.Refused(
+                    69, OrganizationQuestions.Refused.CANNOT_SAY, String.valueOf(ex.getMessage()));
+        }
+    }
+
+    /** Reads what the settings state, their refusals answered as the verbs answer theirs. */
+    static Optional<OrganizationForge> stated(final PoreloContext context)
+            throws IdentityChange.Refused, IOException {
+        try {
+            return OrganizationForge.stated(context);
+        } catch (OrganizationQuestions.Refused ex) {
+            throw new IdentityChange.Refused(64, ex.reason(), String.valueOf(ex.getMessage()));
+        }
+    }
+
+    /**
      * Reads the address this machine's settings name.
      *
      * @param context The machine.
@@ -394,38 +446,6 @@ public final class IdentityOrganization {
      */
     public static Optional<String> repository(final PoreloContext context)
             throws IdentityChange.Refused, IOException {
-        final Path file = context.paths().xdg().config().resolve("organization.yml");
-        if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
-            return Optional.empty();
-        }
-        final Object loaded;
-        try {
-            loaded =
-                    new Yaml(new SafeConstructor(new LoaderOptions()))
-                            .load(Files.readString(file, StandardCharsets.UTF_8));
-        } catch (RuntimeException ex) {
-            // The parser's own message quotes the line.
-            throw new IdentityChange.Refused(
-                    64, OrganizationQuestions.Refused.USAGE, "organization.yml does not read");
-        }
-        if (loaded instanceof Map<?, ?> settings
-                && ADAPTER.equals(settings.get("adapter"))
-                && settings.get("settings") instanceof Map<?, ?> own
-                && own.get("repository") instanceof String repository) {
-            try {
-                ForgeAddress.of(repository);
-            } catch (IllegalArgumentException ex) {
-                throw new IdentityChange.Refused(
-                        64,
-                        OrganizationQuestions.Refused.USAGE,
-                        // Its words quote nothing of the address, which may hold a token.
-                        "organization.yml names no forge repository address: " + ex.getMessage());
-            }
-            return Optional.of(repository);
-        }
-        throw new IdentityChange.Refused(
-                64,
-                OrganizationQuestions.Refused.USAGE,
-                "organization.yml names no adapter this Porelo has");
+        return stated(context).map(OrganizationForge::repository);
     }
 }

@@ -195,6 +195,24 @@ public final class FollowCredential implements AutoCloseable {
     }
 
     /**
+     * Lends as {@link #open(PoreloContext, String, String)} does, chosen among the credentials the
+     * caller finds.
+     *
+     * @param context The machine.
+     * @param url Where it is about to connect.
+     * @param label Names the socket.
+     * @param needs Finds the credential, made anew for each look.
+     * @return Something to close.
+     */
+    static FollowCredential open(
+            final PoreloContext context,
+            final String url,
+            final String label,
+            final java.util.function.Supplier<NeedCredentials> needs) {
+        return lending(context, url, label, null, needs);
+    }
+
+    /**
      * Returns the id of the credential holding the ssh key that reaches a URL, as {@link #open}
      * would lend it: the credential declared for it by what git needs there.
      *
@@ -240,13 +258,12 @@ public final class FollowCredential implements AutoCloseable {
      *
      * @param context The machine.
      * @param target Where it is about to connect.
-     * @param organization The organization's repository.
+     * @param read The organization's address and adapter, as the caller read them.
      * @return The lease, or {@code null} when the organization's token does not reach the target.
      */
     public static @Nullable FollowCredential openForOrganization(
-            final PoreloContext context,
-            final String target,
-            final org.fuin.porelo.organization.ForgeAddress organization) {
+            final PoreloContext context, final String target, final OrganizationForge read) {
+        final org.fuin.porelo.organization.ForgeAddress organization = read.address();
         if (!organization.url().startsWith("https://") || !target.startsWith("https://")) {
             return null;
         }
@@ -256,10 +273,11 @@ public final class FollowCredential implements AutoCloseable {
         } catch (IllegalArgumentException ex) {
             return null;
         }
-        final Credential declared = new NeedCredentials(context).git(organization.url(), "fetch");
+        final NeedCredentials needs = new NeedCredentials(context).forOrganization(read);
+        final Credential declared = needs.git(organization.url(), "fetch");
         if (!destination.forge().equals(organization.forge())
                 || !destination.repository().equals(organization.repository())
-                || new NeedCredentials(context).git(target, "fetch") != null
+                || needs.git(target, "fetch") != null
                 || declared == null
                 || !"token".equals(declared.kind())) {
             return null;
@@ -286,8 +304,17 @@ public final class FollowCredential implements AutoCloseable {
             final String label,
             final String purpose,
             final @Nullable Credential offered) {
+        return lending(context, url, label, offered, () -> new NeedCredentials(context));
+    }
+
+    private static FollowCredential lending(
+            final PoreloContext context,
+            final String url,
+            final String label,
+            final @Nullable Credential offered,
+            final java.util.function.Supplier<NeedCredentials> needs) {
         final Map<String, String> policy = policyFor(context, url);
-        final FollowCredential credential = credentialFor(context, url, label, purpose, offered);
+        final FollowCredential credential = credentialFor(context, url, label, offered, needs);
         final Map<String, String> environment = new java.util.LinkedHashMap<>(policy);
         environment.putAll(credential.environment);
         return new FollowCredential(
@@ -304,8 +331,8 @@ public final class FollowCredential implements AutoCloseable {
             final PoreloContext context,
             final String url,
             final String label,
-            final String purpose,
-            final @Nullable Credential offered) {
+            final @Nullable Credential offered,
+            final java.util.function.Supplier<NeedCredentials> needs) {
         if (!GitCredentialNames.namesOneHost(url)) {
             return new FollowCredential(Map.of(), null, null, false);
         }
@@ -315,7 +342,7 @@ public final class FollowCredential implements AutoCloseable {
         // Nothing lent still needs the destination's policy: an ssh origin reached with the
         // developer's own agent key is checked against this machine's known hosts, strictly, or ssh
         // refuses a host this machine vouched for.
-        return switch (chosen(context, url)) {
+        return switch (chosen(context, url, needs)) {
             case Token.Found found ->
                     lend(context, found.credential(), url, label).naming(found.credential());
             // A shut vault without a record for this address says nothing about the address: a
@@ -367,7 +394,7 @@ public final class FollowCredential implements AutoCloseable {
             // An address with a user part may be taken for two hosts, so it names no token.
             return new Token.None();
         }
-        final Token chosen = chosen(context, url);
+        final Token chosen = chosen(context, url, () -> new NeedCredentials(context));
         if (!(chosen instanceof Token.Found found)) {
             return chosen;
         }
@@ -390,8 +417,11 @@ public final class FollowCredential implements AutoCloseable {
      * Chooses the declared record, retrying a miss after an available vault's opening hook has
      * moved its old forge entries. A shut vault stays shut and nobody is asked.
      */
-    private static Token chosen(final PoreloContext context, final String url) {
-        final Credential declared = new NeedCredentials(context).git(url, null);
+    private static Token chosen(
+            final PoreloContext context,
+            final String url,
+            final java.util.function.Supplier<NeedCredentials> needs) {
+        final Credential declared = needs.get().git(url, null);
         if (declared != null) {
             return new Token.Found(declared, null);
         }
@@ -401,7 +431,7 @@ public final class FollowCredential implements AutoCloseable {
         if (context.opener().isEmpty()) {
             return new Token.Shut();
         }
-        final Credential moved = new NeedCredentials(context).git(url, null);
+        final Credential moved = needs.get().git(url, null);
         return moved == null ? new Token.None() : new Token.Found(moved, null);
     }
 

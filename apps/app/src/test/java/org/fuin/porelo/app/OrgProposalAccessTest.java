@@ -9,6 +9,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.OrganizationAccess;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.app.organization.OrgProposalAccess;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
@@ -39,7 +40,7 @@ class OrgProposalAccessTest {
                     .as("the API and the fork borrow the same declared token")
                     .isEqualTo("lent-token");
             try (var lease =
-                    OrgProposalAccess.lent(machine, origin)
+                    OrgProposalAccess.lent(machine, new OrganizationForge(origin.url(), null))
                             .lend("https://forge.example.org/alice/organization.git")) {
                 assertThat(lease.environment())
                         .as(
@@ -64,7 +65,7 @@ class OrgProposalAccessTest {
         PoreloContext machine = context();
         ForgeAddress origin = ForgeAddress.of("https://forge.example.org/acme/organization.git");
         try (var lease =
-                OrgProposalAccess.lent(machine, origin)
+                OrgProposalAccess.lent(machine, new OrganizationForge(origin.url(), null))
                         .lend("https://other.example.org/alice/organization.git")) {
             assertThat(lease.environment())
                     .as("a different forge receives no organization token")
@@ -110,7 +111,9 @@ class OrgProposalAccessTest {
         System.setProperty(PoreloBinary.NAMED, dir.resolve("porelo").toString());
         final ForgeAddress origin =
                 ForgeAddress.of("https://forge.example.org/acme/organization.git");
-        try (var lease = OrgProposalAccess.lent(machine, origin).lend(target)) {
+        try (var lease =
+                OrgProposalAccess.lent(machine, new OrganizationForge(origin.url(), null))
+                        .lend(target)) {
             assertThat(lease.environment())
                     .as("the organization's token in the environment for %s", target)
                     .doesNotContainValue("lent-token");
@@ -242,8 +245,9 @@ class OrgProposalAccessTest {
             try (var lease =
                     OrgProposalAccess.lent(
                                     machine,
-                                    ForgeAddress.of(
-                                            "https://forge.example.org/acme/organization.git"))
+                                    new OrganizationForge(
+                                            "https://forge.example.org/acme/organization.git",
+                                            null))
                             .lend("https://forge.example.org/alice/organization.git")) {
                 assertThat(lease.lent()).as("the fork's lease names it too").contains("lent-token");
             }
@@ -269,8 +273,9 @@ class OrgProposalAccessTest {
             try (var lease =
                     OrgProposalAccess.lent(
                                     machine,
-                                    ForgeAddress.of(
-                                            "https://forge.example.org/acme/organization.git"))
+                                    new OrganizationForge(
+                                            "https://forge.example.org/acme/organization.git",
+                                            null))
                             .lend("https://forge.example.org/alice/organization.git")) {
                 assertThat(lease.environment()).doesNotContainEntry("SSH_AUTH_SOCK", "lent-token");
             }

@@ -11,10 +11,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
+import org.fuin.porelo.app.InstalledForges;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.RegistryCheckout;
 import org.fuin.porelo.app.TestOrganization;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.app.vault.IdentityRun;
 import org.fuin.porelo.app.vault.IdentityStore;
 import org.fuin.porelo.build.api.DirectoryProtocol;
@@ -79,6 +81,8 @@ class OrgCreateCheckTest {
     private Optional<List<String>> signing = Optional.empty();
 
     private OrgCreateCheck.@Nullable Forge forge;
+
+    private final List<OrganizationForge> asked = new ArrayList<>();
 
     private class StandIn implements OrgCreateCheck.Forge {
         @Override
@@ -332,7 +336,11 @@ class OrgCreateCheckTest {
         final OrgCreateCommand create =
                 (OrgCreateCommand)
                         cli.getSubcommands().get("org").getSubcommands().get("create").getCommand();
-        create.asker = (machine, address) -> forge == null ? new StandIn() : forge;
+        create.asker =
+                (machine, organization) -> {
+                    asked.add(organization);
+                    return forge == null ? new StandIn() : forge;
+                };
         final List<String> all = new ArrayList<>(List.of("org", "create", "--check"));
         all.addAll(List.of(more));
         return cli.execute(all.toArray(String[]::new));
@@ -727,7 +735,9 @@ class OrgCreateCheckTest {
 
     @Test
     void anotherOrganizationHereIsMissingUnlessItIsReplaced() throws Exception {
-        OrgAccess.settle(registry.context(), "git@forge.example:other/organization.git");
+        OrgAccess.settle(
+                registry.context(),
+                new OrganizationForge("git@forge.example:other/organization.git", null));
 
         says("this-machine", "missing", "--replace");
         says("this-machine", "ready", "", SSH, "--replace");
@@ -750,5 +760,94 @@ class OrgCreateCheckTest {
         assertThat(check(SSH, "--id", "one", "--json"))
                 .as("nothing is changed, so nothing is named")
                 .isEqualTo(64);
+    }
+
+    // Harm: a window cannot ask which adapter serves the forge before it founds anything, or the
+    // check answers for an adapter the founding would refuse to choose.
+    @Test
+    void severalAdaptersAreOneMissingNeedThatNamesThemAndTheForgeIsNotAsked() throws Exception {
+        InstalledForges.two(registry.context(), dir);
+
+        says("forge-adapter", "missing", "--forge-adapter NAME");
+
+        assertThat(need("forge-adapter").get("forge_adapters"))
+                .isEqualTo(List.of("forge-a", "forge-b"));
+        assertThat(registry.answer().get("ready")).isEqualTo(false);
+        assertThat(asked).isEmpty();
+    }
+
+    @Test
+    void theNamedAdapterIsReadyAndTheCheckAsksThroughIt() throws Exception {
+        InstalledForges.two(registry.context(), dir);
+
+        says("forge-adapter", "ready", "", SSH, "--forge-adapter", "forge-b");
+
+        assertThat(need("forge-adapter").get("forge_adapters")).isEqualTo(List.of("forge-b"));
+        assertThat(asked).extracting(OrganizationForge::adapter).containsExactly("forge-b");
+    }
+
+    @Test
+    void theOneAdapterThatFitsIsReady() throws Exception {
+        InstalledForges.install(registry.context(), dir, "forge-a", InstalledForges.ANY_HOST, true);
+
+        says("forge-adapter", "ready", "");
+
+        assertThat(need("forge-adapter").get("forge_adapters")).isEqualTo(List.of("forge-a"));
+    }
+
+    // Harm: the founding with several adapters answers a program in a form it cannot read.
+    @Test
+    void foundingWithSeveralAdaptersIsRefusedInOneLineWithTheirNames() throws Exception {
+        final Forged at = forged();
+        InstalledForges.two(registry.context(), dir);
+
+        assertThat(found(at)).isEqualTo(65);
+
+        assertThat(registry.out.toString().strip().lines()).hasSize(1);
+        assertThat(registry.answer().keySet().stream().map(String::valueOf))
+                .containsExactlyInAnyOrder("reason", "words", "forge_adapters");
+        assertThat(registry.answer().get("reason")).isEqualTo("several-forge-adapters");
+        assertThat(registry.answer().get("forge_adapters"))
+                .isEqualTo(List.of("forge-a", "forge-b"));
+        assertThat(OrganizationForge.file(registry.context())).doesNotExist();
+    }
+
+    private void settingsName(final String adapter) throws Exception {
+        final Path file = OrganizationForge.file(registry.context());
+        Files.createDirectories(file.getParent());
+        Files.writeString(
+                file,
+                "adapter: git\nsettings:\n  repository: "
+                        + SSH
+                        + "\n  forge_adapter: "
+                        + adapter
+                        + "\n");
+    }
+
+    // Harm: the check calls an adapter ready that this machine does not have, and the founding then
+    // fails on it.
+    @Test
+    void anAdapterTheSettingsNameThatIsNotInstalledIsMissingAndTheCheckStillAnswers()
+            throws Exception {
+        InstalledForges.install(registry.context(), dir, "forge-a", InstalledForges.ANY_HOST, true);
+        settingsName("forge-b");
+
+        says("forge-adapter", "missing", "--forge-adapter NAME");
+
+        assertThat(String.valueOf(need("forge-adapter").get("words"))).contains("forge-b");
+        assertThat(need("forge-adapter").get("forge_adapters")).isEqualTo(List.of("forge-a"));
+        assertThat(registry.answer().get("ready")).isEqualTo(false);
+        assertThat(asked).isEmpty();
+    }
+
+    @Test
+    void foundingWithAnAdapterTheSettingsNameThatIsNotInstalledIsRefused() throws Exception {
+        final Forged at = forged();
+        settingsName("forge-b");
+
+        assertThat(found(at)).as("what it said: %s", registry.out).isEqualTo(69);
+
+        assertThat(String.valueOf(registry.answer().get("words")))
+                .contains("forge-b", "--forge-adapter NAME");
     }
 }

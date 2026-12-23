@@ -358,7 +358,7 @@ class MoveWithoutTerminalTest {
                 cli.getSubcommands().get("org").getSubcommands().get("create").getCommand();
         create.asker =
                 (machine, at) -> {
-                    try (var lease = OrganizationAccess.lent(machine).lend(at)) {
+                    try (var lease = OrganizationAccess.lent(machine).lend(at.repository())) {
                         environments.add(lease.environment());
                         arguments.add(lease.arguments());
                     }

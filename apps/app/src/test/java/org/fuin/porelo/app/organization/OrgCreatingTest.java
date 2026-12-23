@@ -7,7 +7,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import org.fuin.porelo.organization.ForgeAddress;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.OrganizationWrites;
@@ -29,12 +29,32 @@ class OrgCreatingTest {
 
     private boolean token;
 
+    private @Nullable Refused several;
+
+    private @Nullable OrganizationForge opened;
+
+    private @Nullable OrganizationForge settled;
+
     private final OrgCreating creating =
             new OrgCreating(
                     new OrgCreating.Parts() {
                         @Override
-                        public Optional<String> held() {
-                            return Optional.ofNullable(held);
+                        public Optional<OrganizationForge> held() {
+                            return Optional.ofNullable(held)
+                                    .map(at -> new OrganizationForge(at, null));
+                        }
+
+                        @Override
+                        public OrganizationForge chosen(
+                                final String address,
+                                final @Nullable String named,
+                                final @Nullable OrganizationForge held) {
+                            calls.add("choose");
+                            if (several != null) {
+                                throw several;
+                            }
+                            return new OrganizationForge(
+                                    address, named == null ? "forge-a" : named);
                         }
 
                         @Override
@@ -44,8 +64,9 @@ class OrgCreatingTest {
                         }
 
                         @Override
-                        public OrgCreating.Opened open(final String address) {
-                            calls.add("open " + address);
+                        public OrgCreating.Opened open(final OrganizationForge organization) {
+                            opened = organization;
+                            calls.add("open " + organization.repository());
                             return new OrgCreating.Opened() {
                                 @Override
                                 public OrganizationWrites.Acting acting() {
@@ -69,12 +90,13 @@ class OrgCreatingTest {
                         }
 
                         @Override
-                        public void settle(final String address) {
-                            calls.add("settle " + address);
+                        public void settle(final OrganizationForge organization) {
+                            settled = organization;
+                            calls.add("settle " + organization.repository());
                         }
 
                         @Override
-                        public boolean hasToken(final ForgeAddress origin) {
+                        public boolean hasToken(final OrganizationForge organization) {
                             return token;
                         }
                     });
@@ -82,19 +104,24 @@ class OrgCreatingTest {
     @Test
     void anEmptyMachineIsFilledAndThenSettled() throws IOException {
         final OrganizationWrites.Written written =
-                creating.create(new OrgCreating.Request(ADDRESS, "first", false));
+                creating.create(new OrgCreating.Request(ADDRESS, "first", false, null));
 
         assertThat(written.id()).isEqualTo("first");
         assertThat(calls)
                 .containsExactly(
-                        "card", "open " + ADDRESS, "create first CARD", "settle " + ADDRESS);
+                        "choose",
+                        "card",
+                        "open " + ADDRESS,
+                        "create first CARD",
+                        "settle " + ADDRESS);
     }
 
     @Test
     void anotherOrganizationIsRefusedUnlessReplacingAndNothingIsWritten() {
         held = "https://forge.example.org/acme/other.git";
 
-        assertThatThrownBy(() -> creating.create(new OrgCreating.Request(ADDRESS, "x", false)))
+        assertThatThrownBy(
+                        () -> creating.create(new OrgCreating.Request(ADDRESS, "x", false, null)))
                 .isInstanceOfSatisfying(
                         Refused.class, ex -> assertThat(ex.reason()).isEqualTo(Refused.EXISTS));
 
@@ -106,17 +133,18 @@ class OrgCreatingTest {
             throws IOException {
         held = "https://forge.example.org/acme/other.git";
 
-        creating.create(new OrgCreating.Request(ADDRESS, "x", true));
+        creating.create(new OrgCreating.Request(ADDRESS, "x", true, null));
 
         assertThat(calls)
-                .containsExactly("card", "open " + ADDRESS, "create x CARD", "settle " + ADDRESS);
+                .containsExactly(
+                        "choose", "card", "open " + ADDRESS, "create x CARD", "settle " + ADDRESS);
     }
 
     @Test
     void theSameAddressNeedsNoReplace() throws IOException {
         held = ADDRESS;
 
-        creating.create(new OrgCreating.Request(ADDRESS, "x", false));
+        creating.create(new OrgCreating.Request(ADDRESS, "x", false, null));
 
         assertThat(calls).filteredOn(call -> call.startsWith("settle")).hasSize(1);
     }
@@ -125,7 +153,10 @@ class OrgCreatingTest {
     void anUnreachableStoreSaysToAskAgainWithTheIdAndIsNotSettled() {
         failing = new OrganizationUnreachable("down");
 
-        assertThatThrownBy(() -> creating.create(new OrgCreating.Request(ADDRESS, "first", false)))
+        assertThatThrownBy(
+                        () ->
+                                creating.create(
+                                        new OrgCreating.Request(ADDRESS, "first", false, null)))
                 .isInstanceOfSatisfying(
                         Refused.class,
                         ex -> {
@@ -140,13 +171,15 @@ class OrgCreatingTest {
     void aRefusalThatCannotSayKeepsTheRevisionWithOrWithoutAToken() {
         refusing = new Refused(Refused.CANNOT_SAY, "forge said", "rev1");
 
-        assertThatThrownBy(() -> creating.create(new OrgCreating.Request(ADDRESS, "x", false)))
+        assertThatThrownBy(
+                        () -> creating.create(new OrgCreating.Request(ADDRESS, "x", false, null)))
                 .isInstanceOfSatisfying(
                         Refused.class, ex -> assertThat(ex.revision()).isEqualTo("rev1"));
 
         token = true;
 
-        assertThatThrownBy(() -> creating.create(new OrgCreating.Request(ADDRESS, "x", false)))
+        assertThatThrownBy(
+                        () -> creating.create(new OrgCreating.Request(ADDRESS, "x", false, null)))
                 .isInstanceOfSatisfying(
                         Refused.class, ex -> assertThat(ex.revision()).isEqualTo("rev1"));
     }
@@ -155,7 +188,8 @@ class OrgCreatingTest {
     void aForgeRefusalIsNotSettledAndWithoutATokenSaysWhatIsNeeded() {
         refusing = new Refused(Refused.CANNOT_SAY, "forge said", null);
 
-        assertThatThrownBy(() -> creating.create(new OrgCreating.Request(ADDRESS, "x", false)))
+        assertThatThrownBy(
+                        () -> creating.create(new OrgCreating.Request(ADDRESS, "x", false, null)))
                 .isInstanceOfSatisfying(
                         Refused.class, ex -> assertThat(ex.getMessage()).contains("takes a token"));
 
@@ -167,7 +201,8 @@ class OrgCreatingTest {
         refusing = new Refused(Refused.CANNOT_SAY, "forge said", null);
         token = true;
 
-        assertThatThrownBy(() -> creating.create(new OrgCreating.Request(ADDRESS, "x", false)))
+        assertThatThrownBy(
+                        () -> creating.create(new OrgCreating.Request(ADDRESS, "x", false, null)))
                 .isInstanceOfSatisfying(
                         Refused.class, ex -> assertThat(ex.getMessage()).isEqualTo("forge said"));
     }
@@ -175,10 +210,34 @@ class OrgCreatingTest {
     @Test
     void anIdThatIsNoIdIsRefusedAsUsageBeforeAnythingIsWritten() {
         assertThatThrownBy(
-                        () -> creating.create(new OrgCreating.Request(ADDRESS, "no good!", false)))
+                        () ->
+                                creating.create(
+                                        new OrgCreating.Request(ADDRESS, "no good!", false, null)))
                 .isInstanceOfSatisfying(
                         Refused.class, ex -> assertThat(ex.reason()).isEqualTo(Refused.USAGE));
 
         assertThat(calls).doesNotContain("settle " + ADDRESS);
+    }
+
+    // Harm: the repository is filled, and only then is the adapter found to be undecided, so the
+    // machine is left without the organization it just made.
+    @Test
+    void severalAdaptersAreRefusedBeforeAnythingIsOpenedOrWritten() {
+        several = new Refused("several fit", java.util.List.of("forge-a", "forge-b"));
+
+        assertThatThrownBy(
+                        () -> creating.create(new OrgCreating.Request(ADDRESS, "x", false, null)))
+                .isSameAs(several);
+
+        assertThat(calls).containsExactly("choose");
+    }
+
+    // Harm: the founding goes through one adapter and the settings name another.
+    @Test
+    void theAdapterChosenIsTheOneOpenedWithAndTheOneSettled() throws IOException {
+        creating.create(new OrgCreating.Request(ADDRESS, "x", false, "forge-b"));
+
+        assertThat(opened).isEqualTo(new OrganizationForge(ADDRESS, "forge-b"));
+        assertThat(settled).isEqualTo(opened);
     }
 }

@@ -13,6 +13,7 @@ import java.util.Set;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
@@ -53,6 +54,12 @@ class OrgFetchCommandTest {
 
     private final String key = PersonCard.keyLine(SigningKey.generate("hank"));
 
+    private final List<OrganizationForge> asked = new ArrayList<>();
+
+    private boolean several;
+
+    private boolean real;
+
     private boolean unreachable;
 
     private boolean unprovable;
@@ -91,7 +98,14 @@ class OrgFetchCommandTest {
                                         .get("fetch")
                                         .getCommand())
                         .fetcher =
-                (machine, address, access) -> {
+                (machine, organization, access) -> {
+                    asked.add(organization);
+                    if (real) {
+                        return OrgFetchCommand.real(machine, organization, access);
+                    }
+                    if (several) {
+                        throw organization.several(List.of("forge-a", "forge-b"), "marker");
+                    }
                     accesses.add(access);
                     return new OfflineOrganization() {
                         @Override
@@ -272,5 +286,47 @@ class OrgFetchCommandTest {
             assertThat(lease.environment().toString() + lease.arguments())
                     .contains("UpdateHostKeys=no");
         }
+    }
+
+    // Harm: a host whose settings name the adapter is refused as naming a credential, or its fetch
+    // is left to choose between adapters.
+    @Test
+    void theAdapterTheHostsSettingsNameIsHandedOn() throws Exception {
+        Files.writeString(dir.resolve("settings"), SETTINGS + "  forge_adapter: forge-b\n");
+
+        assertThat(run()).as("what it said: %s", err).isZero();
+
+        assertThat(asked)
+                .containsExactly(
+                        new OrganizationForge(
+                                "git@forge.example:acme/organization.git", "forge-b"));
+    }
+
+    // Harm: a host with two adapters is told to run a person's command, or its settings are changed
+    // by a program that only reads them.
+    @Test
+    void severalAdaptersOnAHostAreNamedAndTheSettingsStayAsTheyAre() throws Exception {
+        several = true;
+
+        assertThat(run()).isEqualTo(65);
+
+        assertThat(reason()).isEqualTo("several-forge-adapters");
+        assertThat(((Map<?, ?>) Json.parse(out.toString().strip())).get("forge_adapters"))
+                .isEqualTo(List.of("forge-a", "forge-b"));
+        assertThat(out.toString()).contains("handed to this host").doesNotContain("porelo setup");
+        assertThat(Files.readString(dir.resolve("settings"))).isEqualTo(SETTINGS);
+    }
+
+    // Harm: a host is told to run a person's command for an adapter its package manager installs.
+    @Test
+    void anAdapterMissingOnAHostIsNamedWithItsPackage() throws Exception {
+        real = true;
+        Files.writeString(dir.resolve("settings"), SETTINGS + "  forge_adapter: forge-b\n");
+
+        assertThat(run()).isEqualTo(69);
+
+        assertThat(out.toString())
+                .contains("forge-b", "porelo-adapter-forge-b")
+                .doesNotContain("porelo setup");
     }
 }

@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationException;
@@ -55,6 +56,14 @@ public final class OrgSetup {
     @Option(names = "--replace", description = "Replaces the organization this machine has.")
     private boolean replace;
 
+    @Option(
+            names = "--forge-adapter",
+            paramLabel = "NAME",
+            description =
+                    "Names the installed adapter of the organization's forge, where several fit its"
+                            + " address.")
+    private @Nullable String forgeAdapter;
+
     @Option(names = "--json", description = "Answers an organization's set-up as JSON.")
     private boolean json;
 
@@ -64,10 +73,13 @@ public final class OrgSetup {
     /**
      * Returns whether this set-up is the organization's, and not the account's.
      *
-     * @return Whether an address was named.
+     * @return Whether an address, its forge's adapter or a checkout was named.
      */
     public boolean named() {
-        return address != null || organizationCheckout != null || !projectCheckouts.isEmpty();
+        return address != null
+                || forgeAdapter != null
+                || organizationCheckout != null
+                || !projectCheckouts.isEmpty();
     }
 
     /**
@@ -89,6 +101,9 @@ public final class OrgSetup {
                         Refused.EXISTS,
                         "a leave is unfinished: run porelo org leave again before setup",
                         null);
+            }
+            if (address == null && forgeAdapter != null) {
+                throw new Refused(Refused.USAGE, "--forge-adapter goes with --organization", null);
             }
             final Map<String, @Nullable Object> answer =
                     address == null ? new LinkedHashMap<>() : answer(machine, spec);
@@ -132,19 +147,20 @@ public final class OrgSetup {
     private Map<String, @Nullable Object> answer(
             final PoreloContext machine, final CommandSpec spec) throws IOException {
         final String named = OrgAccess.settable(String.valueOf(address));
-        final String held = OrgAccess.repository(machine).orElse(null);
-        if (held != null && !held.equals(named) && !replace) {
+        final OrganizationForge held = OrganizationForge.stated(machine).orElse(null);
+        if (held != null && !held.repository().equals(named) && !replace) {
             throw new Refused(
                     Refused.EXISTS,
                     "this machine has an organization already: --replace puts this one in its"
                             + " place",
                     null);
         }
+        final OrganizationForge organization = OrgAccess.chosen(machine, named, forgeAdapter, held);
         spec.commandLine().getErr().println("porelo: reading the organization's repository");
         spec.commandLine().getErr().flush();
-        final OrganizationQuestions state = checked(machine, named);
+        final OrganizationQuestions state = checked(machine, organization);
         final String login = keepOwnCard(machine, state);
-        OrgAccess.settle(machine, named);
+        OrgAccess.settle(machine, organization);
         final Map<String, @Nullable Object> answer = new LinkedHashMap<>();
         answer.put("name", state.describe().name());
         answer.put("revision", state.revision());
@@ -264,9 +280,9 @@ public final class OrgSetup {
     }
 
     /** Settings a machine could not read an organization with would only fail later. */
-    private OrganizationQuestions checked(final PoreloContext machine, final String named)
-            throws IOException {
-        final OrgAccess.Opened opened = opener.open(machine, named);
+    private OrganizationQuestions checked(
+            final PoreloContext machine, final OrganizationForge organization) throws IOException {
+        final OrgAccess.Opened opened = opener.open(machine, organization);
         try {
             return opened.store().read(opened.identities());
         } catch (OrganizationUnreachable.Empty ex) {
@@ -275,7 +291,8 @@ public final class OrgSetup {
                     "that repository is empty: its first owner fills it with porelo org create",
                     null);
         } catch (OrganizationUnreachable ex) {
-            throw OrgAccess.unreached(ex, "the organization cannot be reached", named);
+            throw OrgAccess.unreached(
+                    ex, "the organization cannot be reached", organization.repository());
         } catch (CommandException ex) {
             throw new Refused(Refused.CANNOT_SAY, "the organization did not answer in time", null);
         } catch (OrganizationException ex) {

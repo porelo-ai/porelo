@@ -16,6 +16,7 @@ import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.kernel.VaultNames;
 import org.fuin.porelo.app.model.ForgeServices;
 import org.fuin.porelo.app.model.OrganizationAccess;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.ForgeReadKeys;
@@ -63,12 +64,16 @@ public class HostGiveUpCommand implements Callable<Integer>, PoreloFactory.Conte
     /** How one repository at the forge is asked; a test points it at its own server. */
     @FunctionalInterface
     interface Forge {
-        ForgeReadKeys at(PoreloContext machine, URI forge, String owner, String name, String token);
+        ForgeReadKeys at(
+                PoreloContext machine,
+                OrganizationForge organization,
+                URI forge,
+                String owner,
+                String name,
+                String token);
     }
 
-    Forge forge =
-            (machine, forge, owner, name, token) ->
-                    ForgeServices.readKeys(machine, forge, owner, name, token);
+    Forge forge = ForgeServices::readKeys;
 
     /**
      * A key the identity carries, public half only, with why it is never sent to the forge when it
@@ -110,13 +115,13 @@ public class HostGiveUpCommand implements Callable<Integer>, PoreloFactory.Conte
             if (entry == null) {
                 return refuse(66, "no identity of " + host + " is kept in the vault");
             }
-            final String repository = OrgAccess.repository(machine).orElse(null);
-            if (repository == null) {
+            final OrganizationForge organization = OrgAccess.organization(machine).orElse(null);
+            if (organization == null) {
                 return refuse(78, "this machine has no organization; run porelo setup first");
             }
-            central = ForgeAddress.of(repository);
+            central = organization.address();
             keys = keys(host, entry.value(), central);
-            token = token(machine, central);
+            token = token(machine, organization);
             if (token == null) {
                 return refuse(
                         69,
@@ -125,7 +130,8 @@ public class HostGiveUpCommand implements Callable<Integer>, PoreloFactory.Conte
                                 + central.forge()
                                 + "/ --holder PERSON --kind token, or give it on standard input");
             }
-            return giveUp(machine, vault, opener, entry.value(), keys, new String(token));
+            return giveUp(
+                    machine, organization, vault, opener, entry.value(), keys, new String(token));
         } catch (VaultException ex) {
             return refuse(70, RegistryText.printable(String.valueOf(ex.getMessage())));
         } catch (Refused refused) {
@@ -145,6 +151,7 @@ public class HostGiveUpCommand implements Callable<Integer>, PoreloFactory.Conte
 
     private int giveUp(
             final PoreloContext machine,
+            final OrganizationForge organization,
             final VaultFile vault,
             final VaultFile.Opener opener,
             final String read,
@@ -168,7 +175,13 @@ public class HostGiveUpCommand implements Callable<Integer>, PoreloFactory.Conte
             final String link =
                     at.forge() + "/" + at.organization() + "/" + at.repository() + "/settings/keys";
             try {
-                forge.at(machine, at.forge(), at.organization(), at.repository(), token)
+                forge.at(
+                                machine,
+                                organization,
+                                at.forge(),
+                                at.organization(),
+                                at.repository(),
+                                token)
                         .removeHosts(key.key(), key.title());
                 removed.add(row);
             } catch (Refused refused) {
@@ -353,8 +366,8 @@ public class HostGiveUpCommand implements Callable<Integer>, PoreloFactory.Conte
     }
 
     /** The vault's token for the central forge, or one line on standard input, kept nowhere. */
-    private static char @Nullable [] token(final PoreloContext machine, final ForgeAddress central)
-            throws IOException {
+    private static char @Nullable [] token(
+            final PoreloContext machine, final OrganizationForge central) throws IOException {
         final String held = OrganizationAccess.adminToken(machine, central);
         if (held != null) {
             return held.toCharArray();

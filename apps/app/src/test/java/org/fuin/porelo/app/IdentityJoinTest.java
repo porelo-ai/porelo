@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.Map;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.app.vault.IdentityChange;
 import org.fuin.porelo.app.vault.IdentityOperation;
 import org.fuin.porelo.app.vault.IdentityOrganization;
@@ -42,7 +43,11 @@ class IdentityJoinTest {
                         return machine.runner.run(command);
                     };
             IdentityOrganization.Opened original =
-                    organization.opener().open(machine.context(), TestOrganization.ADDRESS);
+                    organization
+                            .opener()
+                            .open(
+                                    machine.context(),
+                                    new OrganizationForge(TestOrganization.ADDRESS, null));
             IdentityOrganization.Opened opened =
                     new IdentityOrganization.Opened(
                             original.store(),

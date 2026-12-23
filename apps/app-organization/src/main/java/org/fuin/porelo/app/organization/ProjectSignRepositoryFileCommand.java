@@ -250,16 +250,7 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
     private static Map<String, Signers> fromCheckout(
             final PoreloContext machine, final Path checkout, final Set<String> projects)
             throws IOException {
-        final String address =
-                OrgAccess.repository(machine)
-                        .orElseThrow(
-                                () ->
-                                        new Refused(
-                                                Refused.NO_ORGANIZATION,
-                                                "this machine has no organization: run porelo setup"
-                                                        + " first",
-                                                null));
-        final OrgAccess.Opened opened = OrgAccess.real(machine, address);
+        final OrgAccess.Opened opened = OrgAccess.real(machine, OrgAccess.required(machine));
         final OrganizationQuestions answers;
         try {
             answers = opened.store().readCheckout(checkout, opened.identities());

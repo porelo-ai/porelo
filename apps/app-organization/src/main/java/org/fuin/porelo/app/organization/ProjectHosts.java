@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.DefaultProject;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.access.KeptStore;
@@ -62,10 +63,10 @@ public final class ProjectHosts {
         final Set<String> unreadable = new HashSet<>();
         boolean complete = true;
         try {
-            final Optional<String> repository = OrgAccess.repository(context);
-            if (repository.isPresent()) {
+            final Optional<OrganizationForge> organization = OrganizationForge.stated(context);
+            if (organization.isPresent()) {
                 final Optional<KeptStore.Checked> last =
-                        opener.open(context, repository.orElseThrow()).store().lastChecked();
+                        opener.open(context, organization.orElseThrow()).store().lastChecked();
                 // A kept read that waits has not read what came after, a placement too.
                 complete = last.isPresent() && last.orElseThrow().answers().waiting().isEmpty();
                 if (last.isPresent()) {

@@ -19,6 +19,7 @@ import org.fuin.porelo.app.model.ForgeServices;
 import org.fuin.porelo.app.model.HostKeys;
 import org.fuin.porelo.app.model.LocalGit;
 import org.fuin.porelo.app.model.OrganizationAccess;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.app.signing.PinnedHostSsh;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.Command;
@@ -55,7 +56,11 @@ public class IdentityProposeCommand implements Callable<Integer>, PoreloFactory.
     /** Asks the forge's directory; replaced by a test, which has no adapter. */
     @FunctionalInterface
     interface Directories {
-        ForgeDirectory at(PoreloContext machine, ForgeAddress origin, @Nullable String token);
+        ForgeDirectory at(
+                PoreloContext machine,
+                @Nullable OrganizationForge organization,
+                ForgeAddress origin,
+                @Nullable String token);
     }
 
     Directories directories = ForgeServices::directory;
@@ -82,28 +87,34 @@ public class IdentityProposeCommand implements Callable<Integer>, PoreloFactory.
             }
             out.flush();
             return 0;
-        } catch (IllegalArgumentException | IdentityChange.Refused ex) {
-            spec.commandLine().getErr().println("porelo: name a valid forge URL with --forge");
-            spec.commandLine().getErr().flush();
-            return 64;
+        } catch (IdentityChange.Refused ex) {
+            return ex.code() == 64 ? unnamed() : refused(ex.code(), ex.words());
+        } catch (org.fuin.porelo.organization.OrganizationQuestions.Refused ex) {
+            return refused(69, String.valueOf(ex.getMessage()));
+        } catch (IllegalArgumentException ex) {
+            return unnamed();
         }
+    }
+
+    private int unnamed() {
+        return refused(64, "name a valid forge URL with --forge");
+    }
+
+    private int refused(final int exit, final String words) {
+        spec.commandLine().getErr().println("porelo: " + AnswerText.printable(words));
+        spec.commandLine().getErr().flush();
+        return exit;
     }
 
     private Map<String, @Nullable Object> propose(final PoreloContext machine)
             throws IdentityChange.Refused {
         URI address = forge;
         ForgeAddress configuredOrigin = null;
-        if (address == null) {
-            try {
-                final var repository = IdentityOrganization.repository(machine);
-                if (repository.isPresent()) {
-                    address = opener.open(machine, repository.get()).forge();
-                    final ForgeAddress found = ForgeAddress.of(repository.get());
-                    if (found.forge().equals(address)) configuredOrigin = found;
-                }
-            } catch (IOException ex) {
-                // Unreadable settings supply no forge.
-            }
+        final OrganizationForge organization = organization(machine);
+        if (address == null && organization != null) {
+            address = opener.open(machine, organization).forge();
+            final ForgeAddress found = organization.address();
+            if (found.forge().equals(address)) configuredOrigin = found;
         }
         if (address == null) {
             // No forge of Porelo's own to fall back on: the person names one.
@@ -119,7 +130,11 @@ public class IdentityProposeCommand implements Callable<Integer>, PoreloFactory.
                                 address.getPort());
         ForgeServices.requireSecure(origin.forge());
         final ForgeDirectory directory =
-                directories.at(machine, origin, OrganizationAccess.forgeToken(machine, origin));
+                directories.at(
+                        machine,
+                        organization,
+                        origin,
+                        OrganizationAccess.forgeToken(machine, organization, origin));
         final List<String> notes = new ArrayList<>();
         final List<String> missing = new ArrayList<>();
         final List<Map<String, Object>> ambiguous = new ArrayList<>();
@@ -249,6 +264,30 @@ public class IdentityProposeCommand implements Callable<Integer>, PoreloFactory.
                         : null);
         answer.put("ready", missing.isEmpty() && ambiguous.isEmpty() && inAgent);
         return answer;
+    }
+
+    /**
+     * The organization when the forge asked is its own, with the adapter that serves it there; at
+     * another forge a person named, its settings say nothing.
+     */
+    private @Nullable OrganizationForge organization(final PoreloContext machine)
+            throws IdentityChange.Refused {
+        final OrganizationForge stated;
+        try {
+            stated = IdentityOrganization.stated(machine).orElse(null);
+        } catch (IOException ex) {
+            // Unreadable settings supply no forge.
+            return null;
+        } catch (IdentityChange.Refused ex) {
+            if (forge == null) {
+                throw ex;
+            }
+            // A forge a person named is asked whatever the settings hold.
+            return null;
+        }
+        return stated == null || forge != null && !stated.at(forge.toString())
+                ? null
+                : IdentityOrganization.settled(machine, stated);
     }
 
     private static String sshAdd(final PoreloContext machine, final String configured) {

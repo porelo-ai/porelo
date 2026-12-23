@@ -458,4 +458,160 @@ class NeedCredentialsTest {
         assertThat(java.util.Objects.requireNonNull(need).instance().adapter())
                 .isEqualTo("forge-a");
     }
+
+    private static final String CENTRAL = "https://forge.example/acme/organization.git";
+
+    private static Credential held(final String adapter) {
+        return new Credential(
+                adapter + "-token",
+                new Credential.Instance(adapter, "https://forge.example/", null),
+                null,
+                NeedCredentials.PERSON,
+                null,
+                "token",
+                Map.of(),
+                Map.of(),
+                Credential.Source.ENVIRONMENT,
+                "VAR",
+                null,
+                false);
+    }
+
+    /** Two adapters for any host, the settings naming the second for the organization's forge. */
+    private NeedCredentials central(final Credential... credentials) throws Exception {
+        final PoreloContext context = context();
+        final Path file = OrganizationForge.file(context);
+        Files.createDirectories(file.getParent());
+        Files.writeString(
+                file,
+                "adapter: git\nsettings:\n  repository: "
+                        + CENTRAL
+                        + "\n  forge_adapter: forge-b\n");
+        return new NeedCredentials(
+                        context,
+                        () ->
+                                new org.fuin.porelo.core.credential.CredentialRegistry(
+                                        List.of(credentials)))
+                .describedBy(
+                        List.of(
+                                reviewing("forge-a", "https://<host>/"),
+                                reviewing("forge-b", "https://<host>/")));
+    }
+
+    // Harm: with a second adapter installed, git and reviews at the organization's forge find no
+    // credential any more, or that of the adapter nobody named.
+    @Test
+    void atTheOrganizationsForgeTheNamedAdaptersCredentialAnswers() throws Exception {
+        final NeedCredentials needs = central(held("forge-a"), held("forge-b"));
+
+        final Credential git = needs.git("https://forge.example/team/r.git", "fetch");
+
+        assertThat(java.util.Objects.requireNonNull(git).id()).isEqualTo("forge-b-token");
+        assertThat(
+                        needs.reviewInstance(
+                                        URI.create("https://forge.example/team/r/pull/7"), null)
+                                .adapter())
+                .isEqualTo("forge-b");
+    }
+
+    @Test
+    void atTheOrganizationsForgeAGitRecordStillAnswers() throws Exception {
+        final NeedCredentials needs =
+                central(
+                        TestCredentials.of(
+                                "VAR_GIT",
+                                "token",
+                                "https://forge.example/",
+                                null,
+                                "any",
+                                Credential.Source.ENVIRONMENT));
+
+        assertThat(
+                        java.util.Objects.requireNonNull(
+                                        needs.git("https://forge.example/team/r.git", "fetch"))
+                                .instance()
+                                .adapter())
+                .isEqualTo("git");
+    }
+
+    // Harm: the organization's choice reaches a forge it says nothing of.
+    @Test
+    void atAnotherForgeTheOrganizationsAdapterDecidesNothing() throws Exception {
+        final NeedCredentials needs = central();
+
+        assertThat(
+                        java.util.Objects.requireNonNull(
+                                        needs.gitNeed(
+                                                "https://unknown.stub.invalid/r.git", "fetch"))
+                                .instance()
+                                .adapter())
+                .isEqualTo("git");
+        assertThatThrownBy(() -> needs.reviewInstance(NOWHERE, null))
+                .isInstanceOf(CredentialRefusal.class);
+    }
+
+    // Harm: a client that already names the adapter's instance is told the address is ambiguous.
+    @Test
+    void aNeedThatNamesItsInstanceIsAnsweredWithoutLookingAtTheAddress() throws Exception {
+        final PoreloContext context = context();
+        org.fuin.porelo.app.InstalledForges.two(context, dir);
+        final Path file = OrganizationForge.file(context);
+        Files.createDirectories(file.getParent());
+        Files.writeString(
+                file,
+                "adapter: git\nsettings:\n  repository: "
+                        + CENTRAL
+                        + "\n  forge_adapter: forge-b\n");
+        new CredentialDeclarations(context).recordOnly(held("forge-b"));
+
+        final var answer =
+                new org.fuin.porelo.app.vault.CredentialNeeds(context)
+                        .check(
+                                new org.fuin.porelo.app.vault.CredentialNeeds.Need(
+                                        new Credential.Instance(
+                                                "forge-b", "https://forge.example/", null),
+                                        null,
+                                        "review",
+                                        null,
+                                        NeedCredentials.PERSON,
+                                        null,
+                                        null));
+
+        assertThat(java.util.Objects.requireNonNull(answer.record()).id())
+                .as("%s", answer)
+                .isEqualTo("forge-b-token");
+    }
+
+    private static org.fuin.porelo.core.project.ServiceInstance inProject(
+            final String adapter, final String credential) {
+        return new org.fuin.porelo.core.project.ServiceInstance(
+                adapter, "https://forge.example/", credential);
+    }
+
+    // Harm: a project file, which comes from the repository, sends the person's token at the
+    // organization's forge to an adapter the organization did not name.
+    @Test
+    void atTheOrganizationsForgeAProjectFileDoesNotNameAnotherAdapter() throws Exception {
+        final NeedCredentials needs =
+                central(
+                        TestCredentials.of(
+                                "VAR_GIT",
+                                "token",
+                                "https://forge.example/",
+                                null,
+                                "any",
+                                Credential.Source.ENVIRONMENT));
+        final URI pullRequest = URI.create("https://forge.example/team/r/pull/7");
+
+        assertThat(needs.reviewInstance(pullRequest, inProject("forge-a", null)).adapter())
+                .isEqualTo("forge-b");
+        assertThat(
+                        needs.reviewRepositoryInstance(
+                                        "git@forge.example:team/r.git", inProject("forge-a", null))
+                                .adapter())
+                .isEqualTo("forge-b");
+        assertThat(needs.reviewInstance(pullRequest, inProject("forge-b", "mine")).credential())
+                .as("a project file that agrees still names its credential")
+                .isEqualTo("mine");
+    }
 }

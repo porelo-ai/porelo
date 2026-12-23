@@ -117,7 +117,9 @@ final class OrganizationHostPin {
             throw new Refused(
                     69,
                     "your organization cannot be read, so whether it pins this host's key cannot"
-                            + " be said; restore access to it (porelo org --json) and retry");
+                            + " be said ("
+                            + ex.words()
+                            + "); restore access to it (porelo org --json) and retry");
         }
         if (reading == null) {
             return null;

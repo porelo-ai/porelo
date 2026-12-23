@@ -75,7 +75,7 @@ class ProcessStartScanTest {
     private static final int FROZEN_BOUND = 22;
 
     /** Today's size of the named list, which it may only fall below. */
-    private static final int NAMED_BOUND = 15;
+    private static final int NAMED_BOUND = 14;
 
     /** The program as the first argument, on a line of its own, of a call that builds a command. */
     private static final Pattern FIRST_ARGUMENT =
@@ -290,9 +290,6 @@ class ProcessStartScanTest {
                             "curl and git are packages the image installs"),
                     Map.entry(
                             app("organization", "OrgAccess"),
-                            "git is the adapter the organization's tree is read with"),
-                    Map.entry(
-                            app("vault", "IdentityOrganization"),
                             "git is the adapter the organization's tree is read with"),
                     Map.entry(
                             "core-file" + MAIN + "org/fuin/porelo/core/project/file/FileYaml.java",

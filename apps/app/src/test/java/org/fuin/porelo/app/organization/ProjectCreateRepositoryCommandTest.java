@@ -18,6 +18,7 @@ import java.util.Optional;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
@@ -206,7 +207,7 @@ class ProjectCreateRepositoryCommandTest {
                             + "  - login: carol\n    role: admin\n    locked: true\n");
             commit("alice");
             git(dir, "clone", "-q", "--bare", work.toString(), organization.toString());
-            OrgAccess.settle(context(), ORGANIZATION);
+            OrgAccess.settle(context(), new OrganizationForge(ORGANIZATION, null));
         }
 
         private String key(final String login) {
@@ -305,8 +306,8 @@ class ProjectCreateRepositoryCommandTest {
                                         keys.get(acting),
                                         projectFile());
                 final ProjectCreateRepositoryCommand.Maker making =
-                        (machine, origin, name) -> {
-                            assertThat(origin.organization())
+                        (machine, central, name) -> {
+                            assertThat(central.address().organization())
                                     .as(
                                             "the forge request must stay in the configured"
                                                     + " organization")

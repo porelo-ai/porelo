@@ -7,19 +7,16 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.ForgeServices;
-import org.fuin.porelo.build.stub.StubReader;
-import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.ForgeDirectory;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
-import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -48,41 +45,9 @@ class ForgeServicesTest {
                 arguments -> 0);
     }
 
-    /**
-     * Installs an adapter that describes itself as the stub does, with the given address forms and
-     * without the directory and administration services when asked; every start but its describe
-     * leaves a marker file, so a test sees whether it was ever lent a token.
-     */
     private Path install(final String name, final List<String> forms, final boolean directory)
             throws IOException {
-        final Path answers = dir.resolve(name + "-answers.json");
-        Files.writeString(answers, "{}");
-        final AdapterDescription stub = new StubReader(answers).describe();
-        final AdapterDescription described =
-                new AdapterDescription(
-                        name,
-                        stub.services().stream()
-                                .filter(
-                                        each ->
-                                                directory
-                                                        || !List.of("directory", "admin")
-                                                                .contains(each.name()))
-                                .toList(),
-                        forms);
-        final Path folder =
-                Files.createDirectories(machine().paths().adapterRoots().get(0).resolve(name));
-        final Path marker = dir.resolve(name + ".started");
-        final Path file = folder.resolve("adapter");
-        Files.writeString(
-                file,
-                "#!/bin/sh\nif [ \"$1\" = describe ]; then cat <<'EOF'\n"
-                        + Json.write(described.asMap())
-                        + "\nEOF\nexit 0; fi\necho started > '"
-                        + marker
-                        + "'\nexit 1\n");
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
-        Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("rwx------"));
-        return marker;
+        return InstalledForges.install(machine(), dir, name, forms, directory);
     }
 
     @Test
@@ -91,7 +56,10 @@ class ForgeServicesTest {
 
         final ForgeDirectory directory =
                 ForgeServices.directory(
-                        machine(), ForgeAddress.of("https://forge.example.org/acme/org"), TOKEN);
+                        machine(),
+                        null,
+                        ForgeAddress.of("https://forge.example.org/acme/org"),
+                        TOKEN);
 
         assertThat(directory.tokenAccount().state())
                 .as("an adapter covering only /o/ covers nothing of acme/org, so none is asked")
@@ -102,7 +70,10 @@ class ForgeServicesTest {
         assertThatThrownBy(
                         () ->
                                 ForgeServices.readKeys(
-                                        machine(), "git@forge.example.org:acme/org.git", TOKEN))
+                                        machine(),
+                                        new OrganizationForge(
+                                                "git@forge.example.org:acme/org.git", null),
+                                        TOKEN))
                 .isInstanceOf(Refused.class);
         assertThat(marker).doesNotExist();
     }
@@ -116,7 +87,10 @@ class ForgeServicesTest {
 
         final ForgeDirectory directory =
                 ForgeServices.directory(
-                        machine(), ForgeAddress.of("https://forge.example.org/acme/org"), TOKEN);
+                        machine(),
+                        null,
+                        ForgeAddress.of("https://forge.example.org/acme/org"),
+                        TOKEN);
 
         assertThat(directory.tokenAccount().state())
                 .isEqualTo(ForgeDirectory.TokenState.NOT_REACHED);
@@ -125,7 +99,10 @@ class ForgeServicesTest {
         assertThatThrownBy(
                         () ->
                                 ForgeServices.readKeys(
-                                        machine(), "git@forge.example.org:acme/org.git", TOKEN))
+                                        machine(),
+                                        new OrganizationForge(
+                                                "git@forge.example.org:acme/org.git", null),
+                                        TOKEN))
                 .isInstanceOf(Refused.class);
         assertThat(wild).doesNotExist();
     }
@@ -141,7 +118,8 @@ class ForgeServicesTest {
                         () ->
                                 ForgeServices.readKeys(
                                         machineWithRuntime(runtime),
-                                        "git@forge.example.org:acme/org.git",
+                                        new OrganizationForge(
+                                                "git@forge.example.org:acme/org.git", null),
                                         TOKEN))
                 .isInstanceOfSatisfying(
                         Refused.class,
@@ -159,7 +137,10 @@ class ForgeServicesTest {
         assertThatThrownBy(
                         () ->
                                 ForgeServices.readKeys(
-                                        machine(), "git@forge.example.org:acme/org.git", TOKEN))
+                                        machine(),
+                                        new OrganizationForge(
+                                                "git@forge.example.org:acme/org.git", null),
+                                        TOKEN))
                 .isInstanceOfSatisfying(
                         Refused.class,
                         refused -> {
@@ -174,7 +155,10 @@ class ForgeServicesTest {
     void aDirectoryOfAForgeNoAdapterCoversSaysNothingAndNeverCallsAnything() {
         final ForgeDirectory directory =
                 ForgeServices.directory(
-                        machine(), ForgeAddress.of("git@forge.example.org:acme/org.git"), TOKEN);
+                        machine(),
+                        null,
+                        ForgeAddress.of("git@forge.example.org:acme/org.git"),
+                        TOKEN);
 
         assertThat(directory.tokenAccount().state())
                 .isEqualTo(ForgeDirectory.TokenState.NOT_REACHED);
@@ -196,5 +180,122 @@ class ForgeServicesTest {
                                 ForgeServices.requireSecure(
                                         URI.create("https://user:pw@forge.example.org")))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private static final String CENTRAL = "git@forge.example.org:acme/organization.git";
+
+    private static final ForgeAddress CENTRAL_FORGE = ForgeAddress.of(CENTRAL);
+
+    // Harm: with a second forge adapter installed, nothing at the organization's forge is asked any
+    // more, or the token goes to the adapter the settings do not name.
+    @Test
+    void theOrganizationsForgeIsAskedThroughTheAdapterItNamesAmongTwoForAnyHost()
+            throws IOException {
+        final Path first = install("forge-a", InstalledForges.ANY_HOST, true);
+        final Path second = install("forge-b", InstalledForges.ANY_HOST, true);
+        final OrganizationForge organization = new OrganizationForge(CENTRAL, "forge-b");
+
+        ForgeServices.directory(machine(), organization, CENTRAL_FORGE, TOKEN).tokenAccount();
+
+        assertThat(second).as("the named adapter was started").exists();
+        assertThat(first).as("the other is never lent the token").doesNotExist();
+    }
+
+    // Harm: the settings change between the token's look-up and the forge's opening, and the token
+    // of one adapter goes to another.
+    @Test
+    void theAdapterPassedInIsTakenWhateverTheSettingsNameByThen() throws IOException {
+        final Path first = install("forge-a", InstalledForges.ANY_HOST, true);
+        final Path second = install("forge-b", InstalledForges.ANY_HOST, true);
+        settings("forge-a");
+
+        ForgeServices.directory(
+                        machine(), new OrganizationForge(CENTRAL, "forge-b"), CENTRAL_FORGE, TOKEN)
+                .tokenAccount();
+
+        assertThat(second).exists();
+        assertThat(first).doesNotExist();
+    }
+
+    // Harm: the organization's choice decides at a forge it says nothing of.
+    @Test
+    void anotherForgeIsChosenByItsAddressAsBefore() throws IOException {
+        final Path first = install("forge-a", InstalledForges.ANY_HOST, true);
+        final Path second = install("forge-b", InstalledForges.ANY_HOST, true);
+
+        final ForgeDirectory directory =
+                ForgeServices.directory(
+                        machine(),
+                        new OrganizationForge(CENTRAL, "forge-b"),
+                        ForgeAddress.of("https://other.example.org/acme/org"),
+                        TOKEN);
+
+        assertThat(directory.tokenAccount().state())
+                .isEqualTo(ForgeDirectory.TokenState.NOT_REACHED);
+        assertThat(first).doesNotExist();
+        assertThat(second).doesNotExist();
+    }
+
+    // Harm: a named adapter that is gone is replaced by whatever else is installed.
+    @Test
+    void aNamedAdapterThatIsNotInstalledIsRefusedByItsName() throws IOException {
+        final Path other = install("forge-a", InstalledForges.ANY_HOST, true);
+
+        assertThatThrownBy(
+                        () ->
+                                ForgeServices.readKeys(
+                                        machine(),
+                                        new OrganizationForge(CENTRAL, "forge-b"),
+                                        TOKEN))
+                .isInstanceOfSatisfying(
+                        Refused.class,
+                        refused -> assertThat(refused.reason()).isEqualTo(Refused.CANNOT_SAY))
+                .hasMessageContaining("forge-b")
+                .hasMessageContaining(
+                        "porelo setup --organization " + CENTRAL + " --forge-adapter NAME")
+                .hasMessageNotContaining(TOKEN);
+        assertThat(other).doesNotExist();
+    }
+
+    // Harm: the forge's repositories are listed with a credential the named adapter never gets, or
+    // not at all, since two adapters cover the host.
+    @Test
+    void anInstanceAtTheOrganizationsForgeIsCoveredByTheNamedAdapterAlone() throws Exception {
+        install("forge-a", InstalledForges.ANY_HOST, true);
+        install("forge-b", InstalledForges.ANY_HOST, true);
+        settings("forge-b");
+
+        final ForgeServices.Installed installed = ForgeServices.directories(machine());
+
+        assertThat(installed.covers("forge-b", "https://forge.example.org/")).isTrue();
+        assertThat(installed.covers("forge-a", "https://forge.example.org/")).isFalse();
+        assertThat(ForgeServices.covers(machine(), CENTRAL)).isTrue();
+        assertThat(ForgeServices.covers(machine(), "https://other.example.org/acme/org")).isFalse();
+    }
+
+    private void settings(final String adapter) throws IOException {
+        final Path file = OrganizationForge.file(machine());
+        Files.createDirectories(file.getParent());
+        Files.writeString(
+                file,
+                "adapter: git\nsettings:\n  repository: "
+                        + CENTRAL
+                        + "\n  forge_adapter: "
+                        + adapter
+                        + "\n");
+    }
+
+    // Harm: settings that do not read stop the listing of every forge, and the person is not told
+    // which file to mend.
+    @Test
+    void settingsThatDoNotReadAreNamedWhereTheForgesAreListed() throws IOException {
+        final Path file = OrganizationForge.file(machine());
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, "adapter: [marker");
+
+        assertThatThrownBy(() -> ForgeServices.directories(machine()))
+                .isInstanceOf(org.fuin.porelo.build.api.BuildReaderException.class)
+                .hasMessageContaining("organization.yml does not read")
+                .hasMessageNotContaining("marker");
     }
 }

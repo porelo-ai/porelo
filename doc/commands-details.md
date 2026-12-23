@@ -1991,7 +1991,7 @@ Admin's work. A person holding more than one role may exercise each of them.
 | `porelo org host-card HOST [--json]` | Answers a host's card as filed, whole. |
 | `porelo org signers --state FILE --project PROJECT --json` | Builds from the state `org fetch` answered a project's `signers` and `certifiers`, in allowed signers format: only the keys in force, each until its card ends, and a locked member's not at all. |
 | `porelo org add-read-key --settings FILE --key FILE --json` | Adds a host's read-only deploy key to the organization's repository, with the host admin's token on standard input and nowhere else; the token is not kept. Asked again it answers `added: false`. A key the repository holds with write access is `not-allowed`. `revision` is the forge's word for the latest commit, or `null`; nothing is judged by it. |
-| `porelo org create ADDRESS [--id ID] [--replace]` | Fills an organization's repository, which you make on the forge first, empty, and makes you its first owner and lists you as its first Organization Admin; this machine then answers from it. A machine holding another organization answers `exists`; `--replace` puts this one in its place, as `setup --replace` does, and only once it is filled. Your key must stay on the forge until a card is handed on, so keep a second owner or a backup key. |
+| `porelo org create ADDRESS [--forge-adapter NAME] [--id ID] [--replace]` | Fills an organization's repository, which you make on the forge first, empty, and makes you its first owner and lists you as its first Organization Admin; this machine then answers from it. A machine holding another organization answers `exists`; `--replace` puts this one in its place, as `setup --replace` does, and only once it is filled. Your key must stay on the forge until a card is handed on, so keep a second owner or a backup key. |
 | `porelo org owner add LOGIN`, `porelo org owner remove LOGIN` | Changes who owns the organization: an owner alone. A write, like every one below: `--base REVISION` refuses a store that moved on, `--id ID` names the change, and asked again it answers `again: true`, `--json` answers `revision`, `id`, `again` and `of`. After 69 or 70 keep the id, since the change may have been made. |
 | `porelo org admin add LOGIN`, `porelo org admin remove LOGIN` | An owner adds or removes an Organization Admin. `exists` for one already listed, `not-found` for one not listed, and `not-allowed` for anyone but an owner. Removing the last leaves an empty list; owners no longer do that work until one is listed again. |
 | `porelo org person accept LOGIN [--json]`, `porelo org person decline LOGIN [--json]` | On a fresh read requires an organization admin (an owner while `organization-admins.yml` is absent) whose trusted, unrevoked key is in the agent. Accept judges again, refuses anything not ready, then pushes the person's commit unchanged to main as a fast-forward with `--force-with-lease` on the tip judged. Main moving meanwhile refuses the push. If the forge has not marked the pull request merged, it is closed with an acceptance comment. Decline closes with a comment. JSON is `{"state": "accepted" or "declined", "pullRequest": URL}`. |
@@ -2024,11 +2024,13 @@ Removes the host's read-only deploy key from the organization's repository, with
 
 ### org create
 
-`porelo org create ADDRESS --check [--replace] [--json]`
+`porelo org create ADDRESS --check [--forge-adapter NAME] [--replace] [--json]`
 
 Says what founding at this address needs and how each need stands, by the calls the founding makes, and answers 0 whatever it finds. It changes nothing on the forge and nothing here, except that an empty state directory may appear on a machine that had none. Each need in `needs` has a `name`, a `state`, `words` and a `next` step.
 
-A state is `ready`, `missing`, `cannot-tell` or `not-known-until-created`, and `ready` in the answer is false only for a `missing` one. The names are `this-machine`, `card`, `key`, `token`, `token-reach`, `owner`, `key-listed`, `host-key` (an ssh address only), `repository`, `empty` and `push`. `key-listed` says whether the key is listed to log in or to sign with. `token-reach` says whether the token may do what a move asks of it in the organization: read its members, make a repository and add a host's read key (administration), push and fetch (contents), and change a workflow file (workflows).
+A state is `ready`, `missing`, `cannot-tell` or `not-known-until-created`, and `ready` in the answer is false only for a `missing` one. The names are `this-machine`, `forge-adapter`, `card`, `key`, `token`, `token-reach`, `owner`, `key-listed`, `host-key` (an ssh address only), `repository`, `empty` and `push`. `key-listed` says whether the key is listed to log in or to sign with. `token-reach` says whether the token may do what a move asks of it in the organization: read its members, make a repository and add a host's read key (administration), push and fetch (contents), and change a workflow file (workflows).
+
+`forge-adapter` also has `forge_adapters`, a list of names. It is `ready` with the one adapter that fits the address or that `--forge-adapter` names, and `missing` with all that fit when several do and none is named, or when the one the settings name is not installed; the forge is then not asked, and only `this-machine`, `forge-adapter`, `card` and `key` are answered. Where no installed adapter fits, the need is left out. Founding with several fitting adapters and none named is refused as [setup](#setup) is.
 
 Each permission it lacks is named as the forge names it (a classic GitHub token's scopes, a fine-grained token's or another forge's permissions). It asks by the reads the move makes: a classic GitHub token's scopes are told, and of a fine-grained or another forge's token only what a read shows, so a write it does not show is `cannot-tell`, with the step of a move that would show it.
 
@@ -2563,7 +2565,7 @@ for it. Omitting `agent` asks only the provider.
 
 ```
 porelo setup [--hooks-only] [--uninstall]
-porelo setup --organization ADDRESS [--replace] [--json]
+porelo setup --organization ADDRESS [--forge-adapter NAME] [--replace] [--json]
 porelo setup [--organization-checkout PATH] [--project-checkout PROJECT=PATH]... [--json]
 ```
 
@@ -2589,6 +2591,23 @@ With `--organization`, it points this machine at an organization once that answe
 ssh-agent lists the key of one person the forge vouches for, it keeps that person's card here, so
 this machine can change things too; it only asks the agent to list, and signs nothing. Without such
 a key the machine only reads. Run it again after your key changed on another machine.
+
+`organization.yml` keeps the organization's address as `settings.repository` and the adapter of its forge as
+`settings.forge_adapter`. Everything at that forge goes through that adapter; at any other forge the adapter is found
+by the address. The one installed adapter that fits the address is written without a question, by `setup`, by
+`org create`, or by the first command that uses the organization once one fits. Where several fit, `--forge-adapter
+NAME` says which, on `setup --organization` and on `org create`:
+
+- without it, both stop with exit 65 before the forge is asked and before anything is written. With `--json` the
+  line is `{"reason": "several-forge-adapters", "words": ..., "forge_adapters": [names]}`. An
+  organization command that meets settings without a name stops the same way and names the `setup` line to run; an
+  `identity` command names the same line and answers `cannot-say`, exit 69.
+
+- a name that is not installed, or whose adapter serves no forge at the address, is `usage`, exit 64.
+
+A host reads the name from its own copy of the settings and never writes it. A named adapter that is not installed is
+refused by its name, exit 69, with what to install or run; no other takes its place, and a project file that names
+another adapter at that forge does not change it.
 
 `--organization-checkout PATH` and `--project-checkout PROJECT=PATH` name, once, the checkouts you keep of the
 organization's repository and of a project's repository, for signing a repository's `porelo.yml` from them with

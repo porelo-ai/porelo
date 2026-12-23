@@ -89,11 +89,16 @@ public interface OrganizationQuestions {
         /** The vault is shut, and a token it holds is needed. */
         public static final String VAULT_SHUT = "vault-shut";
 
+        /** Several installed forge adapters fit the organization's forge, and none is named. */
+        public static final String SEVERAL_FORGE_ADAPTERS = "several-forge-adapters";
+
         private final String reason;
 
         private final @Nullable String revision;
 
         private final @Nullable String entry;
+
+        private final java.util.List<String> forgeAdapters;
 
         /**
          * Makes the refusal.
@@ -123,6 +128,30 @@ public interface OrganizationQuestions {
             this.reason = reason;
             this.revision = revision;
             this.entry = entry;
+            this.forgeAdapters = java.util.List.of();
+        }
+
+        /**
+         * Makes the refusal of a forge several installed adapters fit.
+         *
+         * @param words What to say to a person.
+         * @param forgeAdapters The adapters' names, of which the person names one.
+         */
+        public Refused(final String words, final java.util.List<String> forgeAdapters) {
+            super(words);
+            this.reason = SEVERAL_FORGE_ADAPTERS;
+            this.revision = null;
+            this.entry = null;
+            this.forgeAdapters = java.util.List.copyOf(forgeAdapters);
+        }
+
+        /**
+         * Returns the forge adapters a person names one of, for a program.
+         *
+         * @return Their names; empty for every other reason.
+         */
+        public java.util.List<String> forgeAdapters() {
+            return forgeAdapters;
         }
 
         /**

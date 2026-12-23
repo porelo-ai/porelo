@@ -12,9 +12,9 @@ import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.ForgeServices;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.project.AddressForm;
-import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OfflineOrganization;
 import org.fuin.porelo.organization.OrganizationException;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
@@ -24,9 +24,6 @@ import org.fuin.porelo.organization.access.OrganizationKeeping;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.PersonCard;
 import org.jspecify.annotations.Nullable;
-import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
@@ -44,7 +41,8 @@ public class OrgFetchCommand extends OrgReading {
     /** Opens the host's reader; replaced by a test, which has no forge to ask. */
     @FunctionalInterface
     interface Fetcher {
-        OfflineOrganization open(PoreloContext context, String address, FetchAccess access);
+        OfflineOrganization open(
+                PoreloContext context, OrganizationForge organization, FetchAccess access);
     }
 
     @Option(names = "--host", required = true, description = "The host's name.")
@@ -77,15 +75,17 @@ public class OrgFetchCommand extends OrgReading {
             throw usage("--since is no commit's full name");
         }
         final Set<String> pinned = pins(pin);
-        final String address = address(settings);
+        final OrganizationForge organization = organization(settings);
         regular(sshKey, "--ssh-key");
         regular(knownHosts, "--known-hosts");
         final FetchAccess access = new HostKey(sshKey, knownHosts);
         saying("fetching the organization's repository");
         try {
             return new LinkedHashMap<>(
-                    fetcher.open(machine, address, access)
+                    fetcher.open(machine, organization, access)
                             .check(host, pinned, since == null ? "" : since));
+        } catch (Refused ex) {
+            throw named(ex);
         } catch (OrganizationUnreachable | CommandException ex) {
             // Never a stale state: a host acts on this answer. A forge whose host key does not
             // match the pin ends here as well.
@@ -102,17 +102,21 @@ public class OrgFetchCommand extends OrgReading {
     }
 
     /** The store for a host: its own read key, and the forge's public list with no credential. */
-    private static OfflineOrganization real(
-            final PoreloContext context, final String address, final FetchAccess access) {
+    static OfflineOrganization real(
+            final PoreloContext context,
+            final OrganizationForge organization,
+            final FetchAccess access) {
+        requireServed(context, organization);
         return OrganizationKeeping.found()
                 .offline(
                         OrganizationKeeping.found()
                                 .open(
                                         context.runner(),
-                                        address,
+                                        organization.repository(),
                                         access,
                                         context.paths().xdg().state().resolve("organization-host")),
-                        ForgeServices.directory(context, ForgeAddress.of(address), null));
+                        ForgeServices.directory(
+                                context, organization, organization.address(), null));
     }
 
     private static Refused usage(final String words) {
@@ -150,37 +154,42 @@ public class OrgFetchCommand extends OrgReading {
     }
 
     /**
-     * Reads the address. Settings that name a credential of their own are refused: this reaches the
-     * repository with the host's read key alone.
+     * Reads the address and the forge's adapter from a host's copy, which is never written.
+     * Settings that name a credential of their own are refused: this reaches the repository with
+     * the host's read key alone.
      */
-    static String address(final Path file) throws IOException {
+    static OrganizationForge organization(final Path file) throws IOException {
         regular(file, "--settings");
-        final Object loaded;
-        try {
-            loaded =
-                    new Yaml(new SafeConstructor(new LoaderOptions()))
-                            .load(Files.readString(file, StandardCharsets.UTF_8));
-        } catch (RuntimeException ex) {
-            // The parser's own message quotes the line.
-            throw usage("--settings does not read");
+        final OrganizationForge organization =
+                OrganizationForge.read(
+                        Files.readString(file, StandardCharsets.UTF_8), "--settings", true);
+        if (AddressForm.isHttps(organization.repository())) {
+            throw usage("--settings names an address --ssh-key cannot reach");
         }
-        if (loaded instanceof Map<?, ?> top
-                && "git".equals(top.get("adapter"))
-                && top.keySet().equals(Set.of("adapter", "settings"))
-                && top.get("settings") instanceof Map<?, ?> own
-                && own.keySet().equals(Set.of("repository"))
-                && own.get("repository") instanceof String repository) {
-            if (AddressForm.isHttps(repository)) {
-                throw usage("--settings names an address --ssh-key cannot reach");
-            }
-            try {
-                ForgeAddress.of(repository);
-            } catch (IllegalArgumentException ex) {
-                throw usage("--settings names no address");
-            }
-            return repository;
+        return organization;
+    }
+
+    /** Names a host's missing adapter by its package: a host's copy is not changed here. */
+    static void requireServed(final PoreloContext context, final OrganizationForge organization) {
+        if (organization.adapter() != null && !organization.served(context)) {
+            throw new Refused(
+                    Refused.CANNOT_SAY,
+                    OrgAccess.unserved(organization)
+                            + ": install the package porelo-adapter-"
+                            + organization.adapter(),
+                    null);
         }
-        throw usage("--settings names something other than the adapter and the address");
+    }
+
+    /** Where several adapters fit, says who names one: a host's copy is not changed here. */
+    static Refused named(final Refused refused) {
+        return refused.forgeAdapters().isEmpty()
+                ? refused
+                : new Refused(
+                        "several installed forge adapters fit the organization's forge ("
+                                + String.join(", ", refused.forgeAdapters())
+                                + "), and the settings handed to this host name none",
+                        refused.forgeAdapters());
     }
 
     /**

@@ -15,12 +15,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProjectRegistry;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.ForgeServices;
 import org.fuin.porelo.app.model.HostKeys;
 import org.fuin.porelo.app.model.OrganizationAccess;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.organization.ForgeAddress;
@@ -38,7 +40,6 @@ import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.comments.CommentType;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.events.CommentEvent;
 import org.yaml.snakeyaml.events.Event;
 import org.yaml.snakeyaml.nodes.MappingNode;
@@ -120,7 +121,7 @@ public final class OrgAccess {
     /** Opens the store of an address; replaced by a test, which has no forge to ask. */
     @FunctionalInterface
     interface Opener {
-        Opened open(PoreloContext context, String repository);
+        Opened open(PoreloContext context, OrganizationForge organization);
     }
 
     /**
@@ -246,21 +247,29 @@ public final class OrgAccess {
 
     /** Reads only for display; nothing authorizing an action may use this answer. */
     static Reading show(final PoreloContext context, final Opener opener) throws IOException {
-        final Optional<String> repository = repository(context);
-        if (repository.isEmpty()) {
+        // As stated: a kept answer needs no adapter, so none is started to find one that fits.
+        final Optional<OrganizationForge> stated = OrganizationForge.stated(context);
+        if (stated.isEmpty()) {
             return refresh(context, opener);
         }
-        final Opened opened = opener.open(context, repository.orElseThrow());
+        final OrganizationForge read = stated.orElseThrow();
+        final String repository = read.repository();
+        final Opened opened = opener.open(context, read);
         final Optional<KeptStore.Checked> last = opened.store().lastChecked();
         if (last.isEmpty()) {
-            return fetched(context, repository.orElseThrow(), opened, true);
+            final OrganizationForge used = used(context, read);
+            return fetched(
+                    context,
+                    repository,
+                    used.equals(read) ? opened : opener.open(context, used),
+                    true);
         }
         final KeptStore.Checked kept = last.orElseThrow();
         return new Reading(
                 kept.answers(),
                 null,
                 kept.checkedAt(),
-                StaleWhy.lastRefresh(context, repository.orElseThrow(), kept.checkedAt()));
+                StaleWhy.lastRefresh(context, repository, kept.checkedAt()));
     }
 
     /**
@@ -285,17 +294,9 @@ public final class OrgAccess {
     private static Reading read(
             final PoreloContext context, final Opener opener, final boolean display)
             throws IOException {
-        final String repository =
-                repository(context)
-                        .orElseThrow(
-                                () ->
-                                        new Refused(
-                                                Refused.NO_ORGANIZATION,
-                                                "this machine has no organization: run porelo setup"
-                                                        + " first",
-                                                null));
-        final Opened opened = opener.open(context, repository);
-        return fetched(context, repository, opened, display);
+        final OrganizationForge organization = required(context);
+        final Opened opened = opener.open(context, organization);
+        return fetched(context, organization.repository(), opened, display);
     }
 
     private static Reading fetched(
@@ -342,10 +343,12 @@ public final class OrgAccess {
      * forge its address names for who holds which key.
      *
      * @param context The machine.
-     * @param repository The address.
+     * @param organization The address and the forge's adapter, which the token is found for and the
+     *     directory opened with: the settings are not read again.
      * @return The store and who it asks.
      */
-    static Opened real(final PoreloContext context, final String repository) {
+    static Opened real(final PoreloContext context, final OrganizationForge organization) {
+        final String repository = organization.repository();
         final ForgeAddress origin;
         try {
             origin = ForgeAddress.of(repository);
@@ -353,7 +356,11 @@ public final class OrgAccess {
             throw new Refused(
                     Refused.USAGE, "the organization's address in the settings is none", null);
         }
-        final OrganizationAccess.Lending lending = OrganizationAccess.lent(context);
+        final OrganizationAccess.Lending lending =
+                OrganizationAccess.lent(
+                        context,
+                        context.environment().apply(OrganizationAccess.AGENT),
+                        organization);
         final java.util.concurrent.atomic.AtomicReference<Optional<String>> forge =
                 new java.util.concurrent.atomic.AtomicReference<>(Optional.empty());
         return new Opened(
@@ -362,14 +369,17 @@ public final class OrgAccess {
                 lazy(
                         () -> {
                             final OrganizationAccess.ForgeToken token =
-                                    OrganizationAccess.forgeTokenNamed(context, origin);
+                                    OrganizationAccess.forgeTokenNamed(context, organization);
                             forge.set(
                                     Optional.of(
                                             token == null
                                                     ? OrganizationAccess.NO_ENTRY
                                                     : token.entry()));
                             return ForgeServices.directory(
-                                    context, origin, token == null ? null : token.token());
+                                    context,
+                                    organization,
+                                    origin,
+                                    token == null ? null : token.token());
                         }),
                 new Entries() {
                     @Override
@@ -481,20 +491,147 @@ public final class OrgAccess {
     }
 
     /**
+     * Returns the organization at an address with its forge's adapter, before anything is asked or
+     * written: the one a person names, the one the settings name for this address, or the one
+     * installed adapter that fits.
+     *
+     * @param context The machine.
+     * @param address The address, settable.
+     * @param named The adapter a person names, or {@code null}.
+     * @param held What the settings state, or {@code null}.
+     * @return It, without an adapter when none installed fits.
+     * @throws Refused {@code several-forge-adapters} when several fit and none is named, {@code
+     *     cannot-say} when the one the settings name cannot be used.
+     */
+    static OrganizationForge chosen(
+            final PoreloContext context,
+            final String address,
+            final @Nullable String named,
+            final @Nullable OrganizationForge held) {
+        if (named != null) {
+            return OrganizationForge.naming(context, address, named);
+        }
+        final OrganizationForge asked =
+                new OrganizationForge(
+                        address,
+                        held != null && held.repository().equals(address) ? held.adapter() : null);
+        if (asked.adapter() != null && !asked.served(context)) {
+            throw new Refused(
+                    Refused.CANNOT_SAY,
+                    unserved(asked) + ": install it, or name another with --forge-adapter NAME",
+                    null);
+        }
+        try {
+            return asked.settled(context);
+        } catch (Refused ex) {
+            throw ex.forgeAdapters().isEmpty()
+                    ? ex
+                    : asked.several(ex.forgeAdapters(), "name one with --forge-adapter NAME");
+        }
+    }
+
+    /** Says that the adapter the settings name cannot be used, without what to do. */
+    static String unserved(final OrganizationForge organization) {
+        return "the forge adapter "
+                + organization.adapter()
+                + ", which the organization's settings name, is not installed or serves no forge at "
+                + organization.address().forge();
+    }
+
+    /**
+     * Returns the organization this machine's settings name with its forge's adapter, for a use
+     * that asks the forge. Settings that name no adapter gain the one that fits.
+     *
+     * @param context The machine.
+     * @return It, or empty when this machine has none.
+     * @throws Refused {@code several-forge-adapters} when several adapters fit and none is named.
+     * @throws IOException When the settings cannot be read.
+     */
+    static Optional<OrganizationForge> organization(final PoreloContext context)
+            throws IOException {
+        final Optional<OrganizationForge> stated = OrganizationForge.stated(context);
+        return stated.isEmpty() ? stated : Optional.of(used(context, stated.orElseThrow()));
+    }
+
+    /** Settles the adapter of the settings as they were read, and names it in them. */
+    private static OrganizationForge used(
+            final PoreloContext context, final OrganizationForge stated) {
+        final OrganizationForge settled = stated.settled(context);
+        if (!settled.equals(stated)) {
+            try {
+                nameAdapter(context, settled);
+            } catch (Refused | IOException ex) {
+                // The adapter is known for this use; the next one finds and writes it again.
+            }
+        }
+        return settled;
+    }
+
+    /**
+     * Returns {@link #organization} for a command that needs one.
+     *
+     * @param context The machine.
+     * @return It.
+     * @throws Refused {@code no-organization} when this machine has none.
+     * @throws IOException When the settings cannot be read.
+     */
+    static OrganizationForge required(final PoreloContext context) throws IOException {
+        return organization(context)
+                .orElseThrow(
+                        () ->
+                                new Refused(
+                                        Refused.NO_ORGANIZATION,
+                                        "this machine has no organization: run porelo setup first",
+                                        null));
+    }
+
+    /**
+     * Adds the forge's adapter to this account's settings, unless they changed since they were
+     * read: only settings that still state this address and no adapter gain it.
+     *
+     * @param context The machine.
+     * @param found The address as it was read, and the adapter that fits it.
+     * @throws IOException When the settings cannot be read or written.
+     */
+    static void nameAdapter(final PoreloContext context, final OrganizationForge found)
+            throws IOException {
+        FileLocks.holding(
+                settingsLock(context),
+                () -> {
+                    if (OrganizationForge.stated(context)
+                            .filter(new OrganizationForge(found.repository(), null)::equals)
+                            .isPresent()) {
+                        settle(context, found);
+                    }
+                    return true;
+                });
+    }
+
+    /**
      * Writes this machine's {@code organization.yml}, whole, so that no reader sees half of it.
      *
      * @param context The machine.
-     * @param address The address.
+     * @param organization The address and the forge's adapter; without one, none stays named.
      * @throws IOException When it cannot be written.
      */
-    public static void settle(final PoreloContext context, final String address)
+    public static void settle(final PoreloContext context, final OrganizationForge organization)
             throws IOException {
-        final Path file = context.paths().xdg().config().resolve("organization.yml");
+        FileLocks.holding(
+                settingsLock(context),
+                () -> {
+                    write(context, organization);
+                    return true;
+                });
+    }
+
+    private static void write(final PoreloContext context, final OrganizationForge organization)
+            throws IOException {
+        final Path file = OrganizationForge.file(context);
         final String original =
                 Files.exists(file, LinkOption.NOFOLLOW_LINKS)
                         ? Files.readString(file, StandardCharsets.UTF_8)
                         : "";
-        final String written = settled(original, address);
+        final String written = settled(original, organization);
         Files.createDirectories(file.getParent());
         final Path temporary = Files.createTempFile(file.getParent(), "organization", ".yml");
         try {
@@ -509,7 +646,7 @@ public final class OrgAccess {
         }
     }
 
-    private static String settled(final String original, final String address) {
+    private static String settled(final String original, final OrganizationForge organization) {
         final String written;
         try {
             final Node composed = TolerantComposer.compose(original);
@@ -531,7 +668,18 @@ public final class OrgAccess {
                                     Tag.MAP,
                                     new ArrayList<>(mapping(settings).getValue()),
                                     ((MappingNode) settings).getFlowStyle());
-            put(own, "repository", scalar(address));
+            put(own, "repository", scalar(organization.repository()));
+            if (organization.adapter() == null) {
+                // Whatever is named there is another forge's.
+                own.getValue()
+                        .removeIf(
+                                each ->
+                                        each.getKeyNode() instanceof ScalarNode key
+                                                && OrganizationForge.FORGE_ADAPTER.equals(
+                                                        key.getValue()));
+            } else {
+                put(own, OrganizationForge.FORGE_ADAPTER, scalar(organization.adapter()));
+            }
             put(root, "settings", own);
             final DumperOptions options = new DumperOptions();
             options.setProcessComments(true);
@@ -549,7 +697,8 @@ public final class OrgAccess {
         if (!comments(original).equals(comments(written))) {
             throw new Refused(
                     Refused.USAGE,
-                    "organization.yml cannot be updated without losing comments: expand commented YAML aliases first",
+                    "organization.yml cannot be updated without losing comments: expand commented"
+                            + " YAML aliases and take a comment off forge_adapter first",
                     null);
         }
         return written;
@@ -653,35 +802,7 @@ public final class OrgAccess {
      * @throws IOException When they cannot be read.
      */
     public static Optional<String> repository(final PoreloContext context) throws IOException {
-        final Path file = context.paths().xdg().config().resolve("organization.yml");
-        if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
-            return Optional.empty();
-        }
-        final Object loaded;
-        try {
-            loaded =
-                    new Yaml(new SafeConstructor(new LoaderOptions()))
-                            .load(Files.readString(file, StandardCharsets.UTF_8));
-        } catch (RuntimeException ex) {
-            // The parser's own message quotes the line.
-            throw new Refused(Refused.USAGE, "organization.yml does not read", null);
-        }
-        if (loaded instanceof Map<?, ?> settings
-                && ADAPTER.equals(settings.get("adapter"))
-                && settings.get("settings") instanceof Map<?, ?> own
-                && own.get("repository") instanceof String repository) {
-            try {
-                ForgeAddress.of(repository);
-            } catch (IllegalArgumentException ex) {
-                // Its words quote nothing of the address, which may hold a token.
-                throw new Refused(
-                        Refused.USAGE,
-                        "organization.yml names no forge repository address: " + ex.getMessage(),
-                        null);
-            }
-            return Optional.of(repository);
-        }
-        throw new Refused(Refused.USAGE, "organization.yml names no adapter this Porelo has", null);
+        return OrganizationForge.stated(context).map(OrganizationForge::repository);
     }
 
     /**

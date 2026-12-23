@@ -14,6 +14,7 @@ import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.cli.StandardInput;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.app.organization.OrgReadKeySeams;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -59,6 +60,8 @@ class OrgAddReadKeyCommandTest {
         return Base64.getEncoder().encodeToString(bytes);
     }
 
+    private final java.util.List<OrganizationForge> asked = new java.util.ArrayList<>();
+
     @BeforeEach
     void forge() throws IOException {
         keys.revision = REVISION;
@@ -93,7 +96,11 @@ class OrgAddReadKeyCommandTest {
         final CommandLine command =
                 line.getSubcommands().get("org").getSubcommands().get("add-read-key");
         OrgReadKeySeams.answering(
-                command.getCommand(), (machine, address, token) -> keys.askedWith(token));
+                command.getCommand(),
+                (machine, organization, token) -> {
+                    asked.add(organization);
+                    return keys.askedWith(token);
+                });
         line.setOut(new PrintWriter(out));
         line.setErr(new PrintWriter(err));
         return line.execute(
@@ -181,5 +188,19 @@ class OrgAddReadKeyCommandTest {
         Files.writeString(dir.resolve("key.pub"), "ssh-ed25519 AAAAnotakey\n");
 
         assertThat(run(TOKEN)).isEqualTo(64);
+    }
+
+    // Harm: the forge's token goes to another adapter than the one the settings name.
+    @Test
+    void theAdapterTheSettingsNameIsAsked() throws IOException {
+        Files.writeString(
+                dir.resolve("settings.yml"),
+                "adapter: git\nsettings:\n  repository: git@forge.example:acme/org.git\n"
+                        + "  forge_adapter: forge-b\n");
+
+        assertThat(run(TOKEN)).as("what it said: %s", err).isZero();
+
+        assertThat(asked)
+                .containsOnly(new OrganizationForge("git@forge.example:acme/org.git", "forge-b"));
     }
 }

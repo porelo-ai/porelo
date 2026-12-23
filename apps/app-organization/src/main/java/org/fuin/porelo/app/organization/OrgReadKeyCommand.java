@@ -9,6 +9,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.ForgeServices;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.organization.ForgeReadKeys;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import picocli.CommandLine.Option;
@@ -19,7 +20,7 @@ abstract class OrgReadKeyCommand extends OrgReading {
     /** Asks the forge; replaced by a test, which has none. */
     @FunctionalInterface
     interface Forge {
-        ForgeReadKeys at(PoreloContext machine, String address, String token);
+        ForgeReadKeys at(PoreloContext machine, OrganizationForge organization, String token);
     }
 
     private static final int MOST_KEY_BYTES = 16 * 1024;
@@ -37,14 +38,20 @@ abstract class OrgReadKeyCommand extends OrgReading {
     @Option(names = "--key", required = true, description = "The public half of the host's key.")
     private Path key = Path.of("");
 
-    Forge forge = (machine, address, token) -> ForgeServices.readKeys(machine, address, token);
+    Forge forge =
+            (machine, organization, token) -> {
+                OrgFetchCommand.requireServed(machine, organization);
+                return ForgeServices.readKeys(machine, organization, token);
+            };
 
     final Read read(final PoreloContext machine) throws IOException {
         final String token = token(machine);
         final String publicKey = publicKey();
-        final String address = OrgFetchCommand.address(settings);
+        final OrganizationForge organization = OrgFetchCommand.organization(settings);
         try {
-            return new Read(forge.at(machine, address, token), publicKey);
+            return new Read(forge.at(machine, organization, token), publicKey);
+        } catch (Refused ex) {
+            throw OrgFetchCommand.named(ex);
         } catch (IllegalArgumentException ex) {
             throw new Refused(Refused.USAGE, "--settings names no repository's ssh address", null);
         }

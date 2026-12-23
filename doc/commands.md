@@ -436,8 +436,8 @@ The `fetch` and `signers` commands are host helpers.
 | `porelo org signers --state FILE --project PROJECT --json` | Host helper: produces project signing keys. |
 | `porelo org add-read-key --settings FILE --key FILE --json` | Adds a host’s read-only deploy key. |
 | `porelo org remove-read-key --settings FILE --key FILE [--json]` | Removes a host’s read-only deploy key. |
-| `porelo org create ADDRESS [--id ID] [--replace]` | Creates the organization in an empty forge repository. |
-| `porelo org create ADDRESS --check [--replace] [--json]` | Shows what creating the organization needs. |
+| `porelo org create ADDRESS [--forge-adapter NAME] [--id ID] [--replace]` | Creates the organization in an empty forge repository. |
+| `porelo org create ADDRESS --check [--forge-adapter NAME] [--replace] [--json]` | Shows what creating the organization needs. |
 | `porelo org owner add LOGIN`, `porelo org owner remove LOGIN` | Adds or removes an owner. |
 | `porelo org admin add LOGIN`, `porelo org admin remove LOGIN` | Adds or removes an Organization Admin. |
 | `porelo org join [--withdraw] [--json]` | Files or proposes your card. |
@@ -579,13 +579,14 @@ Prepare the machine itself as described in [running Porelo](running.md#preparing
 
 ```
 porelo setup [--hooks-only] [--uninstall]
-porelo setup --organization ADDRESS [--replace] [--json]
+porelo setup --organization ADDRESS [--forge-adapter NAME] [--replace] [--json]
 porelo setup [--organization-checkout PATH] [--project-checkout PROJECT=PATH]... [--json]
 ```
 
 - `--hooks-only`: register the container hooks.
 - `--uninstall`: remove the hooks.
 - `--organization ADDRESS`: use an organization; `--replace` replaces the one configured here.
+- `--forge-adapter NAME`: name the adapter of the organization’s forge, where several installed ones fit its address.
 - `--organization-checkout PATH` and `--project-checkout PROJECT=PATH`: record your checkouts for signing repository settings.
 - `--json`: print the result for a program.
 

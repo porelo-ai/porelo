@@ -260,7 +260,7 @@ class HostGiveUpCommandTest {
                 line.getSubcommands().get("host").getSubcommands().get("give-up");
         assertThat(command).as("host registers give-up").isNotNull();
         ((HostGiveUpCommand) command.getCommand()).forge =
-                (host, forge, owner, name, token) -> {
+                (host, organization, forge, owner, name, token) -> {
                     if (raw != null && "app".equals(name)) {
                         asked.add("/repos/" + owner + "/" + name + "/keys");
                         try {

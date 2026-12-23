@@ -155,8 +155,8 @@ public final class TestOrganization {
 
     /** Opens this organization, as the machine opens the one its settings name. */
     public IdentityOrganization.Opener opener() {
-        return (context, repository) -> {
-            assertThat(repository).isEqualTo(ADDRESS);
+        return (context, asked) -> {
+            assertThat(asked.repository()).isEqualTo(ADDRESS);
             return new IdentityOrganization.Opened(
                     GitTreeStore.at(
                             machine.runner,

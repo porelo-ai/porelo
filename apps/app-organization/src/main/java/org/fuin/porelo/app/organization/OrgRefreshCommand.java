@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
@@ -200,9 +201,12 @@ public class OrgRefreshCommand extends OrgReading {
                         state.resolve("refresh.lock"),
                         machine.limits(),
                         () -> {
-                            if (!repository.equals(OrgAccess.repository(machine).orElse(null)))
+                            final OrganizationForge organization =
+                                    OrgAccess.organization(machine).orElse(null);
+                            if (organization == null
+                                    || !repository.equals(organization.repository()))
                                 return outcome("superseded");
-                            final OrgAccess.Opened opened = opener.open(machine, repository);
+                            final OrgAccess.Opened opened = opener.open(machine, organization);
                             entries = opened.entries();
                             final Optional<KeptStore.Checked> last = opened.store().lastChecked();
                             if (last.isPresent()

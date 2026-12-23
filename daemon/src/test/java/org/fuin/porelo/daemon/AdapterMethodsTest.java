@@ -6,6 +6,7 @@ import java.io.StringReader;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.ForgeAdapters;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.build.api.ForgeContracts;
 import org.fuin.porelo.contracts.daemon.gate.AdapterInfo;
 import org.fuin.porelo.core.project.file.ProjectReader;
@@ -50,7 +51,7 @@ class AdapterMethodsTest {
     private static List<Map<String, Object>> answer(
             final List<ForgeAdapters.Described> adapters,
             final List<AdapterMethods.Named> projects) {
-        return AdapterMethods.answer(adapters, projects).stream()
+        return AdapterMethods.answer(adapters, projects, null).stream()
                 .map(AdapterInfo::toDocument)
                 .toList();
     }
@@ -198,5 +199,38 @@ class AdapterMethodsTest {
                                         "TRUSTED",
                                         "projects",
                                         List.of("trusted"))));
+    }
+
+    // Harm: with a second adapter installed, a person is no longer offered the organization's forge
+    // where they store its credential.
+    @Test
+    void theOrganizationsForgeIsListedUnderTheAdapterItNames() {
+        final List<ForgeAdapters.Described> two = List.of(anyHost("forge-a"), anyHost("forge-b"));
+        final List<AdapterMethods.Named> projects = List.of(project("alpha", ""));
+
+        final List<Map<String, Object>> answer =
+                AdapterMethods.answer(
+                                two,
+                                projects,
+                                new OrganizationForge(
+                                        "git@forge.example:acme/organization.git", "forge-b"))
+                        .stream()
+                        .map(AdapterInfo::toDocument)
+                        .toList();
+
+        assertThat((List<?>) answer.get(0).get("instances")).isEmpty();
+        assertThat((List<?>) answer.get(1).get("instances")).isNotEmpty();
+    }
+
+    private static ForgeAdapters.Described anyHost(final String name) {
+        return new ForgeAdapters.Described(
+                name,
+                false,
+                AdapterDescription.of(
+                        name,
+                        List.of("https://<host>/"),
+                        AdapterDescription.Service.of(
+                                ForgeContracts.REVIEW, List.of("token"), "read")),
+                null);
     }
 }

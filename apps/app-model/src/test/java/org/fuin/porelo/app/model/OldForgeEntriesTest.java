@@ -63,6 +63,9 @@ class OldForgeEntriesTest {
     /** What the log said. */
     private final List<String> logged = new ArrayList<>();
 
+    /** What the settings name; none until a test says one. */
+    private @Nullable OrganizationForge organization;
+
     /** The secrets whose account was asked. */
     private final List<String> asked = new ArrayList<>();
 
@@ -124,6 +127,7 @@ class OldForgeEntriesTest {
                 () -> host,
                 () -> centrals,
                 () -> List.of("testforge"),
+                () -> organization,
                 logged::add);
     }
 
@@ -795,5 +799,50 @@ class OldForgeEntriesTest {
         Files.createDirectories(context.paths().hostProgram().getParent());
         Files.writeString(context.paths().hostProgram(), "");
         assertThat(OldForgeEntries.settings(context, ROOTS)).isNull();
+    }
+
+    private static AdapterDescription anyHost(final String name) {
+        return AdapterDescription.of(
+                name,
+                List.of("https://<host>/"),
+                new AdapterDescription.Service(
+                        "review", "Review", 1, List.of("account"), List.of("token")));
+    }
+
+    // Harm: with a second adapter installed, the organization's stored token is left behind, and
+    // every use at its forge says there is none.
+    @Test
+    void anEntryAtTheOrganizationsForgeGoesToTheAdapterItNames() {
+        described = List.of(STUB, anyHost("otherforge"));
+        organization =
+                new OrganizationForge("https://central.example/acme/organization", "otherforge");
+        vaultHolds(Map.of("forge.central", "marker-central"));
+
+        moving(new HostForgeSettings("forge", "alice", 1, 3000), List.of("https://central.example"))
+                .moveOn(VaultFile.Opener.passphrase(PASSPHRASE.clone()));
+
+        assertThat(records())
+                .extracting(record -> record.instance().adapter())
+                .containsExactly("otherforge");
+        assertThat(vault()).doesNotContainKey("forge.central");
+    }
+
+    // Harm: an entry kept while the settings named no adapter is never looked at again once they
+    // do.
+    @Test
+    void aKeptEntryIsTriedAgainOnceTheSettingsNameAnAdapter() {
+        described = List.of(STUB, anyHost("otherforge"));
+        organization = new OrganizationForge("https://" + HOST + "/acme/organization", null);
+        vaultHolds(Map.of("git.token." + HOST, "marker-token"));
+        moveOn();
+        assertThat(records()).isEmpty();
+        organization =
+                new OrganizationForge("https://" + HOST + "/acme/organization", "otherforge");
+
+        moveOn();
+
+        assertThat(records())
+                .extracting(record -> record.instance().adapter())
+                .containsExactly("otherforge");
     }
 }

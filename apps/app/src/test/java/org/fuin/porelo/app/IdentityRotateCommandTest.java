@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.app.vault.IdentityChange;
 import org.fuin.porelo.app.vault.IdentityOperation;
 import org.fuin.porelo.app.vault.IdentityOrganization;
@@ -146,7 +147,9 @@ class IdentityRotateCommandTest {
         assertThat(
                         organization
                                 .opener()
-                                .open(registry.context(), TestOrganization.ADDRESS)
+                                .open(
+                                        registry.context(),
+                                        new OrganizationForge(TestOrganization.ADDRESS, null))
                                 .store()
                                 .read(registry.forge)
                                 .trusts("alice", registry.key("alice-new"))

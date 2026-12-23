@@ -12,7 +12,6 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
-import org.fuin.porelo.organization.ForgeAddress;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
@@ -62,7 +61,7 @@ class FollowCredentialOrganizationTest {
         System.setProperty(PoreloBinary.NAMED, dir.resolve("porelo").toString());
         try {
             return FollowCredential.openForOrganization(
-                    machine(kind, source), FORK, ForgeAddress.of(ORGANIZATION));
+                    machine(kind, source), FORK, new OrganizationForge(ORGANIZATION, null));
         } finally {
             if (previous == null) System.clearProperty(PoreloBinary.NAMED);
             else System.setProperty(PoreloBinary.NAMED, previous);

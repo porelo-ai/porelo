@@ -80,6 +80,8 @@ public final class OldForgeEntries {
 
     private final Supplier<List<String>> installed;
 
+    private final Supplier<@Nullable OrganizationForge> organization;
+
     private final Consumer<String> log;
 
     /**
@@ -96,6 +98,7 @@ public final class OldForgeEntries {
                 () -> settings(context, HostCentral.ATTRIBUTES),
                 () -> pushedTo(context),
                 () -> ForgeAdapters.of(context).names(),
+                () -> OrganizationForge.here(context),
                 line -> {
                     System.err.println("porelo: " + line);
                     System.err.flush();
@@ -112,6 +115,7 @@ public final class OldForgeEntries {
      * @param centrals The addresses of the central forges the person pushes to.
      * @param installed The names of the installed adapters, which is cheap to ask, unlike what they
      *     describe.
+     * @param organization The organization, whose forge its named adapter serves, or {@code null}.
      * @param log Where each line goes, as it is written to standard error.
      */
     OldForgeEntries(
@@ -121,6 +125,7 @@ public final class OldForgeEntries {
             final Supplier<@Nullable HostForgeSettings> forge,
             final Supplier<List<String>> centrals,
             final Supplier<List<String>> installed,
+            final Supplier<@Nullable OrganizationForge> organization,
             final Consumer<String> log) {
         this.context = context;
         this.declarations = declarations;
@@ -128,6 +133,7 @@ public final class OldForgeEntries {
         this.forge = forge;
         this.centrals = centrals;
         this.installed = installed;
+        this.organization = organization;
         // Whatever a line is made of, it is one line without control characters.
         this.log = line -> log.accept(safe(line));
     }
@@ -178,12 +184,13 @@ public final class OldForgeEntries {
             return;
         }
         // What stayed last time and is unchanged costs nothing and says nothing again.
-        final String remembered = remembered(old, host);
+        final @Nullable OrganizationForge central = organization.get();
+        final String remembered = remembered(old, host, central);
         if (Files.isRegularFile(keptFile())
                 && remembered.equals(Files.readString(keptFile(), StandardCharsets.UTF_8))) {
             return;
         }
-        final Plan plan = plan(old, host);
+        final Plan plan = plan(old, host, central);
         if (!plan.moves.isEmpty() || !plan.deletions.isEmpty()) {
             apply(opener, plan);
         }
@@ -195,7 +202,7 @@ public final class OldForgeEntries {
             left.keySet().retainAll(plan.kept.keySet());
             final Path pending = Files.createTempFile(keptFile().getParent(), "kept-", ".pending");
             try {
-                Files.writeString(pending, remembered(left, host), StandardCharsets.UTF_8);
+                Files.writeString(pending, remembered(left, host, central), StandardCharsets.UTF_8);
                 Files.move(pending, keptFile(), StandardCopyOption.REPLACE_EXISTING);
             } finally {
                 Files.deleteIfExists(pending);
@@ -214,7 +221,9 @@ public final class OldForgeEntries {
      * with the digest of its value, never the value.
      */
     private String remembered(
-            final Map<String, VaultEntry> entries, final @Nullable HostForgeSettings host) {
+            final Map<String, VaultEntry> entries,
+            final @Nullable HostForgeSettings host,
+            final @Nullable OrganizationForge central) {
         final StringBuilder text = new StringBuilder();
         entries.forEach(
                 (name, entry) ->
@@ -235,7 +244,11 @@ public final class OldForgeEntries {
                                         + "|"
                                         + centralList
                                         + "|"
-                                        + String.join(",", installed.get())))
+                                        + String.join(",", installed.get())
+                                        + "|"
+                                        + (central == null
+                                                ? ""
+                                                : central.repository() + " " + central.adapter())))
                 .append('\n');
         return text.toString();
     }
@@ -293,7 +306,10 @@ public final class OldForgeEntries {
     /** An entry placed at a need. */
     private record Placed(String name, String host, Need need, VaultEntry entry) {}
 
-    private Plan plan(final Map<String, VaultEntry> old, final @Nullable HostForgeSettings host) {
+    private Plan plan(
+            final Map<String, VaultEntry> old,
+            final @Nullable HostForgeSettings host,
+            final @Nullable OrganizationForge central) {
         final Plan plan = new Plan();
         plan.snapshot.putAll(old);
         final List<AdapterDescription> described = adapters.get();
@@ -309,7 +325,8 @@ public final class OldForgeEntries {
                 continue;
             }
             try {
-                final @Nullable Placed placed = place(name, each.getValue(), host, described);
+                final @Nullable Placed placed =
+                        place(name, each.getValue(), host, described, central);
                 if (placed == null) {
                     plan.kept.put(name, "it names no instance yet: nothing says where it belongs");
                 } else {
@@ -401,10 +418,17 @@ public final class OldForgeEntries {
             final String name,
             final VaultEntry entry,
             final @Nullable HostForgeSettings host,
-            final List<AdapterDescription> described) {
+            final List<AdapterDescription> described,
+            final @Nullable OrganizationForge organization) {
         if (host != null && host.validName() && name.equals(oldPersonEntry(host))) {
             return host.validPort()
-                    ? at(name, "http://127.0.0.1:" + host.port() + "/", false, entry, described)
+                    ? at(
+                            name,
+                            "http://127.0.0.1:" + host.port() + "/",
+                            false,
+                            entry,
+                            described,
+                            organization)
                     : null;
         }
         if (host != null && host.validName() && name.equals(oldCentralEntry(host))) {
@@ -413,16 +437,16 @@ public final class OldForgeEntries {
                 return null;
             }
             final String central = addresses.iterator().next();
-            return at(name, central + "/", false, entry, described);
+            return at(name, central + "/", false, entry, described, organization);
         }
         if (name.startsWith(SSH_PREFIX)) {
             final String named = name.substring(SSH_PREFIX.length());
-            return at(name, "ssh://" + named + "/", true, entry, described);
+            return at(name, "ssh://" + named + "/", true, entry, described, organization);
         }
         final String named =
                 name.substring(
                         (name.startsWith(TOKEN_PREFIX) ? TOKEN_PREFIX : AUTHOR_PREFIX).length());
-        return at(name, "https://" + named + "/", false, entry, described);
+        return at(name, "https://" + named + "/", false, entry, described, organization);
     }
 
     private static @Nullable Placed at(
@@ -430,20 +454,30 @@ public final class OldForgeEntries {
             final String address,
             final boolean key,
             final VaultEntry entry,
-            final List<AdapterDescription> described) {
+            final List<AdapterDescription> described,
+            final @Nullable OrganizationForge organization) {
         final String named = address.replaceFirst("^\\w+://", "").replaceFirst("/$", "");
         if (named.indexOf('@') >= 0) {
             throw new CredentialException("an address with a user part names no host");
         }
+        final String adapter = OrganizationForge.adapterAt(organization, address);
         final AddressInstance.Found found =
                 AddressInstance.of(
-                        described.stream()
-                                .map(
-                                        each ->
-                                                new AddressInstance.Hosting(
-                                                        each.adapter(), each.gitAddresses()))
-                                .toList(),
+                        OrganizationForge.hosting(
+                                described.stream()
+                                        .filter(
+                                                each ->
+                                                        adapter == null
+                                                                || adapter.equals(each.adapter()))
+                                        .toList()),
                         address + "x");
+        if (adapter != null && !found.found()) {
+            throw new CredentialException(
+                    "the adapter "
+                            + adapter
+                            + ", which the organization's settings name, is not installed or hosts"
+                            + " no git there");
+        }
         if (found.ambiguous()) {
             throw new CredentialException(
                     "adapters " + String.join(", ", found.candidates()) + " host git there");

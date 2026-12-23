@@ -15,6 +15,7 @@ import org.fuin.porelo.app.RegistryCheckout;
 import org.fuin.porelo.app.TestCredentials;
 import org.fuin.porelo.app.TestOrganization;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.junit.jupiter.api.AfterEach;
@@ -34,6 +35,8 @@ class IdentityProposeCommandTest {
     private String greeting = "Hi alice! You've successfully authenticated.";
     private int sshExit = 1;
     private boolean authorized;
+    private boolean installed;
+    private final List<String> asked = new ArrayList<>();
     private boolean defaultForge;
     private IdentityOrganization.Opener opener =
             (machine, repository) -> {
@@ -179,7 +182,16 @@ class IdentityProposeCommandTest {
                                         .get("propose")
                                         .getCommand())
                         .directories =
-                (machine, origin, token) -> directory(token);
+                (machine, organization, origin, token) -> {
+                    asked.add(
+                            java.util.Optional.ofNullable(organization)
+                                    .map(OrganizationForge::adapter)
+                                    .orElse("none"));
+                    return installed
+                            ? org.fuin.porelo.app.model.ForgeServices.directory(
+                                    machine, organization, origin, token)
+                            : directory(token);
+                };
         final List<String> args = new ArrayList<>(List.of("identity", "propose", "--json"));
         if (!defaultForge) args.addAll(List.of("--forge", forge.toString()));
         args.addAll(List.of(options));
@@ -456,5 +468,57 @@ class IdentityProposeCommandTest {
         assertThat(registry.answer().get("missing")).isEqualTo(List.of("login", "name", "key"));
         assertThat(registry.answer().get("email")).isNull();
         assertThat(registry.answer().get("ready")).isEqualTo(false);
+    }
+
+    private void organizationNames(final String adapter) throws Exception {
+        final java.nio.file.Path file = OrganizationForge.file(registry.context());
+        Files.createDirectories(file.getParent());
+        Files.writeString(
+                file,
+                "adapter: git\nsettings:\n  repository: "
+                        + TestOrganization.ADDRESS
+                        + "\n"
+                        + adapter);
+    }
+
+    // Harm: a person's own forge token goes to an adapter the organization does not name, or the
+    // organization's choice decides at a forge that is not its own.
+    @Test
+    void theOrganizationsAdapterIsAskedAtItsForgeAndNoOther() throws Exception {
+        organizationNames("  forge_adapter: forge-b\n");
+        forge = URI.create("https://forge.example.org");
+        propose();
+        forge = URI.create("https://other.example.org");
+        propose();
+
+        assertThat(asked).containsExactly("forge-b", "none");
+    }
+
+    // Harm: with two adapters and none named, a person is told to name a forge they did name.
+    @Test
+    void severalAdaptersAtTheOrganizationsForgeAreNamedToThePerson() throws Exception {
+        organizationNames("");
+        org.fuin.porelo.app.InstalledForges.two(registry.context(), dir);
+        forge = URI.create("https://forge.example.org");
+
+        assertThat(propose()).isEqualTo(69);
+
+        assertThat(registry.err.toString())
+                .contains("forge-a, forge-b")
+                .doesNotContain("name a valid forge URL");
+        assertThat(asked).isEmpty();
+    }
+
+    // Harm: a person whose organization names an adapter this machine lacks gets a failure with a
+    // trace in place of the one thing to install.
+    @Test
+    void theOrganizationsAdapterThatIsNotInstalledIsNamedToThePerson() throws Exception {
+        organizationNames("  forge_adapter: forge-b\n");
+        installed = true;
+        forge = URI.create("https://forge.example.org");
+
+        assertThat(propose()).isEqualTo(69);
+
+        assertThat(registry.err.toString()).contains("forge-b").contains("not installed");
     }
 }

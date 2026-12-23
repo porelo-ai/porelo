@@ -6,6 +6,7 @@ import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.FollowCredential;
 import org.fuin.porelo.app.model.OrganizationAccess;
+import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.access.FetchAccess;
@@ -15,10 +16,15 @@ public final class OrgProposalAccess {
     private OrgProposalAccess() {}
 
     /** Public for the tests that use it, which live in another package. */
-    public static FetchAccess lent(PoreloContext machine, ForgeAddress organization) {
-        final FetchAccess usual = OrganizationAccess.lent(machine);
+    public static FetchAccess lent(PoreloContext machine, OrganizationForge organization) {
+        final FetchAccess usual =
+                OrganizationAccess.lent(
+                        machine,
+                        machine.environment().apply(OrganizationAccess.AGENT),
+                        organization);
         return target -> {
-            if (!organization.url().startsWith("https://") || !target.startsWith("https://")) {
+            if (!organization.repository().startsWith("https://")
+                    || !target.startsWith("https://")) {
                 return usual.lend(target);
             }
             try {

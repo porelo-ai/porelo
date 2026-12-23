@@ -79,14 +79,20 @@ public final class ForgeServices {
      * Returns the directory of the forge an organization's address names.
      *
      * @param context The machine.
+     * @param organization The organization, whose forge its named adapter serves, or {@code null}.
      * @param origin The organization's address.
      * @param token The token ownership and reach are asked with, or {@code null} for none.
      * @return The directory.
+     * @throws Refused When several adapters fit the organization's forge and none is named, or the
+     *     one named cannot serve it.
      */
     public static ForgeDirectory directory(
-            final PoreloContext context, final ForgeAddress origin, final @Nullable String token) {
+            final PoreloContext context,
+            final @Nullable OrganizationForge organization,
+            final ForgeAddress origin,
+            final @Nullable String token) {
         requireSecure(origin.forge());
-        final Optional<Covering> covering = covering(context, origin.url());
+        final Optional<Covering> covering = covering(context, organization, origin.url());
         return covering.<ForgeDirectory>map(
                         each -> new AdapterForgeDirectory(each.adapter(), each.api(), token))
                 .orElseGet(
@@ -98,26 +104,29 @@ public final class ForgeServices {
     }
 
     /**
-     * Returns the read keys of the repository an ssh address names.
+     * Returns the read keys of the organization's repository, which an ssh address names.
      *
      * @param context The machine.
-     * @param address The repository's ssh address.
+     * @param organization The organization.
      * @param token The token, lent to the adapter for each call.
      * @return The read keys.
      * @throws IllegalArgumentException When the address is no repository's.
      * @throws Refused {@code cannot-say} when no installed adapter covers the forge.
      */
     public static ForgeReadKeys readKeys(
-            final PoreloContext context, final String address, final String token) {
-        final URI forge = ForgeAddress.of(address).forge();
+            final PoreloContext context, final OrganizationForge organization, final String token) {
+        final String address = organization.repository();
+        final URI forge = organization.address().forge();
         requireSecure(forge);
-        return AdapterForgeReadKeys.ofAddress(required(context, forge, address), address, token);
+        return AdapterForgeReadKeys.ofAddress(
+                required(context, organization, forge, address), address, token);
     }
 
     /**
      * Returns the read keys of one repository named by its owner and name.
      *
      * @param context The machine.
+     * @param organization The organization, whose forge its named adapter serves.
      * @param forge The forge's address.
      * @param owner The repository's owner.
      * @param name The repository's name, without {@code .git}.
@@ -128,13 +137,14 @@ public final class ForgeServices {
      */
     public static ForgeReadKeys readKeys(
             final PoreloContext context,
+            final OrganizationForge organization,
             final URI forge,
             final String owner,
             final String name,
             final String token) {
         requireSecure(forge);
         return AdapterForgeReadKeys.of(
-                required(context, forge, forge + "/" + owner + "/" + name),
+                required(context, organization, forge, forge + "/" + owner + "/" + name),
                 forge,
                 owner,
                 name,
@@ -142,7 +152,8 @@ public final class ForgeServices {
     }
 
     /**
-     * Tells whether an installed forge adapter covers a repository's address.
+     * Tells whether an installed forge adapter covers a repository's address: at the organization's
+     * forge the one its settings name.
      *
      * @param context The machine.
      * @param repository The repository's address.
@@ -150,7 +161,7 @@ public final class ForgeServices {
      */
     public static boolean covers(final PoreloContext context, final String repository) {
         try {
-            return covering(context, repository).isPresent();
+            return covering(context, OrganizationForge.here(context), repository).isPresent();
         } catch (final Refused ex) {
             return false;
         }
@@ -166,6 +177,8 @@ public final class ForgeServices {
 
         private final ForgeAdapters adapters;
 
+        private final @Nullable OrganizationForge organization;
+
         private final List<ForgeAdapters.Described> every;
 
         private final List<ForgeAdapters.Described> described;
@@ -173,8 +186,10 @@ public final class ForgeServices {
         private Installed(
                 final PoreloContext context,
                 final ForgeAdapters adapters,
+                final @Nullable OrganizationForge organization,
                 final List<ForgeAdapters.Described> every) {
             this.context = context;
+            this.organization = organization;
             this.adapters = adapters;
             this.every = List.copyOf(every);
             this.described =
@@ -208,23 +223,29 @@ public final class ForgeServices {
          * @return What finds and reads them.
          */
         public NeedCredentials needs(final CredentialRegistry registry) {
-            return new NeedCredentials(context, () -> registry, () -> every);
+            return new NeedCredentials(context, () -> registry, () -> every)
+                    .forOrganization(organization);
         }
 
         /**
          * Tells whether an adapter is the one to ask at an instance: no other covers it more
          * specifically. The credential names the adapter, so one that covers it equally is no
-         * reason to refuse.
+         * reason to refuse. At the organization's forge it is the one the settings name.
          *
          * @param adapter The adapter's name.
          * @param instance The instance's address.
          * @return Whether a token for the instance may go to it.
          */
         public boolean covers(final String adapter, final String instance) {
+            final String named = OrganizationForge.adapterAt(organization, instance);
+            if (named != null && !named.equals(adapter)) {
+                return false;
+            }
             return covering(
                     described.stream()
                             .map(ForgeAdapters.Described::description)
                             .filter(java.util.Objects::nonNull)
+                            .filter(each -> named == null || named.equals(each.adapter()))
                             .toList(),
                     adapter,
                     instance);
@@ -236,10 +257,11 @@ public final class ForgeServices {
                 final String instance) {
             // Any repository there: what is asked is of the instance, not of one repository.
             final String any = instance + "owner/name";
-            final AddressInstance.Found all = AddressInstance.of(hosting(among), any);
+            final AddressInstance.Found all =
+                    AddressInstance.of(OrganizationForge.hosting(among), any);
             final AddressInstance.Found own =
                     AddressInstance.of(
-                            hosting(
+                            OrganizationForge.hosting(
                                     among.stream()
                                             .filter(each -> each.adapter().equals(adapter))
                                             .toList()),
@@ -283,16 +305,26 @@ public final class ForgeServices {
      *
      * @param context The machine.
      * @return Them.
-     * @throws BuildReaderException When the installed adapters cannot be listed.
+     * @throws BuildReaderException When the installed adapters cannot be listed, or the
+     *     organization's settings do not say which one serves its forge.
      */
     public static Installed directories(final PoreloContext context) {
         final ForgeAdapters adapters = ForgeAdapters.of(context);
-        return new Installed(context, adapters, adapters.described(DESCRIBE_WAIT));
+        final OrganizationForge organization;
+        try {
+            organization = OrganizationForge.here(context);
+        } catch (final Refused ex) {
+            throw new BuildReaderException(String.valueOf(ex.getMessage()), ex);
+        }
+        return new Installed(context, adapters, organization, adapters.described(DESCRIBE_WAIT));
     }
 
     private static ForgeAdapter required(
-            final PoreloContext context, final URI forge, final String repository) {
-        return covering(context, repository)
+            final PoreloContext context,
+            final OrganizationForge organization,
+            final URI forge,
+            final String repository) {
+        return covering(context, organization, repository)
                 .map(Covering::adapter)
                 .orElseThrow(
                         () ->
@@ -305,21 +337,21 @@ public final class ForgeServices {
     /**
      * Finds the adapter whose address forms cover the repository itself, as a project file's
      * repository finds its instance. An adapter that covers it more specifically than another but
-     * serves no directory is a refusal, never a reason to lend the token to the other.
+     * serves no directory is a refusal, never a reason to lend the token to the other. At the
+     * organization's forge the adapter it names is the only one looked at, and one that cannot
+     * serve it is refused by name.
      */
     private static Optional<Covering> covering(
-            final PoreloContext context, final String repository) {
+            final PoreloContext context,
+            final @Nullable OrganizationForge organization,
+            final String repository) {
         final ForgeAdapters adapters = ForgeAdapters.of(context);
+        final String named = OrganizationForge.adapterAt(organization, repository);
         final List<org.fuin.porelo.wire.adapter.AdapterDescription> described;
         try {
             described =
-                    adapters.described(DESCRIBE_WAIT).stream()
-                            .filter(
-                                    each ->
-                                            !each.builtIn()
-                                                    && each.servesForge()
-                                                    && each.description() != null)
-                            .map(each -> java.util.Objects.requireNonNull(each.description()))
+                    OrganizationForge.described(adapters.described(DESCRIBE_WAIT)).stream()
+                            .filter(each -> named == null || named.equals(each.adapter()))
                             .toList();
         } catch (BuildReaderException ex) {
             throw new Refused(
@@ -327,7 +359,18 @@ public final class ForgeServices {
                     "the installed forge adapters could not be listed: " + ex.getMessage(),
                     null);
         }
-        final AddressInstance.Found found = AddressInstance.of(hosting(described), repository);
+        final AddressInstance.Found found =
+                AddressInstance.of(OrganizationForge.hosting(described), repository);
+        if (organization != null && organization.at(repository) && found.ambiguous()) {
+            throw organization.several(found.candidates());
+        }
+        if (organization != null && named != null && !found.found()) {
+            throw cannotServe(
+                    organization,
+                    described.isEmpty()
+                            ? "is not installed or does not describe itself"
+                            : "has no address form for that forge");
+        }
         if (!found.found()) {
             return Optional.empty();
         }
@@ -339,6 +382,9 @@ public final class ForgeServices {
                                 each ->
                                         each.adapter().equals(name)
                                                 && each.service("directory").isPresent());
+        if (organization != null && named != null && !serves) {
+            throw cannotServe(organization, "serves no directory");
+        }
         if (!serves) {
             return Optional.empty();
         }
@@ -363,12 +409,8 @@ public final class ForgeServices {
         }
     }
 
-    /** Each adapter's git address forms, as AddressInstance reads them. */
-    private static List<AddressInstance.Hosting> hosting(
-            final List<org.fuin.porelo.wire.adapter.AdapterDescription> described) {
-        return described.stream()
-                .map(each -> new AddressInstance.Hosting(each.adapter(), each.gitAddresses()))
-                .toList();
+    private static Refused cannotServe(final OrganizationForge organization, final String why) {
+        return new Refused(Refused.CANNOT_SAY, organization.unserved(why), null);
     }
 
     /** Whether the describe the adapter gave at its start still covers the repository as chosen. */
@@ -378,7 +420,7 @@ public final class ForgeServices {
             final String name,
             final String api) {
         final AddressInstance.Found again =
-                AddressInstance.of(hosting(List.of(description)), repository);
+                AddressInstance.of(OrganizationForge.hosting(List.of(description)), repository);
         return again.found() && name.equals(again.adapter()) && api.equals(again.address());
     }
 

@@ -59,6 +59,13 @@ public final class NeedCredentials {
 
     private PickedCheck pickedCheck = PickedCheck.NONE;
 
+    /** Reads the organization's forge; {@link #forOrganization} puts one already read in place. */
+    private Supplier<@Nullable OrganizationForge> organizationSource;
+
+    private boolean organizationRead;
+
+    private @Nullable OrganizationForge organization;
+
     /** The adapters' describes, read at most once for this object. */
     private @Nullable List<ForgeAdapters.Described> describedRows;
 
@@ -106,6 +113,119 @@ public final class NeedCredentials {
         this.context = context;
         this.registries = registries;
         this.descriptionsSource = descriptionsSource;
+        this.organizationSource = () -> OrganizationForge.here(context);
+    }
+
+    /**
+     * Finds with the organization's address and adapter as the caller read them, so that the
+     * credential found is for the forge and the adapter the caller opens next.
+     *
+     * @param read What the caller read, or {@code null} for no organization.
+     * @return This.
+     */
+    public NeedCredentials forOrganization(final @Nullable OrganizationForge read) {
+        this.organizationSource = () -> read;
+        this.organizationRead = false;
+        return this;
+    }
+
+    /**
+     * Returns the organization when an address is at its forge, from one reading of the settings
+     * for this object.
+     *
+     * @throws CredentialRefusal When the settings do not read: they may name an adapter for it.
+     */
+    private @Nullable OrganizationForge organizationAt(final String url) {
+        if (!organizationRead) {
+            try {
+                organization = organizationSource.get();
+            } catch (org.fuin.porelo.organization.OrganizationQuestions.Refused ex) {
+                throw new CredentialRefusal("INSTANCE_UNKNOWN", String.valueOf(ex.getMessage()));
+            }
+            organizationRead = true;
+        }
+        final OrganizationForge read = organization;
+        return read != null && read.at(url) ? read : null;
+    }
+
+    /** Refuses to choose at the organization's forge between adapters its settings do not name. */
+    private static CredentialRefusal unnamed(
+            final OrganizationForge at, final List<String> adapters) {
+        return new CredentialRefusal(
+                "INSTANCE_AMBIGUOUS", String.valueOf(at.several(adapters).getMessage()));
+    }
+
+    /**
+     * Returns the instance at the organization's forge whose program is started, by the adapter the
+     * settings name.
+     *
+     * @return It, or {@code null} at another forge, or when no adapter is named and at most one
+     *     fits.
+     * @throws CredentialRefusal When several fit and none is named, or the one named is not
+     *     installed or serves no review there.
+     */
+    private org.fuin.porelo.core.project.@Nullable ServiceInstance organizationInstance(
+            final String url) {
+        final OrganizationForge at = organizationAt(url);
+        if (at == null) {
+            return null;
+        }
+        final String named = at.adapter();
+        if (named == null) {
+            final AddressInstance.Found every =
+                    AddressInstance.of(OrganizationForge.hosting(descriptions()), url);
+            if (every.ambiguous()) {
+                throw unnamed(at, every.candidates());
+            }
+            return null;
+        }
+        final AddressInstance.Found found =
+                AddressInstance.of(
+                        OrganizationForge.hosting(
+                                descriptions().stream()
+                                        .filter(each -> each.adapter().equals(named))
+                                        .filter(each -> each.service("review").isPresent())
+                                        .toList()),
+                        url);
+        if (!found.found()) {
+            throw new CredentialRefusal(
+                    "INSTANCE_UNKNOWN",
+                    at.unserved(
+                            "is not installed or describes no review service at "
+                                    + at.address().forge()));
+        }
+        return new org.fuin.porelo.core.project.ServiceInstance(
+                named, java.util.Objects.requireNonNull(found.address()), null);
+    }
+
+    /**
+     * Returns the instance git needs a credential of at the organization's forge, by the adapter
+     * its settings name. Porelo's own git connects, so the adapter need not be installed.
+     */
+    private Credential.Instance named(
+            final String adapter, final OrganizationForge at, final String url) {
+        final AddressInstance.Found found =
+                AddressInstance.of(
+                        OrganizationForge.hosting(
+                                descriptions().stream()
+                                        .filter(each -> each.adapter().equals(adapter))
+                                        .toList()),
+                        url);
+        if (found.found()) {
+            return instance(found);
+        }
+        final String path =
+                url.replaceFirst("^[a-zA-Z][a-zA-Z0-9+.-]*://", "")
+                        .replaceFirst("^[^/:]*(:[0-9]+/|[/:])", "");
+        return new Credential.Instance(
+                adapter, OrganizationAccess.instance(at.address()), path.isEmpty() ? null : path);
+    }
+
+    private static Credential.Instance instance(final AddressInstance.Found found) {
+        return new Credential.Instance(
+                java.util.Objects.requireNonNull(found.adapter()),
+                java.util.Objects.requireNonNull(found.address()),
+                found.path() == null || found.path().isEmpty() ? null : found.path());
     }
 
     /**
@@ -225,13 +345,23 @@ public final class NeedCredentials {
      * Finds the instance an address belongs to: the one whose adapter's git addresses cover it, and
      * for an address none covers Porelo's own git at the address's host. Several adapters that only
      * serve any host do not claim an address whose host none of them names: it is Porelo's own git
-     * there too, and only adapters naming the host can make it ambiguous.
+     * there too, and only adapters naming the host can make it ambiguous. At the organization's
+     * forge it is the adapter its settings name.
      */
     private Credential.Instance instanceOf(final String url) {
-        final AddressInstance.Found found = AddressInstance.of(hosting(descriptions()), url);
+        final OrganizationForge at = organizationAt(url);
+        final String named = at == null ? null : at.adapter();
+        if (at != null && named != null) {
+            return named(named, at, url);
+        }
+        final AddressInstance.Found found =
+                AddressInstance.of(OrganizationForge.hosting(descriptions()), url);
+        if (at != null && found.ambiguous()) {
+            throw unnamed(at, found.candidates());
+        }
         if (found.ambiguous()
                 && !AddressInstance.of(
-                                hosting(
+                                OrganizationForge.hosting(
                                         descriptions().stream()
                                                 .map(NeedCredentials::namingHosts)
                                                 .toList()),
@@ -248,10 +378,7 @@ public final class NeedCredentials {
                             + url);
         }
         if (found.found()) {
-            return new Credential.Instance(
-                    java.util.Objects.requireNonNull(found.adapter()),
-                    java.util.Objects.requireNonNull(found.address()),
-                    found.path() == null || found.path().isEmpty() ? null : found.path());
+            return instance(found);
         }
         return Credential.Instance.at("git", url);
     }
@@ -262,13 +389,6 @@ public final class NeedCredentials {
             describedRows = descriptionsSource.get();
         }
         return describedRows;
-    }
-
-    /** Each adapter's git address forms, as AddressInstance reads them. */
-    private static List<AddressInstance.Hosting> hosting(final List<AdapterDescription> described) {
-        return described.stream()
-                .map(each -> new AddressInstance.Hosting(each.adapter(), each.gitAddresses()))
-                .toList();
     }
 
     /** The forge adapters' describes, which an address's instance is looked for among. */
@@ -531,14 +651,22 @@ public final class NeedCredentials {
     }
 
     /**
-     * Resolves a review instance from the project, credential metadata, then installed describes.
+     * Resolves a review instance from the project, the organization's settings at its own forge,
+     * credential metadata, then installed describes.
      */
     public org.fuin.porelo.core.project.ServiceInstance reviewInstance(
             final java.net.URI address,
             final org.fuin.porelo.core.project.@Nullable ServiceInstance named) {
         final String origin = origin(address);
-        if (named != null && named.address().equalsIgnoreCase(origin)) {
+        if (named != null
+                && named.address().equalsIgnoreCase(origin)
+                && agrees(named, address.toString())) {
             return named;
+        }
+        final org.fuin.porelo.core.project.@Nullable ServiceInstance central =
+                organizationInstance(address.toString());
+        if (central != null) {
+            return central;
         }
         final org.fuin.porelo.core.project.@Nullable ServiceInstance recorded =
                 credentialNamed(origin);
@@ -551,8 +679,8 @@ public final class NeedCredentials {
 
     /**
      * Resolves the instance of a forge's own address, for a call a token was selected for there:
-     * from credential metadata, then installed describes, where an adapter for any host takes it
-     * when it is the only one.
+     * from the organization's settings at its own forge, credential metadata, then installed
+     * describes, where an adapter for any host takes it when it is the only one.
      *
      * @param address The forge's own address.
      * @return Its instance.
@@ -560,6 +688,11 @@ public final class NeedCredentials {
      */
     public org.fuin.porelo.core.project.ServiceInstance forgeInstance(final java.net.URI address) {
         final String origin = origin(address);
+        final org.fuin.porelo.core.project.@Nullable ServiceInstance central =
+                organizationInstance(address.toString());
+        if (central != null) {
+            return central;
+        }
         final org.fuin.porelo.core.project.@Nullable ServiceInstance named =
                 credentialNamed(origin);
         return named != null
@@ -570,6 +703,17 @@ public final class NeedCredentials {
                         "describe reviews at " + origin,
                         "at " + origin,
                         true);
+    }
+
+    /**
+     * Whether an instance a project file names may be taken: at the organization's forge only one
+     * of the adapter its settings name, where they name one. A project file comes from the
+     * repository, so it decides nothing the organization decided.
+     */
+    private boolean agrees(
+            final org.fuin.porelo.core.project.ServiceInstance named, final String url) {
+        final OrganizationForge at = organizationAt(url);
+        return at == null || at.adapter() == null || named.adapter().equals(at.adapter());
     }
 
     /** The instance a review credential at the origin names, or {@code null} for none. */
@@ -618,7 +762,7 @@ public final class NeedCredentials {
                 descriptions().stream().filter(each -> each.service("review").isPresent()).toList();
         final AddressInstance.Found found =
                 AddressInstance.of(
-                        hosting(
+                        OrganizationForge.hosting(
                                 anyHost
                                         ? reviews
                                         : reviews.stream()
@@ -639,7 +783,8 @@ public final class NeedCredentials {
                     java.util.Objects.requireNonNull(found.address()),
                     null);
         }
-        final List<String> could = AddressInstance.of(hosting(reviews), address).candidates();
+        final List<String> could =
+                AddressInstance.of(OrganizationForge.hosting(reviews), address).candidates();
         throw new CredentialRefusal(
                 "INSTANCE_UNKNOWN",
                 "no installed adapter describes a review service "
@@ -670,7 +815,7 @@ public final class NeedCredentials {
     public org.fuin.porelo.core.project.ServiceInstance reviewRepositoryInstance(
             final String upstream,
             final org.fuin.porelo.core.project.@Nullable ServiceInstance named) {
-        if (named != null) return named;
+        if (named != null && agrees(named, upstream)) return named;
         final java.net.URI repository =
                 java.net.URI.create(
                         upstream.contains("://")
@@ -678,6 +823,9 @@ public final class NeedCredentials {
                                 : "ssh://" + upstream.replaceFirst(":", "/"));
         if (!"ssh".equalsIgnoreCase(repository.getScheme()))
             return reviewInstance(repository, null);
+        final org.fuin.porelo.core.project.@Nullable ServiceInstance central =
+                organizationInstance(upstream);
+        if (central != null) return central;
         final List<org.fuin.porelo.core.project.ServiceInstance> recorded =
                 registries.get().all().stream()
                         .filter(

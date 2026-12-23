@@ -58,7 +58,23 @@ public final class OrganizationAccess {
      * @return What a fetch or a push is lent, naming the entry it lent last.
      */
     public static Lending lent(final PoreloContext context, final @Nullable String socket) {
-        return new Lending(context, socket);
+        return new Lending(context, socket, () -> new NeedCredentials(context));
+    }
+
+    /**
+     * Lends what this person holds for the organization as it was read, and this agent.
+     *
+     * @param context The machine.
+     * @param socket The agent's socket, or {@code null} or empty for none.
+     * @param organization The organization's address and adapter, as the caller read them.
+     * @return What a fetch or a push is lent, naming the entry it lent last.
+     */
+    public static Lending lent(
+            final PoreloContext context,
+            final @Nullable String socket,
+            final OrganizationForge organization) {
+        return new Lending(
+                context, socket, () -> new NeedCredentials(context).forOrganization(organization));
     }
 
     /**
@@ -71,11 +87,17 @@ public final class OrganizationAccess {
 
         private final @Nullable String socket;
 
+        private final java.util.function.Supplier<NeedCredentials> needs;
+
         private volatile String entry = NO_ENTRY;
 
-        private Lending(final PoreloContext context, final @Nullable String socket) {
+        private Lending(
+                final PoreloContext context,
+                final @Nullable String socket,
+                final java.util.function.Supplier<NeedCredentials> needs) {
             this.context = context;
             this.socket = socket;
+            this.needs = needs;
         }
 
         /**
@@ -90,7 +112,7 @@ public final class OrganizationAccess {
         @Override
         public Lease lend(final String address) {
             final FollowCredential credential =
-                    FollowCredential.open(context, address, "organization");
+                    FollowCredential.open(context, address, "organization", needs);
             final String named = credential.entry();
             entry = named == null ? NO_ENTRY : named;
             return new FetchAccess.Lease() {
@@ -216,7 +238,59 @@ public final class OrganizationAccess {
      */
     public static @Nullable ForgeToken forgeTokenNamed(
             final PoreloContext context, final ForgeAddress address) {
-        final NeedCredentials needs = new NeedCredentials(context);
+        return forgeTokenNamed(context, new NeedCredentials(context), address);
+    }
+
+    /**
+     * Finds the token the organization's forge is asked with, for the adapter it names.
+     *
+     * @param context The machine.
+     * @param organization The organization's address and adapter, as the caller read them.
+     * @return The token and its entry's name, or {@code null} for none, unset, unreadable or blank.
+     */
+    public static @Nullable ForgeToken forgeTokenNamed(
+            final PoreloContext context, final OrganizationForge organization) {
+        return forgeTokenNamed(
+                context,
+                new NeedCredentials(context).forOrganization(organization),
+                organization.address());
+    }
+
+    /**
+     * The token of {@link #forgeTokenNamed(PoreloContext, OrganizationForge)}, without its name.
+     *
+     * @param context The machine.
+     * @param organization The organization's address and adapter, as the caller read them.
+     * @return The token, or {@code null} for none, unset, unreadable or blank.
+     */
+    public static @Nullable String forgeToken(
+            final PoreloContext context, final OrganizationForge organization) {
+        final ForgeToken found = forgeTokenNamed(context, organization);
+        return found == null ? null : found.token();
+    }
+
+    /**
+     * Finds the token a forge is asked with, the organization's or another's.
+     *
+     * @param context The machine.
+     * @param organization The organization as the caller read it, or {@code null} for none.
+     * @param address The address at the forge asked.
+     * @return The token, or {@code null} for none, unset, unreadable or blank.
+     */
+    public static @Nullable String forgeToken(
+            final PoreloContext context,
+            final @Nullable OrganizationForge organization,
+            final ForgeAddress address) {
+        final ForgeToken found =
+                forgeTokenNamed(
+                        context,
+                        new NeedCredentials(context).forOrganization(organization),
+                        address);
+        return found == null ? null : found.token();
+    }
+
+    private static @Nullable ForgeToken forgeTokenNamed(
+            final PoreloContext context, final NeedCredentials needs, final ForgeAddress address) {
         return forgeTokenNamed(
                 found -> {
                     try {
@@ -287,6 +361,22 @@ public final class OrganizationAccess {
     }
 
     /**
+     * The token of {@link #adminToken(PoreloContext, ForgeAddress)}, for the adapter the
+     * organization names.
+     *
+     * @param context The machine.
+     * @param organization The organization's address and adapter, as the caller read them.
+     * @return The token, or {@code null} for none.
+     */
+    public static @Nullable String adminToken(
+            final PoreloContext context, final OrganizationForge organization) {
+        return adminToken(
+                new NeedCredentials(context).forOrganization(organization),
+                context.environment(),
+                organization.address());
+    }
+
+    /**
      * The token of {@link #adminToken(PoreloContext, ForgeAddress)}, found through the given
      * credential lookup.
      *
@@ -349,14 +439,16 @@ public final class OrganizationAccess {
      * #forgeToken(PoreloContext, ForgeAddress)} selects.
      *
      * @param context The machine.
-     * @param address The organization's address.
+     * @param organization The organization's address and adapter, as the caller read them.
      * @return The adapter and its access, or {@code null} when no token can be lent.
      * @throws org.fuin.porelo.core.credential.CredentialRefusal When no adapter, or more than one,
      *     answers for the forge's own instance, or the one that answers is at another address.
      */
     public static @Nullable ForgeReach forgeReach(
-            final PoreloContext context, final ForgeAddress address) {
-        return reach(new NeedCredentials(context), address, forgeToken(context, address));
+            final PoreloContext context, final OrganizationForge organization) {
+        final NeedCredentials needs = new NeedCredentials(context).forOrganization(organization);
+        final ForgeToken token = forgeTokenNamed(context, needs, organization.address());
+        return reach(needs, organization.address(), token == null ? null : token.token());
     }
 
     /**
@@ -364,14 +456,18 @@ public final class OrganizationAccess {
      * token {@link #adminToken(PoreloContext, ForgeAddress)} selects.
      *
      * @param context The machine.
-     * @param address The organization's address.
+     * @param organization The organization's address and adapter, as the caller read them.
      * @return The adapter and its access, or {@code null} when no admin token is declared.
      * @throws org.fuin.porelo.core.credential.CredentialRefusal When no adapter, or more than one,
      *     answers for the forge's own instance, or the one that answers is at another address.
      */
     public static @Nullable ForgeReach adminReach(
-            final PoreloContext context, final ForgeAddress address) {
-        return reach(new NeedCredentials(context), address, adminToken(context, address));
+            final PoreloContext context, final OrganizationForge organization) {
+        final NeedCredentials needs = new NeedCredentials(context).forOrganization(organization);
+        return reach(
+                needs,
+                organization.address(),
+                adminToken(needs, context.environment(), organization.address()));
     }
 
     /**
