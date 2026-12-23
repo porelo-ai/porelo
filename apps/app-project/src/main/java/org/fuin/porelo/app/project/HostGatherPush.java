@@ -13,6 +13,8 @@ import java.util.function.BooleanSupplier;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.CredentialDeclarations;
+import org.fuin.porelo.app.model.FollowCredential;
+import org.fuin.porelo.app.model.ForgeToken;
 import org.fuin.porelo.app.model.HostCentral;
 import org.fuin.porelo.app.model.HostForgeSettings;
 import org.fuin.porelo.app.model.MissingCredential;
@@ -107,7 +109,7 @@ public final class HostGatherPush {
             BooleanSupplier open,
             boolean asking)
             throws IOException {
-        char[] central = new char[0];
+        ForgeToken central = ForgeToken.NONE;
         boolean prompted = false;
         CredentialNeed centralNeed = null;
         String credential = null;
@@ -167,6 +169,21 @@ public final class HostGatherPush {
             credential = selectedCentral.found() == null ? null : selectedCentral.found().id();
             if (selectedCentral.found() == null)
                 throw missingCentral(selectedCentral.need(), null, null);
+            // Each token is sent with the user name of its own forge, and both names are known
+            // before a token is read or made: without them no text could be cleared of it.
+            final String localUser;
+            final String centralUser;
+            try {
+                localUser = HostForgeSettings.tokenUser(context, forgeConf);
+                centralUser =
+                        FollowCredential.userFor(
+                                context,
+                                java.util.Objects.requireNonNull(
+                                        selectedCentral.found(), "a missing one is refused above"),
+                                chosen.getFirst().central());
+            } catch (CredentialRefusal ex) {
+                throw HostGatherRefusal.host("settings", 69, String.valueOf(ex.getMessage()));
+            }
             final VaultFile.Opener opened;
             if (state.opener().isPresent()) {
                 opened = state.opener().get();
@@ -178,12 +195,19 @@ public final class HostGatherPush {
                             69, "the vault is shut; run 'porelo vault unlock' first");
                 opened = asked.get();
             }
-            central = centralValue(needs, selectedCentral.need(), selectedCentral.found(), opened);
-            config.refuseCredentials(central, new char[0]);
+            central =
+                    new ForgeToken(
+                            centralUser,
+                            centralValue(
+                                    needs,
+                                    selectedCentral.need(),
+                                    selectedCentral.found(),
+                                    opened));
+            config.refuseCredentials(central, ForgeToken.NONE);
             final StringWriter issuerErrors = new StringWriter();
             final HostForgeTokenCommand issuer = issuers.apply(context, asking);
             final HostGatherConfig selected = config;
-            final char[] centralToken = central;
+            final ForgeToken centralToken = central;
             return FileLocks.holdingIfFree(
                             HostForgeTokenCommand.lock(context),
                             context.limits(),
@@ -202,8 +226,10 @@ public final class HostGatherPush {
                                                             })
                                                     .execute();
                                     received.take(issuer.issued());
-                                    final char[] token = received.value();
-                                    if (issued != 0 && (issued != 65 || token.length == 0)) {
+                                    final ForgeToken token =
+                                            new ForgeToken(localUser, received.value());
+                                    if (issued != 0
+                                            && (issued != 65 || token.secret().length == 0)) {
                                         final String words =
                                                 HostGatherRefusal.redact(
                                                         issuerErrors.toString(),
@@ -265,7 +291,7 @@ public final class HostGatherPush {
                                             "another forge token issuance or gathered transfer is running",
                                             Map.of("reason", "busy")));
         } catch (HostGatherRefusal ex) {
-            final HostGatherRefusal safe = ex.redacted(central, new char[0]);
+            final HostGatherRefusal safe = ex.redacted(central, ForgeToken.NONE);
             if (safe.kind() == HostGatherRefusal.Kind.CENTRAL_TOKEN_REFUSED) {
                 if (centralNeed == null) {
                     throw new IllegalStateException(
@@ -284,7 +310,7 @@ public final class HostGatherPush {
             throw HostGatherRefusal.host(
                     "configuration", 66, "the person's push configuration could not be read");
         } finally {
-            Arrays.fill(central, '\0');
+            Arrays.fill(central.secret(), '\0');
             if (prompted) context.forgetTyped();
             err.flush();
             out.flush();

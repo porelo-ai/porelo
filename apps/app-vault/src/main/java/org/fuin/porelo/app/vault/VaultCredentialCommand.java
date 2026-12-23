@@ -18,6 +18,7 @@ import org.fuin.porelo.app.kernel.GitCredentialNames;
 import org.fuin.porelo.app.model.FollowCredential;
 import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.core.credential.Credential;
+import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.vault.VaultEntry;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine;
@@ -106,8 +107,10 @@ public class VaultCredentialCommand implements Callable<Integer>, PoreloFactory.
     @Option(
             names = "--username",
             paramLabel = "<name>",
-            description = "What to answer as the user. Default: ${DEFAULT-VALUE}")
-    private String username = "x-access-token";
+            description =
+                    "What to answer as the user, where the credential states none. Default: what"
+                            + " the installed adapter of the forge git asks for names.")
+    private @Nullable String username;
 
     /** Whether what this prints lands on a person's screen. */
     java.util.function.BooleanSupplier standardOutputIsATerminal =
@@ -182,19 +185,49 @@ public class VaultCredentialCommand implements Callable<Integer>, PoreloFactory.
             // shows it.
             return 0;
         }
+        final String user;
+        try {
+            user = username == null ? userAsked(request) : username;
+        } catch (CredentialRefusal ex) {
+            return userless(ex, err);
+        }
         // Git reads one line a field and warns of any other line by quoting it: a value of
         // several lines would put its second line on git's standard error, in the open.
-        if (!oneLine(username) || !oneLine(secret)) {
+        if (!oneLine(user) || !oneLine(secret)) {
             err.println(
                     "porelo: the value holds a line break or a NUL, which git's credential"
                             + " protocol cannot carry; nothing was handed to git");
             err.flush();
             return 0;
         }
-        out.println("username=" + username);
+        out.println("username=" + user);
         out.println("password=" + secret);
         out.flush();
         return 0;
+    }
+
+    /** The user name the forge git asks for takes a token under, as its adapter declares it. */
+    private String userAsked(final Map<String, String> request) {
+        final String protocol = request.get("protocol");
+        final String host = request.get("host");
+        final String scope =
+                protocol == null || host == null
+                        ? null
+                        : GitCredentialNames.helperScopeOf(protocol + "://" + host);
+        if (scope == null) {
+            throw new CredentialRefusal(
+                    "INSTANCE_UNKNOWN",
+                    "git's request names no https address, or http one on this machine's loopback,"
+                            + " whose forge would name the user; give --username");
+        }
+        return FollowCredential.userAt(context, scope);
+    }
+
+    /** Says that no user name is known, and fails: git asks its next helper, or the person. */
+    private static int userless(final CredentialRefusal refusal, final PrintWriter err) {
+        err.println("porelo: " + refusal.getMessage() + "; nothing was handed to git");
+        err.flush();
+        return 1;
     }
 
     /**
@@ -303,7 +336,7 @@ public class VaultCredentialCommand implements Callable<Integer>, PoreloFactory.
                         VaultEntry held;
                         try {
                             held = new NeedCredentials(context).secretOf(credential);
-                        } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+                        } catch (CredentialRefusal ex) {
                             err.println("porelo: " + ex.getMessage());
                             err.flush();
                             yield null;
@@ -324,7 +357,17 @@ public class VaultCredentialCommand implements Callable<Integer>, PoreloFactory.
             return 0;
         }
         final String declaredUser = found.user();
-        final String user = declaredUser == null ? username : declaredUser;
+        final String user;
+        try {
+            user =
+                    declaredUser != null
+                            ? declaredUser
+                            : username != null
+                                    ? username
+                                    : FollowCredential.userFor(context, credential, own.origin());
+        } catch (CredentialRefusal ex) {
+            return userless(ex, err);
+        }
         if (!oneLine(user) || !oneLine(secret)) {
             err.println(
                     "porelo: the value holds a line break or a NUL, which git's credential"

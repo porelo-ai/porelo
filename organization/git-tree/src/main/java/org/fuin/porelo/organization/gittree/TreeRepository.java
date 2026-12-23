@@ -989,10 +989,12 @@ final class TreeRepository implements AutoCloseable {
         }
     }
 
-    /** Fetches an organization's pull ref, never a URL supplied by a pull request. */
-    String proposal(final String address, final long number, final FetchAccess access)
+    /**
+     * Fetches the ref the organization's forge keeps a pull request's head at, never a URL supplied
+     * by a pull request.
+     */
+    String proposal(final String address, final String ref, final FetchAccess access)
             throws IOException {
-        if (number < 1) throw new IllegalArgumentException("expected a pull request number");
         try (FetchAccess.Lease lease = access.lend(address)) {
             final List<String> arguments = new ArrayList<>(lease.arguments());
             arguments.addAll(
@@ -1002,7 +1004,7 @@ final class TreeRepository implements AutoCloseable {
                             "--no-tags",
                             "--",
                             address,
-                            "+refs/pull/" + number + "/head:refs/porelo/proposal"));
+                            "+" + ref + ":refs/porelo/proposal"));
             if (!git(lease, arguments).successful()) {
                 throw new OrganizationUnreachable("the proposal's commit cannot be fetched");
             }

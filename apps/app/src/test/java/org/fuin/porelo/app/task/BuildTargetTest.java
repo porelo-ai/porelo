@@ -242,7 +242,7 @@ class BuildTargetTest {
         Files.createDirectories(context.paths().hostDirectory());
         Files.writeString(
                 context.paths().hostDirectory().resolve("forge.conf"),
-                "name=forge.example\naccount=f\ngit_port=3001\n");
+                "name=forge.example\naccount=f\nadapter=forgejo\ngit_port=3001\n");
         final Builds own =
                 new Builds("forgejo", "http://127.0.0.1:3001/", "", Builds.FAILURE, null);
         try {

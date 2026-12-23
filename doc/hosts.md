@@ -467,8 +467,9 @@ root-owned plain forge-settings file that command reads. A missing or unusable t
 `MissingHostForgeToken(need, credential, storeCommand)`, with the need, the id of the credential found whose value
 is missing (absent when none answers) and `porelo host forge-token`. A locked or unreadable vault is
 `HostPullRequestsRefused` with reason `vault-unreadable`. When the gate's mirror lacks a review head, the reader
-fetches exactly `refs/pull/<number>/head` from that repository's loopback copy into
-`$XDG_STATE_HOME/porelo/reviews/<project>/<repository>.git`.
+fetches exactly the ref the forge's adapter names for that pull request from that repository's loopback copy into
+`$XDG_STATE_HOME/porelo/reviews/<project>/<repository>.git`. An adapter that names none refuses the repository with
+reason `forge` and the adapter's name.
 
 The fetch goes only to the host's own forge at `http://127.0.0.1:<port>`, checked against the forge-settings file
 again and held until git has ended. When the port has changed, the file or the forge's lock is missing, or the forge
@@ -554,7 +555,9 @@ and stops it when a streaming client disconnects.
 A one-shot client can finish sending while still reading. A cut-short write can have reached central; inspect it before retrying. Confirmed earlier pushes remain in the result of a later refusal. This release is a person's judgment and is
 never offered to a task through MCP, even when listed locally.
 
-Root publishes the forge's `name` and `git_port` in `/etc/porelo-host/forge.conf`. The `git_port` places the forge's
+Root publishes the forge's `name`, `git_port` and `adapter` in `/etc/porelo-host/forge.conf`. The `adapter` is the
+name of the installed adapter that serves this forge, and a token of the forge is sent with the user name that adapter
+declares; a file that names an `account` and no valid `adapter` is refused until the host's installation runs again (`up`). The `git_port` places the forge's
 instance at `http://127.0.0.1:<git_port>/`, where the person's token is a credential held by the person; a task's
 own token there stays the task's own secret, kept in the task's vault entries as made for its account, and is not a
 credential. The checked `name` forms the id of the person's credential, and its `account` is recorded on it. The person's token for

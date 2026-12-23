@@ -323,7 +323,22 @@ class HostGiveUpCommandTest {
     }
 
     @Test
-    void aRepositoryTheForgeDoesNotShowIsKeptWithItsLinkAndTheIdentityStays() {
+    void aRepositoryTheForgeDoesNotShowIsKeptWithItsLinkAndTheIdentityStays() throws Exception {
+        org.fuin.porelo.app.ForgeKeyPageFixture.install(
+                context.paths().adapterRoots().getFirst(),
+                "example-forge",
+                List.of("https://forge.example.org/"),
+                new org.fuin.porelo.wire.adapter.ForgeFacts(
+                        List.of(),
+                        List.of(),
+                        null,
+                        null,
+                        List.of(),
+                        null,
+                        "<owner>/<repository>/access/keys",
+                        null,
+                        null,
+                        null));
         listStatus.put("/repos/acme/app/keys", 404);
 
         assertThat(run("", "--json")).isEqualTo(65);
@@ -339,12 +354,24 @@ class HostGiveUpCommandTest {
                             assertThat(kept.get("repository")).isEqualTo("app");
                             assertThat(kept.get("title")).isEqualTo(TITLE);
                             assertThat(kept.get("link"))
-                                    .isEqualTo("https://forge.example.org/acme/app/settings/keys");
+                                    .isEqualTo("https://forge.example.org/acme/app/access/keys");
                             assertThat((String) kept.get("why")).contains("refuses this token");
                         });
         assertThat(out + err.toString())
                 .as("a forge's words never reach the person")
                 .doesNotContain(TOKEN);
+    }
+
+    @Test
+    void aKeyThatStaysIsNamedWithoutALinkWhereNoAdapterDeclaresThePage() {
+        listStatus.put("/repos/acme/app/keys", 404);
+
+        assertThat(run("")).isEqualTo(65);
+
+        assertThat(out.toString())
+                .contains("refuses this token")
+                .doesNotContain("its owner removes it at")
+                .doesNotContain("/settings/keys");
     }
 
     @Test

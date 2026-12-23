@@ -134,4 +134,73 @@ class ReviewAddressTest {
                 .startsWith("^(https://")
                 .contains("|" + ReviewAddress.LOOPBACK_ORIGIN + ")");
     }
+
+    @ParameterizedTest
+    @CsvSource({
+        "https://forge.example/acme/repo/pull/7,            https://forge.example/acme/repo",
+        "https://forge.example/acme/repo/-/changes/7/files, https://forge.example/acme/repo",
+        "https://FORGE.example/Acme/Repo/items/7,           https://forge.example/acme/repo",
+        "HTTPS://forge.example/acme/repo/items/7,           https://forge.example/acme/repo",
+        "https://forge.example/acme/repo/pull/7,            https://forge.example:443/acme/repo",
+        "https://forge.example:443/acme/repo/pull/7,        https://forge.example/acme/repo",
+        "https://forge.example:8443/acme/repo/pull/7,       https://forge.example:8443/acme/repo",
+        "http://127.0.0.1:3000/acme/repo/pulls/7,           http://127.0.0.1:3000/acme/repo"
+    })
+    void anAddressBelowTheRepositoryIsItsPullRequestsHoweverTheForgeWritesIt(
+            final String address, final String repository) {
+        assertThat(ReviewAddress.isPullRequestOf(address, repository, "marker")).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "https://forge.example/acme/repo/../../victim/repo/pulls/7",
+                "https://forge.example/acme/repo/./pulls/7",
+                "https://forge.example/acme/repo/..",
+                "https://forge.example/acme/repo//pulls/7",
+                "https://forge.example/acme/repo/",
+                "https://forge.example/acme/repo/%2e%2e/%2e%2e/victim/repo/pulls/7",
+                "https://forge.example/acme/repo/..%2f..%2fvictim/repo/pulls/7",
+                "https://forge.example/acme/repo/pulls%2F7",
+                "https://forge.example/acme/repo\\..\\victim/pulls/7",
+                "https://forge.example/acme/repo",
+                "https://forge.example/acme/repox/pulls/7",
+                "https://forge.example/victim/repo/pulls/7",
+                "https://other.example/acme/repo/pulls/7",
+                "https://forge.example:8443/acme/repo/pulls/7",
+                "http://forge.example/acme/repo/pulls/7",
+                "https://user@forge.example/acme/repo/pulls/7",
+                "https://forge.example@other.example/acme/repo/pulls/7",
+                "https://forge.example/acme/repo/pulls/7?page=1",
+                "https://forge.example/acme/repo/pulls/7#top",
+                "https://forge.example/acme/repo/pulls/marker",
+                "https://forge.example/acme/repo/pulls/7 ",
+                "https://forge.example/acme/repo/pulls/7\n",
+                "https://forge.example/ac\u212ae/repo/pulls/7"
+            })
+    void anAddressThatIsNotBelowTheRepositoryIsNotItsPullRequests(final String address) {
+        // Harm: a person is sent to, or a call goes out for, another repository's pull request.
+        assertThat(
+                        ReviewAddress.isPullRequestOf(
+                                address, "https://forge.example/acme/repo", "marker"))
+                .isFalse();
+    }
+
+    @Test
+    void theForgeOnThisMachineIsComparedByItsExactPort() {
+        final String repository = "http://127.0.0.1:3000/acme/repo";
+
+        assertThat(
+                        ReviewAddress.isPullRequestOf(
+                                "http://127.0.0.1:3001/acme/repo/pulls/7", repository, "marker"))
+                .isFalse();
+        assertThat(
+                        ReviewAddress.isPullRequestOf(
+                                "http://localhost:3000/acme/repo/pulls/7", repository, "marker"))
+                .isFalse();
+        assertThat(
+                        ReviewAddress.isPullRequestOf(
+                                "https://127.0.0.1:3000/acme/repo/pulls/7", repository, "marker"))
+                .isFalse();
+    }
 }

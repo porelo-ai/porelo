@@ -35,7 +35,7 @@ class VaultCredentialAtATerminalTest {
             return new CommandLine(command)
                     .setOut(new PrintWriter(out))
                     .setErr(new PrintWriter(err))
-                    .execute("--file", file.toString(), "get");
+                    .execute("--file", file.toString(), "--username", "alice", "get");
         } finally {
             System.setIn(before);
         }

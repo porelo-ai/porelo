@@ -17,6 +17,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.app.ForgeKeyPageFixture;
 import org.fuin.porelo.app.RegistryCheckout;
 import org.fuin.porelo.app.TestOrganization;
 import org.fuin.porelo.app.base.EventLog;
@@ -101,6 +102,10 @@ class ProjectTakingTest {
                         machine.paths,
                         args -> 0,
                         machine.environment());
+        final Path conf = context.paths().hostDirectory().resolve("forge.conf");
+        Files.createDirectories(conf.getParent());
+        Files.writeString(conf, "adapter=forge-a\n");
+        ForgeKeyPageFixture.installHostForge(context, "forge-a", "host-user");
         hostFiles = Files.createDirectory(dir.resolve("host-files"));
         repository = Files.createDirectory(dir.resolve("demo"));
         git("init", "-q", "-b", "main");
@@ -169,7 +174,7 @@ class ProjectTakingTest {
                                         "Basic "
                                                 + Base64.getEncoder()
                                                         .encodeToString(
-                                                                ("x-access-token:" + token)
+                                                                ("host-user:" + token)
                                                                         .getBytes(
                                                                                 StandardCharsets
                                                                                         .UTF_8)))

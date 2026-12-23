@@ -31,6 +31,21 @@ final class KeywordExceptions {
     static final List<KeywordFreeTest.Tolerated> OUTSIDE_PRODUCTS =
             List.of(
                     outside(
+                            "dist/dist-deb/src/deb/control/control",
+                            "the adapter packages this package breaks, by the names their own repositories give them",
+                            "forgejo",
+                            "github"),
+                    outside(
+                            "dist/dist-rpm/pom.xml",
+                            "the adapter packages this package conflicts with, by the names their own repositories give them",
+                            "forgejo",
+                            "github"),
+                    outside(
+                            "dist/dist-check/src/test/java/org/fuin/porelo/dist/ForgeAdapterBoundTest.java",
+                            "the adapter packages both packages must refuse up to one version",
+                            "forgejo",
+                            "github"),
+                    outside(
                             "daemon/src/test/java/org/fuin/porelo/daemon/PoreloDaemonTest.java",
                             "the provider definition with the real dialect and its answers, which leaves with the stub's dialect",
                             "anthropic"),

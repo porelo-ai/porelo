@@ -1,11 +1,14 @@
 package org.fuin.porelo.app.model;
 
+import java.nio.file.Path;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.InstalledReviewReader;
+import org.fuin.porelo.build.api.PullRequest;
 import org.fuin.porelo.build.api.PullRequestPage;
 import org.fuin.porelo.build.api.ReviewFacts;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -34,9 +37,16 @@ public interface HostReview extends AutoCloseable {
      * @param branch The branch.
      * @param title Its title.
      * @param body Its description.
-     * @return The pull request's address.
+     * @return The pull request.
      */
-    String open(ForgeAccess access, String upstream, String branch, String title, String body);
+    PullRequest open(ForgeAccess access, String upstream, String branch, String title, String body);
+
+    /**
+     * Returns what the adapter says of itself: its name, and what it declares of its forge.
+     *
+     * @return The description.
+     */
+    AdapterDescription description();
 
     @Override
     void close();
@@ -45,10 +55,13 @@ public interface HostReview extends AutoCloseable {
      * Returns how the host forge's installed adapter is started for one call.
      *
      * @param context The machine.
+     * @param forgeConf The host's forge settings, which name it.
      * @return A started adapter each time.
      */
-    static Supplier<HostReview> installed(final PoreloContext context) {
-        return () -> new Installed(ReviewAdapter.started(context, HostForgeSettings.ADAPTER));
+    static Supplier<HostReview> installed(final PoreloContext context, final Path forgeConf) {
+        return () ->
+                new Installed(
+                        ReviewAdapter.started(context, HostForgeSettings.adapterOf(forgeConf)));
     }
 
     /** The installed adapter's review service. */
@@ -64,13 +77,18 @@ public interface HostReview extends AutoCloseable {
         }
 
         @Override
-        public String open(
+        public PullRequest open(
                 final ForgeAccess access,
                 final String upstream,
                 final String branch,
                 final String title,
                 final String body) {
-            return reader.open(access, upstream, branch, title, null, body).url();
+            return reader.open(access, upstream, branch, title, null, body);
+        }
+
+        @Override
+        public AdapterDescription description() {
+            return reader.description();
         }
 
         @Override

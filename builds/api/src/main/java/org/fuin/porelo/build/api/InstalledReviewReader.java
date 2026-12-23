@@ -23,6 +23,7 @@ import org.fuin.porelo.contracts.adapter.review.OpenPullRequestRequest;
 import org.fuin.porelo.contracts.adapter.review.Operation;
 import org.fuin.porelo.contracts.adapter.review.PostRequest;
 import org.fuin.porelo.contracts.adapter.review.PullRequestAnswer;
+import org.fuin.porelo.contracts.adapter.review.PullRequestOfAnswer;
 import org.fuin.porelo.contracts.adapter.review.PullRequestOfRequest;
 import org.fuin.porelo.contracts.adapter.review.PullRequestRequest;
 import org.fuin.porelo.contracts.adapter.review.PullRequestsAnswer;
@@ -248,7 +249,7 @@ public final class InstalledReviewReader extends InstalledService {
                                                         body),
                                                 callLimits()));
         try {
-            return new PullRequest(answer.url(), answer.opened());
+            return new PullRequest(answer.url(), answer.number(), answer.opened());
         } catch (IllegalArgumentException ex) {
             throw new BuildReaderException(
                     executable()
@@ -382,8 +383,8 @@ public final class InstalledReviewReader extends InstalledService {
      * @param upstream The repository as the project file names it.
      * @param branch The branch's name.
      * @param from The owner of the repository the branch lies in; {@code null} for upstream itself.
-     * @return Its review address, at the instance's scheme and port; {@code null} when none is open
-     *     from it.
+     * @return It, by its review address at the instance's scheme and port, and its number; {@code
+     *     null} when none is open from it.
      * @throws ForgeReviewRefused When the forge would not answer.
      * @throws BuildReaderException When the adapter failed, or answered an address that is no
      *     review address of profile 2's shape at the instance's scheme and port.
@@ -391,7 +392,7 @@ public final class InstalledReviewReader extends InstalledService {
      *     the upstream lies on another host than it, or, where either is plain http, at another
      *     scheme or port, as {@link ReviewAddress} and the contract say; nothing is sent.
      */
-    public @Nullable String pullRequestOf(
+    public @Nullable FoundPullRequest pullRequestOf(
             final ForgeAccess access,
             final String upstream,
             final String branch,
@@ -402,30 +403,37 @@ public final class InstalledReviewReader extends InstalledService {
                     "the upstream lies on another host than the instance, or over plain http at"
                             + " another scheme or port");
         }
-        final String url =
+        final PullRequestOfAnswer answer =
                 lent(
-                                access,
-                                destination(access.api(), upstream),
-                                false,
-                                http ->
-                                        new ReviewClient(http)
-                                                .pullRequestOf(
-                                                        new PullRequestOfRequest(
-                                                                access.api(),
-                                                                access.token(),
-                                                                upstream,
-                                                                branch,
-                                                                from),
-                                                        callLimits()))
-                        .url();
-        if (url != null
-                && (!ReviewAddress.isPullRequest(url) || !ReviewAddress.isAt(url, access.api()))) {
+                        access,
+                        destination(access.api(), upstream),
+                        false,
+                        http ->
+                                new ReviewClient(http)
+                                        .pullRequestOf(
+                                                new PullRequestOfRequest(
+                                                        access.api(),
+                                                        access.token(),
+                                                        upstream,
+                                                        branch,
+                                                        from),
+                                                callLimits()));
+        final String url = answer.url();
+        if (url == null) {
+            return null;
+        }
+        if (!ReviewAddress.isPullRequest(url) || !ReviewAddress.isAt(url, access.api())) {
             throw new BuildReaderException(
                     executable()
                             + " answered a pull request's address that is none: "
                             + AdapterText.shown(url, access.token()));
         }
-        return url;
+        try {
+            return new FoundPullRequest(url, answer.number());
+        } catch (IllegalArgumentException ex) {
+            throw new BuildReaderException(
+                    executable() + " answered a pull request's number that is none");
+        }
     }
 
     /**

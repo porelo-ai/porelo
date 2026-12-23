@@ -19,7 +19,12 @@ class ForgeFactsViewTest {
                     List.of(new ForgeFacts.ApiAlias("forge.example", "api.forge.example")),
                     new ForgeFacts.RevocationHints(Map.of("Iv", "under Apps"), "under Settings"),
                     "settings/keys",
-                    List.of(new ForgeFacts.KnownHost("content.example", "Forge content")));
+                    List.of(new ForgeFacts.KnownHost("content.example", "Forge content")),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null);
 
     private static final ForgeFactsView DECLARED =
             ForgeFactsView.of(
@@ -99,6 +104,44 @@ class ForgeFactsViewTest {
     }
 
     @Test
+    void namesTheKeyPagesAndTheTokensUserOfTheForgeAndNothingWhereNoneIsDeclared() {
+        // Harm: a person is sent to an address another forge has, which this one does not.
+        final ForgeFactsView view =
+                ForgeFactsView.of(
+                        List.of(
+                                new AdapterDescription(
+                                                "acme",
+                                                List.of(),
+                                                List.of("https://forge.example/"))
+                                        .withFacts(
+                                                new ForgeFacts(
+                                                        List.of(),
+                                                        List.of(),
+                                                        null,
+                                                        null,
+                                                        List.of(),
+                                                        "people/<login>/keys",
+                                                        "<owner>/<repository>/access",
+                                                        null,
+                                                        "acme-user",
+                                                        null))));
+
+        assertThat(view.accountKeysPage("https://forge.example", "alice"))
+                .contains("https://forge.example/people/alice/keys");
+        assertThat(view.accountKeysPage("https://forge.example", "alice/../bob"))
+                .as("a login that cannot stand in a path")
+                .isEmpty();
+        assertThat(view.deployKeysPage("https://forge.example/", "team", "app"))
+                .contains("https://forge.example/team/app/access");
+        assertThat(view.gitUserName("acme")).contains("acme-user");
+        assertThat(view.gitUserName("other")).isEmpty();
+        assertThat(view.accountKeysPage("https://other.example", "alice")).isEmpty();
+        assertThat(DECLARED.accountKeysPage("https://forge.example", "alice")).isEmpty();
+        assertThat(DECLARED.deployKeysPage("https://forge.example", "team", "app")).isEmpty();
+        assertThat(DECLARED.gitUserName("acme")).isEmpty();
+    }
+
+    @Test
     void anAliasOfAnotherAdapterDoesNotLetTheBuildTokenReachItsApiHost() {
         assertThat(
                         DECLARED.apiElsewhere(
@@ -135,7 +178,12 @@ class ForgeFactsViewTest {
                                                         new ForgeFacts.RevocationHints(
                                                                 Map.of(), "named phrase"),
                                                         "named/keys",
-                                                        List.of()))));
+                                                        List.of(),
+                                                        null,
+                                                        null,
+                                                        null,
+                                                        null,
+                                                        null))));
 
         assertThat(view.revocation("self.example", "Iv1")).contains("under Apps");
         assertThat(view.keyPage("https://self.example/"))

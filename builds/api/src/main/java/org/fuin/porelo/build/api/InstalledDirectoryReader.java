@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.contracts.adapter.directory.DirectoryClient;
+import org.fuin.porelo.contracts.adapter.directory.HostKeysRequest;
 import org.fuin.porelo.contracts.adapter.directory.InstallationRequest;
 import org.fuin.porelo.contracts.adapter.directory.KeyKind;
 import org.fuin.porelo.contracts.adapter.directory.KeysRequest;
@@ -191,6 +192,29 @@ public final class InstalledDirectoryReader extends InstalledService {
                                                         login,
                                                         KeyKind.valueOf(kind.name())),
                                                 callLimits()))
+                .keys();
+    }
+
+    /**
+     * Asks the SSH host keys the forge publishes for the host its repositories are reached at. No
+     * token goes out.
+     *
+     * @param api The instance's address.
+     * @return Each as {@code <type> <base64>}; empty when the forge publishes none.
+     * @throws FunctionNotSupported When the adapter does not serve {@code host-keys}; nothing is
+     *     sent.
+     * @throws ForgeDirectoryRefused When the keys could not be read.
+     */
+    public List<String> hostKeys(final String api) {
+        requireCall(ForgeContracts.DIRECTORY, Operation.HOST_KEYS);
+        return lent(
+                        api,
+                        null,
+                        null,
+                        false,
+                        http ->
+                                new DirectoryClient(http)
+                                        .hostKeys(new HostKeysRequest(api), callLimits()))
                 .keys();
     }
 

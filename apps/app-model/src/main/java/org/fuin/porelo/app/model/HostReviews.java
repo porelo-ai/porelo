@@ -7,15 +7,17 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
 import org.fuin.porelo.build.api.LendingRefused;
+import org.fuin.porelo.build.api.PullRequest;
 import org.fuin.porelo.build.api.PullRequestPage;
 import org.fuin.porelo.build.api.PullRequestRow;
+import org.fuin.porelo.build.api.ReviewAddress;
 import org.fuin.porelo.build.api.ReviewFacts;
+import org.fuin.porelo.core.credential.CredentialRefusal;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.jspecify.annotations.Nullable;
 
@@ -24,11 +26,11 @@ import org.jspecify.annotations.Nullable;
  * on the loopback with a person's or a task's token lent for each call. No address of the forge's
  * own API and no JSON of its is known here.
  *
- * <p>Whatever the adapter answers is checked before it is used: a pull request's address must be
- * the host forge's own, on its port, of the repository asked, and end in the row's number; a row is
- * in the state asked, its head a full commit id without the token, no number twice, and no cursor
- * repeated. A list is read to its end within {@link #MOST_PAGES} pages. No word of the adapter's
- * reaches a message.
+ * <p>Whatever the adapter answers is checked before it is used: a pull request's address must lie
+ * below the repository asked at the host forge, on its port; a row is in the state asked, its head
+ * a full commit id without the token, its number positive and given once, and no cursor repeated. A
+ * list is read to its end within {@link #MOST_PAGES} pages. No word of the adapter's reaches a
+ * message.
  */
 final class HostReviews {
 
@@ -44,7 +46,9 @@ final class HostReviews {
         /** The forge or its adapter did not answer. */
         FORGE("the host forge could not be asked through its adapter"),
         /** The adapter answered something that cannot be taken. */
-        ANSWER("the host forge returned an unusable review answer");
+        ANSWER("the host forge returned an unusable review answer"),
+        /** The adapter does not say what only it knows of its forge. */
+        ADAPTER("the host forge's adapter leaves out what is needed");
 
         private final String words;
 
@@ -63,6 +67,27 @@ final class HostReviews {
         Refusal(final Kind kind) {
             super(kind.words, null, false, false);
             this.kind = kind;
+            this.exitCode = 70;
+        }
+
+        Refusal(final String adapter, final String missing) {
+            super(
+                    "the forge adapter "
+                            + adapter
+                            + " does not "
+                            + missing
+                            + "; install one that does",
+                    null,
+                    false,
+                    false);
+            this.kind = Kind.ADAPTER;
+            this.exitCode = 70;
+        }
+
+        /** The host's own settings name no adapter: said in Porelo's own words. */
+        Refusal(final CredentialRefusal refused) {
+            super(refused.getMessage(), null, false, false);
+            this.kind = Kind.ADAPTER;
             this.exitCode = 70;
         }
 
@@ -89,6 +114,9 @@ final class HostReviews {
     private final Supplier<HostReview> reviews;
 
     private final int port;
+
+    /** What the adapter says of itself, once it was asked. */
+    private @Nullable AdapterDescription described;
 
     /**
      * Constructor.
@@ -124,7 +152,7 @@ final class HostReviews {
     List<PullRequestRow> rows(
             final URI repository, final String token, final ReviewFacts.State state) {
         final ForgeAccess access = access(token);
-        final Pattern address = pulls(repository);
+        final String web = web(repository);
         final List<PullRequestRow> rows = new ArrayList<>();
         final Set<Long> numbers = new HashSet<>();
         final Set<String> cursors = new HashSet<>();
@@ -137,7 +165,8 @@ final class HostReviews {
                     if (row.state() != state
                             || !row.head().matches("[0-9a-f]{40}|[0-9a-f]{64}")
                             || row.head().contains(token)
-                            || number(address, row.url(), token) != row.number()
+                            || !ReviewAddress.isPullRequestOf(row.url(), web, token)
+                            || row.number() < 1
                             || !numbers.add(row.number())) {
                         throw new Refusal(Kind.ANSWER);
                     }
@@ -175,39 +204,77 @@ final class HostReviews {
             final String title,
             final String body) {
         try (HostReview review = reviews.get()) {
-            final String url =
+            final PullRequest opened =
                     review.open(access(token), repository.toString(), branch, title, body);
-            number(pulls(repository), url, token);
-            return url;
+            if (!ReviewAddress.isPullRequestOf(opened.url(), web(repository), token)) {
+                throw new Refusal(Kind.ANSWER);
+            }
+            if (opened.number() == null) {
+                throw new Refusal(review.description().adapter(), "say the pull request's number");
+            }
+            return opened.url();
         } catch (RuntimeException ex) {
             throw refused(ex);
         }
+    }
+
+    /**
+     * Names the ref the host's forge keeps a pull request's head at, as its adapter declares it;
+     * the adapter is asked once.
+     *
+     * @param number The pull request's number.
+     * @return The ref.
+     * @throws Refusal When the adapter cannot be asked, or declares none.
+     */
+    String headRef(final long number) {
+        final AdapterDescription adapter = described();
+        return adapter.facts()
+                .pullRequestRef(number)
+                .orElseThrow(
+                        () ->
+                                new Refusal(
+                                        adapter.adapter(),
+                                        "name the ref of a pull request's head"));
+    }
+
+    /**
+     * Returns a token as git sends it to the host's forge: with the user name its adapter declares,
+     * which is asked once.
+     *
+     * @param token The token.
+     * @return It, with its user name.
+     * @throws Refusal When the adapter cannot be asked, or declares none.
+     */
+    ForgeToken forGit(final String token) {
+        final AdapterDescription adapter = described();
+        final String user = adapter.facts().gitUserName();
+        if (user == null) {
+            throw new Refusal(adapter.adapter(), "name the user for a token");
+        }
+        return new ForgeToken(user, token);
+    }
+
+    private AdapterDescription described() {
+        AdapterDescription adapter = described;
+        if (adapter == null) {
+            try (HostReview review = reviews.get()) {
+                adapter = review.description();
+            } catch (RuntimeException ex) {
+                throw refused(ex);
+            }
+            described = adapter;
+        }
+        return adapter;
     }
 
     private ForgeAccess access(final String token) {
         return new ForgeAccess("http://127.0.0.1:" + port + "/", token);
     }
 
-    /** A pull request's address on the host forge's port, of the repository, as forges shape it. */
-    private Pattern pulls(final URI repository) {
-        final String path = repository.getPath();
-        final String copy = path.substring(1, path.length() - ".git".length());
-        return Pattern.compile(
-                "http://127\\.0\\.0\\.1:"
-                        + port
-                        + "/"
-                        + Pattern.quote(copy)
-                        + "/pulls?/([1-9][0-9]{0,17})",
-                Pattern.CASE_INSENSITIVE);
-    }
-
-    /** The number an address of the repository's pull requests ends in; none other is taken. */
-    private static long number(final Pattern pulls, final String url, final String token) {
-        final Matcher matcher = pulls.matcher(url);
-        if (!matcher.matches() || url.contains(token)) {
-            throw new Refusal(Kind.ANSWER);
-        }
-        return Long.parseLong(matcher.group(1));
+    /** The repository's own web address, which its git address is with {@code .git} after it. */
+    private static String web(final URI repository) {
+        final String address = repository.toString();
+        return address.substring(0, address.length() - ".git".length());
     }
 
     private static Refusal refused(final RuntimeException ex) {
@@ -215,6 +282,9 @@ final class HostReviews {
             return refusal;
         }
         if (ex instanceof LendingRefused refused) {
+            return new Refusal(refused);
+        }
+        if (ex instanceof CredentialRefusal refused) {
             return new Refusal(refused);
         }
         if (ex instanceof ForgeReviewRefused refused) {

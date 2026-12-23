@@ -68,8 +68,18 @@ class IdentityShowCommandTest {
         ForgeKeyPageFixture.install(
                 registry.context().paths().adapterRoots().getFirst(),
                 "example-forge",
-                "https://forge.example.org/",
-                "user/settings/keys");
+                List.of("https://forge.example.org/"),
+                new org.fuin.porelo.wire.adapter.ForgeFacts(
+                        List.of(),
+                        List.of(),
+                        null,
+                        "user/settings/keys",
+                        List.of(),
+                        "people/<login>/ssh-keys",
+                        null,
+                        null,
+                        null,
+                        null));
 
         assertThat(IdentityRun.identity(organization, "show", "--json")).isZero();
         final Map<?, ?> answer = registry.answer();
@@ -118,7 +128,8 @@ class IdentityShowCommandTest {
         final Map<?, ?> forge = (Map<?, ?>) answer.get("forge");
         assertThat(keys(forge)).containsExactly("login", "key_listed", "keys_url", "account_url");
         assertThat(forge.get("key_listed")).isEqualTo(true);
-        assertThat(forge.get("keys_url")).isEqualTo("https://forge.example.org/alice.keys");
+        assertThat(forge.get("keys_url"))
+                .isEqualTo("https://forge.example.org/people/alice/ssh-keys");
         assertThat(forge.get("account_url"))
                 .isEqualTo("https://forge.example.org/user/settings/keys");
         assertThat((List<?>) answer.get("pending")).isEmpty();
@@ -136,6 +147,9 @@ class IdentityShowCommandTest {
         final Map<?, ?> forge = (Map<?, ?>) registry.answer().get("forge");
         assertThat(keys(forge)).containsExactly("login", "key_listed", "keys_url", "account_url");
         assertThat(forge.get("account_url")).as("no adapter, no page, the field stays").isNull();
+        assertThat(forge.get("keys_url")).as("nor a page of the account's keys").isNull();
+        assertThat(forge.get("login")).isEqualTo("alice");
+        assertThat(forge.get("key_listed")).as("everything else is answered").isEqualTo(true);
     }
 
     /** The one owner or admin without a backup key is told where, so the interface offers one. */

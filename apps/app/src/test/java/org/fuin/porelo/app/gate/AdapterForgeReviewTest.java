@@ -48,7 +48,8 @@ class AdapterForgeReviewTest {
                     null,
                     null,
                     new ReviewFacts.Account("583231", "octocat"),
-                    org.fuin.porelo.build.api.PullRequestOpening.UNKNOWN);
+                    org.fuin.porelo.build.api.PullRequestOpening.UNKNOWN,
+                    12L);
 
     /** Answers what it is told and records each call; counts what was opened and closed. */
     private static final class Adapter implements AdapterForgeReview.Session {
@@ -170,7 +171,8 @@ class AdapterForgeReviewTest {
                         null,
                         null,
                         null,
-                        org.fuin.porelo.build.api.PullRequestOpening.UNKNOWN));
+                        org.fuin.porelo.build.api.PullRequestOpening.UNKNOWN,
+                        null));
 
         assertThat(review.facts(REF, LENT).viewer()).as("no account is guessed").isNull();
     }
@@ -391,7 +393,8 @@ class AdapterForgeReviewTest {
                         null,
                         null,
                         new org.fuin.porelo.build.api.PullRequestOpening(
-                                null, null, "porelo/old", "uc", "main", null)));
+                                null, null, "porelo/old", "uc", "main", null),
+                        null));
         adapter.answers.add(FACTS);
 
         final AdapterForgeReview.Sourced said = review.sourced(REF, LENT);

@@ -30,6 +30,7 @@ import org.fuin.porelo.build.api.ForgeAdminRefused;
 import org.fuin.porelo.build.api.ForgeContracts;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
 import org.fuin.porelo.build.api.ForkedRepository;
+import org.fuin.porelo.build.api.FoundPullRequest;
 import org.fuin.porelo.build.api.OptionalAccess;
 import org.fuin.porelo.build.api.PersonProfile;
 import org.fuin.porelo.build.api.PullRequest;
@@ -73,7 +74,9 @@ import org.jspecify.annotations.Nullable;
  * and the verdict is final, or no log for {@link Build.Logs#NONE} - as a forge's reader does.
  *
  * <p>{@code gitAddresses} lists where it describes its forge as hosting git; without it, it
- * describes none.
+ * describes none. What only it knows of its forge - its pages of keys, the ref of a pull request's
+ * head, the user name for a token and the name to show - are values no real forge has, each absent
+ * when {@code leaveOut} lists its member.
  *
  * <p>It answers the review contract from the same file:
  *
@@ -115,15 +118,16 @@ import org.jspecify.annotations.Nullable;
  * of a thread the conversation holds is written as one line to the same file - its address, the
  * thread under {@code resolve} and the account - and every page afterwards shows that thread
  * resolved. {@code OpenPullRequest} answers the one {@code openPullRequests} names for the branch
- * as found, else the one {@code opens} names as opened, else refuses as {@code NoSuchPullRequest}.
- * A key of {@code openPullRequests} and {@code opens} is the branch for one of upstream's own
- * branches, and {@code <owner>:<branch>} for a branch of that owner's fork: a call names both, and
- * one never matches the other. {@code PullRequests} answers the rows {@code pullRequests} lists for
- * the upstream, in the state asked - in every state where {@code everyState} is true, as a broken
- * adapter would - and, when one is named, by that author, on one page, or {@code pageSize} rows to
- * a page with the next page's offset as the cursor ({@code loopCursor} answers the same cursor on
- * every page, as a broken adapter would); each row is {@code url}, {@code number}, {@code title},
- * {@code head}, {@code state} and the opening fields the answers give. {@code Fork} answers {@code
+ * as found, else the one {@code opens} names as opened, else refuses as {@code NoSuchPullRequest};
+ * its number is left out when {@code leaveOut} lists {@code number}. A key of {@code
+ * openPullRequests} and {@code opens} is the branch for one of upstream's own branches, and {@code
+ * <owner>:<branch>} for a branch of that owner's fork: a call names both, and one never matches the
+ * other. {@code PullRequests} answers the rows {@code pullRequests} lists for the upstream, in the
+ * state asked - in every state where {@code everyState} is true, as a broken adapter would - and,
+ * when one is named, by that author, on one page, or {@code pageSize} rows to a page with the next
+ * page's offset as the cursor ({@code loopCursor} answers the same cursor on every page, as a
+ * broken adapter would); each row is {@code url}, {@code number}, {@code title}, {@code head},
+ * {@code state} and the opening fields the answers give. {@code Fork} answers {@code
  * https://<upstream's host>/<account>/<name>}, the account the one the token stands for, or the
  * address {@code forks} names for the upstream, forked the first time for that upstream and
  * account. {@code Close} of an open pull request posts its comment, then closes it: its facts
@@ -280,6 +284,21 @@ public final class StubReader implements BuildReader, ReviewReader, DirectoryRea
                             StubForge.ADMIN_FUNCTIONS.stream())
                     .toList();
 
+    /** Where this forge lists an account's keys; no real forge does there. */
+    static final String ACCOUNT_KEYS_PAGE = "people/<login>/ssh-keys";
+
+    /** Where this forge keeps a repository's deploy keys; no real forge does there. */
+    static final String DEPLOY_KEYS_PAGE = "<owner>/<repository>/access/deploy-keys";
+
+    /** The ref this forge keeps a pull request's head at; no real forge does there. */
+    static final String PULL_REQUEST_REF = "refs/proposed/<number>/tip";
+
+    /** The user name this forge takes a token under, as the acceptance kit's git forge does. */
+    static final String GIT_USER_NAME = "stub-forge-token";
+
+    /** The name this forge's product is shown by. */
+    static final String DISPLAY_NAME = "Stub Forge";
+
     /** The build functions the stub serves unless its answers leave some out. */
     static final List<String> BUILD_FUNCTIONS = List.of("read-status", "read-log");
 
@@ -342,14 +361,27 @@ public final class StubReader implements BuildReader, ReviewReader, DirectoryRea
             services.add(
                     AdapterDescription.Service.of(ForgeContracts.ADMIN, List.of("token"), admin));
         }
-        return known.isEmpty()
-                ? new AdapterDescription(FORGE, services, hosting)
-                : new AdapterDescription(
-                        FORGE,
-                        services,
-                        hosting,
-                        new org.fuin.porelo.wire.adapter.ForgeFacts(
-                                List.of(), List.of(), null, null, known));
+        return new AdapterDescription(
+                FORGE,
+                services,
+                hosting,
+                new org.fuin.porelo.wire.adapter.ForgeFacts(
+                        List.of(),
+                        List.of(),
+                        null,
+                        null,
+                        known,
+                        fact("accountKeysPage", ACCOUNT_KEYS_PAGE, leftOut),
+                        fact("deployKeysPage", DEPLOY_KEYS_PAGE, leftOut),
+                        fact("pullRequestRef", PULL_REQUEST_REF, leftOut),
+                        fact("gitUserName", GIT_USER_NAME, leftOut),
+                        fact("displayName", DISPLAY_NAME, leftOut)));
+    }
+
+    /** A fact of its forge, or none where the answers leave its member of the describe out. */
+    private static @Nullable String fact(
+            final String member, final String value, final List<String> leftOut) {
+        return leftOut.contains(member) ? null : value;
     }
 
     private static String[] kept(final List<String> functions, final List<String> leftOut) {
@@ -481,9 +513,9 @@ public final class StubReader implements BuildReader, ReviewReader, DirectoryRea
         final String key = from == null ? branch : from + ":" + branch;
         final PullRequest answer;
         if (read.get("openPullRequests") instanceof Map<?, ?> open && open.get(key) != null) {
-            answer = new PullRequest(String.valueOf(open.get(key)), false);
+            answer = pullRequest(read, open.get(key), false);
         } else if (read.get("opens") instanceof Map<?, ?> opens && opens.get(key) != null) {
-            answer = new PullRequest(String.valueOf(opens.get(key)), true);
+            answer = pullRequest(read, opens.get(key), true);
         } else {
             throw new ForgeReviewRefused(ForgeReviewRefused.Reason.NO_SUCH_PULL_REQUEST);
         }
@@ -838,7 +870,27 @@ public final class StubReader implements BuildReader, ReviewReader, DirectoryRea
                         ? new ReviewFacts.Account(
                                 text(account.get("id")), text(account.get("login")))
                         : null,
-                opening(wire));
+                opening(wire),
+                number(url));
+    }
+
+    private static PullRequest pullRequest(
+            final Map<?, ?> read, final Object url, final boolean opened) {
+        final String address = String.valueOf(url);
+        return new PullRequest(address, saidNumber(read, address), opened);
+    }
+
+    /** The number of a pull request opened or found, unless the answers leave it out. */
+    private static @Nullable Long saidNumber(final Map<?, ?> read, final String url) {
+        return read.get("leaveOut") instanceof List<?> left && left.contains("number")
+                ? null
+                : number(url);
+    }
+
+    /** The number this forge's addresses end in; {@code null} for an address that has none. */
+    private static @Nullable Long number(final String url) {
+        final String last = url.substring(url.lastIndexOf('/') + 1);
+        return last.matches("[1-9][0-9]{0,17}") ? Long.valueOf(last) : null;
     }
 
     /** What the answers say of a pull request's opening. */
@@ -873,16 +925,18 @@ public final class StubReader implements BuildReader, ReviewReader, DirectoryRea
     }
 
     @Override
-    public @Nullable String pullRequestOf(
+    public @Nullable FoundPullRequest pullRequestOf(
             final ForgeAccess access,
             final String upstream,
             final String branch,
             final @Nullable String from) {
         final Map<?, ?> read = reviews(access);
         final String key = from == null ? branch : from + ":" + branch;
-        return read.get("openPullRequests") instanceof Map<?, ?> open && open.get(key) != null
-                ? String.valueOf(open.get(key))
-                : null;
+        if (!(read.get("openPullRequests") instanceof Map<?, ?> open) || open.get(key) == null) {
+            return null;
+        }
+        final String url = String.valueOf(open.get(key));
+        return new FoundPullRequest(url, saidNumber(read, url));
     }
 
     @Override

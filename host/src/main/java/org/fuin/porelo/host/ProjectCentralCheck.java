@@ -16,6 +16,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 import org.fuin.porelo.core.feature.FeatureLocks;
 import org.fuin.porelo.core.feature.Features;
 
@@ -30,15 +31,45 @@ final class ProjectCentralCheck {
 
     private final FeatureLocks features;
 
-    ProjectCentralCheck(ProjectFiles files, ProjectRuntime runtime) {
-        this(files, runtime, FeatureLocks.system());
+    private final UnaryOperator<String> ownUser;
+
+    private final UnaryOperator<String> centralUser;
+
+    /** A token with the user name of its own forge's adapter: the two are never mixed. */
+    private record Lent(String user, char[] token) {
+        @Override
+        public String toString() {
+            return "a token sent as " + user;
+        }
     }
 
-    /** With the feature locks of a folder of its own, as a test lays them out. */
-    ProjectCentralCheck(ProjectFiles files, ProjectRuntime runtime, FeatureLocks features) {
+    ProjectCentralCheck(ProjectFiles files, ProjectRuntime runtime) {
+        this(
+                files,
+                runtime,
+                FeatureLocks.system(),
+                adapter -> new HostForgeAdapters(files, runtime.limits()).tokenUser(adapter),
+                origin -> new HostForgeAdapters(files, runtime.limits()).tokenUserAt(origin));
+    }
+
+    /**
+     * With the feature locks of a folder of its own and the adapters' answers, as a test lays them
+     * out.
+     *
+     * @param ownUser Answers the user name of the adapter of this host's own forge, by its name.
+     * @param centralUser Answers the user name of the central forge's adapter, by its origin.
+     */
+    ProjectCentralCheck(
+            ProjectFiles files,
+            ProjectRuntime runtime,
+            FeatureLocks features,
+            UnaryOperator<String> ownUser,
+            UnaryOperator<String> centralUser) {
         this.files = files;
         this.runtime = runtime;
         this.features = features;
+        this.ownUser = ownUser;
+        this.centralUser = centralUser;
     }
 
     void check(
@@ -64,6 +95,8 @@ final class ProjectCentralCheck {
         if (Integer.parseInt(port) > 65535) {
             throw new HostRefusal(69, records.conf() + " names no valid git_port");
         }
+        final String adapter =
+                ProjectRecords.forgeAdapter(values.get("adapter"), records.conf().toString());
         final List<String> targets = arguments.subList(1, arguments.size());
         final var named = new HashSet<String>();
         for (String name : targets) {
@@ -78,6 +111,7 @@ final class ProjectCentralCheck {
                 ProjectRecords.setting(
                         values, "account", ProjectRecords.ACCOUNT, records.conf(), 69);
         final Path ca = authority();
+        final String localUser = ownUser.apply(adapter);
         final var passwd =
                 runtime.run(
                         List.of(runtime.checked("/usr/bin/getent").toString(), "passwd", account),
@@ -128,14 +162,14 @@ final class ProjectCentralCheck {
         }
         err.print("Token for the central forge (not shown): ");
         err.flush();
-        final char[] central = centralToken(input);
+        final char[] centralToken = centralToken(input);
         final char[] localToken = local.toCharArray();
         try {
             if (!(input == System.in && System.console() != null)) {
                 err.println();
                 err.flush();
             }
-            if (central.length == 0) {
+            if (centralToken.length == 0) {
                 throw new HostRefusal(75, "no token was given");
             }
             final Map<String, String> urls = new HashMap<>();
@@ -161,6 +195,14 @@ final class ProjectCentralCheck {
                                     + ": the forge holds no central https:// original_url from migration");
                 }
             }
+            // Asked before the forge is held for a clone and before git gets a token.
+            final Map<String, Lent> toCentral = new HashMap<>();
+            for (String name : targets) {
+                final String url =
+                        java.util.Objects.requireNonNull(urls.get(name), "checked for each above");
+                final String origin = url.substring(0, url.indexOf('/', "https://".length()));
+                toCentral.put(name, new Lent(centralUser.apply(origin), centralToken));
+            }
             final Path scratch =
                     Files.createTempDirectory(
                             files.at("/tmp"),
@@ -172,7 +214,7 @@ final class ProjectCentralCheck {
                         scratch, "unix:mode", 0700, java.nio.file.LinkOption.NOFOLLOW_LINKS);
                 for (String name : targets) {
                     final Path repo = scratch.resolve(name);
-                    cloneHeld(records, port, project, name, repo, localToken);
+                    cloneHeld(records, port, project, name, repo, new Lent(localUser, localToken));
                     final List<String> localRefs = refs(name, repo, "local", "");
                     git(
                             name,
@@ -185,7 +227,7 @@ final class ProjectCentralCheck {
                                     "--no-tags",
                                     urls.get(name),
                                     "+refs/*:refs/porelo-central/*"),
-                            central,
+                            toCentral.get(name),
                             ca);
                     final List<String> centralRefs =
                             refs(name, repo, "central", "refs/porelo-central/");
@@ -216,7 +258,7 @@ final class ProjectCentralCheck {
                 files.removeTree(scratch);
             }
         } finally {
-            Arrays.fill(central, '\0');
+            Arrays.fill(centralToken, '\0');
             Arrays.fill(localToken, '\0');
         }
     }
@@ -235,7 +277,7 @@ final class ProjectCentralCheck {
             String project,
             String name,
             Path repo,
-            char[] localToken)
+            Lent localToken)
             throws IOException {
         final AutoCloseable held = holdForge(name);
         try {
@@ -393,7 +435,7 @@ final class ProjectCentralCheck {
             String name,
             String fault,
             List<String> arguments,
-            char @org.jspecify.annotations.Nullable [] token,
+            @org.jspecify.annotations.Nullable Lent token,
             @org.jspecify.annotations.Nullable Path ca)
             throws IOException {
         final var env = new LinkedHashMap<>(ProjectRuntime.SAFE_ENV);
@@ -407,7 +449,8 @@ final class ProjectCentralCheck {
                         "0"));
         if (token != null) {
             final byte[] bytes =
-                    ("x-access-token:" + new String(token)).getBytes(StandardCharsets.UTF_8);
+                    (token.user() + ":" + new String(token.token()))
+                            .getBytes(StandardCharsets.UTF_8);
             try {
                 env.putAll(
                         Map.of(

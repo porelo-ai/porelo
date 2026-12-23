@@ -8,15 +8,16 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.ForgeFacts;
 import org.jspecify.annotations.Nullable;
 
 /**
  * What the installed adapters declare of their forges, read from the describes Porelo already
- * holds: CI paths, API aliases, where a token is revoked, where a key is added and which hosts
- * belong to a forge. Porelo knows none of it by itself; with no adapter declaring a fact, the
- * answer is nothing.
+ * holds: CI paths, API aliases, where a token is revoked, where a key is added, where keys are
+ * listed and which hosts belong to a forge. Porelo knows none of it by itself; with no adapter
+ * declaring a fact, the answer is nothing.
  */
 public final class ForgeFactsView {
 
@@ -249,13 +250,64 @@ public final class ForgeFactsView {
      * @return The page below that address; empty when no adapter owning its host declares one.
      */
     public Optional<String> keyPage(final String address) {
+        return page(address, facts -> Optional.ofNullable(facts.keySettingsPage()));
+    }
+
+    /**
+     * Returns the URL where the forge at an address publishes an account's public keys.
+     *
+     * @param address The forge's address, {@code https://host[:port]/}.
+     * @param login The account's login.
+     * @return The page below that address; empty when no adapter owning its host declares one, or
+     *     the login cannot stand in it.
+     */
+    public Optional<String> accountKeysPage(final String address, final String login) {
+        return page(address, facts -> facts.accountKeysPage(login));
+    }
+
+    /**
+     * Returns the URL where a repository's deploy keys are kept at the forge at an address.
+     *
+     * @param address The forge's address, {@code https://host[:port]/}.
+     * @param owner The repository's owner.
+     * @param repository The repository's name.
+     * @return The page below that address; empty when no adapter owning its host declares one, or
+     *     the owner or the name cannot stand in it.
+     */
+    public Optional<String> deployKeysPage(
+            final String address, final String owner, final String repository) {
+        return page(address, facts -> facts.deployKeysPage(owner, repository));
+    }
+
+    /**
+     * Returns the user name git sends with a token of an adapter's forge whose credential states
+     * none.
+     *
+     * @param adapter The adapter's name.
+     * @return The user name; empty when no such adapter is usable here or it declares none.
+     */
+    public Optional<String> gitUserName(final String adapter) {
+        return adapters.stream()
+                .filter(each -> each.adapter().equals(adapter))
+                .findFirst()
+                .map(each -> each.facts().gitUserName());
+    }
+
+    private Optional<String> page(
+            final String address, final Function<ForgeFacts, Optional<String>> declared) {
         final String host = hostOf(address);
         if (host == null) {
             return Optional.empty();
         }
-        return factsAdapterFor(host)
-                .map(adapter -> adapter.facts().keySettingsPage())
-                .map(page -> (address.endsWith("/") ? address : address + "/") + page);
+        try {
+            return factsAdapterFor(host)
+                    .map(AdapterDescription::facts)
+                    .flatMap(declared)
+                    .map(page -> (address.endsWith("/") ? address : address + "/") + page);
+        } catch (IllegalArgumentException ex) {
+            // A name that cannot stand in the page's address has no page.
+            return Optional.empty();
+        }
     }
 
     /**

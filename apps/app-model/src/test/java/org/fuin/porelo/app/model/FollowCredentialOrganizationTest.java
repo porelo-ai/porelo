@@ -79,7 +79,7 @@ class FollowCredentialOrganizationTest {
                         Credential.Instance.at("git", "https://forge.example.org/acme/"),
                         null,
                         new Credential.Holder("PERSON", null),
-                        "basic".equals(kind) ? new Credential.Account(null, "alice") : null,
+                        "ssh-key".equals(kind) ? null : new Credential.Account(null, "alice"),
                         kind,
                         Map.of(),
                         Map.of(),

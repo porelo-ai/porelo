@@ -48,7 +48,7 @@ class TaskWatchOpeningTest {
                 final String branch,
                 final @Nullable String title) {
             calls.add(access + "|" + access.token() + "|" + upstream + "|" + branch + "|" + title);
-            return new PullRequest("https://forge.example/o/n/pull/1", true);
+            return new PullRequest("https://forge.example/o/n/pull/1", 1L, true);
         }
     }
 
@@ -89,7 +89,7 @@ class TaskWatchOpeningTest {
                         AT,
                         "porelo/fix");
 
-        assertThat(opened).isEqualTo(new PullRequest("https://forge.example/o/n/pull/1", true));
+        assertThat(opened).isEqualTo(new PullRequest("https://forge.example/o/n/pull/1", 1L, true));
         assertThat(review.calls)
                 .singleElement()
                 .asString()

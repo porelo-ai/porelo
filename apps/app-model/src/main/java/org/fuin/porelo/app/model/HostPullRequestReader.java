@@ -207,7 +207,8 @@ public final class HostPullRequestReader {
                 context,
                 context.paths().hostDirectory().resolve("forge.conf"),
                 HostCentral.ATTRIBUTES,
-                HostReview.installed(context),
+                HostReview.installed(
+                        context, context.paths().hostDirectory().resolve("forge.conf")),
                 HostForgeLending.forReview(context));
     }
 
@@ -410,7 +411,7 @@ public final class HostPullRequestReader {
             throw translated(ex, false);
         }
         for (final PullRequestRow each : listed) {
-            final Pull pull = pull(project, name, repository, each, token);
+            final Pull pull = pull(project, name, repository, each, token, forge);
             if (rows.putIfAbsent(key(pull), pull) != null) throw malformed();
         }
     }
@@ -442,7 +443,7 @@ public final class HostPullRequestReader {
         final List<PullRequestRow> found =
                 rows.stream().filter(each -> each.number() == old.number()).toList();
         if (found.size() == 1) {
-            return pull(project, old.repository(), repository, found.get(0), token);
+            return pull(project, old.repository(), repository, found.get(0), token, forge);
         }
         throw translated(new HostReviews.Refusal(HostReviews.Kind.ANSWER), true);
     }
@@ -474,6 +475,7 @@ public final class HostPullRequestReader {
                                     "forge-answer",
                                     "the host forge returned an unusable review answer; repair the forge and ask again")
                             : malformed();
+            case ADAPTER -> new RepositoryRefused("forge", String.valueOf(ex.getMessage()));
         };
     }
 
@@ -543,9 +545,14 @@ public final class HostPullRequestReader {
     }
 
     private Pull pull(
-            String project, String repository, URI source, PullRequestRow row, String token) {
+            String project,
+            String repository,
+            URI source,
+            PullRequestRow row,
+            String token,
+            HostReviews forge) {
         final String[] makers =
-                reviewMakers(project, repository, source, row.number(), row.head(), token);
+                reviewMakers(project, repository, source, row.number(), row.head(), token, forge);
         final List<String> trailers =
                 java.util.Arrays.stream(makers)
                         .skip(3)
@@ -570,7 +577,8 @@ public final class HostPullRequestReader {
             URI source,
             long number,
             String commit,
-            String token) {
+            String token,
+            HostReviews forge) {
         final LimitFactors limits = context.limits();
         try {
             return makers(GateSupport.mirror(context, project, repository), commit, limits);
@@ -597,10 +605,18 @@ public final class HostPullRequestReader {
                                     // again, never fetched again.
                                 }
                                 HostReviewHeads.fetch(
-                                        store, source, number, commit, token, limits, lending);
+                                        store,
+                                        source,
+                                        forge.headRef(number),
+                                        commit,
+                                        forge.forGit(token),
+                                        limits,
+                                        lending);
                                 return makers(store, commit, limits);
                             })
                     .orElseThrow(HostPullRequestReader::noMakers);
+        } catch (HostReviews.Refusal ex) {
+            throw translated(ex, true);
         } catch (LendingRefused ex) {
             throw new Refused("forge", String.valueOf(ex.getMessage()));
         } catch (IOException ex) {

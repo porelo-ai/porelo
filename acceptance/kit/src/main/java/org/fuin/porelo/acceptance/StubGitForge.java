@@ -15,7 +15,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * A forge's git side on the machine, for a reviewer's pin to fetch a pull request's head from: a
  * loopback https server of its own, its certificate signed by a throwaway authority, serving
- * repositories by git's smart http through {@code git http-backend} to the scenario's token alone.
+ * repositories by git's smart http through {@code git http-backend} to the scenario's token alone,
+ * under the user name the stub forge adapter declares or the login of the token's account.
  *
  * <p>Its authority is trusted the way a person adds one for Porelo's git: appended to the account's
  * {@code ca-certificates.pem}, which is put back as it was when the forge stops. The token never
@@ -42,8 +43,11 @@ final class StubGitForge {
     /** A repository's path on the forge: two to eight segments, nothing the shell reads. */
     private static final String REPOSITORY_PATH = "(/[A-Za-z0-9._~-]{1,100}){2,8}";
 
-    /** The user name git sends with a lent token, as Porelo's credential helper answers it. */
-    private static final String USER = "x-access-token";
+    /**
+     * The user name this forge takes a token under, as the stub forge adapter declares it; it is no
+     * real forge's.
+     */
+    static final String USER = "stub-forge-token";
 
     private final ForgeStub.Script script;
 
@@ -78,7 +82,8 @@ final class StubGitForge {
                 "its server written");
         must(
                 script.run(
-                        "set -e; umask 077; cat > " + WORK + "/credential.sha256", digest(token)),
+                        "set -e; umask 077; cat > " + WORK + "/credential.sha256",
+                        digest(USER, token) + "\n"),
                 "its credential's digest written");
         must(script.run(certificates()), "its authority and certificate made and trusted");
         must(
@@ -102,6 +107,22 @@ final class StubGitForge {
                 script.run("cat > " + WORK + "/origin", started),
                 "its address written for the scenario's scripts");
         origin = started;
+    }
+
+    /**
+     * Takes the token under the login of the account it stands for too, which git sends where the
+     * token's credential states it.
+     *
+     * @param token The token.
+     * @param login The account's login.
+     * @throws IOException If the machine cannot be reached.
+     */
+    void account(String token, String login) throws IOException {
+        must(
+                script.run(
+                        "set -e; cat >> " + WORK + "/credential.sha256",
+                        digest(login, token) + "\n"),
+                "its account's digest written");
     }
 
     /**
@@ -268,15 +289,16 @@ final class StubGitForge {
     /**
      * Returns the SHA-256, in hex, of the Basic credential git sends for a token.
      *
+     * @param user The user name sent with it.
      * @param token The token.
      * @return The digest the server compares with.
      */
-    static String digest(String token) {
+    static String digest(String user, String token) {
         try {
             return HexFormat.of()
                     .formatHex(
                             MessageDigest.getInstance("SHA-256")
-                                    .digest((USER + ":" + token).getBytes(StandardCharsets.UTF_8)));
+                                    .digest((user + ":" + token).getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException("every Java platform has SHA-256", ex);
         }

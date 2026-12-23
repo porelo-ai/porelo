@@ -8,7 +8,10 @@ import java.util.Optional;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.ForgeToken;
+import org.fuin.porelo.app.model.HostForgeSettings;
 import org.fuin.porelo.app.model.HostGitTransport;
+import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
@@ -175,6 +178,12 @@ final class HostPush {
         if (port == null) {
             return forgeConf + " names no valid git_port";
         }
+        final ForgeToken lent;
+        try {
+            lent = new ForgeToken(HostForgeSettings.tokenUser(context, forgeConf), secret);
+        } catch (CredentialRefusal ex) {
+            return String.valueOf(ex.getMessage());
+        }
         final String base = "http://127.0.0.1:" + port;
         final String branch = "refs/heads/" + branchName();
         final Path record = mirror.resolve(GitGate.HOST_PUSHED).resolve(task);
@@ -192,7 +201,7 @@ final class HostPush {
                             context.limits(),
                             () ->
                                     Optional.ofNullable(
-                                            pushHeld(commit, secret, base, branch, record, until)));
+                                            pushHeld(commit, lent, base, branch, record, until)));
             if (done.isEmpty()) {
                 return "another push of "
                         + branchName()
@@ -208,7 +217,7 @@ final class HostPush {
                     + printable(String.valueOf(ex.getMessage()));
         } catch (CommandException ex) {
             return "the push to the host's forge could not be run: "
-                    + printable(masked(String.valueOf(ex.getMessage()), secret));
+                    + printable(masked(String.valueOf(ex.getMessage()), lent));
         }
     }
 
@@ -218,7 +227,7 @@ final class HostPush {
      */
     private @Nullable String pushHeld(
             final String commit,
-            final String secret,
+            final ForgeToken token,
             final String base,
             final String branch,
             final Path record,
@@ -236,7 +245,7 @@ final class HostPush {
         final GitGate.GoingOn onto = goingOn;
         if (onto != null) {
             final Optional<Optional<String>> now =
-                    forgeBranch(secret, base, branch, min(ASKING_AFTER, left.dividedBy(2)));
+                    forgeBranch(token, base, branch, min(ASKING_AFTER, left.dividedBy(2)));
             if (now.isEmpty()) {
                 return "the forge did not say what "
                         + branchName()
@@ -262,7 +271,7 @@ final class HostPush {
             // The forge may have taken the stalled push after the gate asked: the record lags.
             // At most half of what is left, so the push keeps the other half.
             final Optional<Optional<String>> now =
-                    forgeBranch(secret, base, branch, min(ASKING_AFTER, left.dividedBy(2)));
+                    forgeBranch(token, base, branch, min(ASKING_AFTER, left.dividedBy(2)));
             if (now.isPresent()) {
                 final String held = now.get().orElse(null);
                 leased = held != null && sent(record, unsettled, held) ? held : null;
@@ -280,7 +289,7 @@ final class HostPush {
             failed =
                     push(
                             commit,
-                            secret,
+                            token,
                             base,
                             branch,
                             leased,
@@ -355,13 +364,13 @@ final class HostPush {
      */
     private @Nullable String push(
             final String commit,
-            final String secret,
+            final ForgeToken token,
             final String base,
             final String branch,
             final @Nullable String leased,
             final java.time.Duration left,
             final Path unsettled) {
-        final java.util.List<String> push = new java.util.ArrayList<>(remote(base));
+        final java.util.List<String> push = new java.util.ArrayList<>(remote(base, token));
         push.addAll(
                 java.util.List.of(
                         "push",
@@ -379,7 +388,10 @@ final class HostPush {
                     context.runner()
                             .run(
                                     Command.of(push)
-                                            .withEnvironment(Map.of(TOKEN_VARIABLE, secret))
+                                            .withEnvironment(
+                                                    Map.of(
+                                                            TOKEN_VARIABLE,
+                                                            new String(token.secret())))
                                             .withChosenEnvironment(gitEnvironment())
                                             .withTimeout(left));
         } catch (CommandException ex) {
@@ -388,7 +400,7 @@ final class HostPush {
                 throw ex;
             }
             // It may have landed before the forge stalled: what the forge holds now decides.
-            final Boolean held = holds(commit, secret, base, branch, waited);
+            final Boolean held = holds(commit, token, base, branch, waited);
             if (Boolean.TRUE.equals(held)) {
                 return null;
             }
@@ -415,7 +427,7 @@ final class HostPush {
                     + " (exit "
                     + pushed.exitCode()
                     + "): "
-                    + printable(masked(pushed.standardError().strip(), secret));
+                    + printable(masked(pushed.standardError().strip(), token));
         }
         return null;
     }
@@ -427,12 +439,12 @@ final class HostPush {
      */
     private @Nullable Boolean holds(
             final String commit,
-            final String secret,
+            final ForgeToken token,
             final String base,
             final String branch,
             final java.time.Duration waited) {
         final Optional<Optional<String>> held =
-                forgeBranch(secret, base, branch, min(waited, ASKING_AFTER));
+                forgeBranch(token, base, branch, min(waited, ASKING_AFTER));
         return held.isEmpty() ? null : held.get().filter(commit::equals).isPresent();
     }
 
@@ -443,18 +455,21 @@ final class HostPush {
      *     not answer.
      */
     private Optional<Optional<String>> forgeBranch(
-            final String secret,
+            final ForgeToken token,
             final String base,
             final String branch,
             final java.time.Duration bound) {
-        final java.util.List<String> ask = new java.util.ArrayList<>(remote(base));
+        final java.util.List<String> ask = new java.util.ArrayList<>(remote(base, token));
         ask.addAll(java.util.List.of("ls-remote", base + "/" + repository + ".git", branch));
         try {
             final CommandResult said =
                     context.runner()
                             .run(
                                     Command.of(ask)
-                                            .withEnvironment(Map.of(TOKEN_VARIABLE, secret))
+                                            .withEnvironment(
+                                                    Map.of(
+                                                            TOKEN_VARIABLE,
+                                                            new String(token.secret())))
                                             .withChosenEnvironment(gitEnvironment())
                                             .withTimeout(bound));
             if (!said.successful()) {
@@ -505,8 +520,8 @@ final class HostPush {
      * Git's arguments for the forge, before the command: no config but this - no hooks, no proxy,
      * no transport but http, no helper but ours.
      */
-    private java.util.List<String> remote(final String base) {
-        return HostGitTransport.arguments("http", base, TOKEN_VARIABLE, mirror);
+    private java.util.List<String> remote(final String base, final ForgeToken token) {
+        return HostGitTransport.arguments("http", base, TOKEN_VARIABLE, token.user(), mirror);
     }
 
     /**
@@ -586,8 +601,8 @@ final class HostPush {
     }
 
     /** The token, and the Basic credential git makes of it, never travel in a message. */
-    private static String masked(final String text, final String secret) {
-        return HostGitTransport.masked(text, secret);
+    private static String masked(final String text, final ForgeToken token) {
+        return token.takenOutOf(text, "<token>");
     }
 
     private static String printable(final String value) {

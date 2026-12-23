@@ -24,6 +24,7 @@ import org.fuin.porelo.build.api.Catalogs;
 import org.fuin.porelo.build.api.ConversationPage;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
+import org.fuin.porelo.build.api.FoundPullRequest;
 import org.fuin.porelo.build.api.InstalledReviewReader;
 import org.fuin.porelo.build.api.PullRequest;
 import org.fuin.porelo.build.api.ReviewFacts;
@@ -117,7 +118,8 @@ class StubReviewTest {
                                     null,
                                     new ReviewFacts.Account(
                                             StubReader.ACCOUNT_ID, StubReader.ACCOUNT_NAME),
-                                    org.fuin.porelo.build.api.PullRequestOpening.UNKNOWN));
+                                    org.fuin.porelo.build.api.PullRequestOpening.UNKNOWN,
+                                    42L));
             assertThat(
                             reader.pullRequestOf(
                                     ACCESS,
@@ -125,7 +127,7 @@ class StubReviewTest {
                                     "porelo/fix-login",
                                     null))
                     .as("the open pull request from the branch")
-                    .isEqualTo(PR);
+                    .isEqualTo(new FoundPullRequest(PR, 42L));
             assertThat(valid(reader.comments(ACCESS, PR, null)))
                     .as("the conversation as the answers hold it")
                     .hasSize(1);
@@ -288,7 +290,7 @@ class StubReviewTest {
                                 null,
                                 null))
                 .as("one already open from the branch is found, nothing opened")
-                .isEqualTo(new PullRequest(PR, false));
+                .isEqualTo(new PullRequest(PR, 42L, false));
         assertThat(
                         stub.open(
                                 ACCESS,
@@ -298,7 +300,7 @@ class StubReviewTest {
                                 null,
                                 null))
                 .as("one the answers name for the branch is opened")
-                .isEqualTo(new PullRequest(fresh, true));
+                .isEqualTo(new PullRequest(fresh, 43L, true));
         assertThatThrownBy(
                         () ->
                                 stub.open(

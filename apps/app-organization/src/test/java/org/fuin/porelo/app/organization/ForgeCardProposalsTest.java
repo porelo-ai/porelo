@@ -410,8 +410,9 @@ class ForgeCardProposalsTest {
                 "https://other.example/acme/people/pull/7",
                 "https://forge.example:8443/acme/people/pull/7",
                 "https://forge.example/acme/peoplex/pull/7",
-                "https://forge.example/acme/people/items/7",
-                "https://forge.example/acme/people/pull/7/files",
+                "https://forge.example/acme/people/../../evil/people/pull/7",
+                "https://forge.example/acme/people/%2e%2e/%2e%2e/evil/people/pull/7",
+                "https://forge.example/acme/people//pull/7",
                 "https://forge.example/acme/people/marker/7"
             })
     void aPullRequestOutsideTheOrganizationsRepositoryIsRefusedAndNotShown(final String url)
@@ -435,6 +436,107 @@ class ForgeCardProposalsTest {
                         });
         assertThatThrownBy(() -> forge.list())
                 .isInstanceOfSatisfying(Refused.class, ForgeCardProposalsTest::cannotSay);
+
+        answers.put("openPullRequests", Map.of("mia:porelo-card-mia", url));
+        stub.answers(answers);
+        assertThatThrownBy(() -> forge.open("mia", true))
+                .as("one an earlier ask opened, found again")
+                .isInstanceOfSatisfying(Refused.class, ForgeCardProposalsTest::cannotSay);
+        assertThatThrownBy(
+                        () ->
+                                forge.close(
+                                        new Pull(
+                                                7,
+                                                url,
+                                                "mia",
+                                                "porelo-card-mia",
+                                                "main",
+                                                HEAD,
+                                                "",
+                                                true,
+                                                false,
+                                                "mia"),
+                                        "Declined."))
+                .isInstanceOfSatisfying(Refused.class, ForgeCardProposalsTest::cannotSay);
+        assertThat(stub.calls())
+                .as("nothing is closed there")
+                .extracting(call -> call.get("call"))
+                .doesNotContain("Close", "Comment");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "https://forge.example/acme/people/-/changes/7",
+                "https://FORGE.example/Acme/People/items/7"
+            })
+    void aPullRequestIsTakenHoweverTheForgeWritesItsAddress(final String url) throws IOException {
+        // Harm: a forge whose addresses Porelo does not know the form of has no proposals at all.
+        answers.put("opens", Map.of("mia:porelo-card-mia", url));
+        answers.put("pullRequests", Map.of(UPSTREAM, List.of(row(url, 7))));
+        answers.put("reviews", Map.of(url, review(facts)));
+        stub.answers(answers);
+        final ForgeCardProposals forge = forge();
+        forge.login();
+
+        assertThat(forge.open("mia", true))
+                .extracting(Pull::number, Pull::url)
+                .containsExactly(7L, url);
+        assertThat(forge.list()).extracting(Pull::url).containsExactly(url);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"opens", "openPullRequests"})
+    void anAdapterThatDoesNotSayThePullRequestsNumberIsRefusedByItsName(final String answered)
+            throws IOException {
+        // The address ends in one all the same, which Porelo reads nothing out of.
+        answers.put(answered, Map.of("mia:porelo-card-mia", PR));
+        answers.put("leaveOut", List.of("number"));
+        stub.answers(answers);
+        final ForgeCardProposals forge = forge();
+        forge.login();
+
+        assertThatThrownBy(() -> forge.open("mia", true))
+                .isInstanceOfSatisfying(Refused.class, ForgeCardProposalsTest::cannotSay)
+                .hasMessage(
+                        "the forge adapter stub-forge does not say the pull request's number;"
+                                + " install one that does");
+    }
+
+    @Test
+    void theRefOfAPullRequestsHeadIsTheOneTheAdapterNamesAskedOnce() {
+        // Harm: a forge that keeps heads elsewhere has another commit judged, or none.
+        final ForgeCardProposals forge = forge();
+
+        assertThat(forge.pullRequestRef(7)).isEqualTo("refs/proposed/7/tip");
+        assertThat(forge.pullRequestRef(8)).isEqualTo("refs/proposed/8/tip");
+        assertThat(started).hasValue(1);
+    }
+
+    @Test
+    void anAdapterThatNamesNoRefOfAHeadIsRefusedByItsName() throws IOException {
+        answers.put("leaveOut", List.of("pullRequestRef"));
+        stub.answers(answers);
+
+        assertThatThrownBy(() -> forge().pullRequestRef(7))
+                .isInstanceOfSatisfying(Refused.class, ForgeCardProposalsTest::cannotSay)
+                .hasMessage(
+                        "the forge adapter stub-forge does not name the ref of a pull request's"
+                                + " head; install one that does");
+    }
+
+    @Test
+    void aNumberListedTwiceOrNotPositiveRefusesTheList() throws IOException {
+        final String other = "https://forge.example/acme/people/pull/8";
+        answers.put("reviews", Map.of(PR, review(facts), other, review(facts)));
+        for (final List<Map<String, Object>> rows :
+                List.of(List.of(row(PR, 7), row(other, 7)), List.of(row(PR, 0)))) {
+            answers.put("pullRequests", Map.of(UPSTREAM, rows));
+            stub.answers(answers);
+
+            assertThatThrownBy(() -> forge().list())
+                    .isInstanceOfSatisfying(Refused.class, ForgeCardProposalsTest::cannotSay);
+        }
     }
 
     @Test
@@ -470,7 +572,7 @@ class ForgeCardProposalsTest {
     }
 
     @Test
-    void aRowWhoseNumberIsNotItsAddresssIsRefused() throws IOException {
+    void aRowWhoseReadSaysAnotherNumberIsRefused() throws IOException {
         answers.put("pullRequests", Map.of(UPSTREAM, List.of(row(PR, 8))));
         stub.answers(answers);
 
@@ -578,16 +680,6 @@ class ForgeCardProposalsTest {
                                     .contains("did not say whether it closed");
                         });
         assertThat(stub.calls()).extracting(call -> call.get("call")).containsExactly("Comment");
-    }
-
-    @Test
-    void aPullRequestWhoseNumberIsNotItsAddresssIsNotClosed() throws IOException {
-        final Pull other =
-                new Pull(9, PR, "mia", "porelo-card-mia", "main", HEAD, "", true, false, "mia");
-
-        assertThatThrownBy(() -> forge().close(other, "Declined."))
-                .isInstanceOfSatisfying(Refused.class, ForgeCardProposalsTest::cannotSay);
-        assertThat(stub.calls()).isEmpty();
     }
 
     @Test

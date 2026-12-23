@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.contracts.adapter.adapter.AdapterContract;
 import org.fuin.porelo.contracts.adapter.adapter.Operation;
 import org.fuin.porelo.contracts.http.HttpClient;
 import org.fuin.porelo.contracts.http.standin.HttpStandIn;
@@ -67,8 +68,9 @@ class AdapterHandshakeTest {
                 .isInstanceOf(BuildReaderException.class)
                 .hasMessage(
                         EXECUTABLE
-                                + " does not serve Adapter 2.0. Install the adapter's version that"
-                                + " goes with this Porelo.");
+                                + " does not serve Adapter "
+                                + AdapterContract.CONTRACT.version()
+                                + ". Install the adapter's version that goes with this Porelo.");
     }
 
     // Harm: an adapter that does not answer is reported as one whose answer is broken.

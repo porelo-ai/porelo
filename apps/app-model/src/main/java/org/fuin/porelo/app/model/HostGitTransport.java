@@ -1,8 +1,6 @@
 package org.fuin.porelo.app.model;
 
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,11 +27,16 @@ public final class HostGitTransport {
      * @param transport The one transport allowed, {@code http} or {@code https}.
      * @param scope Where the helper answers: the scheme, host and port git connects to.
      * @param variable The variable of git's environment that holds the token.
+     * @param user The user name the helper answers with the token.
      * @param gitDir The repository git works in.
      * @return The arguments, starting with {@code git}.
      */
     public static List<String> arguments(
-            final String transport, final String scope, final String variable, final Path gitDir) {
+            final String transport,
+            final String scope,
+            final String variable,
+            final String user,
+            final Path gitDir) {
         Objects.requireNonNull(scope, "scope");
         if (!"http".equals(transport) && !"https".equals(transport)) {
             throw new IllegalArgumentException("a forge is reached over http or https");
@@ -56,7 +59,9 @@ public final class HostGitTransport {
                         + ".helper=!"
                         + word(PoreloBinary.path().toString())
                         + " vault credential --env "
-                        + variable,
+                        + variable
+                        + " --username="
+                        + word(user),
                 "--git-dir",
                 gitDir.toString());
     }
@@ -82,21 +87,6 @@ public final class HostGitTransport {
         chosen.put("GIT_PROTOCOL_FROM_USER", "0");
         chosen.put("GIT_TERMINAL_PROMPT", "0");
         return chosen;
-    }
-
-    /**
-     * Returns a text with the token, and the Basic credential git makes of it, replaced.
-     *
-     * @param text What git or the forge said.
-     * @param secret The lent token.
-     * @return The text with {@code <token>} in their place.
-     */
-    public static String masked(final String text, final String secret) {
-        final String basic =
-                Base64.getEncoder()
-                        .encodeToString(
-                                ("x-access-token:" + secret).getBytes(StandardCharsets.UTF_8));
-        return text.replace(basic, "<token>").replace(secret, "<token>");
     }
 
     private static String word(final String value) {

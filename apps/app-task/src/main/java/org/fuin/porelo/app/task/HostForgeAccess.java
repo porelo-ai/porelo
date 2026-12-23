@@ -1,13 +1,13 @@
 package org.fuin.porelo.app.task;
 
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.ForgeToken;
 import org.fuin.porelo.app.model.HostCentral;
 import org.fuin.porelo.app.model.HostForgeLending;
 import org.fuin.porelo.app.model.HostForgeSettings;
+import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.organization.OrganizationQuestions;
@@ -132,6 +132,16 @@ final class HostForgeAccess implements FetchAccess {
         if (!asksFor(address)) {
             return otherwise.lend(address);
         }
+        // Asked before the forge is held: an adapter that cannot say it leaves no lock behind.
+        final String user;
+        try {
+            user =
+                    HostForgeSettings.tokenUser(
+                            context, context.paths().hostDirectory().resolve("forge.conf"));
+        } catch (final CredentialRefusal ex) {
+            throw new Denied(
+                    69, OrganizationQuestions.Refused.CANNOT_SAY, String.valueOf(ex.getMessage()));
+        }
         // Held while the fetch has its token, with no record: a removal of the forge waits for no
         // fetch, and none starts while the forge is being taken out.
         final AutoCloseable held;
@@ -143,19 +153,14 @@ final class HostForgeAccess implements FetchAccess {
                     OrganizationQuestions.Refused.CANNOT_SAY,
                     String.valueOf(ex.getMessage()));
         }
-        final String token;
+        final ForgeToken token;
         try {
-            token = token();
+            token = new ForgeToken(user, token());
         } catch (final RuntimeException ex) {
             letGo(held);
             throw ex;
         }
-        final String header =
-                "Authorization: Basic "
-                        + Base64.getEncoder()
-                                .encodeToString(
-                                        ("x-access-token:" + token)
-                                                .getBytes(StandardCharsets.UTF_8));
+        final String header = token.header();
         return new Lease() {
             @Override
             public Map<String, String> environment() {
@@ -172,7 +177,7 @@ final class HostForgeAccess implements FetchAccess {
 
             @Override
             public java.util.Set<String> lent() {
-                return Lease.formsOf("x-access-token", token);
+                return token.forms();
             }
 
             @Override

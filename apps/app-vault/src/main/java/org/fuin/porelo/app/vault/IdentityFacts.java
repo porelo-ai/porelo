@@ -340,9 +340,9 @@ final class IdentityFacts {
      * @param login The person's login.
      * @param fingerprint Their key.
      * @param facts What the installed adapters declare.
-     * @return {@code login}, {@code key_listed}, {@code keys_url} and, where the forge's adapter
-     *     declares a page for it, {@code account_url}, which is {@code null} when none does; {@code
-     *     null} when no forge is known.
+     * @return {@code login}, {@code key_listed}, {@code keys_url} and {@code account_url}, each of
+     *     the two {@code null} when no adapter of the forge declares a page for it; {@code null}
+     *     when no forge is known.
      */
     static @Nullable Map<String, @Nullable Object> forgeAnswer(
             final IdentityOrganization.@Nullable Reading organization,
@@ -357,9 +357,9 @@ final class IdentityFacts {
         final Map<String, @Nullable Object> answer = new LinkedHashMap<>();
         answer.put("login", login);
         answer.put("key_listed", listed(keys(organization, login, fingerprint), fingerprint));
-        answer.put("keys_url", base + "/" + login + ".keys");
         // Only a forge whose adapter declares a page for it has one; the field stays, null, so
         // an interface reads the same fields whether or not such an adapter is installed.
+        answer.put("keys_url", facts.accountKeysPage(base, login).orElse(null));
         answer.put("account_url", facts.keyPage(base).orElse(null));
         return answer;
     }

@@ -198,7 +198,8 @@ public final class CardProposals implements Proposals {
                                 before,
                                 tip,
                                 pull,
-                                clone.proposal(address, pull.number(), access)));
+                                clone.proposal(
+                                        address, forge.pullRequestRef(pull.number()), access)));
             }
         }
         return List.copyOf(proposals);
@@ -214,7 +215,8 @@ public final class CardProposals implements Proposals {
             admin(before, acting);
             final Pull pull =
                     java.util.Objects.requireNonNull(own(login, true), "required proposal exists");
-            final String head = clone.proposal(address, pull.number(), access);
+            final String head =
+                    clone.proposal(address, forge.pullRequestRef(pull.number()), access);
             final Proposal proposal = judge(clone, before, tip, pull, head);
             if (!proposal.state().equals("ready")) {
                 throw new Refused(

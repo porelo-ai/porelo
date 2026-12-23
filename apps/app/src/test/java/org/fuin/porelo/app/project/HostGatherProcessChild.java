@@ -4,6 +4,7 @@ import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import org.fuin.porelo.app.model.ForgeToken;
 import org.fuin.porelo.app.vault.HostGatherRunner;
 
 /** A real process tree for the gathered transfer's shutdown boundary. */
@@ -41,7 +42,7 @@ public final class HostGatherProcessChild {
                             ? boundaryToken()
                             : java.util.Base64.getEncoder()
                                     .encodeToString(
-                                            ("x-access-token:" + boundaryToken())
+                                            ("central-user:" + boundaryToken())
                                                     .getBytes(
                                                             java.nio.charset.StandardCharsets
                                                                     .UTF_8));
@@ -98,8 +99,8 @@ public final class HostGatherProcessChild {
                             false,
                             config,
                             List.of(),
-                            "local-fixture".toCharArray(),
-                            "central-fixture".toCharArray(),
+                            new ForgeToken("host-user", "local-fixture"),
+                            new ForgeToken("central-user", "central-fixture"),
                             new PrintWriter(System.out, true),
                             new PrintWriter(System.err, true));
         }

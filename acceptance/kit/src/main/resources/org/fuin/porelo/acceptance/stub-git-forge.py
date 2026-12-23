@@ -1,9 +1,9 @@
 """A forge's git side for the acceptance scenarios: smart HTTP through git http-backend on loopback.
 
 Serves every repository under <work>/served over HTTPS with <work>/server.pem and <work>/server.key, to a
-request whose Basic credential holds the token, as a forge serves a repository to its token whatever user
-name comes with it; <work>/credential.sha256 is the SHA-256 of "x-access-token:<token>". Every other request
-is answered 401 with a Basic challenge, which is when git sends its credential. It listens on 127.0.0.1 at a
+request whose Basic credential is one it knows, the user name included: <work>/credential.sha256 holds the
+SHA-256 of each "<user>:<token>", one a line, and is read at each request. Every other request is answered
+401 with a Basic challenge, which is when git sends its credential. It listens on 127.0.0.1 at a
 port of its own choosing and writes that port to <work>/port once it listens. It logs each request's method,
 path and status, never a header.
 
@@ -21,20 +21,19 @@ import sys
 
 WORK = sys.argv[1]
 SERVED = os.path.join(WORK, "served")
-with open(os.path.join(WORK, "credential.sha256"), encoding="ascii") as kept:
-    EXPECTED = kept.read().strip()
 
 
 def allowed(header):
-    """Whether a request's Authorization header carries the credential the work dir names."""
+    """Whether a request's Authorization header carries a credential the work dir names, its user name too."""
     if not header or not header.startswith("Basic "):
         return False
     try:
         sent = base64.b64decode(header[len("Basic "):], validate=True)
     except ValueError:
         return False
-    token = sent.partition(b":")[2]
-    return hmac.compare_digest(hashlib.sha256(b"x-access-token:" + token).hexdigest(), EXPECTED)
+    digest = hashlib.sha256(sent).hexdigest()
+    with open(os.path.join(WORK, "credential.sha256"), encoding="ascii") as kept:
+        return any(hmac.compare_digest(digest, line.strip()) for line in kept)
 
 
 class Forge(http.server.BaseHTTPRequestHandler):
@@ -77,7 +76,7 @@ class Forge(http.server.BaseHTTPRequestHandler):
             "PATH_INFO": path,
             "QUERY_STRING": query,
             "CONTENT_LENGTH": str(len(body)),
-            "REMOTE_USER": "x-access-token",
+            "REMOTE_USER": "stub-forge-token",
             "REMOTE_ADDR": "127.0.0.1",
         }
         for header, variable in (

@@ -2,6 +2,7 @@ package org.fuin.porelo.app.project;
 
 import java.nio.file.Path;
 import java.util.List;
+import org.fuin.porelo.app.model.ForgeToken;
 import org.fuin.porelo.app.vault.HostGatherRefusal;
 
 /** The person's selected destinations for a gathered transfer. */
@@ -145,7 +146,7 @@ record HostGatherConfig(String local, String owner, Path ca, List<Repository> re
         return List.copyOf(selected);
     }
 
-    void refuseCredentials(char[] central, char[] local) {
+    void refuseCredentials(ForgeToken central, ForgeToken local) {
         final var values =
                 new java.util.ArrayList<>(java.util.List.of(this.local, owner, ca.toString()));
         for (var repo : repositories) {

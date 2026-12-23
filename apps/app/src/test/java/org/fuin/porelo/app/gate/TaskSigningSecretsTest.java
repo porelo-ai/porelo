@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import org.fuin.porelo.app.CertifiedTaskKeys;
+import org.fuin.porelo.app.ForgeKeyPageFixture;
 import org.fuin.porelo.app.TaskIdentityFixture;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
@@ -51,7 +52,10 @@ class TaskSigningSecretsTest {
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> signing.sign(new byte[] {1}))
                     .as("the old gate's recorded id cannot authorize a replacement's signature")
                     .isInstanceOf(org.fuin.porelo.gate.GateException.class);
-            final Path conf = Files.writeString(dir.resolve("forge.conf"), "git_port=3001\n");
+            final Path conf =
+                    Files.writeString(
+                            dir.resolve("forge.conf"), "git_port=3001\nadapter=forge-a\n");
+            ForgeKeyPageFixture.installHostForge(context, "forge-a", "host-user");
             assertThat(
                             new HostPush(
                                             context,
@@ -181,7 +185,10 @@ class TaskSigningSecretsTest {
                                             "git")))
                     .as("the sibling signs with its own certificate too")
                     .isTrue();
-            final Path conf = Files.writeString(dir.resolve("forge.conf"), "git_port=3001\n");
+            final Path conf =
+                    Files.writeString(
+                            dir.resolve("forge.conf"), "git_port=3001\nadapter=forge-a\n");
+            ForgeKeyPageFixture.installHostForge(context, "forge-a", "host-user");
             assertThat(
                             new HostPush(
                                             context,

@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.model.ForgeToken;
 import org.fuin.porelo.app.vault.HostGatherRefusal;
 import org.fuin.porelo.app.vault.HostGatherRunner;
 import org.fuin.porelo.core.process.Command;
@@ -49,8 +50,8 @@ final class HostGatherFlow {
             boolean pull,
             HostGatherConfig config,
             List<String> names,
-            char[] local,
-            char[] central,
+            ForgeToken local,
+            ForgeToken central,
             PrintWriter out,
             PrintWriter err) {
         try {
@@ -75,8 +76,8 @@ final class HostGatherFlow {
             boolean pull,
             HostGatherConfig config,
             List<String> names,
-            char[] local,
-            char[] central,
+            ForgeToken local,
+            ForgeToken central,
             PrintWriter out,
             PrintWriter err,
             HostGatherPush.Progress progress)
@@ -336,7 +337,11 @@ final class HostGatherFlow {
      * with nothing sent: a dry run of a push of an empty commit fetches the advertisement and ends.
      */
     private void preflight(
-            Path check, HostGatherConfig.Repository target, Path ca, char[] token, char[] local) {
+            Path check,
+            HostGatherConfig.Repository target,
+            Path ca,
+            ForgeToken token,
+            ForgeToken local) {
         if (!Files.isDirectory(check)) {
             require(
                     "a scratch repository could not be made",
@@ -465,8 +470,8 @@ final class HostGatherFlow {
             String localUrl,
             Path repo,
             Path ca,
-            char[] local,
-            char[] central,
+            ForgeToken local,
+            ForgeToken central,
             PrintWriter out) {
         require(
                 target.name() + ": central main could not be read",
@@ -523,7 +528,8 @@ final class HostGatherFlow {
                             + ": central main and local main went apart; central/main on the local forge is merged in a task");
     }
 
-    private boolean ancestor(Path repo, String first, String second, char[] local, char[] central) {
+    private boolean ancestor(
+            Path repo, String first, String second, ForgeToken local, ForgeToken central) {
         final var answer =
                 request(
                         in(repo, List.of("merge-base", "--is-ancestor", first, second)),
@@ -535,7 +541,7 @@ final class HostGatherFlow {
         return answer.exitCode() == 0;
     }
 
-    private String output(Path repo, List<String> arguments, char[] local, char[] central) {
+    private String output(Path repo, List<String> arguments, ForgeToken local, ForgeToken central) {
         final var answer = request(in(repo, arguments), null, null, null);
         require("local and central commits could not be read", answer, local, central);
         return HostGatherRefusal.redact(answer.standardOutput().strip(), local, central);
@@ -550,7 +556,7 @@ final class HostGatherFlow {
     private CommandResult request(
             List<String> arguments,
             @Nullable String url,
-            char @Nullable [] token,
+            @Nullable ForgeToken token,
             @Nullable Path ca) {
         return request(arguments, url, token, ca, null);
     }
@@ -558,7 +564,7 @@ final class HostGatherFlow {
     private CommandResult request(
             List<String> arguments,
             @Nullable String url,
-            char @Nullable [] token,
+            @Nullable ForgeToken token,
             @Nullable Path ca,
             java.time.@Nullable Duration limit) {
         final var argv =
@@ -607,7 +613,7 @@ final class HostGatherFlow {
                             "GIT_CONFIG_KEY_0",
                             "http." + origin + "/.extraHeader",
                             "GIT_CONFIG_VALUE_0",
-                            "Authorization: Basic " + HostGatherRefusal.basic(token)));
+                            token.header()));
         }
         if (ca != null) env.put("GIT_SSL_CAINFO", ca.toString());
         final Command chosen = Command.of(argv).in(Path.of("/")).withChosenEnvironment(env);
@@ -620,7 +626,8 @@ final class HostGatherFlow {
         }
     }
 
-    private static void require(String reason, CommandResult answer, char[] local, char[] central) {
+    private static void require(
+            String reason, CommandResult answer, ForgeToken local, ForgeToken central) {
         if (!answer.successful())
             throw new HostGatherRefusal(
                     1,

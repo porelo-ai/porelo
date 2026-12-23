@@ -71,7 +71,8 @@ class InstalledReviewReaderTest {
                                     null,
                                     null,
                                     null,
-                                    PullRequestOpening.UNKNOWN));
+                                    PullRequestOpening.UNKNOWN,
+                                    1L));
             assertThat(reader.pullRequest(ACCESS, "https://forge.example/owner/name/pull/2"))
                     .as("a merged one names its merge commit and the branch it went onto")
                     .satisfies(
@@ -91,7 +92,12 @@ class InstalledReviewReaderTest {
                             reader.pullRequestOf(
                                     ACCESS, "git@forge.example:owner/name.git", "porelo/t", null))
                     .as("the open pull request from the branch")
-                    .isEqualTo(OPEN);
+                    .isEqualTo(new FoundPullRequest(OPEN, 1L));
+            assertThat(
+                            reader.pullRequestOf(
+                                    ACCESS, "git@forge.example:owner/name.git", "unnumbered", null))
+                    .as("an adapter that does not say the number")
+                    .isEqualTo(new FoundPullRequest(OPEN, null));
             assertThat(
                             reader.pullRequestOf(
                                     ACCESS, "git@forge.example:owner/name.git", "other", null))
@@ -381,7 +387,9 @@ class InstalledReviewReaderTest {
                     .as("no title given: the adapter takes its own")
                     .isEqualTo(
                             new PullRequest(
-                                    "https://forge.example/owner/name/pulls/1#head subject", true));
+                                    "https://forge.example/owner/name/pulls/1#head subject",
+                                    1L,
+                                    true));
             assertThat(
                             reader.open(
                                     ACCESS,
@@ -394,6 +402,7 @@ class InstalledReviewReaderTest {
                     .isEqualTo(
                             new PullRequest(
                                     "https://forge.example/owner/name/pulls/1#Fix the login",
+                                    1L,
                                     false));
         }
     }

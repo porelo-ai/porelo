@@ -231,7 +231,7 @@ class CredentialPushTest {
                                 token.toString(),
                                 "token",
                                 "https://forge.example/team/repo.git",
-                                null,
+                                "alice",
                                 "git",
                                 org.fuin.porelo.core.credential.Credential.Source.FILE));
 

@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import org.fuin.porelo.app.ForgeKeyPageFixture;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.base.CredentialSecrets;
 import org.fuin.porelo.app.base.ForgeAdapters;
@@ -66,7 +67,8 @@ class HostForgeTokenCommandTest {
     void setUp() throws Exception {
         forgeConf = dir.resolve("forge.conf");
         Files.writeString(
-                forgeConf, "name=forge.example.org\naccount=porelo-forge\ngit_port=3001\n");
+                forgeConf,
+                "name=forge.example.org\naccount=porelo-forge\nadapter=forgejo\ngit_port=3001\n");
         final XdgPaths xdg =
                 XdgPaths.of(
                         name ->
@@ -90,6 +92,7 @@ class HostForgeTokenCommandTest {
                             return PASSPHRASE.clone();
                         },
                         new StandardInput(new ByteArrayInputStream(new byte[0]), false));
+        ForgeKeyPageFixture.installHostForge(context, "forgejo", "host-user");
     }
 
     @AfterEach
@@ -631,6 +634,19 @@ class HostForgeTokenCommandTest {
         assertThat(badConfCli.execute("host", "forge-token"))
                 .as("non-root forge.conf exits 69")
                 .isEqualTo(69);
+        assertThat(runner.invocations()).isEmpty();
+    }
+
+    // Harm: the token the person works with is replaced by one no git call could use.
+    @Test
+    void anAdapterThatNamesNoUserIsRefusedBeforeTheTokenIsRotated() throws Exception {
+        context.vault().write(Map.of(), PASSPHRASE.clone());
+        openVault();
+        ForgeKeyPageFixture.installHostForge(context, "forgejo", null);
+
+        assertThat(cli(false).execute("host", "forge-token")).isEqualTo(69);
+
+        assertThat(err.toString()).contains("porelo-adapter-forgejo", "nothing was rotated");
         assertThat(runner.invocations()).isEmpty();
     }
 

@@ -10,6 +10,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.fuin.porelo.app.ForgeKeyPageFixture;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.base.CredentialSecrets;
 import org.fuin.porelo.app.base.ForgeAdapters;
@@ -76,7 +77,9 @@ class HostGatherCommandTest {
     void fixture() throws Exception {
         conf = dir.resolve("forge.conf");
         home = dir.resolve("home");
-        Files.writeString(conf, "name=forge.example.org\naccount=porelo-forge\ngit_port=3001\n");
+        Files.writeString(
+                conf,
+                "name=forge.example.org\naccount=porelo-forge\nadapter=forgejo\ngit_port=3001\n");
         final var xdg =
                 XdgPaths.of(
                         name ->
@@ -107,6 +110,7 @@ class HostGatherCommandTest {
                                     }
                                 },
                                 false));
+        ForgeKeyPageFixture.installHostForge(context, "forgejo", "host-user");
         final Path push = home.resolve(".config/porelo-host/push");
         Files.createDirectories(push);
         for (Path path :
@@ -140,7 +144,7 @@ class HostGatherCommandTest {
                 Credential.Instance.at("git", "https://central.example/"),
                 null,
                 NeedCredentials.PERSON,
-                null,
+                new Credential.Account(null, "central-user"),
                 "token",
                 Map.of(),
                 Map.of(),
@@ -328,7 +332,7 @@ class HostGatherCommandTest {
         final String encoded =
                 java.util.Base64.getEncoder()
                         .encodeToString(
-                                ("x-access-token:" + LOCAL)
+                                ("host-user:" + LOCAL)
                                         .getBytes(java.nio.charset.StandardCharsets.UTF_8));
         runner.failing(
                 "sudo -n /usr/sbin/porelo-host forge issue-token",

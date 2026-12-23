@@ -74,7 +74,12 @@ class ForgeFactsTest {
                         List.of(new ApiAlias("forge.example", "api.forge.example")),
                         new RevocationHints(Map.of("Iv", "in the app list"), "in the settings"),
                         "settings/keys",
-                        List.of(new KnownHost("raw.forge.example", "Forge raw")));
+                        List.of(new KnownHost("raw.forge.example", "Forge raw")),
+                        "<login>.keys",
+                        "<owner>/<repository>/settings/keys",
+                        "refs/pull/<number>/head",
+                        "acme-token",
+                        "Acme Forge");
         final AdapterDescription description =
                 AdapterDescription.of(
                                 "acme", List.of(), Service.of(REVIEW, List.of("token"), "read"))
@@ -211,13 +216,104 @@ class ForgeFactsTest {
     }
 
     @Test
+    void refusesAPageWithoutItsPlaceholdersWithAnUnknownOneOrAtAnotherHost() {
+        // Harm: a link in the window, or a request, to a place the adapter chose.
+        refused("accountKeysPage", "someone.keys", "someone");
+        refused("accountKeysPage", "<login>/<login>.keys", "<login>");
+        refused("accountKeysPage", "<user>/<login>.keys", "<user>");
+        refused("accountKeysPage", "https://evil.example/<login>", "evil");
+        refused("accountKeysPage", "//evil.example/<login>", "evil");
+        refused("accountKeysPage", "<login>?next=x", "next");
+        refused("deployKeysPage", "<owner>/settings/keys", "settings");
+        refused("deployKeysPage", "<owner>/<repository>/../keys", "..");
+        refused("deployKeysPage", "<owner>/<repository>/<number>", "<number>");
+    }
+
+    @Test
+    void refusesARefThatIsNoneOrThatGitWouldReadAsSomethingElse() {
+        // Harm: a git argument or a refspec the adapter chose, so another commit is reviewed.
+        for (final String ref :
+                List.of(
+                        "refs/pull/head",
+                        "refs/pull/<number>/<number>",
+                        "refs/pull/<id>/<number>",
+                        "pull/<number>/head",
+                        "--upload-pack=x<number>",
+                        "+refs/pull/<number>/head",
+                        "refs/pull/<number>/head:refs/heads/main",
+                        "refs/pull/<number>/*",
+                        "refs/pull/<number>/../head",
+                        "refs/pull//<number>",
+                        "refs/pull/<number>/",
+                        "refs/pull/<number>/.head",
+                        "refs/pull/<number>/head.",
+                        "refs/pull/<number>/head.lock",
+                        "refs/pull/<number>/-head",
+                        "refs/pull/<number> /head")) {
+            refused("pullRequestRef", ref, ref);
+        }
+    }
+
+    @Test
+    void refusesAUserNameThatEndsEarlyInABasicCredentialAndANameOfSeveralLines() {
+        // Harm: part of the user name is sent as the password, or a line of the adapter's own.
+        refused("gitUserName", "acme:x", "acme:x");
+        refused("gitUserName", "ac me", "ac me");
+        refused("gitUserName", "acme\n", "acme\n");
+        refused("gitUserName", "", "none");
+        refused("gitUserName", "x".repeat(257), "xxxxxxxxxx");
+        refused("displayName", "Forge\nX", "Forge");
+        refused("displayName", " ", "none");
+        refused("displayName", "x".repeat(65), "xxxxxxxxxx");
+    }
+
+    @Test
+    void fillsInOnlyWhatStaysOneNameInAPath() {
+        final ForgeFacts facts =
+                new ForgeFacts(
+                        List.of(),
+                        List.of(),
+                        null,
+                        null,
+                        List.of(),
+                        "<login>.keys",
+                        "<owner>/<repository>/settings/keys",
+                        "refs/pull/<number>/head",
+                        "acme-token",
+                        "Acme Forge");
+
+        assertThat(facts.accountKeysPage("mia")).contains("mia.keys");
+        assertThat(facts.deployKeysPage("acme", "a.b_c")).contains("acme/a.b_c/settings/keys");
+        assertThat(facts.pullRequestRef(7)).contains("refs/pull/7/head");
+        assertThat(ForgeFacts.NONE.accountKeysPage("mia")).isEmpty();
+        assertThat(ForgeFacts.NONE.pullRequestRef(7)).isEmpty();
+        for (final String bad : List.of("a/b", "..", "", "a?b", "a#b", "<owner>")) {
+            assertThatThrownBy(() -> facts.accountKeysPage(bad))
+                    .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> facts.deployKeysPage("acme", bad))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThatThrownBy(() -> facts.pullRequestRef(0))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void checksTheFactsOfADescriptionBuiltInCodeToo() {
         final AdapterDescription description =
                 AdapterDescription.of(
                                 "acme", List.of(), Service.of(REVIEW, List.of("token"), "read"))
                         .withFacts(
                                 new ForgeFacts(
-                                        List.of("../ci/"), List.of(), null, null, List.of()));
+                                        List.of("../ci/"),
+                                        List.of(),
+                                        null,
+                                        null,
+                                        List.of(),
+                                        null,
+                                        null,
+                                        null,
+                                        null,
+                                        null));
 
         assertThatThrownBy(() -> description.checked(List.of(REVIEW)))
                 .isInstanceOfSatisfying(

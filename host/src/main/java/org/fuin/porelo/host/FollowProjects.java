@@ -144,10 +144,18 @@ final class FollowProjects {
                     if (!domain.matches("[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?")) {
                         throw new HostRefusal(69, "forge.conf names no valid name");
                     }
+                    final List<String> adapters =
+                            c.host.read("/etc/porelo-host/forge.conf")
+                                    .lines()
+                                    .filter(line -> line.startsWith("adapter="))
+                                    .map(line -> line.substring("adapter=".length()))
+                                    .toList();
                     builds =
                             fields(
                                     "adapter",
-                                    "forgejo",
+                                    ProjectRecords.forgeAdapter(
+                                            adapters.size() == 1 ? adapters.getFirst() : null,
+                                            "forge.conf"),
                                     "address",
                                     "http://127.0.0.1:" + port + "/",
                                     "api",

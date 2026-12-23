@@ -20,6 +20,7 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.task.ProjectTaking;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
+import org.fuin.porelo.build.api.PullRequest;
 import org.fuin.porelo.build.api.PullRequestOpening;
 import org.fuin.porelo.build.api.PullRequestPage;
 import org.fuin.porelo.build.api.PullRequestRow;
@@ -31,6 +32,8 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.file.ProjectReader;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.ForgeFacts;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,7 +72,8 @@ class HostPullRequestReaderTest {
                 .openIfShut(true, true, new PrintWriter(Writer.nullWriter()));
         conf = context.paths().hostDirectory().resolve("forge.conf");
         Files.createDirectories(conf.getParent());
-        Files.writeString(conf, "name=forge.example\naccount=forge\ngit_port=3001\n");
+        Files.writeString(
+                conf, "name=forge.example\naccount=forge\nadapter=forgejo\ngit_port=3001\n");
         final Path file = dir.resolve("project.yml");
         Files.writeString(
                 file,
@@ -200,6 +204,16 @@ class HostPullRequestReaderTest {
         PullRequestPage answer(Ask ask);
     }
 
+    /** What the stand-in says of itself: where it keeps a head is nowhere a real forge does. */
+    private AdapterDescription described =
+            new AdapterDescription("stand-in", List.of(), List.of())
+                    .withFacts(facts("refs/proposed/<number>/tip"));
+
+    private static ForgeFacts facts(final @Nullable String ref) {
+        return new ForgeFacts(
+                List.of(), List.of(), null, null, List.of(), null, null, ref, "host-user", null);
+    }
+
     /** A reader whose adapter is the given stand-in, asked only as the host forge is. */
     private HostPullRequestReader reader(Forge forge) {
         final Supplier<HostReview> review =
@@ -221,13 +235,18 @@ class HostPullRequestReaderTest {
                             }
 
                             @Override
-                            public String open(
+                            public PullRequest open(
                                     ForgeAccess access,
                                     String upstream,
                                     String branch,
                                     String title,
                                     String body) {
                                 throw new AssertionError("a read opens nothing");
+                            }
+
+                            @Override
+                            public AdapterDescription description() {
+                                return described;
                             }
 
                             @Override
@@ -269,7 +288,7 @@ class HostPullRequestReaderTest {
         final Path mirror = GateSupport.mirror(context, project);
         final Path forge = mirror.resolveSibling("forge.git");
         Files.move(mirror, forge);
-        git(forge, "update-ref", "refs/pull/7/head", head);
+        git(forge, "update-ref", "refs/proposed/7/tip", head);
         try (var server = new ReviewForge(forge)) {
             final var reader =
                     reader(
@@ -485,7 +504,7 @@ class HostPullRequestReaderTest {
             Files.writeString(mirror.resolve("kept"), "the gate alone writes here");
         }
         final Map<String, String> before = snapshot(mirror);
-        git(forge, "update-ref", "refs/pull/7/head", head);
+        git(forge, "update-ref", "refs/proposed/7/tip", head);
         try (var server = new ReviewForge(forge)) {
             final var rows =
                     reader(ask -> ask.of("demo/shop") ? none() : openList(ask)).open("demo");
@@ -562,7 +581,7 @@ class HostPullRequestReaderTest {
                                             .withChosenEnvironment(env))
                             .trimmedOutput();
         }
-        git(forge, "update-ref", "refs/pull/7/head", head);
+        git(forge, "update-ref", "refs/proposed/7/tip", head);
         try (var server = new ReviewForge(forge)) {
             final var reader = reader(ask -> ask.of("demo/shop") ? none() : openList(ask));
             assertThat(reader.open("demo")).hasSize(1);
@@ -597,7 +616,7 @@ class HostPullRequestReaderTest {
         final Path mirror = GateSupport.mirror(context, project);
         final Path forge = mirror.resolveSibling("forge.git");
         Files.move(mirror, forge);
-        git(forge, "update-ref", "refs/pull/7/head", head);
+        git(forge, "update-ref", "refs/proposed/7/tip", head);
         final Path store = context.paths().xdg().state().resolve("reviews/demo/demo.git");
         Files.createDirectories(store);
         git(store, "init", "--bare", "--object-format=sha256");
@@ -618,7 +637,7 @@ class HostPullRequestReaderTest {
         final Path mirror = GateSupport.mirror(context, project);
         final Path forge = mirror.resolveSibling("forge.git");
         Files.move(mirror, forge);
-        git(forge, "update-ref", "refs/pull/7/head", head);
+        git(forge, "update-ref", "refs/proposed/7/tip", head);
         try (var server = new ReviewForge(forge, true)) {
             assertThatThrownBy(
                             () ->
@@ -644,12 +663,48 @@ class HostPullRequestReaderTest {
         assertThat(reader(ask -> openList(ask)).takesFirst("demo")).as("placed already").isFalse();
     }
 
+    // Harm: the head is looked for where another forge keeps one, and its makers are not found or
+    // are another's.
+    @Test
+    void anAdapterThatNamesNoRefOfAHeadRefusesTheRepositoryByTheAdaptersName() throws Exception {
+        final Path mirror = GateSupport.mirror(context, project);
+        final Path forge = mirror.resolveSibling("forge.git");
+        Files.move(mirror, forge);
+        git(forge, "update-ref", "refs/proposed/7/tip", head);
+        try (var server = new ReviewForge(forge)) {
+            described = described.withFacts(facts(null));
+
+            final var round = reader(ask -> openList(ask)).poll(project, List.of());
+
+            assertThat(round.open()).isEmpty();
+            assertThat(round.refused())
+                    .singleElement()
+                    .satisfies(
+                            refusal -> {
+                                assertThat(refusal.reason()).isEqualTo("forge");
+                                assertThat(refusal.message())
+                                        .isEqualTo(
+                                                "the forge adapter stand-in does not name the ref"
+                                                        + " of a pull request's head; install one"
+                                                        + " that does");
+                            });
+            assertThat(server.asked).as("git asked the forge nothing").isEmpty();
+        }
+    }
+
+    @Test
+    void aReviewWhoseHeadIsHereIsReadWithoutTheRef() {
+        described = described.withFacts(facts(null));
+
+        assertThat(reader(ask -> openList(ask)).open(project)).hasSize(1);
+    }
+
     @Test
     void aFetchedHeadMustEqualTheRowAndNeverCreatesTheGateMirror() throws Exception {
         final Path mirror = GateSupport.mirror(context, project);
         final Path forge = mirror.resolveSibling("forge.git");
         Files.move(mirror, forge);
-        git(forge, "update-ref", "refs/pull/7/head", head);
+        git(forge, "update-ref", "refs/proposed/7/tip", head);
         try (var server = new ReviewForge(forge)) {
             head = "b".repeat(40);
             assertThatThrownBy(() -> reader(ask -> openList(ask)).open(project))
@@ -889,7 +944,7 @@ class HostPullRequestReaderTest {
                                 "Basic "
                                         + java.util.Base64.getEncoder()
                                                 .encodeToString(
-                                                        ("x-access-token:" + TOKEN)
+                                                        ("host-user:" + TOKEN)
                                                                 .getBytes(StandardCharsets.UTF_8));
                         assertThat(exchange.getRequestHeaders().getFirst("Authorization"))
                                 .isEqualTo(authorization);
@@ -943,7 +998,7 @@ class HostPullRequestReaderTest {
             server.start();
             Files.writeString(
                     conf,
-                    "name=forge.example\naccount=forge\ngit_port="
+                    "name=forge.example\naccount=forge\nadapter=forgejo\ngit_port="
                             + server.getAddress().getPort()
                             + "\n");
             holdToken(server.getAddress().getPort());
@@ -1172,7 +1227,10 @@ class HostPullRequestReaderTest {
                         withUrl("https://127.0.0.1:3001/demo/demo/pulls/7"),
                         withUrl("http://localhost:3001/demo/demo/pulls/7"),
                         withUrl("http://127.0.0.1:3001/demo/shop/pulls/7"),
-                        withUrl("http://127.0.0.1:3001/demo/demo/pulls/8"),
+                        withUrl("http://127.0.0.1:3001/demo/demo/../../demo/shop/pulls/7"),
+                        withUrl("http://127.0.0.1:3001/demo/demo/%2e%2e/shop/pulls/7"),
+                        withUrl("http://127.0.0.1:3001/demo/demo//pulls/7"),
+                        withNumber(0),
                         withUrl("http://u@127.0.0.1:3001/demo/demo/pulls/7"),
                         withUrl(origin + "?t=" + TOKEN),
                         withUrl("http://127.0.0.1:3001/demo/demo/pulls/7#" + TOKEN),
@@ -1193,6 +1251,16 @@ class HostPullRequestReaderTest {
     private PullRequestRow withUrl(String url) {
         return new PullRequestRow(
                 url, 7, "Review", head, ReviewFacts.State.OPEN, PullRequestOpening.UNKNOWN);
+    }
+
+    private PullRequestRow withNumber(long number) {
+        return new PullRequestRow(
+                "http://127.0.0.1:3001/demo/demo/pulls/7",
+                number,
+                "Review",
+                head,
+                ReviewFacts.State.OPEN,
+                PullRequestOpening.UNKNOWN);
     }
 
     private PullRequestRow withState(ReviewFacts.State state) {

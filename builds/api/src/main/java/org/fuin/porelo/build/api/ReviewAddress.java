@@ -1,5 +1,6 @@
 package org.fuin.porelo.build.api;
 
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -36,6 +37,11 @@ public final class ReviewAddress {
 
     private static final Pattern LOOPBACK_PULL_REQUEST =
             Pattern.compile(LOOPBACK_ORIGIN + "(?:" + AdapterText.SEGMENT + "){2,10}/[0-9]{1,100}");
+
+    /** A web address without a user, a query or a fragment, and the path it names. */
+    private static final Pattern PATH =
+            Pattern.compile(
+                    "(?i:https?)://[A-Za-z0-9.:\\[\\]-]+((?:" + AdapterText.SEGMENT + ")+)");
 
     private ReviewAddress() {
         throw new UnsupportedOperationException("Utility class");
@@ -151,6 +157,32 @@ public final class ReviewAddress {
             return origin.equals(instance);
         }
         return host(origin).equalsIgnoreCase(host(instance)) && port(origin) == port(instance);
+    }
+
+    /**
+     * Tells whether an address an adapter answered for a pull request lies below the repository
+     * asked: at its origin as {@link #isAt(String, String)} reads one, its path the repository's
+     * and more, in any letter case. How the forge writes the rest is the adapter's to know; no part
+     * of the path is empty, {@code .}, {@code ..} or percent-encoded, so none leads out of the
+     * repository.
+     *
+     * @param address The address answered.
+     * @param repository The repository's own web address.
+     * @param token The token lent for the call.
+     * @return Whether it does; {@code false} for one with a user, a query or a fragment, and for
+     *     one that holds the token.
+     */
+    public static boolean isPullRequestOf(
+            final String address, final String repository, final String token) {
+        final Matcher answered = PATH.matcher(address);
+        final Matcher asked = PATH.matcher(repository);
+        return !address.contains(token)
+                && answered.matches()
+                && asked.matches()
+                && isAt(address.toLowerCase(Locale.ROOT), repository.toLowerCase(Locale.ROOT))
+                && answered.group(1)
+                        .toLowerCase(Locale.ROOT)
+                        .startsWith(asked.group(1).toLowerCase(Locale.ROOT) + "/");
     }
 
     /** The host and port of an https origin, without a user part. */

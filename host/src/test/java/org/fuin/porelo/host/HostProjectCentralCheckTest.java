@@ -26,6 +26,8 @@ class HostProjectCentralCheckTest {
     Path adminFile;
     InputStream centralInput =
             new ByteArrayInputStream((CENTRAL_TOKEN + "\n").getBytes(StandardCharsets.UTF_8));
+    String ownUser = "own-user";
+    String centralUser = "central-user";
     boolean unendingPages;
     boolean invalidPage;
     int apiCalls;
@@ -41,7 +43,8 @@ class HostProjectCentralCheckTest {
     @BeforeEach
     void start() throws Exception {
         host = new ProjectFixture(root);
-        host.write("/etc/porelo-host/forge.conf", "account=forge\ngit_port=3012\n");
+        host.write(
+                "/etc/porelo-host/forge.conf", "account=forge\nadapter=forge-a\ngit_port=3012\n");
         host.directories("/etc/ssl/certs", "/run/porelo-features");
         host.write("/run/porelo-features/forge.lock", "");
         features = FeatureLocks.at(host.files.at("/run/porelo-features"));
@@ -181,7 +184,22 @@ class HostProjectCentralCheckTest {
                         });
         int code = 0;
         try {
-            new ProjectCentralCheck(host.files, runtime, features)
+            new ProjectCentralCheck(
+                            host.files,
+                            runtime,
+                            features,
+                            adapter -> {
+                                assertThat(adapter).isEqualTo("forge-a");
+                                if (ownUser == null)
+                                    throw new HostRefusal(69, "porelo-adapter-forge-a is missing");
+                                return ownUser;
+                            },
+                            origin -> {
+                                assertThat(ADDRESS).startsWith(origin + "/");
+                                if (centralUser == null)
+                                    throw new HostRefusal(69, "porelo-adapter-forge-b is missing");
+                                return centralUser;
+                            })
                     .check(List.of(arguments), environment, centralInput, new PrintWriter(err));
         } catch (HostRefusal ex) {
             code = ex.exitCode();
@@ -195,11 +213,11 @@ class HostProjectCentralCheckTest {
                         CENTRAL_TOKEN,
                         Base64.getEncoder()
                                 .encodeToString(
-                                        ("x-access-token:" + ADMIN_TOKEN)
+                                        ("own-user:" + ADMIN_TOKEN)
                                                 .getBytes(StandardCharsets.UTF_8)),
                         Base64.getEncoder()
                                 .encodeToString(
-                                        ("x-access-token:" + CENTRAL_TOKEN)
+                                        ("central-user:" + CENTRAL_TOKEN)
                                                 .getBytes(StandardCharsets.UTF_8)))) {
             assertThat(out + err.toString()).doesNotContain(secret);
             assertThat(commands.toString()).doesNotContain(secret);
@@ -298,6 +316,70 @@ class HostProjectCentralCheckTest {
                         .containsKey("GIT_SSL_CAINFO");
             }
         }
+    }
+
+    // Harm: one forge's token is sent under the user name of the other forge's adapter.
+    @Test
+    void theCloneAndTheFetchEachCarryTheUserNameOfTheirOwnForge() {
+        final var answer = check(Map.of(), "alpha", "code");
+
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(sentBy("clone")).isEqualTo("own-user:" + ADMIN_TOKEN);
+        assertThat(sentBy("fetch")).isEqualTo("central-user:" + CENTRAL_TOKEN);
+    }
+
+    private String sentBy(String verb) {
+        for (int i = 0; i < commands.size(); i++) {
+            if (commands.get(i).contains(verb)) {
+                return new String(
+                        Base64.getDecoder()
+                                .decode(
+                                        environments
+                                                .get(i)
+                                                .get("GIT_CONFIG_VALUE_0")
+                                                .substring("Authorization: Basic ".length())),
+                        StandardCharsets.UTF_8);
+            }
+        }
+        throw new AssertionError("no " + verb);
+    }
+
+    @Test
+    void anAdapterThatIsNotInstalledRefusesBeforeAnyTokenIsReadOrSent() {
+        ownUser = null;
+
+        final var answer = check(Map.of(), "alpha", "code");
+
+        assertThat(answer.code()).isEqualTo(69);
+        assertThat(answer.err()).contains("porelo-adapter-forge-a").doesNotContain("Token for");
+        noClone();
+        assertThat(apiCalls).isZero();
+        forgeIsFree("the check has refused");
+    }
+
+    // Harm: the forge's own token is sent although the check cannot reach central.
+    @Test
+    void aCentralAdapterThatIsNotInstalledRefusesBeforeAnyClone() {
+        centralUser = null;
+
+        final var answer = check(Map.of(), "alpha", "code");
+
+        assertThat(answer.code()).isEqualTo(69);
+        assertThat(answer.err()).contains("porelo-adapter-forge-b");
+        noClone();
+        forgeIsFree("the check has refused");
+    }
+
+    @Test
+    void aForgeFileWithoutItsAdapterIsRefusedWithWhatWritesIt() throws Exception {
+        host.write("/etc/porelo-host/forge.conf", "account=forge\ngit_port=3012\n");
+
+        final var answer = check(Map.of(), "alpha", "code");
+
+        assertThat(answer.code()).isEqualTo(69);
+        assertThat(answer.err())
+                .contains("no valid adapter", "install the forge again to write it");
+        noClone();
     }
 
     @ParameterizedTest
@@ -559,7 +641,7 @@ class HostProjectCentralCheckTest {
                         try {
                             host.write(
                                     "/etc/porelo-host/forge.conf",
-                                    "account=forge\ngit_port=3013\n");
+                                    "account=forge\nadapter=forge-a\ngit_port=3013\n");
                         } catch (IOException ex) {
                             throw new AssertionError(ex);
                         }
@@ -578,7 +660,9 @@ class HostProjectCentralCheckTest {
                 argv -> {
                     if (argv.contains("/usr/bin/cat")) {
                         try {
-                            host.write("/etc/porelo-host/forge.conf", "account=forge\n");
+                            host.write(
+                                    "/etc/porelo-host/forge.conf",
+                                    "account=forge\nadapter=forge-a\n");
                         } catch (IOException ex) {
                             throw new AssertionError(ex);
                         }
@@ -593,7 +677,8 @@ class HostProjectCentralCheckTest {
     @Test
     void aProjectRemovalWhileTheForgeIsBeingTakenOutIsUnavailableNotWrongUse() throws Exception {
         host.write(
-                "/etc/porelo-host/forge.conf", "account=forge\nhost=build-host\ngit_port=3012\n");
+                "/etc/porelo-host/forge.conf",
+                "account=forge\nadapter=forge-a\nhost=build-host\ngit_port=3012\n");
         host.add();
         host.repositories.put("alpha/code", Map.of("name", "code"));
         host.program =

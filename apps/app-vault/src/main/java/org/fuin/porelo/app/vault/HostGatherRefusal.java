@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.vault;
 
 import java.util.List;
+import org.fuin.porelo.app.model.ForgeToken;
 import org.jspecify.annotations.Nullable;
 
 /** A safe gathered-transfer refusal, never carrying a credential. */
@@ -140,35 +141,18 @@ public final class HostGatherRefusal extends RuntimeException {
     }
 
     /** The same refusal with each token, and its Basic form, taken out of the message. */
-    public HostGatherRefusal redacted(char[] first, char[] second) {
+    public HostGatherRefusal redacted(ForgeToken first, ForgeToken second) {
         return new HostGatherRefusal(
                 kind, code, redact(String.valueOf(getMessage()), first, second), details, unlock);
     }
 
-    /** The text with each token, its Basic form and control characters taken out. */
-    public static String redact(String text, char[] first, char[] second) {
-        String safe = text;
-        for (char[] token : java.util.List.of(first, second))
-            if (token.length > 0) {
-                final String encoded = basic(token);
-                safe =
-                        safe.replace("Authorization: Basic " + encoded, "<redacted>")
-                                .replace(encoded, "<redacted>")
-                                .replace(new String(token), "<redacted>");
-            }
+    /**
+     * The text with each token, its Basic form under its own forge's user name and control
+     * characters taken out.
+     */
+    public static String redact(String text, ForgeToken first, ForgeToken second) {
+        final String safe = second.takenOutOf(first.takenOutOf(text, "<redacted>"), "<redacted>");
         return safe.replaceAll("[\\p{Cntrl}&&[^\n\t]]", "?");
-    }
-
-    /** The Basic credential Git's header carries for a token. */
-    public static String basic(char[] token) {
-        final byte[] bytes =
-                ("x-access-token:" + new String(token))
-                        .getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        try {
-            return java.util.Base64.getEncoder().encodeToString(bytes);
-        } finally {
-            java.util.Arrays.fill(bytes, (byte) 0);
-        }
     }
 
     public int code() {

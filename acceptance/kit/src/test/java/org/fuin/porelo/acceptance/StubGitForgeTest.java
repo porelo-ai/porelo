@@ -68,12 +68,19 @@ class StubGitForgeTest {
         git(home, "init", "-q", "--bare", mirror.toString());
         final Result refused = fetch(mirror, facts, null);
         final Result another = fetch(mirror, facts, "another-" + TOKEN);
+        // Harm: with any user name taken, a Porelo that sends another forge's passes every
+        // scenario.
+        final Result anothers = fetch(mirror, facts, "x-access-token", TOKEN);
+        final Result unknown = fetch(mirror, facts, "porelo-reviewer", TOKEN);
         // Porelo sends an account's login where its credential names one, and a forge takes it.
+        started.account(TOKEN, "porelo-reviewer");
         final Result named = fetch(mirror, facts, "porelo-reviewer", TOKEN);
         final Result fetched = fetch(mirror, facts, TOKEN);
 
         assertThat(refused.status()).as("a fetch without the token: %s", refused.err()).isNotZero();
         assertThat(another.status()).as("a fetch with another token").isNotZero();
+        assertThat(anothers.status()).as("a fetch under another forge's user name").isNotZero();
+        assertThat(unknown.status()).as("a fetch under a login not its account's").isNotZero();
         assertThat(named.status()).as("a fetch under a login: %s", named.err()).isZero();
         assertThat(fetched.status()).as("a fetch with the token: %s", fetched.err()).isZero();
         assertThat(git(mirror, "cat-file", "-t", facts.head()).strip())
@@ -166,7 +173,7 @@ class StubGitForgeTest {
     private Result fetch(
             final Path mirror, final ForgeStub.Facts facts, final @Nullable String token)
             throws Exception {
-        return fetch(mirror, facts, "x-access-token", token);
+        return fetch(mirror, facts, StubGitForge.USER, token);
     }
 
     private Result fetch(

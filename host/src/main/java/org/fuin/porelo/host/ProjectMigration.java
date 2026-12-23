@@ -76,7 +76,10 @@ final class ProjectMigration {
                         "the project's recorded central address differs; keeping the existing repository");
             }
             final String publicKey = publicKey(manifest.directory(), address.repository());
+            final String user;
             try (CentralForge api = central.open(address.origin(), token)) {
+                // Before a key is written: an adapter that names no user ends the act unbegun.
+                user = api.tokenUser();
                 if (ProjectReadKeys.id(item) > 0
                         && !carriedKeyStands(api, address, publicKey, item)) {
                     item.put("key_id", 0L);
@@ -107,7 +110,7 @@ final class ProjectMigration {
                                 "private",
                                 true,
                                 "auth_username",
-                                "x-access-token",
+                                user,
                                 "auth_password",
                                 secret),
                         201);

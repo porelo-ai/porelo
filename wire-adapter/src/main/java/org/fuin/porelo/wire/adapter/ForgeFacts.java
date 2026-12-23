@@ -22,17 +22,32 @@ import org.jspecify.annotations.Nullable;
  * @param keySettingsPage The path below the forge's address of its SSH key page; {@code null} for
  *     none.
  * @param knownHosts Hosts beyond the git addresses, with their labels; empty for none.
+ * @param accountKeysPage The path below the forge's address of an account's public keys, with
+ *     {@code <login>}; {@code null} for none.
+ * @param deployKeysPage The path below the forge's address of a repository's deploy keys, with
+ *     {@code <owner>} and {@code <repository>}; {@code null} for none.
+ * @param pullRequestRef The ref a pull request's head is fetched by, with {@code <number>}; {@code
+ *     null} for none.
+ * @param gitUserName The user name git sends with a token whose credential states none; {@code
+ *     null} for none.
+ * @param displayName The name of the forge's product to show; {@code null} for none.
  */
 public record ForgeFacts(
         List<String> ciPaths,
         List<ApiAlias> apiAliases,
         @Nullable RevocationHints revocationHints,
         @Nullable String keySettingsPage,
-        List<KnownHost> knownHosts) {
+        List<KnownHost> knownHosts,
+        @Nullable String accountKeysPage,
+        @Nullable String deployKeysPage,
+        @Nullable String pullRequestRef,
+        @Nullable String gitUserName,
+        @Nullable String displayName) {
 
     /** No fact declared. */
     public static final ForgeFacts NONE =
-            new ForgeFacts(List.of(), List.of(), null, null, List.of());
+            new ForgeFacts(
+                    List.of(), List.of(), null, null, List.of(), null, null, null, null, null);
 
     private static final int MOST_CI_PATHS = 64;
     private static final int MOST_PATH = 256;
@@ -42,6 +57,12 @@ public record ForgeFacts(
     private static final int MOST_KNOWN_HOSTS = 32;
     private static final int MOST_HOST = 253;
     private static final int MOST_LABEL = 64;
+    private static final int MOST_USER_NAME = 256;
+
+    private static final String LOGIN = "<login>";
+    private static final String OWNER = "<owner>";
+    private static final String REPOSITORY = "<repository>";
+    private static final String NUMBER = "<number>";
 
     /** A lower-case DNS name of at least two labels. */
     private static final Pattern HOST =
@@ -52,6 +73,16 @@ public record ForgeFacts(
     private static final Pattern WHITESPACE_OR_CONTROL =
             Pattern.compile("[\\s\\p{Z}\\p{Cc}\\p{Cf}]");
     private static final Pattern SCHEME = Pattern.compile("^[A-Za-z][A-Za-z0-9+.-]*:");
+
+    /** Printable ASCII but a colon, which ends the user name in a Basic credential. */
+    private static final Pattern USER_NAME = Pattern.compile("[!-9;-~]+");
+
+    /** One name in a forge's path. */
+    private static final Pattern SEGMENT = Pattern.compile("[A-Za-z0-9_.-]{1,256}");
+
+    /** What git takes in a ref and no more, so that it is never read as a refspec or an option. */
+    private static final Pattern REF = Pattern.compile("refs(/[A-Za-z0-9_][A-Za-z0-9_.-]*)+");
+
     private static final Pattern CONTROL = Pattern.compile("[\\p{Cc}\\p{Zl}\\p{Zp}\\p{Cf}]");
 
     /**
@@ -62,6 +93,11 @@ public record ForgeFacts(
      * @param revocationHints The revocation hints, or {@code null}.
      * @param keySettingsPage The key settings page, or {@code null}.
      * @param knownHosts The known hosts.
+     * @param accountKeysPage The page of an account's keys, or {@code null}.
+     * @param deployKeysPage The page of a repository's deploy keys, or {@code null}.
+     * @param pullRequestRef The ref of a pull request's head, or {@code null}.
+     * @param gitUserName The user name for a token, or {@code null}.
+     * @param displayName The name to show, or {@code null}.
      */
     public ForgeFacts {
         ciPaths = List.copyOf(ciPaths);
@@ -79,7 +115,65 @@ public record ForgeFacts(
                 && apiAliases.isEmpty()
                 && revocationHints == null
                 && keySettingsPage == null
-                && knownHosts.isEmpty();
+                && knownHosts.isEmpty()
+                && accountKeysPage == null
+                && deployKeysPage == null
+                && pullRequestRef == null
+                && gitUserName == null
+                && displayName == null;
+    }
+
+    /**
+     * Fills in the page of an account's public keys.
+     *
+     * @param login The account's login.
+     * @return The path below the forge's address, or empty when none is declared.
+     * @throws IllegalArgumentException When the login cannot stand in a path.
+     */
+    public Optional<String> accountKeysPage(final String login) {
+        return Optional.ofNullable(accountKeysPage)
+                .map(page -> page.replace(LOGIN, segment(login, "login")));
+    }
+
+    /**
+     * Fills in the page of a repository's deploy keys.
+     *
+     * @param owner The repository's owner.
+     * @param repository The repository's name.
+     * @return The path below the forge's address, or empty when none is declared.
+     * @throws IllegalArgumentException When one of the two cannot stand in a path.
+     */
+    public Optional<String> deployKeysPage(final String owner, final String repository) {
+        final String checkedOwner = segment(owner, "owner");
+        final String checkedRepository = segment(repository, "repository");
+        return Optional.ofNullable(deployKeysPage)
+                .map(
+                        page ->
+                                page.replace(OWNER, checkedOwner)
+                                        .replace(REPOSITORY, checkedRepository));
+    }
+
+    /**
+     * Fills in the ref a pull request's head is fetched by.
+     *
+     * @param number The pull request's number.
+     * @return The ref, or empty when none is declared.
+     * @throws IllegalArgumentException When the number is not positive.
+     */
+    public Optional<String> pullRequestRef(final long number) {
+        if (number < 1) {
+            throw new IllegalArgumentException("a pull request's number is positive");
+        }
+        return Optional.ofNullable(pullRequestRef)
+                .map(ref -> ref.replace(NUMBER, Long.toString(number)));
+    }
+
+    /** One segment of a path, which can end neither the segment nor the path. */
+    private static String segment(final String value, final String what) {
+        if (!SEGMENT.matcher(value).matches() || value.equals(".") || value.equals("..")) {
+            throw new IllegalArgumentException("the " + what + " cannot stand in a path");
+        }
+        return value;
     }
 
     /**
@@ -176,6 +270,10 @@ public record ForgeFacts(
         checkRevocation(adapter);
         checkKeyPage(adapter);
         checkKnownHosts(adapter);
+        checkPage(adapter, "accountKeysPage", accountKeysPage, List.of(LOGIN));
+        checkPage(adapter, "deployKeysPage", deployKeysPage, List.of(OWNER, REPOSITORY));
+        checkRef(adapter);
+        checkNames(adapter);
         return this;
     }
 
@@ -249,7 +347,15 @@ public record ForgeFacts(
     }
 
     private void checkKeyPage(final String adapter) {
-        final String page = keySettingsPage;
+        checkPage(adapter, "keySettingsPage", keySettingsPage, List.of());
+    }
+
+    /** Checks a page below the forge's address that holds each of these placeholders once. */
+    private static void checkPage(
+            final String adapter,
+            final String member,
+            final @Nullable String page,
+            final List<String> placeholders) {
         if (page == null) {
             return;
         }
@@ -262,7 +368,61 @@ public record ForgeFacts(
                 || page.indexOf('\\') >= 0
                 || WHITESPACE_OR_CONTROL.matcher(page).find()
                 || hasDotSegment(page)) {
-            throw malformed(adapter, "keySettingsPage", "is no relative path");
+            throw malformed(adapter, member, "is no relative path");
+        }
+        if (!placeholders.isEmpty()) {
+            filled(adapter, member, page, placeholders);
+        }
+    }
+
+    private void checkRef(final String adapter) {
+        final String ref = pullRequestRef;
+        if (ref == null) {
+            return;
+        }
+        final String filled = filled(adapter, "pullRequestRef", ref, List.of(NUMBER));
+        if (ref.length() > MOST_PATH
+                || !REF.matcher(filled).matches()
+                || filled.contains("..")
+                || filled.endsWith(".")
+                || filled.contains("./")
+                || filled.endsWith(".lock")
+                || filled.contains(".lock/")) {
+            throw malformed(adapter, "pullRequestRef", "is no ref below refs/");
+        }
+    }
+
+    /** Fills each placeholder with a digit and refuses one that is missing, twice or unknown. */
+    private static String filled(
+            final String adapter,
+            final String member,
+            final String text,
+            final List<String> placeholders) {
+        String filled = text;
+        for (final String placeholder : placeholders) {
+            final int at = filled.indexOf(placeholder);
+            if (at < 0 || filled.indexOf(placeholder, at + 1) >= 0) {
+                throw malformed(adapter, member, "does not hold each placeholder once");
+            }
+            filled = filled.replace(placeholder, "1");
+        }
+        if (filled.indexOf('<') >= 0 || filled.indexOf('>') >= 0) {
+            throw malformed(adapter, member, "holds an unknown placeholder");
+        }
+        return filled;
+    }
+
+    private void checkNames(final String adapter) {
+        if (gitUserName != null
+                && (gitUserName.length() > MOST_USER_NAME
+                        || !USER_NAME.matcher(gitUserName).matches())) {
+            throw malformed(adapter, "gitUserName", "is no user name");
+        }
+        if (displayName != null
+                && (displayName.isBlank()
+                        || displayName.length() > MOST_LABEL
+                        || CONTROL.matcher(displayName).find())) {
+            throw malformed(adapter, "displayName", "is no name to show");
         }
     }
 

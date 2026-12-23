@@ -13,6 +13,7 @@ import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.signing.PinnedHostSsh;
 import org.fuin.porelo.core.credential.Credential;
+import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.core.net.GitCertificates;
 import org.fuin.porelo.vault.SshAgentServer;
 import org.fuin.porelo.vault.VaultException;
@@ -146,28 +147,18 @@ public final class FollowCredential implements AutoCloseable {
     /**
      * Returns this lease, knowing the secret it hands git, when it hands git anything.
      *
-     * @param context The machine, whose environment a username may come from.
-     * @param credential The record, naming the username git sends.
-     * @param secret The value, or {@code null} when it cannot be read here.
+     * @param user The user name git sends with it.
+     * @param secret The value.
      * @return The lease.
      */
-    private FollowCredential holding(
-            final PoreloContext context,
-            final Credential credential,
-            final @Nullable String secret) {
-        if (secret == null || environment.isEmpty()) {
-            return this;
-        }
-        final String user = userOf(context, credential);
+    private FollowCredential holding(final String user, final String secret) {
         return new FollowCredential(
                 environment,
                 agent,
                 socket,
                 vaultShut,
                 lending,
-                org.fuin.porelo.organization.access.FetchAccess.Lease.formsOf(
-                        // The helper's own default when the record names no user.
-                        user == null ? "x-access-token" : user, secret));
+                org.fuin.porelo.organization.access.FetchAccess.Lease.formsOf(user, secret));
     }
 
     /**
@@ -362,7 +353,7 @@ public final class FollowCredential implements AutoCloseable {
          * The credential the address takes.
          *
          * @param credential Where its value lives.
-         * @param user The user git is to send, or {@code null} for the helper's default.
+         * @param user The user the credential states for git, or {@code null} when it states none.
          */
         record Found(Credential credential, @Nullable String user) implements Token {}
 
@@ -406,6 +397,69 @@ public final class FollowCredential implements AutoCloseable {
             return new Token.Shut();
         }
         return new Token.Found(credential, userOf(context, credential));
+    }
+
+    /**
+     * Returns the user name git sends with a credential's token: the one the credential states,
+     * else the one the adapter of its instance declares.
+     *
+     * @param context The machine.
+     * @param credential The credential.
+     * @param url The web address git connects to.
+     * @return The user name.
+     * @throws CredentialRefusal When the credential states none and no adapter there declares one.
+     */
+    public static String userFor(
+            final PoreloContext context, final Credential credential, final String url) {
+        final String stated = userOf(context, credential);
+        if (stated != null) {
+            return stated;
+        }
+        final String adapter = credential.instance().adapter();
+        return "git".equals(adapter) ? userAt(context, url) : declaredBy(context, adapter);
+    }
+
+    /**
+     * Returns the user name the adapter of the forge at an address declares for a token.
+     *
+     * @param context The machine.
+     * @param url The web address git connects to.
+     * @return The user name.
+     * @throws CredentialRefusal When no adapter, or more than one, is at the address, or the one
+     *     there declares none.
+     */
+    public static String userAt(final PoreloContext context, final String url) {
+        final String adapter;
+        try {
+            adapter =
+                    new NeedCredentials(context)
+                            // Git may ask for a host with no slash after it.
+                            .forgeInstance(
+                                    java.net.URI.create(
+                                            NeedCredentials.origin(java.net.URI.create(url))))
+                            .adapter();
+        } catch (CredentialRefusal ex) {
+            throw new CredentialRefusal(
+                    ex.outcome(),
+                    "no user name for a token there: "
+                            + ex.getMessage()
+                            + "; or declare the token's credential with --account");
+        }
+        return declaredBy(context, adapter);
+    }
+
+    private static String declaredBy(final PoreloContext context, final String adapter) {
+        return org.fuin.porelo.app.base.ForgeFactsView.of(context)
+                .gitUserName(adapter)
+                .orElseThrow(
+                        () ->
+                                new CredentialRefusal(
+                                        "INSTANCE_UNKNOWN",
+                                        "the forge adapter "
+                                                + adapter
+                                                + " does not name the user for a token; install one"
+                                                + " that does, or declare the token's credential"
+                                                + " with --account"));
     }
 
     /** Whether the vault exists and nothing at hand opens it. */
@@ -552,13 +606,16 @@ public final class FollowCredential implements AutoCloseable {
         if (value.isEmpty()) {
             return new FollowCredential(Map.of(), null, null, false);
         }
-        final FollowCredential lent = helper(context, credential, url, "--env", TOKEN);
-        if (lent.environment.isEmpty()) {
-            return lent;
+        final String scope = GitCredentialNames.helperScopeOf(url);
+        if (scope == null) {
+            return new FollowCredential(Map.of(), null, null, false);
         }
+        // One name for what git sends and for what is taken out of its words.
+        final String user = userFor(context, credential, scope);
+        final FollowCredential lent = helper(context, scope, user);
         final Map<String, String> named = new java.util.LinkedHashMap<>(lent.environment);
         named.put(TOKEN, value);
-        return new FollowCredential(named, null, null, false).holding(context, credential, secret);
+        return new FollowCredential(named, null, null, false).holding(user, secret);
     }
 
     private static FollowCredential fromEnvironment(
@@ -593,7 +650,7 @@ public final class FollowCredential implements AutoCloseable {
         org.fuin.porelo.vault.@Nullable VaultEntry held;
         try {
             held = new NeedCredentials(context).secretOf(credential);
-        } catch (VaultException | org.fuin.porelo.core.credential.CredentialRefusal ex) {
+        } catch (VaultException | CredentialRefusal ex) {
             // A sign-in that ended or could not be renewed lends nothing: the use finds no secret
             // and says so as it does for a vault without one.
             held = null;
@@ -698,15 +755,7 @@ public final class FollowCredential implements AutoCloseable {
      * so that libcurl reads no {@code .netrc} of it, still lends the account's token.
      */
     private static FollowCredential helper(
-            final PoreloContext context,
-            final Credential credential,
-            final String url,
-            final String option,
-            final String where) {
-        final String scope = GitCredentialNames.helperScopeOf(url);
-        if (scope == null) {
-            return new FollowCredential(Map.of(), null, null, false);
-        }
+            final PoreloContext context, final String scope, final String user) {
         return new FollowCredential(
                 Map.of(
                         "PORELO_GIT_CREDENTIAL_CONFIG",
@@ -715,16 +764,10 @@ public final class FollowCredential implements AutoCloseable {
                                 + ".helper=!"
                                 + account(context)
                                 + word(PoreloBinary.path().toString())
-                                + " vault credential "
-                                + option
-                                + " "
-                                + word(where)
-                                + (userOf(context, credential) == null
-                                        ? ""
-                                        : " --username "
-                                                + word(
-                                                        String.valueOf(
-                                                                userOf(context, credential))))),
+                                + " vault credential --env "
+                                + word(TOKEN)
+                                + " --username "
+                                + word(user)),
                 null,
                 null,
                 false);

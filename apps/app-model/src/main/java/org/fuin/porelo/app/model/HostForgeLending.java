@@ -1,8 +1,6 @@
 package org.fuin.porelo.app.model;
 
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -10,6 +8,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.build.api.Lending;
 import org.fuin.porelo.build.api.LendingRefused;
 import org.fuin.porelo.build.api.ReviewAddress;
+import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
@@ -306,6 +305,13 @@ public final class HostForgeLending implements GitCredentials {
         if (port == null || !onTheForgeAt(url, port)) {
             return otherwise.forUrl(url);
         }
+        // Asked before the forge is held: an adapter that cannot say it leaves no lock behind.
+        final String user;
+        try {
+            user = HostForgeSettings.tokenUser(context, forgeConf);
+        } catch (final CredentialRefusal ex) {
+            throw new org.fuin.porelo.gate.GateException(String.valueOf(ex.getMessage()));
+        }
         final AutoCloseable held;
         try {
             held = forgeHeld(features);
@@ -318,7 +324,7 @@ public final class HostForgeLending implements GitCredentials {
                 letGo(held);
                 return otherwise.forUrl(url);
             }
-            return lease(held, port, token);
+            return lease(held, port, new ForgeToken(user, token));
         } catch (final RuntimeException | Error ex) {
             // Every way out but the lease lets the forge go: the lease does so when it closes.
             letGo(held);
@@ -327,16 +333,12 @@ public final class HostForgeLending implements GitCredentials {
     }
 
     /** The lease of a token for this forge, which lets the forge go when it closes. */
-    private static Lease lease(final AutoCloseable held, final String port, final String token) {
+    private static Lease lease(
+            final AutoCloseable held, final String port, final ForgeToken token) {
         // Named for this forge alone: git's own settings can rewrite an address after it was
         // checked here, and the header must not follow it.
         final String headerKey = "http.http://127.0.0.1:" + port + "/.extraHeader";
-        final String header =
-                "Authorization: Basic "
-                        + Base64.getEncoder()
-                                .encodeToString(
-                                        ("x-access-token:" + token)
-                                                .getBytes(StandardCharsets.UTF_8));
+        final String header = token.header();
         return new Lease() {
             @Override
             public Map<String, String> environment() {

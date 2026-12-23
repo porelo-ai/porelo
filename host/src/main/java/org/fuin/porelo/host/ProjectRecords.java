@@ -20,6 +20,7 @@ final class ProjectRecords {
     static final String REPOSITORY = "[A-Za-z0-9][A-Za-z0-9._-]{0,99}";
     static final String COMMIT = "[0-9a-f]{40}([0-9a-f]{24})?";
     static final String ACCOUNT = "[a-z_][a-z0-9_-]{0,31}";
+    static final String ADAPTER = "[a-z][a-z0-9-]{0,62}";
     private static final byte[] KEY_HEADER =
             new byte[] {
                 0, 0, 0, 11, 's', 's', 'h', '-', 'e', 'd', '2', '5', '5', '1', '9', 0, 0, 0, 32
@@ -69,6 +70,19 @@ final class ProjectRecords {
         final String value = values.getOrDefault(key, "");
         if (!value.matches(pattern)) {
             throw new HostRefusal(code, path + " names no valid " + key);
+        }
+        return value;
+    }
+
+    /** Returns the adapter of this host's own forge, or refuses with what writes the setting. */
+    static String forgeAdapter(@Nullable String value, String conf) {
+        if (value == null || !value.matches(ADAPTER)) {
+            throw new HostRefusal(
+                    69,
+                    conf
+                            + " names no valid adapter; install the forge again to write it: run up"
+                            + " on a host, or /usr/libexec/porelo-host/installation install forge"
+                            + " on your own computer");
         }
         return value;
     }

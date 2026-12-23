@@ -41,6 +41,11 @@ public interface Proposals {
          */
         Pull read(Pull pull);
 
+        /**
+         * Names the ref of the organization's repository the forge keeps a pull request's head at.
+         */
+        String pullRequestRef(long number);
+
         /** Forks into this login, waiting until git can read it, and returns its git address. */
         String fork(String login);
 

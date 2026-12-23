@@ -149,11 +149,15 @@ class OrgCardProposalCommandsTest {
                                     "alice",
                                     "porelo-card-alice",
                                     "main",
-                                    organization.git("rev-parse", "refs/pull/1/head"),
+                                    organization.git("rev-parse", "refs/proposed/1/tip"),
                                     "2026-11-12T12:00:00Z",
                                     open,
                                     false,
                                     "acme");
+                        }
+
+                        public String pullRequestRef(long number) {
+                            return "refs/proposed/" + number + "/tip";
                         }
 
                         public String fork(String login) {
@@ -165,7 +169,7 @@ class OrgCardProposalCommandsTest {
                             open = true;
                             organization.git(
                                     "update-ref",
-                                    "refs/pull/1/head",
+                                    "refs/proposed/1/tip",
                                     organization.git("rev-parse", "refs/heads/porelo-card-alice"));
                             return pull();
                         }

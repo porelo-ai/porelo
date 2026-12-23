@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.fuin.porelo.app.ForgeKeyPageFixture;
 import org.fuin.porelo.app.TestCredentials;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.AccountConfig;
@@ -49,7 +50,8 @@ class UpstreamProbeTest {
                         context(dir).paths(),
                         arguments -> 0);
         final Path conf = dir.resolve("forge.conf");
-        Files.writeString(conf, "web_port=3000\ngit_port=3001\n");
+        Files.writeString(conf, "web_port=3000\ngit_port=3001\nadapter=forge-a\n");
+        ForgeKeyPageFixture.installHostForge(machine, "forge-a", "host-user");
         final var lending =
                 new HostForgeLending(
                         machine, org.fuin.porelo.gate.GitCredentials.NONE, conf, () -> true);
@@ -401,7 +403,7 @@ class UpstreamProbeTest {
                                 tokenFile.toString(),
                                 "token",
                                 url,
-                                null,
+                                "alice",
                                 "git",
                                 org.fuin.porelo.core.credential.Credential.Source.FILE));
 
@@ -494,7 +496,7 @@ class UpstreamProbeTest {
                         "forge-a-git",
                         "token",
                         "https://192.0.2.10:3443/",
-                        null,
+                        "alice",
                         "any",
                         org.fuin.porelo.core.credential.Credential.Source.VAULT);
         context.vault()

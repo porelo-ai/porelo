@@ -96,10 +96,6 @@ class KeywordFreeTest {
     static final List<Tolerated> HOST_FORGE_FILES =
             List.of(
                     host(
-                            "apps/app-model/src/main/java/org/fuin/porelo/app/model/HostForgeSettings.java",
-                            "the host forge's adapter name",
-                            "forgejo"),
-                    host(
                             "apps/app-model/src/main/java/org/fuin/porelo/app/model/HostPullRequests.java",
                             "its Javadoc names the host's forge",
                             "forgejo"),
@@ -107,10 +103,6 @@ class KeywordFreeTest {
                             "apps/app-vault/src/main/java/org/fuin/porelo/app/vault/HostForgeTokenCommand.java",
                             "'forge issue-token', the issuing of the person's host forge token",
                             "issue"),
-                    host(
-                            "apps/app/src/test/java/org/fuin/porelo/app/HostForgeSettingsTest.java",
-                            "the host forge's adapter name",
-                            "forgejo"),
                     host(
                             "apps/app/src/test/java/org/fuin/porelo/app/model/BuildsNeedTest.java",
                             "the host forge's builds credential",
@@ -268,8 +260,8 @@ class KeywordFreeTest {
     }
 
     @Test
-    void theHostForgeSectionHoldsItsFourteenEntriesEachOnAFileWithAWord() {
-        assertThat(HOST_FORGE_FILES).hasSize(14);
+    void theHostForgeSectionHoldsItsTwelveEntriesEachOnAFileWithAWord() {
+        assertThat(HOST_FORGE_FILES).hasSize(12);
         assertThat(EXCEPTIONS).allSatisfy(each -> assertThat(each.words()).isNotEmpty());
         assertThat(HOST_FORGE_FILES).extracting(Tolerated::path).doesNotHaveDuplicates();
         assertThat(KeywordExceptions.OUTSIDE_PRODUCTS)

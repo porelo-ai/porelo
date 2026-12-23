@@ -174,6 +174,12 @@ final class ProjectFixture implements AutoCloseable {
         return responseBytes(response(call));
     }
 
+    /** The user name the forge was last told to read central with. */
+    @org.jspecify.annotations.Nullable Object migratedAs;
+
+    /** The user name the central forge's adapter declares. */
+    String centralUser = "central-user";
+
     CentralForge central(char[] token) {
         final String supplied = new String(token);
         return new CentralForge(
@@ -185,6 +191,11 @@ final class ProjectFixture implements AutoCloseable {
                         throw new ForgeAdminRefused(ForgeAdminRefused.Reason.CREDENTIAL_REFUSED);
                     }
                     return new CentralForge.Admin() {
+                        @Override
+                        public String tokenUser() {
+                            return centralUser;
+                        }
+
                         private List<Map<String, Object>> mine(ProjectAddress address) {
                             return centralKeys.stream()
                                     .filter(
@@ -658,6 +669,7 @@ final class ProjectFixture implements AutoCloseable {
         }
         if (path.equals("/repos/migrate")) {
             final Map<?, ?> body = (Map<?, ?>) call.body;
+            migratedAs = body.get("auth_username");
             repositories.put(
                     body.get("repo_owner") + "/" + body.get("repo_name"),
                     new LinkedHashMap<>(

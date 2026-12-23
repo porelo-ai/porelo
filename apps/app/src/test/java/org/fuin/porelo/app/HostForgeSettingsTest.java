@@ -23,7 +23,7 @@ class HostForgeSettingsTest {
                             "mode",
                             Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS) ? 0040755 : 0100644);
     private static final String VALID =
-            "name=forge.example.org\naccount=porelo-forge\ngit_port=3001\n";
+            "name=forge.example.org\naccount=porelo-forge\nadapter=forge-a\ngit_port=3001\n";
 
     @TempDir Path dir;
 
@@ -39,7 +39,7 @@ class HostForgeSettingsTest {
         assertThat(settings).isNotNull();
         assertThat(settings.port()).isEqualTo(3001);
         assertThat(settings.address()).isEqualTo("http://127.0.0.1:3001/");
-        assertThat(settings.instance().adapter()).isEqualTo("forgejo");
+        assertThat(settings.instance().adapter()).isEqualTo("forge-a");
         assertThat(settings.instance().address()).isEqualTo("http://127.0.0.1:3001/");
         assertThat(settings.personId()).isEqualTo("host-forge-example-org-person");
         assertThat(settings.personNeed("review", "read").holder())
@@ -86,10 +86,34 @@ class HostForgeSettingsTest {
 
     @Test
     void theTokenCommandDoesNotNeedThePort() throws Exception {
-        final HostForgeSettings settings = read("name=forge.example.org\naccount=porelo-forge\n");
+        final HostForgeSettings settings =
+                read("name=forge.example.org\naccount=porelo-forge\nadapter=forge-a\n");
         assertThat(settings.validPort()).isFalse();
         assertThat(HostForgeSettings.refusal(settings, dir.resolve("forge.conf"), false)).isNull();
         assertThat(HostForgeSettings.refusal(settings, dir.resolve("forge.conf"), true))
                 .isEqualTo(dir.resolve("forge.conf") + " names no valid git_port");
+    }
+
+    // Harm: a token is sent with a guessed user name, or a machine without a forge is refused.
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {"''", "adapter=\\n", "adapter=../forge\\n", "adapter=a\\nadapter=b\\n"})
+    void aForgeWithoutOneValidAdapterIsRefusedSayingWhatWritesIt(String lines) throws Exception {
+        final HostForgeSettings settings =
+                read(
+                        "name=forge.example.org\naccount=porelo-forge\ngit_port=3001\n"
+                                + lines.replace("\\n", "\n"));
+        assertThat(settings.adapter()).isEmpty();
+        assertThat(HostForgeSettings.refusal(settings, dir.resolve("forge.conf"), true))
+                .contains("names no valid adapter", "install the forge again to write it");
+    }
+
+    @Test
+    void anEmptyAccountIsRefusedForTheAccountAndNeverForTheAdapter() throws Exception {
+        final HostForgeSettings settings = read("host=workshop\naccount=\n");
+        assertThat(HostForgeSettings.refusal(settings, dir.resolve("forge.conf"), true))
+                .contains("no single valid forge account")
+                .doesNotContain("adapter");
     }
 }

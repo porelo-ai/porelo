@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
+import org.fuin.porelo.app.model.ForgeToken;
 import org.fuin.porelo.app.vault.HostGatherRefusal;
 import org.fuin.porelo.app.vault.HostGatherRunner;
 import org.fuin.porelo.core.process.Command;
@@ -123,8 +124,8 @@ class HostGatherHttpsTest {
                                                 false,
                                                 config,
                                                 List.of(),
-                                                "local-fixture".toCharArray(),
-                                                TOKEN.toCharArray(),
+                                                new ForgeToken("host-user", "local-fixture"),
+                                                new ForgeToken("central-user", TOKEN),
                                                 new PrintWriter(new StringWriter()),
                                                 new PrintWriter(new StringWriter()),
                                                 (r, s) -> {}));
@@ -206,8 +207,9 @@ class HostGatherHttpsTest {
                                                                                 origin
                                                                                         + "/acme/first.git"))),
                                                         List.of(),
-                                                        "local-fixture".toCharArray(),
-                                                        TOKEN.toCharArray(),
+                                                        new ForgeToken(
+                                                                "host-user", "local-fixture"),
+                                                        new ForgeToken("central-user", TOKEN),
                                                         new PrintWriter(new StringWriter()),
                                                         new PrintWriter(new StringWriter()),
                                                         (r, s) -> {}));
@@ -258,8 +260,8 @@ class HostGatherHttpsTest {
                                                                 "first",
                                                                 origin + "/acme/first.git"))),
                                         List.of(),
-                                        "local-fixture".toCharArray(),
-                                        TOKEN.toCharArray(),
+                                        new ForgeToken("host-user", "local-fixture"),
+                                        new ForgeToken("central-user", TOKEN),
                                         new PrintWriter(new StringWriter()),
                                         new PrintWriter(new StringWriter()));
                 assertThat(code).as("a redirect cannot authorize a transfer").isNotZero();
@@ -333,6 +335,6 @@ class HostGatherHttpsTest {
 
     private static String basic() {
         return Base64.getEncoder()
-                .encodeToString(("x-access-token:" + TOKEN).getBytes(StandardCharsets.UTF_8));
+                .encodeToString(("central-user:" + TOKEN).getBytes(StandardCharsets.UTF_8));
     }
 }

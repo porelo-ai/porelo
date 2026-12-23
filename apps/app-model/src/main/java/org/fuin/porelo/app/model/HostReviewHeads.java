@@ -8,7 +8,6 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -45,27 +44,28 @@ final class HostReviewHeads {
     static void fetch(
             Path store,
             URI repository,
-            long number,
+            String ref,
             String head,
-            String token,
+            ForgeToken token,
             LimitFactors limits,
             Lending lending)
             throws IOException {
-        fetch(store, repository, number, head, token, limits, lending, ProcessBuilder::start);
+        fetch(store, repository, ref, head, token, limits, lending, ProcessBuilder::start);
     }
 
     /**
      * Fetches the head from this host's own forge alone, held until the last process ended.
      *
+     * @param ref The ref the forge keeps the pull request's head at, as its adapter names it.
      * @throws LendingRefused When the repository lies elsewhere, or the forge is not held; no
      *     process is started.
      */
     static void fetch(
             Path store,
             URI repository,
-            long number,
+            String ref,
             String head,
-            String token,
+            ForgeToken token,
             LimitFactors limits,
             Lending lending,
             Starter starter)
@@ -77,16 +77,16 @@ final class HostReviewHeads {
                     77);
         }
         try (Lending.Held held = lending.hold(repository.toString())) {
-            fetchHeld(store, repository, number, head, token, limits, starter);
+            fetchHeld(store, repository, ref, head, token, limits, starter);
         }
     }
 
     private static void fetchHeld(
             Path store,
             URI repository,
-            long number,
+            String ref,
             String head,
-            String token,
+            ForgeToken token,
             LimitFactors limits,
             Starter starter)
             throws IOException {
@@ -108,12 +108,6 @@ final class HostReviewHeads {
                 "--bare",
                 "--template=",
                 "--object-format=" + format);
-        final String header =
-                "Authorization: Basic "
-                        + Base64.getEncoder()
-                                .encodeToString(
-                                        ("x-access-token:" + token)
-                                                .getBytes(StandardCharsets.UTF_8));
         // Scoped to this host's forge, just as HostForgeAccess lends it. Nothing is saved in git's
         // configuration, inherited from the daemon, or printed by a failed process.
         final Map<String, String> authorization =
@@ -121,7 +115,7 @@ final class HostReviewHeads {
                         "GIT_CONFIG_COUNT", "2",
                         "GIT_CONFIG_KEY_0",
                                 "http.http://127.0.0.1:" + repository.getPort() + "/.extraHeader",
-                        "GIT_CONFIG_VALUE_0", header,
+                        "GIT_CONFIG_VALUE_0", token.header(),
                         "GIT_CONFIG_KEY_1", "http.followRedirects",
                         "GIT_CONFIG_VALUE_1", "false");
         run(
@@ -138,7 +132,7 @@ final class HostReviewHeads {
                 "--depth=1",
                 "--",
                 address,
-                "+refs/pull/" + number + "/head:" + REF);
+                "+" + ref + ":" + REF);
         if (!run(starter, store, bound, Map.of(), "rev-parse", "--verify", REF + "^{commit}")
                 .strip()
                 .equals(head)) {

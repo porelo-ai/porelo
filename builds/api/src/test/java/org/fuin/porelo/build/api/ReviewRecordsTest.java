@@ -35,7 +35,8 @@ class ReviewRecordsTest {
                                 null,
                                 null,
                                 null,
-                                PullRequestOpening.UNKNOWN));
+                                PullRequestOpening.UNKNOWN,
+                                null));
         assertThat(
                         read(facts(
                                         Map.of(
@@ -368,5 +369,20 @@ class ReviewRecordsTest {
             facts.putIfAbsent("decidedAt", DECIDED);
         }
         return facts;
+    }
+
+    @Test
+    void aNumberThatIsNoneIsRefusedInEveryAnswerThatCarriesOne() {
+        // Harm: a wrong number is shown, or its ref is fetched, as the pull request's.
+        for (final long number : new long[] {0, -1}) {
+            assertThatThrownBy(
+                            () -> new PullRequest("https://forge.example/o/n/pull/1", number, true))
+                    .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(
+                            () -> new FoundPullRequest("https://forge.example/o/n/pull/1", number))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(new FoundPullRequest("https://forge.example/o/n/pull/1", null).number())
+                .isNull();
     }
 }

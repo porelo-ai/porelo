@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.model.ForgeToken;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
@@ -104,8 +105,8 @@ class HostGatherGitTest {
                         pull,
                         config,
                         List.of(),
-                        "local-fixture-token".toCharArray(),
-                        "central-fixture-token".toCharArray(),
+                        new ForgeToken("host-user", "local-fixture-token"),
+                        new ForgeToken("central-user", "central-fixture-token"),
                         new PrintWriter(new StringWriter()),
                         new PrintWriter(new StringWriter()));
     }

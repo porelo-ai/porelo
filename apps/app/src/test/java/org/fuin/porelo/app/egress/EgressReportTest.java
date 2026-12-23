@@ -67,7 +67,12 @@ class EgressReportTest {
                                                             new org.fuin.porelo.wire.adapter
                                                                     .ForgeFacts.KnownHost(
                                                                     "content.example",
-                                                                    "Forge content"))))));
+                                                                    "Forge content")),
+                                                    null,
+                                                    null,
+                                                    null,
+                                                    null,
+                                                    null))));
 
     @Test
     void namesEachHostServiceAndItsPort() {

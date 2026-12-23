@@ -246,6 +246,9 @@ public final class PullRequestReviewSteps {
     @Given("at the stub forge the value of {string} is the token of {string}")
     public void theTokenIsAnAccounts(String variable, String account) throws IOException {
         forge.account(world.secret(variable), account);
+        if (gitForge.running()) {
+            gitForge.account(world.secret(variable), account);
+        }
     }
 
     /**

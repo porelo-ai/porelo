@@ -107,7 +107,7 @@ class StubForgeCallsTest {
                                     "Proposed card for mia",
                                     "mia",
                                     "Grants nothing until accepted."))
-                    .isEqualTo(new PullRequest(PR, true));
+                    .isEqualTo(new PullRequest(PR, 7L, true));
             assertThatThrownBy(
                             () ->
                                     reader.open(

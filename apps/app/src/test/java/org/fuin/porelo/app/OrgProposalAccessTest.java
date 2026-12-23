@@ -92,14 +92,14 @@ class OrgProposalAccessTest {
                                 "FORGE_TOKEN",
                                 "token",
                                 "https://forge.example.org/acme/",
-                                null,
+                                "alice",
                                 "any",
                                 Credential.Source.ENVIRONMENT),
                         TestCredentials.of(
                                 "OWN_TOKEN",
                                 "token",
                                 "https://forge.example.org/alice/",
-                                null,
+                                "alice",
                                 "any",
                                 Credential.Source.ENVIRONMENT));
         assertNotLent(machine, "https://forge.example.org/alice/organization.git");
@@ -237,7 +237,7 @@ class OrgProposalAccessTest {
                                 "lent-token",
                                 java.util.Base64.getEncoder()
                                         .encodeToString(
-                                                "x-access-token:lent-token"
+                                                "alice:lent-token"
                                                         .getBytes(
                                                                 java.nio.charset.StandardCharsets
                                                                         .UTF_8)));

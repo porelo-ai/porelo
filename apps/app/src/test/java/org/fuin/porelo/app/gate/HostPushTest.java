@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
+import org.fuin.porelo.app.ForgeKeyPageFixture;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
@@ -21,6 +22,8 @@ class HostPushTest {
     private static final String COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
     private static final String TOKEN = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b";
+
+    private static final String HOST_USER = "host-user";
 
     @TempDir Path dir;
 
@@ -66,7 +69,10 @@ class HostPushTest {
                                         .startsWith("credential.http://127.0.0.1:3001.helper=!")
                                         .endsWith(
                                                 " vault credential --env "
-                                                        + HostPush.TOKEN_VARIABLE));
+                                                        + HostPush.TOKEN_VARIABLE
+                                                        + " --username='"
+                                                        + HOST_USER
+                                                        + "'"));
         assertThat(pushed.arguments())
                 .contains("core.hooksPath=/dev/null", "protocol.allow=never", "--no-verify");
         // The account's own git config could send the push, and its token, elsewhere.
@@ -438,11 +444,7 @@ class HostPushTest {
             final Path mirror,
             final Path conf) {
         return new HostPush(
-                new PoreloContext(
-                        forge,
-                        new PoreloPaths(
-                                XdgPaths.of(name -> null, dir.resolve("home")), dir.resolve("bin")),
-                        args -> 0),
+                new PoreloContext(forge, context().paths(), args -> 0),
                 mirror,
                 "fix",
                 "acme/demo",
@@ -645,10 +647,31 @@ class HostPushTest {
     // Git's error output goes back to the task: the token must not travel with it.
     @Test
     void theTokenIsMaskedInWhatTheForgeAnswers() throws IOException {
-        runner.failing("push", 128, "fatal: Authentication failed for t0ken\u001b[2J\n");
+        final String basic =
+                java.util.Base64.getEncoder().encodeToString((HOST_USER + ":t0ken").getBytes());
+        runner.failing(
+                "push", 128, "fatal: Authentication failed for t0ken\u001b[2J " + basic + "\n");
         assertThat(push(dir.resolve("mirror.git"), conf("git_port=3001\n"), "t0ken").passOn(COMMIT))
                 .contains("<token>")
-                .doesNotContain("t0ken", "\u001b");
+                .doesNotContain("t0ken", "\u001b", basic);
+    }
+
+    // Harm: the token goes out under a user name of another forge, or an old adapter says nothing.
+    @Test
+    void anAdapterThatNamesNoUserIsRefusedByItsNameAndNothingIsPushed() throws IOException {
+        final PoreloContext context = context();
+        ForgeKeyPageFixture.installHostForge(context, "stand-in", null);
+        final var push =
+                new HostPush(
+                        context,
+                        dir.resolve("mirror.git"),
+                        "fix",
+                        "acme/demo",
+                        () -> Optional.of(TOKEN),
+                        conf("git_port=3001\n"));
+
+        assertThat(push.passOn(COMMIT)).contains("stand-in").doesNotContain(TOKEN);
+        assertThat(runner.invocations()).isEmpty();
     }
 
     private HostPush push(Path mirror, Path conf, String token) {
@@ -657,13 +680,21 @@ class HostPushTest {
 
     private Path conf(String text) throws IOException {
         final Path file = Files.createTempFile(dir, "forge", ".conf");
-        return Files.writeString(file, text);
+        return Files.writeString(file, text + "adapter=stand-in\n");
     }
 
     private PoreloContext context() {
-        return new PoreloContext(
-                runner,
-                new PoreloPaths(XdgPaths.of(name -> null, dir.resolve("home")), dir.resolve("bin")),
-                args -> 0);
+        final PoreloContext context =
+                new PoreloContext(
+                        runner,
+                        new PoreloPaths(
+                                XdgPaths.of(name -> null, dir.resolve("home")), dir.resolve("bin")),
+                        args -> 0);
+        try {
+            ForgeKeyPageFixture.installHostForge(context, "stand-in", HOST_USER);
+        } catch (IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+        return context;
     }
 }

@@ -77,17 +77,24 @@ public static void main(String[] arguments) {
   (`AdapterDescribeMalformed`), without echoing what was given.
 - **Forge facts:** a describe may also declare, statically, what only its forge knows, and Porelo shows and uses
   exactly that and nothing it knows of a forge itself. `ciPaths` lists where a repository holds CI definitions (an
-  entry ending in `/` is a directory from the root, any other entry a file name matched in every directory), which
-  the review ranks as dangerous beside the project file's `reviews.ci_paths`. `apiAliases` lists pairs of a web host
-  and the API host answering for it, the only other host a builds `api` may name. `revocationHints` gives where a
-  person revokes an authorized token, a phrase chosen by the client id's longest matching prefix, else a
-  `default`. `keySettingsPage` is the path below the forge's address where a person adds an SSH key (for example
-  `settings/keys`; a path only). `knownHosts` lists hosts beyond the git addresses, each with the label Porelo shows
-  in its egress report. A host belongs to a forge when it equals, or lies below, one of its git address hosts or
-  `knownHosts`. Each is checked for shape (lower-case DNS names, relative paths without `.` or `..`, bounded counts
-  and lengths) and refused as a malformed describe. With none declared, Porelo ranks no path as CI by forge, refuses
-  an API at another host, names the service's own settings for authorized applications, shows no key page and
-  calls no host a forge's.
+  entry ending in `/` is a directory from the root, any other entry a file name matched in every directory), which the
+  review ranks as dangerous beside the project file's `reviews.ci_paths`. `apiAliases` lists pairs of a web host and
+  the API host answering for it, the only other host a builds `api` may name. `revocationHints` gives where a person
+  revokes an authorized token, a phrase chosen by the client id's longest matching prefix, else a `default`.
+  `keySettingsPage` is the path below the forge's address where a person adds an SSH key (for example `settings/keys`;
+  a path only). `accountKeysPage` is the path of an account's public keys, with `<login>` for the login
+  (`<login>.keys`), and `deployKeysPage` that of a repository's deploy keys, with `<owner>` and `<repository>`.
+  `pullRequestRef` is the ref a pull request's head is fetched by, below `refs/`, with `<number>`
+  (`refs/pull/<number>/head`). `gitUserName` is the user name git sends with a token whose credential states none, and
+  `displayName` the name of the forge's product to show. `knownHosts` lists hosts beyond the git addresses, each with
+  the label Porelo shows in its egress report. A host belongs to a forge when it equals, or lies below, one of its git
+  address hosts or `knownHosts`. Each is checked for shape (lower-case DNS names, relative paths without `.` or `..`,
+  each placeholder once and no other, one plain ref, a user name without a colon, bounded counts and lengths) and
+  refused as a malformed describe. With none declared, Porelo ranks no path as CI by forge, refuses an API at another
+  host, names the service's own settings for authorized applications, shows no key page and calls no host a forge's.
+  Porelo assumes no forge's value for one left out: without `pullRequestRef` a head that must be fetched by its ref is
+  refused by the adapter's name, without `gitUserName` a token whose credential states no user name is, and without a
+  page the answer that would name it leaves it out.
 - **Functions:** `build` has `read-status` (mandatory: `head`, and `build` with no logs) and `read-log` (`build`
   with logs); `review` has `read` (mandatory: `pullRequest`, `pullRequestOf`, `comments`), `open`, `comment`,
   `thread-open`, `thread-resolve`, `approve`, `merge`, `account` and `sign-in`. Porelo calls no function an adapter does not
@@ -123,8 +130,10 @@ The contract is `ForgeContracts.REVIEW`, generated in porelo-contracts. `ReviewR
 - **`pullRequest(access, url)`**: a pull request's facts — the head repository, the reviewed head, the base, the
   merge base, its state, whether the forge shows it approved at the head, the merge commit and target branch
   (exactly when merged), when the forge merged or closed it as an RFC 3339 time in UTC (exactly when merged or
-  closed), and the forge account the token stands for (id and login, absent only when the forge does not say).
-- **`pullRequestOf(access, upstream, branch)`**: the open pull request from a branch, or none; it opens none.
+  closed), the forge account the token stands for (id and login, absent only when the forge does not say), and its
+  number.
+- **`pullRequestOf(access, upstream, branch)`**: the open pull request from a branch, its address and its number, or none;
+  it opens none.
 - **`comments(access, url, cursor)`**: one page of the whole conversation, one [review profile 2](review-profile.md)
   document of kind `page` that states its own completeness (at most 100 results and 1 MiB), and the cursor of the
   next page.
@@ -134,6 +143,12 @@ The contract is `ForgeContracts.REVIEW`, generated in porelo-contracts. `ReviewR
   on a host whose builds credential is the person's own token, it asks with the task's own forge token made by
   the host for the task's account at its start, and no other; off a host it asks with the person's credential
   that answers the need `review: open` at the instance, which a credential held only for reading builds does not.
+  The answer is the address and the number. Porelo reads no number out of an address: where it acts on one opened,
+  found or listed, the address must lie below the repository asked, at its host and port, with no user, query,
+  fragment, percent-encoding or empty, `.` or `..` segment. The one opened for a task's push is
+  only shown. One found or listed has at most three segments below the repository, the last all digits, as review
+  profile 2 shapes it. The number is optional; where Porelo needs it, an adapter that leaves it out is refused by its
+  name.
   An adapter that does not serve `open` opens none;
   Porelo says so in `task status`, naming the function, and the task runs as before.
 - **`post(access, url, document, opens)`** (`thread-open` when `opens` is true, a new thread; `comment` when it is

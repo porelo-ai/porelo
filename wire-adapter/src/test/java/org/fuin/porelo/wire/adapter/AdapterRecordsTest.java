@@ -32,7 +32,12 @@ class AdapterRecordsTest {
                             List.of(new ApiAlias("forge.example", "api.forge.example")),
                             new RevocationHints(Map.of("Iv", "in the app list"), "in the settings"),
                             "settings/keys",
-                            List.of(new KnownHost("raw.forge.example", "Forge raw"))));
+                            List.of(new KnownHost("raw.forge.example", "Forge raw")),
+                            "<login>.keys",
+                            "<owner>/<repository>/settings/keys",
+                            "refs/pull/<number>/head",
+                            "acme-token",
+                            "Acme Forge"));
 
     @Test
     void everyMemberOfTheContractsDescribeIsFilledFromPorelos() {
@@ -73,6 +78,15 @@ class AdapterRecordsTest {
                 "revocationHints",
                 List.of("S3CR3T", Map.of("byClientPrefix", "S3CR3T"), Map.of("default", 1)));
         wrong.put("keySettingsPage", List.of(List.of("S3CR3T")));
+        for (final String text :
+                List.of(
+                        "accountKeysPage",
+                        "deployKeysPage",
+                        "pullRequestRef",
+                        "gitUserName",
+                        "displayName")) {
+            wrong.put(text, List.of(List.of("S3CR3T")));
+        }
         wrong.put("knownHosts", List.of("S3CR3T", List.of("S3CR3T")));
 
         wrong.forEach(

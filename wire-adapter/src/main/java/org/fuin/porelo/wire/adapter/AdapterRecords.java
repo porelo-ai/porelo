@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.contracts.adapter.adapter.ApiAlias;
@@ -40,6 +41,16 @@ public final class AdapterRecords {
     /** A git address holds no whitespace and no control character. */
     private static final Pattern ADDRESS = Pattern.compile("[^\\s\\p{Cntrl}]+");
 
+    /** The facts that are one text each. */
+    private static final Set<String> TEXTS =
+            Set.of(
+                    "keySettingsPage",
+                    "accountKeysPage",
+                    "deployKeysPage",
+                    "pullRequestRef",
+                    "gitUserName",
+                    "displayName");
+
     private AdapterRecords() {
         throw new UnsupportedOperationException("Utility class");
     }
@@ -69,6 +80,11 @@ public final class AdapterRecords {
                                 hints.byClientPrefix().isEmpty() ? null : hints.byClientPrefix(),
                                 hints.fallback()),
                 facts.keySettingsPage(),
+                facts.accountKeysPage(),
+                facts.deployKeysPage(),
+                facts.pullRequestRef(),
+                facts.gitUserName(),
+                facts.displayName(),
                 orNull(
                         facts.knownHosts().stream()
                                 .map(each -> new KnownHost(each.host(), each.label()))
@@ -210,7 +226,12 @@ public final class AdapterRecords {
                 answer.keySettingsPage(),
                 orEmpty(answer.knownHosts()).stream()
                         .map(each -> new ForgeFacts.KnownHost(each.host(), each.label()))
-                        .toList());
+                        .toList(),
+                answer.accountKeysPage(),
+                answer.deployKeysPage(),
+                answer.pullRequestRef(),
+                answer.gitUserName(),
+                answer.displayName());
     }
 
     private static Service service(final AdapterDescription.Service service) {
@@ -299,7 +320,7 @@ public final class AdapterRecords {
         if (place.equals("services")) {
             return AdapterDescription.malformed(adapter, "gives no list of services");
         }
-        if (place.startsWith("git")) {
+        if (place.equals("git") || place.startsWith("git.")) {
             return AdapterDescription.malformed(
                     adapter,
                     place.endsWith("]")
@@ -340,10 +361,7 @@ public final class AdapterRecords {
                             ? "holds a value that is no text"
                             : "holds an entry that is no object";
         } else if (place.equals(member)) {
-            what =
-                    member.equals("keySettingsPage")
-                            ? "holds a value that is no text"
-                            : "is no list";
+            what = TEXTS.contains(member) ? "holds a value that is no text" : "is no list";
         } else {
             what =
                     place.endsWith("]") && !member.equals("ciPaths")

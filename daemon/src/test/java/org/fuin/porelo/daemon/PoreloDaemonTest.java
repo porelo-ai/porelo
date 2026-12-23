@@ -5020,7 +5020,7 @@ class PoreloDaemonTest {
             Files.createDirectories(context.paths().hostDirectory());
             Files.writeString(
                     context.paths().hostDirectory().resolve("forge.conf"),
-                    "name=host-forge\naccount=forge\ngit_port=3001\n");
+                    "name=host-forge\naccount=forge\nadapter=forgejo\ngit_port=3001\n");
         }
         if (stored) {
             final var record =

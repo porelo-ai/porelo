@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import org.fuin.porelo.app.model.ForgeToken;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.junit.jupiter.api.Test;
@@ -92,8 +93,8 @@ class HostGatherFlowTest {
                         pull,
                         config(),
                         List.of(),
-                        LOCAL.toCharArray(),
-                        CENTRAL.toCharArray(),
+                        new ForgeToken("host-user", LOCAL),
+                        new ForgeToken("central-user", CENTRAL),
                         new PrintWriter(out, true),
                         new PrintWriter(err, true));
     }
@@ -265,10 +266,42 @@ class HostGatherFlowTest {
         assertThat(out.toString() + err).doesNotContain(CENTRAL);
     }
 
+    // Harm: a token goes to one forge under the other's user name, or stays in a text because the
+    // form taken out was made with the other's.
+    @Test
+    void eachTokenIsSentAndTakenOutUnderItsOwnForgesUserName() {
+        fail = "central-push";
+        failureWords =
+                Base64.getEncoder().encodeToString(("host-user:" + LOCAL).getBytes())
+                        + " "
+                        + Base64.getEncoder()
+                                .encodeToString(("central-user:" + CENTRAL).getBytes());
+        assertThat(transfer(false)).isEqualTo(1);
+        assertThat(err.toString())
+                .contains("Git said: <redacted> <redacted>")
+                .doesNotContain(basic(LOCAL), basic(CENTRAL));
+        assertThat(commands)
+                .filteredOn(command -> command.environment().containsKey("GIT_CONFIG_VALUE_0"))
+                .isNotEmpty()
+                .allSatisfy(
+                        command ->
+                                assertThat(command.environment().get("GIT_CONFIG_VALUE_0"))
+                                        .isEqualTo(
+                                                "Authorization: Basic "
+                                                        + basic(
+                                                                command.environment()
+                                                                                .get(
+                                                                                        "GIT_CONFIG_KEY_0")
+                                                                                .contains(
+                                                                                        "127.0.0.1")
+                                                                        ? LOCAL
+                                                                        : CENTRAL)));
+    }
+
     private static String basic(String token) {
         return Base64.getEncoder()
                 .encodeToString(
-                        ("x-access-token:" + token)
+                        ((token.equals(LOCAL) ? "host-user:" : "central-user:") + token)
                                 .getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 

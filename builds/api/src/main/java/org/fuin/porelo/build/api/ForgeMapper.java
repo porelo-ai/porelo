@@ -122,7 +122,8 @@ final class ForgeMapper {
                 opening.branch(),
                 opening.sourceOwner(),
                 opening.baseBranch(),
-                opening.openedAt() == null ? null : opening.openedAt().toString());
+                opening.openedAt() == null ? null : opening.openedAt().toString(),
+                facts.number());
     }
 
     /**
@@ -151,7 +152,8 @@ final class ForgeMapper {
                         answer.branch(),
                         answer.sourceOwner(),
                         answer.baseBranch(),
-                        PullRequestOpening.time(answer.openedAt(), "openedAt")));
+                        PullRequestOpening.time(answer.openedAt(), "openedAt")),
+                answer.number());
     }
 
     /**

@@ -39,7 +39,7 @@ is done.
 ### Describe
 
 `describe` reads nothing and prints one JSON object. Its common members are the answer an
-adapter gives to `Describe` in [porelo-contracts](https://github.com/porelo-ai/porelo-contracts): `adapter`, `services`, and optional `git` and forge facts (`ciPaths`, `apiAliases`, `revocationHints`, `keySettingsPage`, `knownHosts`), which a transport leaves out. A transport names one service,
+adapter gives to `Describe` in [porelo-contracts](https://github.com/porelo-ai/porelo-contracts): `adapter`, `services`, and optional `git` and forge facts (`ciPaths`, `apiAliases`, `revocationHints`, `keySettingsPage`, `accountKeysPage`, `deployKeysPage`, `pullRequestRef`, `gitUserName`, `displayName`, `knownHosts`), which a transport leaves out. A transport names one service,
 `transport`, using contract `Transport` at version `"1.0"`. It runs as an executable with the verbs below; there is no
 transport kit and no service to implement.
 

@@ -134,6 +134,18 @@ public interface DirectoryReader {
         throw new FunctionNotSupported("reachable");
     }
 
+    /**
+     * Returns the SSH host keys the forge publishes for the host its repositories are reached at;
+     * function {@code host-keys}. It takes no token, since a forge publishes them openly.
+     *
+     * @param api The instance's address.
+     * @return Each as {@code <type> <base64>}; empty when the forge publishes none.
+     * @throws ForgeDirectoryRefused When the keys could not be read.
+     */
+    default List<String> hostKeys(final String api) {
+        throw new FunctionNotSupported("host-keys");
+    }
+
     /** Which of a person's public keys {@link #keys} reads. */
     enum KeyKind {
         /** The keys the person signs in with. */

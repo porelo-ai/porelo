@@ -23,6 +23,7 @@ import org.jspecify.annotations.Nullable;
  *     when the forge does not say.
  * @param opening Who opened it, from which branch of whose repository, into which branch and when;
  *     each field absent where the forge does not say.
+ * @param number Its number at the forge; {@code null} where the adapter does not say.
  */
 public record ReviewFacts(
         String repository,
@@ -35,7 +36,8 @@ public record ReviewFacts(
         @Nullable String mergedHead,
         @Nullable Instant decidedAt,
         @Nullable Account account,
-        PullRequestOpening opening) {
+        PullRequestOpening opening,
+        @Nullable Long number) {
 
     private static final String COMMIT = "[0-9a-f]{40}|[0-9a-f]{64}";
 
@@ -91,7 +93,7 @@ public record ReviewFacts(
      * Refuses a repository that is no review address of profile 2's shape, a commit not written in
      * full, a merged branch git would not accept, and a merge commit or branch on a pull request
      * that is not merged, or missing on one that is, and a decision time on a pull request that is
-     * open, or missing on one merged or closed.
+     * open, or missing on one merged or closed, and a number that is not positive.
      */
     public ReviewFacts {
         Objects.requireNonNull(repository, "repository");
@@ -100,6 +102,7 @@ public record ReviewFacts(
         Objects.requireNonNull(mergeBase, "mergeBase");
         Objects.requireNonNull(state, "state");
         Objects.requireNonNull(opening, "opening");
+        Answers.number(number);
         if (!ReviewAddress.isRepository(repository)) {
             throw new IllegalArgumentException(
                     "the repository's address is https://<host>[:<port>] and 2 to 8 segments");

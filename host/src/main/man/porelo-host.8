@@ -617,6 +617,11 @@ Read migrated original_url values over /run/porelo-forge/git.sock and clone
 from the token gate on literal 127.0.0.1 at forge.conf's git_port.
 Read the central token from stdin without echo and the local token as its owner;
 no token enters argv or diagnostics. Refuse unpushed commits with 65.
+Send each token with the user name its own forge's adapter declares: the adapter
+forge.conf names in adapter= for the clone, and the one the organization's
+settings name, or else the one that serves its address, for central. Refuse with
+69 before any clone when either is not installed or declares no user name,
+naming the package, or central's host where the settings name no adapter for it.
 Hold the forge's lock, /run/porelo-features/forge.lock, for each clone alone and
 read git_port again while it is held. Refuse with 69 before the clone, naming the
 repository, while the forge is being taken out, when the lock file is missing or

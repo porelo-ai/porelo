@@ -299,7 +299,11 @@ public class IdentityShowCommand implements Callable<Integer>, PoreloFactory.Con
             out.println(
                     "forge "
                             + AnswerText.printable(
-                                    forge.get("keys_url") + " listed " + forge.get("key_listed")));
+                                    (forge.get("keys_url") == null
+                                                    ? ""
+                                                    : forge.get("keys_url") + " ")
+                                            + "listed "
+                                            + forge.get("key_listed")));
         }
         if (answer.get("pending") instanceof List<?> operations) {
             for (final Object each : operations) {

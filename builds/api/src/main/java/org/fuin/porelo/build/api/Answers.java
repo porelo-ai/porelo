@@ -26,6 +26,18 @@ final class Answers {
     }
 
     /**
+     * Refuses a pull request's number that is not positive.
+     *
+     * @param number The number, or {@code null} where the adapter does not say.
+     * @throws IllegalArgumentException When it is not positive.
+     */
+    static void number(final @Nullable Long number) {
+        if (number != null && number < 1) {
+            throw new IllegalArgumentException("a pull request's number is not positive");
+        }
+    }
+
+    /**
      * Refuses a blank cursor: absent means the last page, so an empty one would read again.
      *
      * @param cursor The cursor, or {@code null}.

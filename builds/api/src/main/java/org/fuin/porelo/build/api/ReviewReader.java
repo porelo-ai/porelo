@@ -58,10 +58,10 @@ public interface ReviewReader {
      * @param branch The branch's name, not a ref.
      * @param from The owner of the repository the branch lies in, matched together with the branch,
      *     never the branch alone; {@code null} for upstream itself.
-     * @return Its https address; {@code null} when none is open from it.
+     * @return It, by its https address and its number; {@code null} when none is open from it.
      * @throws ForgeReviewRefused When the forge would not answer.
      */
-    @Nullable String pullRequestOf(
+    @Nullable FoundPullRequest pullRequestOf(
             ForgeAccess access, String upstream, String branch, @Nullable String from);
 
     /**

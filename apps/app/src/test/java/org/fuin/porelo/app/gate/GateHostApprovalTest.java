@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.fuin.porelo.app.ForgeKeyPageFixture;
 import org.fuin.porelo.app.TaskIdentityFixture;
 import org.fuin.porelo.app.base.HostVaultOwner;
 import org.fuin.porelo.app.base.PoreloContext;
@@ -26,6 +27,7 @@ import org.fuin.porelo.app.model.HostReview;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
+import org.fuin.porelo.build.api.PullRequest;
 import org.fuin.porelo.build.api.PullRequestPage;
 import org.fuin.porelo.build.api.ReviewFacts;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -157,7 +159,8 @@ class GateHostApprovalTest {
         forge.start();
         url = "http://127.0.0.1:" + forge.getAddress().getPort();
         conf = dir.resolve("forge.conf");
-        Files.writeString(conf, "git_port=" + forge.getAddress().getPort() + "\n");
+        Files.writeString(conf, "git_port=" + forge.getAddress().getPort() + "\nadapter=forge-a\n");
+        ForgeKeyPageFixture.installHostForge(context, "forge-a", "host-user");
         final Path project = dir.resolve("project.yml");
         Files.writeString(
                 project,
@@ -454,7 +457,7 @@ class GateHostApprovalTest {
             }
 
             @Override
-            public String open(
+            public PullRequest open(
                     ForgeAccess access, String upstream, String branch, String title, String body) {
                 authenticated.add(
                         TOKEN.equals(access.token())
@@ -466,11 +469,19 @@ class GateHostApprovalTest {
                 for (int index = 0; index < created.size(); index++) {
                     final Map<?, ?> each = created.get(index);
                     if (branch.equals(each.get("head")) && "main".equals(each.get("base"))) {
-                        return url + "/acme/repo/pulls/" + (index + 1);
+                        return new PullRequest(
+                                url + "/acme/repo/pulls/" + (index + 1), index + 1L, false);
                     }
                 }
                 created.add(Map.of("head", branch, "base", "main", "title", title, "body", body));
-                return url + "/acme/repo/pulls/" + created.size();
+                return new PullRequest(
+                        url + "/acme/repo/pulls/" + created.size(), (long) created.size(), true);
+            }
+
+            @Override
+            public org.fuin.porelo.wire.adapter.AdapterDescription description() {
+                return new org.fuin.porelo.wire.adapter.AdapterDescription(
+                        "stand-in", List.of(), List.of());
             }
 
             @Override
@@ -483,7 +494,7 @@ class GateHostApprovalTest {
                 ("Basic "
                                 + java.util.Base64.getEncoder()
                                         .encodeToString(
-                                                ("x-access-token:" + LENT_TOKEN)
+                                                ("host-user:" + LENT_TOKEN)
                                                         .getBytes(StandardCharsets.UTF_8)))
                         .equals(exchange.getRequestHeaders().getFirst("Authorization")));
         final ProcessBuilder builder = new ProcessBuilder("git", "http-backend");

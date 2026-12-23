@@ -27,6 +27,9 @@ final class CentralForge implements AutoCloseable {
         /** Adds one key, with the read-only flag supplied by this boundary. */
         DeployKeyAdded add(ProjectAddress address, String title, String key, boolean readOnly);
 
+        /** Returns the user name the adapter declares for a token of its forge. */
+        String tokenUser();
+
         /** Removes a key already selected from the complete list. */
         void remove(ProjectAddress address, String id);
 
@@ -70,6 +73,11 @@ final class CentralForge implements AutoCloseable {
         final DeployKeyAdded added = call(() -> connected().add(address, title, key, true), true);
         checkedId(added.id());
         return added;
+    }
+
+    /** Returns the user name git sends with the central token. */
+    String tokenUser() {
+        return call(() -> connected().tokenUser(), false);
     }
 
     void remove(ProjectAddress address, String id) {

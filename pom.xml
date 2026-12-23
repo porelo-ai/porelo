@@ -69,6 +69,8 @@
         <package.zlib.floor>1.2.2</package.zlib.floor>
         <!-- AgentProtocol.VERSION, which both packages provide as porelo-agent-protocol = <n>; package-check holds the two equal. -->
         <porelo.agent.protocol.version>8</porelo.agent.protocol.version>
+        <!-- The last forge adapter packages whose describe lacks the forge facts Porelo reads: both packages refuse them. -->
+        <porelo.adapters.without.facts>0.5.1~snapshot.83</porelo.adapters.without.facts>
         <!-- The oldest system supported, Debian 13's glibc: a floor above it drops that system, so it is refused. -->
         <package.glibc.ceiling>2.41</package.glibc.ceiling>
         <!-- The command line 'exec:exec@machines' gives porelo-machines, such as 'jdk' or 'sweep'. -->

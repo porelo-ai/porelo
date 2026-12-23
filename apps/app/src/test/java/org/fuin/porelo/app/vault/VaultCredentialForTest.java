@@ -3,6 +3,7 @@ package org.fuin.porelo.app.vault;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -15,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.fuin.porelo.app.ForgeKeyPageFixture;
 import org.fuin.porelo.app.TestCredentials;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.VaultPrompt;
@@ -65,7 +67,18 @@ class VaultCredentialForTest {
     /** What the fixture vault holds, kept to be written again with each secret bound. */
     private final Map<String, VaultEntry> held = new java.util.LinkedHashMap<>();
 
+    /** A machine with an adapter that names the user of a token at any host. */
     private PoreloContext context() {
+        final PoreloContext context = machine();
+        try {
+            ForgeKeyPageFixture.installTokenUser(context);
+        } catch (final IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+        return context;
+    }
+
+    private PoreloContext machine() {
         return new PoreloContext(
                         new FakeCommandRunner(),
                         new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
@@ -200,7 +213,12 @@ class VaultCredentialForTest {
         assertThat(exit).as(err.toString()).isZero();
         assertThat(out.toString())
                 .as("what the account declared for the address wins over the names it implies")
-                .isEqualTo("username=x-access-token\npassword=" + DECLARED + "\n");
+                .isEqualTo(
+                        "username="
+                                + ForgeKeyPageFixture.TOKEN_USER
+                                + "\npassword="
+                                + DECLARED
+                                + "\n");
         assertThat(err.toString()).doesNotContain(DECLARED);
         assertThat(asked).as("nobody is asked").hasValue(0);
     }
@@ -224,7 +242,14 @@ class VaultCredentialForTest {
                 run(context, request("forge.example.org", "acme/p.git"), "--for", FOR, "get");
 
         assertThat(exit).as(err.toString()).isZero();
-        assertThat(out.toString().equals("username=x-access-token\npassword=" + IMPLIED + "\n"))
+        assertThat(
+                        out.toString()
+                                .equals(
+                                        "username="
+                                                + ForgeKeyPageFixture.TOKEN_USER
+                                                + "\npassword="
+                                                + IMPLIED
+                                                + "\n"))
                 .as("git receives the token from the old entry")
                 .isTrue();
         assertThat(context.credentialRegistry().all())
@@ -234,7 +259,7 @@ class VaultCredentialForTest {
                             assertThat(record.instance())
                                     .isEqualTo(
                                             Credential.Instance.at(
-                                                    "git", "https://forge.example.org/"));
+                                                    "example-forge", "https://forge.example.org/"));
                             assertThat(context.vault().read(PASSPHRASE))
                                     .containsOnlyKeys(record.vaultName());
                         });
@@ -268,6 +293,73 @@ class VaultCredentialForTest {
         assertThat(opened).as("a shut vault never runs the opening hook").hasValue(0);
         assertThat(context.credentialRegistry().all()).isEmpty();
         assertThat(java.nio.file.Files.readAllBytes(context.vault().path())).isEqualTo(before);
+        assertNoTokenAnywhere();
+    }
+
+    /** Harm: another forge's user name goes out with the token, and the forge refuses it. */
+    @Test
+    void aTokenWithoutAUserIsRefusedByTheNameOfAnAdapterThatDeclaresNone() throws Exception {
+        final PoreloContext context = impliedOnly();
+        ForgeKeyPageFixture.install(
+                context.paths().adapterRoots().getFirst(),
+                "example-forge",
+                "https://forge.example.org/",
+                "user/settings/keys");
+
+        final int exit = run(context, request("forge.example.org", "acme/p.git"), "--for", FOR);
+
+        assertThat(exit).isEqualTo(1);
+        assertThat(out.toString()).isEmpty();
+        assertThat(err.toString())
+                .contains("the forge adapter example-forge does not name the user for a token")
+                .contains("--account")
+                .hasLineCount(1);
+        assertNoTokenAnywhere();
+    }
+
+    @Test
+    void aUserGivenOnTheCommandLineStandsWhereTheCredentialStatesNone() throws Exception {
+        run(
+                impliedOnly(),
+                request("forge.example.org", "acme/p.git"),
+                "--for",
+                FOR,
+                "--username",
+                "given");
+
+        assertThat(out.toString()).contains("username=given\n");
+    }
+
+    /** The value is no credential's: the forge git asks for is what names the user. */
+    @Test
+    void aValueWithoutACredentialGoesOutUnderTheUserOfTheForgeGitAsksFor() throws Exception {
+        final PoreloContext context = openVault(Map.of("room-token", VaultEntry.of(DECLARED)));
+
+        assertThat(
+                        run(
+                                context,
+                                request("http", "127.0.0.1:3022", null),
+                                "--entry",
+                                "room-token",
+                                "get"))
+                .as(err.toString())
+                .isZero();
+        assertThat(out.toString())
+                .isEqualTo(
+                        "username="
+                                + ForgeKeyPageFixture.TOKEN_USER
+                                + "\npassword="
+                                + DECLARED
+                                + "\n");
+    }
+
+    @Test
+    void aValueWithoutACredentialIsRefusedWhereGitsRequestNamesNoForge() throws Exception {
+        final PoreloContext context = openVault(Map.of("room-token", VaultEntry.of(DECLARED)));
+
+        assertThat(run(context, "protocol=https\n\n", "--entry", "room-token", "get")).isEqualTo(1);
+        assertThat(out.toString()).isEmpty();
+        assertThat(err.toString()).contains("--username");
         assertNoTokenAnywhere();
     }
 
@@ -718,7 +810,12 @@ class VaultCredentialForTest {
 
         assertThat(exit).as(err.toString()).isZero();
         assertThat(out.toString())
-                .isEqualTo("username=x-access-token\npassword=" + DECLARED + "\n");
+                .isEqualTo(
+                        "username="
+                                + ForgeKeyPageFixture.TOKEN_USER
+                                + "\npassword="
+                                + DECLARED
+                                + "\n");
     }
 
     /** Plain http anywhere but the loopback is still refused: the token would cross the wire. */

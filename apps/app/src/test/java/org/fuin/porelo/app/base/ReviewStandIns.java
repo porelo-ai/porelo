@@ -45,7 +45,8 @@ public final class ReviewStandIns {
                                         + ".helper=!'"
                                         + PoreloBinary.path().replace("'", "'\\''")
                                         + "' vault credential --env "
-                                        + FETCH_TOKEN);
+                                        + FETCH_TOKEN
+                                        + " --username x-access-token");
                     }
 
                     @Override

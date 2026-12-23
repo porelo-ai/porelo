@@ -351,7 +351,7 @@ class ReviewListCloseForkServerTest {
         }
 
         @Override
-        public @Nullable String pullRequestOf(
+        public @Nullable FoundPullRequest pullRequestOf(
                 final ForgeAccess access,
                 final String upstream,
                 final String branch,

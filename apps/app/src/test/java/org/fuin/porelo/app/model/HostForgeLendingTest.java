@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.ForgeKeyPageFixture;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -50,7 +51,7 @@ class HostForgeLendingTest {
     @BeforeEach
     void host() throws Exception {
         conf = dir.resolve("forge.conf");
-        Files.writeString(conf, "web_port=3000\ngit_port=3001\n");
+        Files.writeString(conf, "web_port=3000\ngit_port=3001\nadapter=forge-a\n");
         final XdgPaths xdg =
                 XdgPaths.of(
                         name ->
@@ -64,6 +65,7 @@ class HostForgeLendingTest {
                         dir);
         context =
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+        ForgeKeyPageFixture.installHostForge(context, "forge-a", "host-user");
         lending = new HostForgeLending(context, url -> FROM_THE_VAULT, conf, () -> true);
     }
 
@@ -94,7 +96,7 @@ class HostForgeLendingTest {
                         "Authorization: Basic "
                                 + Base64.getEncoder()
                                         .encodeToString(
-                                                "x-access-token:a-token"
+                                                "host-user:a-token"
                                                         .getBytes(StandardCharsets.UTF_8)))
                 .containsEntry("GIT_CONFIG_VALUE_1", "false");
     }
@@ -227,5 +229,26 @@ class HostForgeLendingTest {
 
         assertThat(lending.forUrl("http://127.0.0.1:3001/demo/first.git").environment())
                 .containsEntry("FROM", "vault");
+    }
+
+    // Harm: a lend that cannot tell the user name keeps the forge held, and no removal goes on.
+    @Test
+    void factsThatDoNotReadRefuseAndLeaveTheForgeFree() throws Exception {
+        final Path features = Files.createDirectories(dir.resolve("features"));
+        Files.createFile(features.resolve("forge.lock"));
+        Files.createDirectory(features.resolve("forge.d"));
+        final var locks = org.fuin.porelo.core.feature.FeatureLocks.at(features);
+        ForgeKeyPageFixture.installHostForge(context, "forge-a", null);
+        lending = new HostForgeLending(context, url -> FROM_THE_VAULT, conf, () -> true, locks);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> lending.forUrl("http://127.0.0.1:3001/demo/first.git"))
+                .isInstanceOf(org.fuin.porelo.gate.GateException.class)
+                .hasMessageContaining("forge-a");
+
+        assertThat(runner.invocations()).as("no token was made").isEmpty();
+        final var taken = locks.take("forge");
+        assertThat(taken).isInstanceOf(org.fuin.porelo.core.feature.FeatureLocks.Taken.class);
+        ((org.fuin.porelo.core.feature.FeatureLocks.Taken) taken).lock().close();
     }
 }

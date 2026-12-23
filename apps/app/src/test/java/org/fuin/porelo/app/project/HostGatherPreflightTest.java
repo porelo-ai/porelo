@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.model.ForgeToken;
 import org.fuin.porelo.app.vault.HostGatherRefusal;
 import org.fuin.porelo.app.vault.HostGatherRunner;
 import org.fuin.porelo.core.process.Command;
@@ -77,8 +78,8 @@ class HostGatherPreflightTest {
                                                 false,
                                                 config(),
                                                 List.of(),
-                                                "local-fixture".toCharArray(),
-                                                TOKEN.toCharArray(),
+                                                new ForgeToken("host-user", "local-fixture"),
+                                                new ForgeToken("central-user", TOKEN),
                                                 new PrintWriter(new StringWriter()),
                                                 new PrintWriter(new StringWriter()),
                                                 (r, s) -> {}));
@@ -104,8 +105,9 @@ class HostGatherPreflightTest {
                                                 false,
                                                 config(),
                                                 List.of(),
-                                                "local-test-credential".toCharArray(),
-                                                TOKEN.toCharArray(),
+                                                new ForgeToken(
+                                                        "host-user", "local-test-credential"),
+                                                new ForgeToken("central-user", TOKEN),
                                                 new PrintWriter(new StringWriter()),
                                                 new PrintWriter(new StringWriter()),
                                                 (r, s) -> {}));
@@ -138,8 +140,8 @@ class HostGatherPreflightTest {
                                 false,
                                 config(),
                                 List.of(),
-                                "local-test-credential".toCharArray(),
-                                TOKEN.toCharArray(),
+                                new ForgeToken("host-user", "local-test-credential"),
+                                new ForgeToken("central-user", TOKEN),
                                 new PrintWriter(out),
                                 new PrintWriter(err));
         assertThat(code).as("central authentication failure is nonzero").isNotZero();
@@ -174,8 +176,9 @@ class HostGatherPreflightTest {
                                                 false,
                                                 config(),
                                                 List.of(),
-                                                "local-test-credential".toCharArray(),
-                                                TOKEN.toCharArray(),
+                                                new ForgeToken(
+                                                        "host-user", "local-test-credential"),
+                                                new ForgeToken("central-user", TOKEN),
                                                 new PrintWriter(new StringWriter()),
                                                 new PrintWriter(new StringWriter()),
                                                 (r, s) -> {}));
@@ -206,8 +209,9 @@ class HostGatherPreflightTest {
                                                 false,
                                                 config(),
                                                 List.of(),
-                                                "local-test-credential".toCharArray(),
-                                                TOKEN.toCharArray(),
+                                                new ForgeToken(
+                                                        "host-user", "local-test-credential"),
+                                                new ForgeToken("central-user", TOKEN),
                                                 new PrintWriter(new StringWriter()),
                                                 new PrintWriter(new StringWriter()),
                                                 (r, s) -> {}));
@@ -225,8 +229,8 @@ class HostGatherPreflightTest {
                                 false,
                                 config(),
                                 List.of(),
-                                "local-test-credential".toCharArray(),
-                                TOKEN.toCharArray(),
+                                new ForgeToken("host-user", "local-test-credential"),
+                                new ForgeToken("central-user", TOKEN),
                                 new PrintWriter(new StringWriter()),
                                 new PrintWriter(new StringWriter()));
         assertThat(code).as("both authenticated endpoints answered").isZero();
@@ -297,8 +301,8 @@ class HostGatherPreflightTest {
                                         false,
                                         config(),
                                         List.of(),
-                                        "local-test-credential".toCharArray(),
-                                        TOKEN.toCharArray(),
+                                        new ForgeToken("host-user", "local-test-credential"),
+                                        new ForgeToken("central-user", TOKEN),
                                         new PrintWriter(new StringWriter()),
                                         new PrintWriter(new StringWriter()),
                                         (r, s) -> {}));
@@ -346,7 +350,7 @@ class HostGatherPreflightTest {
                         1,
                         "Git said " + TOKEN + " and Authorization: Basic " + basic() + "\u0007",
                         Map.of());
-        final var safe = refusal.redacted(TOKEN.toCharArray(), new char[0]);
+        final var safe = refusal.redacted(new ForgeToken("central-user", TOKEN), ForgeToken.NONE);
         assertThat(safe.getMessage())
                 .doesNotContain(TOKEN, basic())
                 .contains("<redacted>", "?")
@@ -384,8 +388,9 @@ class HostGatherPreflightTest {
                                                 false,
                                                 config(),
                                                 List.of(),
-                                                "local-test-credential".toCharArray(),
-                                                TOKEN.toCharArray(),
+                                                new ForgeToken(
+                                                        "host-user", "local-test-credential"),
+                                                new ForgeToken("central-user", TOKEN),
                                                 new PrintWriter(new StringWriter()),
                                                 new PrintWriter(new StringWriter()),
                                                 (r, s) -> {}));
@@ -422,7 +427,7 @@ class HostGatherPreflightTest {
     private static String basic() {
         return Base64.getEncoder()
                 .encodeToString(
-                        ("x-access-token:" + TOKEN)
+                        ("central-user:" + TOKEN)
                                 .getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 }

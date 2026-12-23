@@ -347,7 +347,8 @@ class BuildsNeedTest {
 
     @Test
     void onAHostItsOwnForgeIsMissingTheHostsOwnTokenAndNoOldName() throws IOException {
-        final PoreloContext host = host("name=forge.example\naccount=f\ngit_port=3001\n", true);
+        final PoreloContext host =
+                host("name=forge.example\naccount=f\nadapter=forgejo\ngit_port=3001\n", true);
 
         for (final String own :
                 new String[] {
@@ -372,7 +373,8 @@ class BuildsNeedTest {
 
     @Test
     void anotherInstanceOnAHostAndAPublicForgeAreNoHostForge() throws IOException {
-        final PoreloContext host = host("name=forge.example\naccount=f\ngit_port=3001\n", true);
+        final PoreloContext host =
+                host("name=forge.example\naccount=f\nadapter=forgejo\ngit_port=3001\n", true);
 
         assertThat(BuildsNeed.onHostForge(host, at("http://127.0.0.1:3002/", null), ROOTS))
                 .as("another instance on the same host")
@@ -398,11 +400,33 @@ class BuildsNeedTest {
     void rootsForgeSettingsAloneNameTheHostsForgeWithoutTheHostProgram() throws IOException {
         assertThat(
                         BuildsNeed.onHostForge(
-                                host("name=forge.example\naccount=f\ngit_port=3001\n", false),
+                                host(
+                                        "name=forge.example\naccount=f\nadapter=forgejo\ngit_port=3001\n",
+                                        false),
                                 at("http://127.0.0.1:3001/", null),
                                 ROOTS))
                 .as("forge.conf decides, never whether the host program is there")
                 .isTrue();
+    }
+
+    // Harm: a host whose settings name no adapter is told to store a credential of another kind.
+    @Test
+    void aHostForgeWithoutItsAdapterIsRefusedAndOneWithoutAnAccountIsNoHostForge()
+            throws IOException {
+        final Builds own = at("http://127.0.0.1:3001/", null);
+
+        assertThatThrownBy(
+                        () ->
+                                BuildsNeed.onHostForge(
+                                        host(
+                                                "name=forge.example\naccount=f\ngit_port=3001\n",
+                                                true),
+                                        own,
+                                        ROOTS))
+                .isInstanceOf(ProjectException.class)
+                .hasMessageContaining("names no valid adapter");
+        assertThat(BuildsNeed.onHostForge(host("host=workshop\naccount=\n", true), own, ROOTS))
+                .isFalse();
     }
 
     @Test
@@ -415,7 +439,8 @@ class BuildsNeedTest {
 
     @Test
     void aHostWhoseForgeSettingsAreNotRootsOrDoNotReadRefusesByName() throws IOException {
-        final PoreloContext host = host("name=forge.example\naccount=f\ngit_port=3001\n", true);
+        final PoreloContext host =
+                host("name=forge.example\naccount=f\nadapter=forgejo\ngit_port=3001\n", true);
         assertThatThrownBy(
                         () ->
                                 BuildsNeed.onHostForge(

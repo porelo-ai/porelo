@@ -75,6 +75,30 @@ class StubDescribeContractTest {
         AdapterDescribeContract.check(stub(answers), described, directory);
     }
 
+    @Test
+    void whatOnlyAForgeKnowsIsDescribedWithValuesNoRealForgeHasUnlessLeftOut() throws IOException {
+        // Harm: with a real forge's values here, Porelo assuming that forge would pass every test.
+        final Path answers =
+                Files.writeString(directory.resolve("answers.json"), "{}", StandardCharsets.UTF_8);
+        final org.fuin.porelo.wire.adapter.ForgeFacts facts =
+                new StubReader(answers).describe().facts();
+
+        org.assertj.core.api.Assertions.assertThat(facts.pullRequestRef(7))
+                .contains("refs/proposed/7/tip");
+        org.assertj.core.api.Assertions.assertThat(facts.accountKeysPage("alice"))
+                .contains("people/alice/ssh-keys");
+        org.assertj.core.api.Assertions.assertThat(facts.deployKeysPage("acme", "app"))
+                .contains("acme/app/access/deploy-keys");
+        org.assertj.core.api.Assertions.assertThat(facts.gitUserName())
+                .isEqualTo("stub-forge-token");
+        org.assertj.core.api.Assertions.assertThat(facts.displayName()).isEqualTo("Stub Forge");
+
+        Files.writeString(answers, "{\"leaveOut\": [\"pullRequestRef\"]}", StandardCharsets.UTF_8);
+        org.assertj.core.api.Assertions.assertThat(
+                        new StubReader(answers).describe().facts().pullRequestRef(7))
+                .isEmpty();
+    }
+
     private Path stub(final Path answers) throws IOException {
         final Path file = directory.resolve(StubReader.FORGE);
         Files.writeString(

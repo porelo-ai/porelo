@@ -3,7 +3,6 @@ package org.fuin.porelo.app.vault;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.Locale;
@@ -19,6 +18,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.model.CredentialDeclarations;
+import org.fuin.porelo.app.model.ForgeToken;
 import org.fuin.porelo.app.model.HostCentral;
 import org.fuin.porelo.app.model.HostForgeSettings;
 import org.fuin.porelo.app.model.NeedCredentials;
@@ -291,6 +291,16 @@ public class HostForgeTokenCommand implements Callable<Integer>, PoreloFactory.C
             Path sudo,
             Optional<VaultFile.Opener> opener,
             PrintWriter err) {
+        // Before the token is minted: without the name it is sent with, the helper's words could
+        // not be cleared of it.
+        final String user;
+        try {
+            user = HostForgeSettings.tokenUser(context, forgeConf);
+        } catch (final CredentialRefusal ex) {
+            err.println("porelo: " + ex.getMessage() + "; nothing was rotated");
+            err.flush();
+            return 69;
+        }
         // Before the token is minted, which revokes the one in use: a record that cannot be kept
         // (two credentials answering, the vault shut) refuses here and rotates nothing.
         try {
@@ -346,7 +356,7 @@ public class HostForgeTokenCommand implements Callable<Integer>, PoreloFactory.C
                 return 69;
             }
             if (!stderr.isEmpty()) {
-                err.println(safeWords(stderr, issued.standardOutput()));
+                err.println(safeWords(user, stderr, issued.standardOutput()));
                 err.flush();
             }
             // The helper's own 77 is no shut vault; only this command's shut vault answers 77.
@@ -453,21 +463,12 @@ public class HostForgeTokenCommand implements Callable<Integer>, PoreloFactory.C
                 || lower.contains("not allowed to execute");
     }
 
-    private static String safeWords(final String stderr, final String stdout) {
+    private static String safeWords(final String user, final String stderr, final String stdout) {
         String words = stderr;
         // Stdout belongs to the secret channel even when minting fails.
         for (final String line : stdout.lines().toList()) {
             if (!line.isEmpty()) {
-                words = words.replace(line, "[redacted]");
-                final byte[] bytes = ("x-access-token:" + line).getBytes(StandardCharsets.UTF_8);
-                try {
-                    words =
-                            words.replace(
-                                    java.util.Base64.getEncoder().encodeToString(bytes),
-                                    "[redacted]");
-                } finally {
-                    java.util.Arrays.fill(bytes, (byte) 0);
-                }
+                words = new ForgeToken(user, line).takenOutOf(words, "[redacted]");
             }
         }
         return words.replaceAll("[0-9a-f]{40}", "[redacted]")

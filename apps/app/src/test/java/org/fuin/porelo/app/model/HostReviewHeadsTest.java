@@ -44,7 +44,7 @@ class HostReviewHeadsTest {
         final String blob = git(origin, "hash-object", "-w", big.toString());
         final String tree = gitWithInput(origin, "100644 blob " + blob + "\tbig\n", "mktree");
         final String head = git(origin, "commit-tree", tree, "-m", "a large review head");
-        git(origin, "update-ref", "refs/pull/7/head", head);
+        git(origin, "update-ref", "refs/proposed/7/tip", head);
         final HttpServer forge = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         forge.createContext("/demo/demo.git", exchange -> backend(served, exchange));
         forge.start();
@@ -54,9 +54,9 @@ class HostReviewHeadsTest {
                     store,
                     URI.create(
                             "http://127.0.0.1:" + forge.getAddress().getPort() + "/demo/demo.git"),
-                    7,
+                    "refs/proposed/7/tip",
                     head,
-                    "test-token",
+                    new ForgeToken("host-user", "test-token"),
                     LimitFactors.DEFAULT,
                     address -> () -> {});
             long packed = 0;
@@ -158,9 +158,9 @@ class HostReviewHeadsTest {
                                 HostReviewHeads.fetch(
                                         store,
                                         URI.create("http://127.0.0.1:3456/demo/demo.git"),
-                                        7,
+                                        "refs/proposed/7/tip",
                                         "a".repeat(40),
-                                        "marker",
+                                        new ForgeToken("host-user", "marker"),
                                         LimitFactors.DEFAULT,
                                         address -> () -> {},
                                         builder -> {
@@ -175,7 +175,7 @@ class HostReviewHeadsTest {
                 .as("the fetch names the copy's git address and the pull request's ref")
                 .contains(
                         "http://127.0.0.1:3456/demo/demo.git",
-                        "+refs/pull/7/head:refs/porelo/review")
+                        "+refs/proposed/7/tip:refs/porelo/review")
                 .noneMatch(argument -> argument.contains("/api/"));
     }
 
@@ -206,9 +206,9 @@ class HostReviewHeadsTest {
         HostReviewHeads.fetch(
                 directory.resolve("kept.git"),
                 URI.create(repository),
-                7,
+                "refs/proposed/7/tip",
                 "a".repeat(40),
-                "marker",
+                new ForgeToken("host-user", "marker"),
                 limits,
                 lending,
                 starter);

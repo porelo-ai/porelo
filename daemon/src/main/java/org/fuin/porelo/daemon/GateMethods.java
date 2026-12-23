@@ -75,6 +75,7 @@ import org.fuin.porelo.contracts.daemon.gate.HeldItemsRequest;
 import org.fuin.porelo.contracts.daemon.gate.LandedAnswer;
 import org.fuin.porelo.contracts.daemon.gate.LandedRequest;
 import org.fuin.porelo.contracts.daemon.gate.MovedSinceReview;
+import org.fuin.porelo.contracts.daemon.gate.NoSigningKey;
 import org.fuin.porelo.contracts.daemon.gate.OpenPoint;
 import org.fuin.porelo.contracts.daemon.gate.Operation;
 import org.fuin.porelo.contracts.daemon.gate.PendingAnswer;
@@ -82,6 +83,7 @@ import org.fuin.porelo.contracts.daemon.gate.PendingBundleAnswer;
 import org.fuin.porelo.contracts.daemon.gate.PendingBundleRequest;
 import org.fuin.porelo.contracts.daemon.gate.PendingPush;
 import org.fuin.porelo.contracts.daemon.gate.PendingRequest;
+import org.fuin.porelo.contracts.daemon.gate.PreparationGone;
 import org.fuin.porelo.contracts.daemon.gate.PullRequestsAnswer;
 import org.fuin.porelo.contracts.daemon.gate.PullRequestsPageAnswer;
 import org.fuin.porelo.contracts.daemon.gate.PullRequestsPageRequest;
@@ -105,6 +107,10 @@ import org.fuin.porelo.contracts.daemon.gate.ReviewRequest;
 import org.fuin.porelo.contracts.daemon.gate.ReviewRun;
 import org.fuin.porelo.contracts.daemon.gate.ReviewSummaryAnswer;
 import org.fuin.porelo.contracts.daemon.gate.ReviewSummaryRequest;
+import org.fuin.porelo.contracts.daemon.gate.SignedMergeMakeAnswer;
+import org.fuin.porelo.contracts.daemon.gate.SignedMergeMakeRequest;
+import org.fuin.porelo.contracts.daemon.gate.SignedMergePrepareAnswer;
+import org.fuin.porelo.contracts.daemon.gate.SignedMergePrepareRequest;
 import org.fuin.porelo.contracts.daemon.gate.VerifyCommitSignatureAnswer;
 import org.fuin.porelo.contracts.daemon.gate.VerifyCommitSignatureRequest;
 import org.fuin.porelo.contracts.daemon.gate.WatchPullRequestsAnswer;
@@ -251,6 +257,8 @@ final class GateMethods implements GateServer {
                                                             RESOLVE_THREAD,
                                                             REVIEW_OPEN,
                                                             REVIEW_SUMMARY,
+                                                            SIGNED_MERGE_MAKE,
+                                                            SIGNED_MERGE_PREPARE,
                                                             VERIFY_COMMIT_SIGNATURE,
                                                             WATCH_PULL_REQUESTS ->
                                                             Allowed.OWNER;
@@ -319,6 +327,16 @@ final class GateMethods implements GateServer {
                                 request.project(), request.upstream(), request.repository()),
                         parts.context());
         return pendingBundle(new PendingBundling(gate)::bundle, request.name());
+    }
+
+    @Override
+    public SignedMergePrepareAnswer signedMergePrepare(final Call<SignedMergePrepareRequest> call) {
+        throw new NoSigningKey("this daemon signs no merge");
+    }
+
+    @Override
+    public SignedMergeMakeAnswer signedMergeMake(final Call<SignedMergeMakeRequest> call) {
+        throw new PreparationGone();
     }
 
     @Override

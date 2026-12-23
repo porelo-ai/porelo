@@ -20,6 +20,10 @@ final class Dispatch {
     /** An Ed25519 public key as the directory answers it: no options, no comment, one line. */
     private static final Pattern ED25519 = Pattern.compile("ssh-ed25519 [A-Za-z0-9+/]+={0,2}");
 
+    /** A host's public key as the directory answers it: its type and its base64, one line. */
+    private static final Pattern HOST_KEY =
+            Pattern.compile("[a-z0-9][a-z0-9@.-]{0,63} [A-Za-z0-9+/]{1,16384}={0,2}");
+
     /** A full commit id: SHA-1 or SHA-256, lower case. */
     private static final Pattern COMMIT = Pattern.compile("[0-9a-f]{40}|[0-9a-f]{64}");
 
@@ -74,6 +78,19 @@ final class Dispatch {
     static String ed25519(final String key) {
         if (!ED25519.matcher(key).matches()) {
             throw new Failed("The adapter answered a key that is not ssh-ed25519 <base64>");
+        }
+        return key;
+    }
+
+    /**
+     * Refuses a host's key that is not exactly {@code <type> <base64>}.
+     *
+     * @param key The adapter's answer.
+     * @return The key.
+     */
+    static String hostKey(final String key) {
+        if (!HOST_KEY.matcher(key).matches()) {
+            throw new Failed("The adapter answered a host key that is not <type> <base64>");
         }
         return key;
     }

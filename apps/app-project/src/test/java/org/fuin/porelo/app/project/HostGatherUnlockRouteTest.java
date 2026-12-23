@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.model.ForgeToken;
 import org.fuin.porelo.app.vault.HostGatherRefusal;
 import org.fuin.porelo.app.vault.HostGatherRefusal.Unlock;
 import org.junit.jupiter.api.Test;
@@ -63,7 +64,8 @@ class HostGatherUnlockRouteTest {
 
         assertThat(shut.kind()).isEqualTo(HostGatherRefusal.Kind.VAULT_SHUT);
         assertThat(shut.withDetails(Map.of("marker", "x")).unlock()).isEqualTo(Unlock.DEVICE);
-        assertThat(shut.redacted(new char[0], new char[0]).unlock()).isEqualTo(Unlock.DEVICE);
+        assertThat(shut.redacted(ForgeToken.NONE, ForgeToken.NONE).unlock())
+                .isEqualTo(Unlock.DEVICE);
         assertThat(HostGatherRefusal.host("selection", 64, "x").unlock()).isNull();
         assertThatThrownBy(
                         () ->

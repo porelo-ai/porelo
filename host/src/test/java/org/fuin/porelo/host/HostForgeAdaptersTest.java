@@ -228,6 +228,11 @@ class HostForgeAdaptersTest {
 
     /** Installs an adapter for any host; every start but its describe leaves a marker. */
     private Path install(final String name) throws Exception {
+        return install(name, null);
+    }
+
+    private Path install(final String name, final @org.jspecify.annotations.Nullable String user)
+            throws Exception {
         final Path folder = Files.createDirectory(directory.resolve(name));
         Files.setAttribute(folder, "unix:mode", 0700);
         final Path answers = Files.writeString(folder.resolve("answers.json"), "{}");
@@ -243,6 +248,18 @@ class HostForgeAdaptersTest {
                                                         name,
                                                         stub.services(),
                                                         java.util.List.of("https://<host>/"))
+                                                .withFacts(
+                                                        new org.fuin.porelo.wire.adapter.ForgeFacts(
+                                                                java.util.List.of(),
+                                                                java.util.List.of(),
+                                                                null,
+                                                                null,
+                                                                java.util.List.of(),
+                                                                null,
+                                                                null,
+                                                                null,
+                                                                user,
+                                                                null))
                                                 .asMap())
                                 + "\nEOF\nexit 0; fi\necho started > '"
                                 + marker
@@ -315,5 +332,29 @@ class HostForgeAdaptersTest {
         Files.setAttribute(file, "unix:mode", 0666);
 
         assertThatThrownBy(() -> HostForgeAdapters.settings(files)).isInstanceOf(HostRefusal.class);
+    }
+
+    // Harm: a token goes to a forge under the user name of another adapter.
+    @Test
+    void each_forge_gets_the_user_name_its_own_adapter_declares() throws Exception {
+        install("forge-a", "user-a");
+        final Path started = install("forge-b", "user-b");
+        settings = CENTRAL_SETTINGS + "  forge_adapter: forge-b\n";
+
+        assertThat(adapters.tokenUser("forge-a")).isEqualTo("user-a");
+        assertThat(adapters.tokenUserAt("https://forge.example.org")).isEqualTo("user-b");
+        assertThat(started).as("a user name is read without starting the adapter").doesNotExist();
+    }
+
+    @Test
+    void an_adapter_missing_or_naming_no_user_is_refused_with_its_package() throws Exception {
+        assertThatThrownBy(() -> adapters.tokenUser("forge-a"))
+                .isInstanceOf(HostRefusal.class)
+                .hasMessageContaining("install the package porelo-adapter-forge-a");
+        install("forge-a");
+        assertThatThrownBy(() -> adapters.tokenUser("forge-a"))
+                .isInstanceOf(HostRefusal.class)
+                .hasMessageContaining("does not name the user")
+                .hasMessageContaining("porelo-adapter-forge-a");
     }
 }

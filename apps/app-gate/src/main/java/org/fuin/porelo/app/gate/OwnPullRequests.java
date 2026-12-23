@@ -15,6 +15,7 @@ import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
+import org.fuin.porelo.build.api.FoundPullRequest;
 import org.fuin.porelo.build.api.InstalledBuildReader;
 import org.fuin.porelo.build.api.InstalledReviewReader;
 import org.fuin.porelo.build.api.LendingRefused;
@@ -107,11 +108,12 @@ public final class OwnPullRequests {
                                 context.limits(),
                                 HostForgeLending.forReview(context))) {
                     return Optional.ofNullable(
-                            reader.pullRequestOf(
-                                    new ForgeAccess(api, credential.token()),
-                                    upstream,
-                                    branch,
-                                    null));
+                                    reader.pullRequestOf(
+                                            new ForgeAccess(api, credential.token()),
+                                            upstream,
+                                            branch,
+                                            null))
+                            .map(FoundPullRequest::url);
                 } catch (LendingRefused ex) {
                     throw new PlaceUnreadable(
                             PlaceUnreadable.Reason.UNREACHABLE, String.valueOf(ex.getMessage()));

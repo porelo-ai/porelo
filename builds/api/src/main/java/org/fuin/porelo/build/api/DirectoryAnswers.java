@@ -5,6 +5,8 @@ import java.util.function.Supplier;
 import org.fuin.porelo.contracts.adapter.common.Failed;
 import org.fuin.porelo.contracts.adapter.directory.CredentialRefused;
 import org.fuin.porelo.contracts.adapter.directory.DirectoryServer;
+import org.fuin.porelo.contracts.adapter.directory.HostKeysAnswer;
+import org.fuin.porelo.contracts.adapter.directory.HostKeysRequest;
 import org.fuin.porelo.contracts.adapter.directory.InstallationAnswer;
 import org.fuin.porelo.contracts.adapter.directory.InstallationRequest;
 import org.fuin.porelo.contracts.adapter.directory.KeysAnswer;
@@ -63,6 +65,15 @@ final class DirectoryAnswers implements DirectoryServer {
         final DirectoryReader.KeyKind kind = DirectoryReader.KeyKind.valueOf(asked.kind().name());
         final List<String> keys = answering(access.token(), () -> reader.keys(access, login, kind));
         return new KeysAnswer(keys.stream().map(Dispatch::ed25519).toList());
+    }
+
+    @Override
+    public HostKeysAnswer hostKeys(final Call<HostKeysRequest> call) {
+        final String api = Parameters.required(call.request().api(), "api");
+        return new HostKeysAnswer(
+                answering(null, () -> reader.hostKeys(api)).stream()
+                        .map(Dispatch::hostKey)
+                        .toList());
     }
 
     @Override

@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.base.ForgeFactsView;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.kernel.VaultNames;
@@ -159,6 +160,8 @@ public class HostGiveUpCommand implements Callable<Integer>, PoreloFactory.Conte
             final String token) {
         final List<Map<String, @Nullable Object>> removed = new ArrayList<>();
         final List<Map<String, @Nullable Object>> kept = new ArrayList<>();
+        // Read once, and only when a key stays and its page is to be named.
+        @Nullable ForgeFactsView facts = null;
         for (final Key key : keys) {
             final ForgeAddress at = key.repository();
             final Map<String, @Nullable Object> row = new LinkedHashMap<>();
@@ -172,8 +175,6 @@ public class HostGiveUpCommand implements Callable<Integer>, PoreloFactory.Conte
                 kept.add(row);
                 continue;
             }
-            final String link =
-                    at.forge() + "/" + at.organization() + "/" + at.repository() + "/settings/keys";
             try {
                 forge.at(
                                 machine,
@@ -192,7 +193,14 @@ public class HostGiveUpCommand implements Callable<Integer>, PoreloFactory.Conte
                         why.contains(token)
                                 ? "the forge's answer was withheld because it held the token"
                                 : why);
-                row.put("link", link);
+                if (facts == null) {
+                    facts = ForgeFactsView.shown(machine);
+                }
+                row.put(
+                        "link",
+                        facts.deployKeysPage(
+                                        at.forge().toString(), at.organization(), at.repository())
+                                .orElse(null));
                 kept.add(row);
             } catch (IllegalArgumentException ex) {
                 row.put("why", "the address names no repository the forge takes");

@@ -188,9 +188,9 @@ class CardProposalsTest {
                 git(
                         "fetch",
                         dir.resolve("fork.git").toString(),
-                        "+refs/heads/" + pull.branch() + ":refs/pull/" + number + "/head");
+                        "+refs/heads/" + pull.branch() + ":refs/proposed/" + number + "/tip");
             }
-            String commit = git("rev-parse", "refs/pull/" + number + "/head");
+            String commit = git("rev-parse", "refs/proposed/" + number + "/tip");
             return new Proposals.Pull(
                     number,
                     pull.url(),
@@ -202,6 +202,11 @@ class CardProposalsTest {
                     true,
                     false,
                     pull.sourceOwner());
+        }
+
+        /** Where this forge keeps a head, which is nowhere a real one does. */
+        public String pullRequestRef(long number) {
+            return "refs/proposed/" + number + "/tip";
         }
 
         public String fork(String login) {
@@ -219,7 +224,7 @@ class CardProposalsTest {
             long number = pulls.size() + 1;
             String branch = "porelo-card-" + login;
             String source = fork ? dir.resolve("fork.git").toString() : repo.toString();
-            git("fetch", source, "+refs/heads/" + branch + ":refs/pull/" + number + "/head");
+            git("fetch", source, "+refs/heads/" + branch + ":refs/proposed/" + number + "/tip");
             Proposals.Pull pull =
                     new Proposals.Pull(
                             number,
@@ -227,7 +232,7 @@ class CardProposalsTest {
                             who,
                             branch,
                             "main",
-                            git("rev-parse", "refs/pull/" + number + "/head"),
+                            git("rev-parse", "refs/proposed/" + number + "/tip"),
                             "2026-11-12T12:00:00Z",
                             true,
                             false,
@@ -265,7 +270,7 @@ class CardProposalsTest {
                             acting(signer).key(),
                             "alice");
             clone.push(repo.toString(), FetchAccess.NONE);
-            git("update-ref", "refs/pull/1/head", commit);
+            git("update-ref", "refs/proposed/1/tip", commit);
             git("update-ref", "refs/heads/main", git("rev-parse", commit + "^"));
         }
     }
@@ -545,7 +550,7 @@ class CardProposalsTest {
                             acting("alice").key(),
                             "alice");
             clone.push(repo.toString(), FetchAccess.NONE);
-            git("update-ref", "refs/pull/1/head", head);
+            git("update-ref", "refs/proposed/1/tip", head);
             git("update-ref", "refs/heads/main", git("rev-parse", first + "^"));
         }
         assertThat(service().proposals().getFirst().reason())

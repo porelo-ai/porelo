@@ -161,7 +161,9 @@ class OldForgeEntriesTest {
                         "marker-central"));
         answers = false;
 
-        moving(new HostForgeSettings("forge", "alice", 1, 3000), List.of("https://central.example"))
+        moving(
+                        new HostForgeSettings("forge", "alice", 1, 3000, "forge-a"),
+                        List.of("https://central.example"))
                 .moveOn(VaultFile.Opener.passphrase(PASSPHRASE.clone()));
 
         assertThat(records())
@@ -518,7 +520,7 @@ class OldForgeEntriesTest {
     void aCentralEntryThatNamesNoCentralStaysAndIsSaidOnce() throws IOException {
         staysAndSaysItOnce(
                 Map.of("forge.central", "marker-central"),
-                new HostForgeSettings("forge", "alice", 1, 3000),
+                new HostForgeSettings("forge", "alice", 1, 3000, "forge-a"),
                 List.of());
     }
 
@@ -526,7 +528,7 @@ class OldForgeEntriesTest {
     void aCentralEntryThatNamesTwoCentralsStays() throws IOException {
         staysAndSaysItOnce(
                 Map.of("forge.central", "marker-central"),
-                new HostForgeSettings("forge", "alice", 1, 3000),
+                new HostForgeSettings("forge", "alice", 1, 3000, "forge-a"),
                 List.of("https://one.example", "https://two.example"));
     }
 
@@ -534,7 +536,7 @@ class OldForgeEntriesTest {
     void aPersonEntryOfAForgeWithAnInvalidPortStays() throws IOException {
         staysAndSaysItOnce(
                 Map.of("forge.person", "marker-person"),
-                new HostForgeSettings("forge", "alice", 1, 0),
+                new HostForgeSettings("forge", "alice", 1, 0, "forge-a"),
                 List.of());
     }
 
@@ -558,7 +560,7 @@ class OldForgeEntriesTest {
     @Test
     void aKeptEntryThatChangesIsSaidAgain() throws IOException {
         vaultHolds(Map.of("forge.central", "marker-central"));
-        final HostForgeSettings host = new HostForgeSettings("forge", "alice", 1, 3000);
+        final HostForgeSettings host = new HostForgeSettings("forge", "alice", 1, 3000, "forge-a");
         moving(host, List.of()).moveOn(VaultFile.Opener.passphrase(PASSPHRASE.clone()));
         logged.clear();
 
@@ -818,7 +820,9 @@ class OldForgeEntriesTest {
                 new OrganizationForge("https://central.example/acme/organization", "otherforge");
         vaultHolds(Map.of("forge.central", "marker-central"));
 
-        moving(new HostForgeSettings("forge", "alice", 1, 3000), List.of("https://central.example"))
+        moving(
+                        new HostForgeSettings("forge", "alice", 1, 3000, "forge-a"),
+                        List.of("https://central.example"))
                 .moveOn(VaultFile.Opener.passphrase(PASSPHRASE.clone()));
 
         assertThat(records())

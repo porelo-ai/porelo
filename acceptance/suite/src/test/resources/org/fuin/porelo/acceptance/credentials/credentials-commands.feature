@@ -115,7 +115,7 @@ Feature: The credentials commands
         Given a vault of this scenario's own, unlocked with the passphrase "acceptance"
         When a script runs:
             """
-            printf 'a-token-for-the-acceptance-run' | porelo credentials declare --id acceptance-forge --instance git@https://forge.invalid/ --holder PERSON --kind token --json >/dev/null
+            printf 'a-token-for-the-acceptance-run' | porelo credentials declare --id acceptance-forge --instance git@https://forge.invalid/ --holder PERSON --kind token --account acceptance --json >/dev/null
             printf 'protocol=https\nhost=forge.invalid\n\n' \
                 | git -c credential.helper="$(command -v porelo) vault credential --for https://forge.invalid/" credential fill
             """

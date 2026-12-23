@@ -33,6 +33,9 @@ public final class DirectoryProtocol {
     /** Returns one page of the repositories the token's account reaches. */
     public static final String REACHABLE = Operation.REACHABLE.path();
 
+    /** The SSH host keys the forge publishes. */
+    public static final String HOST_KEYS = Operation.HOST_KEYS.path();
+
     private DirectoryProtocol() {
         throw new UnsupportedOperationException("Constants");
     }

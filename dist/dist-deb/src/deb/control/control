@@ -13,6 +13,8 @@ Homepage: https://github.com/porelo-ai/porelo
 Depends: porelo-providers, podman (>= 5), catatonit, nftables, dnsmasq-base, git, util-linux, libc6 (>= [[package.glibc.floor]]), zlib1g
 # The agent contract version this porelo speaks: an agent's package depends on it, so apt refuses only what porelo would.
 Provides: porelo-agent-protocol (= [[porelo.agent.protocol.version]])
+# An older forge adapter does not name the user a token is sent as, so no token of its forge could be used.
+Breaks: porelo-adapter-forgejo (<= [[porelo.adapters.without.facts]]), porelo-adapter-github (<= [[porelo.adapters.without.facts]])
 # Recommended, not required: they depend on porelo, so requiring them would be a cycle. apt installs
 # a recommendation by default, which is what a machine without the setup script needs - without the
 # filter nothing leaves a task, and without the collection a window's Installation has no entry to run.

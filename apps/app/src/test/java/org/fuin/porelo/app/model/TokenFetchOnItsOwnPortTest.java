@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
+import org.fuin.porelo.app.ForgeKeyPageFixture;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.TestCredentials;
 import org.fuin.porelo.app.base.CredentialSecrets;
@@ -99,6 +100,7 @@ class TokenFetchOnItsOwnPortTest {
         final Path served = dir.resolve("served");
         final String commit = repositoryServedAt(served, dir);
         final PoreloContext context = contextTrustingTheForge(dir);
+        ForgeKeyPageFixture.installTokenUser(context);
         System.setProperty(PoreloBinary.NAMED, ownPorelo(dir).toString());
         final Path token = Files.writeString(dir.resolve("token"), TOKEN + "\n");
         new CredentialDeclarations(context)
@@ -133,7 +135,7 @@ class TokenFetchOnItsOwnPortTest {
 
             assertThat(seen)
                     .as("the forge saw the token: %s", fetched.said())
-                    .contains("x-access-token:" + TOKEN);
+                    .contains(ForgeKeyPageFixture.TOKEN_USER + ":" + TOKEN);
             assertThat(fetched.exit()).as(fetched.said()).isZero();
             assertThat(fetched.said()).as("nothing git says holds the token").doesNotContain(TOKEN);
             assertThat(git(clone, Map.of(), List.of(), "rev-parse", "FETCH_HEAD").said().strip())
@@ -158,6 +160,7 @@ class TokenFetchOnItsOwnPortTest {
         final Path served = dir.resolve("served");
         final String commit = repositoryServedAt(served, dir);
         final PoreloContext context = contextTrustingTheForge(dir);
+        ForgeKeyPageFixture.installTokenUser(context);
         final KernelKeyring keyring = new KernelKeyring(context.paths().vault().vaultKeyringKey());
         if (held.equals("declared-file")) {
             final Path token = Files.writeString(dir.resolve("token"), TOKEN + "\n");
@@ -214,7 +217,7 @@ class TokenFetchOnItsOwnPortTest {
                             "HEAD");
             assertThat(seen)
                     .as("a helper for another path lends nothing: %s", beside.said())
-                    .doesNotContain("x-access-token:" + TOKEN);
+                    .doesNotContain(ForgeKeyPageFixture.TOKEN_USER + ":" + TOKEN);
             assertThat(beside.exit()).as(beside.said()).isNotZero();
             assertThat(beside.said()).doesNotContain(TOKEN);
 
@@ -232,7 +235,7 @@ class TokenFetchOnItsOwnPortTest {
 
             assertThat(seen)
                     .as("the forge saw the token: %s", fetched.said())
-                    .contains("x-access-token:" + TOKEN);
+                    .contains(ForgeKeyPageFixture.TOKEN_USER + ":" + TOKEN);
             assertThat(fetched.exit()).as(fetched.said()).isZero();
             assertThat(fetched.said()).as("nothing git says holds the token").doesNotContain(TOKEN);
             assertThat(String.join(" ", arguments))
@@ -364,7 +367,7 @@ class TokenFetchOnItsOwnPortTest {
                                         Base64.getDecoder().decode(sent.substring(6)),
                                         StandardCharsets.UTF_8);
                 seen.add(credential);
-                if (!credential.equals("x-access-token:" + TOKEN)) {
+                if (!credential.equals(ForgeKeyPageFixture.TOKEN_USER + ":" + TOKEN)) {
                     exchange.getResponseHeaders().add("WWW-Authenticate", "Basic realm=\"forge\"");
                     exchange.sendResponseHeaders(401, -1);
                     return;

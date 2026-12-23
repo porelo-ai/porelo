@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -9,6 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
+import org.fuin.porelo.app.ForgeKeyPageFixture;
 import org.fuin.porelo.app.TestCredentials;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.GitCredentialNames;
@@ -16,6 +18,7 @@ import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
+import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.io.TempDir;
@@ -54,7 +57,7 @@ class FollowCredentialHelperTest {
         Files.createDirectories(binary.getParent());
         Files.writeString(
                 binary,
-                "#!/bin/sh\necho username=x-access-token\necho password=the-token\n",
+                "#!/bin/sh\necho username=alice\necho password=the-token\n",
                 StandardCharsets.UTF_8);
         Files.setPosixFilePermissions(binary, PosixFilePermissions.fromString("rwx------"));
         System.setProperty(PoreloBinary.NAMED, binary.toString());
@@ -75,7 +78,7 @@ class FollowCredentialHelperTest {
                         URL,
                         "test",
                         "git",
-                        TestCredentials.of(id, "token", URL, null, "git", source))) {
+                        TestCredentials.of(id, "token", URL, "alice", "git", source))) {
             arguments = lent.arguments();
         }
 
@@ -100,7 +103,7 @@ class FollowCredentialHelperTest {
         final String said = new String(git.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
 
         assertThat(git.waitFor()).as(said).isZero();
-        assertThat(said).contains("username=x-access-token").contains("password=the-token");
+        assertThat(said).contains("username=alice").contains("password=the-token");
     }
 
     /**
@@ -165,6 +168,67 @@ class FollowCredentialHelperTest {
 
         assertThat(git.waitFor()).as(said).isZero();
         assertThat(said).as("the user the machine's environment names").contains("username=alice");
+    }
+
+    /**
+     * Harm: a login that stops working, or a token in an error text: what git sends and what is
+     * taken out of its words are one name, the credential's own before the adapter's.
+     */
+    @ParameterizedTest
+    @CsvSource({"alice, alice", "'', " + ForgeKeyPageFixture.TOKEN_USER})
+    void theTokensUserIsTheCredentialsOwnElseTheOneTheAdapterNames(
+            final String login, final String sent, @TempDir Path dir) throws IOException {
+        final PoreloContext context = contextWithHelperStandIn(dir);
+        ForgeKeyPageFixture.installTokenUser(context);
+        final Path token = Files.writeString(dir.resolve("token"), "marker\n");
+
+        try (FollowCredential lent =
+                FollowCredential.open(
+                        context,
+                        URL,
+                        "test",
+                        "git",
+                        tokenIn(token, login.isEmpty() ? null : login))) {
+            assertThat(lent.arguments().get(3)).endsWith(" --username '" + sent + "'");
+            assertThat(lent.secretsLent())
+                    .as("the Basic form git may echo")
+                    .contains(
+                            java.util.Base64.getEncoder()
+                                    .encodeToString(
+                                            (sent + ":marker").getBytes(StandardCharsets.UTF_8)));
+        }
+    }
+
+    /** Harm: another forge's user name goes out with the token, and the forge refuses it. */
+    @org.junit.jupiter.api.Test
+    void aTokenWithoutAUserIsNotLentWhereTheAdapterNamesNoneOrNoneIsThere(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = contextWithHelperStandIn(dir);
+        final Path token = Files.writeString(dir.resolve("token"), "marker\n");
+        final Credential stated = tokenIn(token, null);
+
+        assertThatThrownBy(() -> FollowCredential.open(context, URL, "test", "git", stated))
+                .isInstanceOf(CredentialRefusal.class)
+                .hasMessageContaining("no installed adapter")
+                .hasMessageContaining("--account");
+
+        ForgeKeyPageFixture.install(
+                context.paths().adapterRoots().getFirst(),
+                "example-forge",
+                "https://forge.example.org/",
+                "user/settings/keys");
+        assertThatThrownBy(() -> FollowCredential.open(context, URL, "test", "git", stated))
+                .isInstanceOf(CredentialRefusal.class)
+                .hasMessage(
+                        "the forge adapter example-forge does not name the user for a token;"
+                                + " install one that does, or declare the token's credential with"
+                                + " --account");
+    }
+
+    private static Credential tokenIn(
+            final Path file, final @org.jspecify.annotations.Nullable String login) {
+        return TestCredentials.of(
+                file.toString(), "token", URL, login, "git", Credential.Source.FILE);
     }
 
     /** The address a forge on its own port is fetched from. */
@@ -336,7 +400,7 @@ class FollowCredentialHelperTest {
         Files.createDirectories(binary.getParent());
         Files.writeString(
                 binary,
-                "#!/bin/sh\necho username=x-access-token\necho \"password=lent:$4\"\n",
+                "#!/bin/sh\necho username=alice\necho \"password=lent:$4\"\n",
                 StandardCharsets.UTF_8);
         Files.setPosixFilePermissions(binary, PosixFilePermissions.fromString("rwx------"));
         System.setProperty(PoreloBinary.NAMED, binary.toString());
@@ -357,7 +421,7 @@ class FollowCredentialHelperTest {
                                 token.toString(),
                                 "token",
                                 to,
-                                null,
+                                "alice",
                                 "git",
                                 Credential.Source.FILE));
         return token.toString();

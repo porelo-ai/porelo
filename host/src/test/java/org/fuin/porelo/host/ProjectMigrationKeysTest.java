@@ -64,6 +64,15 @@ class ProjectMigrationKeysTest {
                                         .isEqualTo(true));
     }
 
+    // Harm: the forge reads central with a user name of another forge, and no migration works.
+    @Test
+    void the_forge_reads_central_with_the_user_name_of_centrals_adapter() {
+        host.centralUser = "another-user";
+        final var answer = migrate();
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(host.migratedAs).isEqualTo("another-user");
+    }
+
     @Test
     void only_a_listed_read_key_under_our_title_is_removed() {
         host.centralKeys.add(key(7, TITLE, "stale", true));

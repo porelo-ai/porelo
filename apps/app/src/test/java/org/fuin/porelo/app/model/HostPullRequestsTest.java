@@ -9,9 +9,12 @@ import java.util.Optional;
 import java.util.function.Supplier;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
+import org.fuin.porelo.build.api.PullRequest;
 import org.fuin.porelo.build.api.PullRequestPage;
 import org.fuin.porelo.build.api.ReviewFacts;
+import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.gate.GateException;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -67,7 +70,10 @@ class HostPullRequestsTest {
                         "https://127.0.0.1:" + PORT + "/owner/repo/pulls/12",
                         "http://user@127.0.0.1:" + PORT + "/owner/repo/pulls/12",
                         "http://127.0.0.1:" + PORT + "/owner/repo/pulls/12?t=" + TOKEN,
-                        "http://127.0.0.1:" + PORT + "/owner/repo/pulls/x")) {
+                        "http://127.0.0.1:" + PORT + "/owner/repo/../../other/repo/pulls/12",
+                        "http://127.0.0.1:" + PORT + "/owner/repo/%2e%2e/other/pulls/12",
+                        "http://127.0.0.1:" + PORT + "/owner/repo//pulls/12",
+                        "http://127.0.0.1:" + PORT + "/owner/repo")) {
             final var pulls = pulls((access, upstream, branch, title, body) -> url);
 
             assertThatThrownBy(() -> pulls.open("task", "branch-new", "Subject"))
@@ -136,6 +142,23 @@ class HostPullRequestsTest {
     }
 
     @Test
+    void forgeSettingsThatNameNoAdapterAreSaidAsTheyAre() {
+        final var pulls =
+                new HostPullRequests(
+                        UPSTREAM,
+                        task -> Optional.of(TOKEN),
+                        () -> {
+                            throw new CredentialRefusal(
+                                    "INSTANCE_UNKNOWN", "forge.conf names no valid adapter");
+                        });
+
+        assertThatThrownBy(() -> pulls.open("task", "branch-new", "Subject"))
+                .isInstanceOf(GateException.class)
+                .hasMessageContaining("forge.conf names no valid adapter")
+                .hasMessageEndingWith("; the approval remains pending; retry gate approve");
+    }
+
+    @Test
     void anUpstreamThatNamesNoOwnerAndRepositoryIsRefused() {
         assertThatThrownBy(
                         () ->
@@ -148,6 +171,34 @@ class HostPullRequestsTest {
                 .isInstanceOf(GateException.class)
                 .hasMessageContaining("<owner>/<repo>.git");
     }
+
+    @Test
+    void anAdapterThatDoesNotSayTheNumberIsRefusedByItsName() {
+        number = null;
+        final var pulls =
+                pulls(
+                        (access, upstream, branch, title, body) ->
+                                "http://127.0.0.1:" + PORT + "/owner/repo/pulls/12");
+
+        assertThatThrownBy(() -> pulls.open("task", "branch-new", "Subject"))
+                .isInstanceOf(GateException.class)
+                .hasMessageContaining(
+                        "the forge adapter stand-in does not say the pull request's number;"
+                                + " install one that does");
+    }
+
+    @Test
+    void anAddressIsTakenHoweverTheForgeWritesIt() {
+        final String url = "http://127.0.0.1:" + PORT + "/Owner/repo/-/changes/twelve";
+
+        assertThat(
+                        pulls((access, upstream, branch, title, body) -> url)
+                                .open("task", "branch-new", "Subject"))
+                .isEqualTo(url);
+    }
+
+    /** The number the stand-in says, or {@code null} for one that says none. */
+    private @org.jspecify.annotations.Nullable Long number = 12L;
 
     private HostPullRequests pulls(final Opening opening) {
         final Supplier<HostReview> review =
@@ -163,13 +214,21 @@ class HostPullRequestsTest {
                             }
 
                             @Override
-                            public String open(
+                            public PullRequest open(
                                     ForgeAccess access,
                                     String upstream,
                                     String branch,
                                     String title,
                                     String body) {
-                                return opening.open(access, upstream, branch, title, body);
+                                return new PullRequest(
+                                        opening.open(access, upstream, branch, title, body),
+                                        number,
+                                        true);
+                            }
+
+                            @Override
+                            public AdapterDescription description() {
+                                return new AdapterDescription("stand-in", List.of(), List.of());
                             }
 
                             @Override

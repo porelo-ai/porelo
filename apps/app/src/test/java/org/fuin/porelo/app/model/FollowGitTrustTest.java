@@ -146,7 +146,7 @@ class FollowGitTrustTest {
                                 token.toString(),
                                 "token",
                                 "https://forge.example",
-                                null,
+                                "alice",
                                 "git",
                                 Credential.Source.FILE));
         try (FollowCredential credential = FollowCredential.open(context, url, "test")) {
@@ -221,7 +221,7 @@ class FollowGitTrustTest {
                     "no kernel keyring here: libkeyutils is missing or the kernel refuses it");
         }
         final Credential offered =
-                TestCredentials.of(id, "token", "https://forge.example", null, "git", origin);
+                TestCredentials.of(id, "token", "https://forge.example", "alice", "git", origin);
         try {
             if (source.startsWith("vault-") && !source.equals("vault-missing")) {
                 context =

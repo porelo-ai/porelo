@@ -6,6 +6,7 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Path;
 import java.util.List;
+import org.fuin.porelo.app.model.ForgeToken;
 import org.fuin.porelo.app.vault.HostGatherRefusal;
 import org.fuin.porelo.app.vault.HostGatherRunner;
 import org.junit.jupiter.api.io.TempDir;
@@ -39,7 +40,7 @@ class HostGatherCaptureTest {
                         ? token
                         : java.util.Base64.getEncoder()
                                 .encodeToString(
-                                        ("x-access-token:" + token)
+                                        ("central-user:" + token)
                                                 .getBytes(java.nio.charset.StandardCharsets.UTF_8));
         final String fragment = secret.substring(secret.length() - 1024, secret.length() - 512);
         final var config =
@@ -57,8 +58,8 @@ class HostGatherCaptureTest {
                                 false,
                                 config,
                                 List.of(),
-                                "local-fixture-token".toCharArray(),
-                                token.toCharArray(),
+                                new ForgeToken("host-user", "local-fixture-token"),
+                                new ForgeToken("central-user", token),
                                 new PrintWriter(new StringWriter()),
                                 new PrintWriter(error));
         assertThat(code).isEqualTo(1);

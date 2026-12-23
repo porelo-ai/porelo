@@ -20,6 +20,7 @@ import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.Catalogs;
 import org.fuin.porelo.build.api.ConversationPage;
 import org.fuin.porelo.build.api.ForgeAccess;
+import org.fuin.porelo.build.api.FoundPullRequest;
 import org.fuin.porelo.build.api.InstalledReviewReader;
 import org.fuin.porelo.build.api.review.ProfileCheck;
 import org.fuin.porelo.build.api.review.SarifReading;
@@ -91,7 +92,7 @@ class StubLoopbackReviewTest {
                     .isEqualTo(REPOSITORY);
             assertThat(reader.pullRequestOf(LOOPBACK, REPOSITORY, "porelo/fix-login", null))
                     .as("the open pull request from the branch")
-                    .isEqualTo(PR);
+                    .isEqualTo(new FoundPullRequest(PR, 42L));
 
             final ConversationPage page = reader.comments(LOOPBACK, PR, null);
             final String text = new String(page.document(), StandardCharsets.UTF_8);

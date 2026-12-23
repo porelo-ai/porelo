@@ -476,7 +476,7 @@ final class FollowFixture {
         sessionBuses.add(path("/run/user/" + accounts.get("forge") + "/bus"));
         write(
                 "/etc/porelo-host/forge.conf",
-                "host=build-host\naccount=forge\nname=forge.example.org\ngit_port=3000\n");
+                "host=build-host\naccount=forge\nadapter=forgejo\nname=forge.example.org\ngit_port=3000\n");
         write("/etc/porelo-host/forge/central-ca.conf", "/etc/ssl/certs/ca-certificates.crt\n");
     }
 

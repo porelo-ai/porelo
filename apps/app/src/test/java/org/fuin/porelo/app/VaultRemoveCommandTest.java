@@ -316,7 +316,12 @@ class VaultRemoveCommandTest {
                                                                 Map.of("Iv", "under Apps"),
                                                                 "under Apps or Clients"),
                                                         null,
-                                                        java.util.List.of()))));
+                                                        java.util.List.of(),
+                                                        null,
+                                                        null,
+                                                        null,
+                                                        null,
+                                                        null))));
 
         assertThat(VaultRemoveCommand.revokedWhere(entry("Iv1.abc", tokenUrl), facts))
                 .isEqualTo("under Apps, at forge.example");

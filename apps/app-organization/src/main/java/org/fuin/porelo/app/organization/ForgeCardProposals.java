@@ -2,27 +2,31 @@ package org.fuin.porelo.app.organization;
 
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
 import org.fuin.porelo.build.api.ForkedRepository;
+import org.fuin.porelo.build.api.FoundPullRequest;
 import org.fuin.porelo.build.api.InstalledReviewReader;
+import org.fuin.porelo.build.api.PullRequest;
 import org.fuin.porelo.build.api.PullRequestOpening;
 import org.fuin.porelo.build.api.PullRequestPage;
 import org.fuin.porelo.build.api.PullRequestRow;
 import org.fuin.porelo.build.api.ReviewAccount;
+import org.fuin.porelo.build.api.ReviewAddress;
 import org.fuin.porelo.build.api.ReviewFacts;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.access.Proposals;
 import org.fuin.porelo.organization.access.Proposals.Pull;
 import org.fuin.porelo.vault.PersonCard;
+import org.fuin.porelo.wire.adapter.ForgeFacts;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.jspecify.annotations.Nullable;
 
@@ -32,8 +36,8 @@ import org.jspecify.annotations.Nullable;
  * adapter is started for each call, handed the token for that call, and stopped.
  *
  * <p>Whatever the adapter answers is checked before it is used or shown: a pull request's address
- * must be one of the organization's repository, its number the one the address ends in, and a fork
- * must lie in the acting login's account. A listed pull request that cannot be a person's card
+ * must lie below the organization's repository, its number must be positive and listed once, and a
+ * fork must lie in the acting login's account. A listed pull request that cannot be a person's card
  * proposal by what its row says - an opening field absent, an author that is no login, a branch
  * other than that login's card branch - is passed over without being read, so one a stranger opened
  * or left behind stops no one's; one that can be is read afresh, and a field its read leaves out
@@ -56,8 +60,11 @@ final class ForgeCardProposals implements Proposals.Forge {
 
     private final Supplier<InstalledReviewReader> adapters;
 
-    /** A pull request's address in the organization's repository, as the forges shape it. */
-    private final Pattern pulls;
+    /** The organization's repository, as its web address. */
+    private final String repository;
+
+    /** What the adapter declares of its forge, once it was asked. */
+    private @Nullable ForgeFacts facts;
 
     /** The login the token stands for, as {@link #login()} last answered it. */
     private @Nullable String account;
@@ -82,19 +89,8 @@ final class ForgeCardProposals implements Proposals.Forge {
         this.adapter = Objects.requireNonNull(adapter, "adapter");
         this.access = Objects.requireNonNull(access, "access");
         this.adapters = Objects.requireNonNull(adapters, "adapters");
-        final URI forge = address.forge();
-        // Forges compare host, owner and repository names without regard to case.
-        this.pulls =
-                Pattern.compile(
-                        "https://"
-                                + Pattern.quote(forge.getHost())
-                                + (port(forge) == HTTPS ? "(?::443)?" : ":" + port(forge))
-                                + "/"
-                                + Pattern.quote(address.organization())
-                                + "/"
-                                + Pattern.quote(address.repository())
-                                + "/pulls?/([1-9][0-9]{0,17})",
-                        Pattern.CASE_INSENSITIVE);
+        this.repository =
+                address.forge() + "/" + address.organization() + "/" + address.repository();
     }
 
     @Override
@@ -121,7 +117,24 @@ final class ForgeCardProposals implements Proposals.Forge {
 
     @Override
     public Pull read(final Pull pull) {
-        return pull(checked(pull.url(), pull.number()), pull.number());
+        return pull(checked(pull.url()), pull.number());
+    }
+
+    @Override
+    public String pullRequestRef(final long number) {
+        ForgeFacts declared = facts;
+        if (declared == null) {
+            declared = asking("read", reader -> reader.description().facts());
+            facts = declared;
+        }
+        return declared.pullRequestRef(number)
+                .orElseThrow(
+                        () ->
+                                failed(
+                                        "the forge adapter "
+                                                + adapter
+                                                + " does not name the ref of a pull request's"
+                                                + " head; install one that does"));
     }
 
     /**
@@ -165,30 +178,26 @@ final class ForgeCardProposals implements Proposals.Forge {
         final String branch = "porelo-card-" + login;
         final @Nullable String from = fork ? login : null;
         // One opened by an earlier ask whose answer was lost is found, never opened twice.
-        final @Nullable String already =
+        final @Nullable FoundPullRequest already =
                 asking("read", reader -> reader.pullRequestOf(access, address.url(), branch, from));
         final String url;
+        final long number;
         if (already != null) {
-            url = already;
+            url = already.url();
+            number = numbered(already.number());
         } else {
             final String title = "Proposed card for " + login;
             final String body =
                     "This person's signed first card grants nothing until an organization admin accepts its unchanged commit.";
-            url =
+            final PullRequest opened =
                     asking(
-                                    "open",
-                                    reader ->
-                                            reader.open(
-                                                    access,
-                                                    address.url(),
-                                                    branch,
-                                                    title,
-                                                    from,
-                                                    body))
-                            .url();
+                            "open",
+                            reader ->
+                                    reader.open(access, address.url(), branch, title, from, body));
+            url = opened.url();
+            number = numbered(opened.number());
         }
-        final long number = number(url);
-        return pull(checked(url, number), number);
+        return pull(checked(url), number);
     }
 
     /**
@@ -198,7 +207,7 @@ final class ForgeCardProposals implements Proposals.Forge {
      */
     @Override
     public void close(final Pull pull, final String comment) {
-        final String url = checked(pull.url(), pull.number());
+        final String url = checked(pull.url());
         @Nullable String saying = comment;
         for (int attempt = 0; ; attempt++) {
             final @Nullable String said = saying;
@@ -260,6 +269,7 @@ final class ForgeCardProposals implements Proposals.Forge {
     /** Every row in one state, all pages, each one's address, number and state checked. */
     private List<PullRequestRow> rows(final ReviewFacts.State state) {
         final List<PullRequestRow> rows = new ArrayList<>();
+        final Set<Long> numbers = new HashSet<>();
         @Nullable String cursor = null;
         for (int page = 0; page < MOST_PAGES; page++) {
             final @Nullable String from = cursor;
@@ -269,7 +279,12 @@ final class ForgeCardProposals implements Proposals.Forge {
                             reader ->
                                     reader.pullRequests(access, address.url(), state, null, from));
             for (final PullRequestRow row : read.pullRequests()) {
-                checked(row.url(), row.number());
+                checked(row.url());
+                if (row.number() < 1 || !numbers.add(row.number())) {
+                    throw failed(
+                            "the forge listed no usable pull request numbers; read the list on the"
+                                    + " forge");
+                }
                 if (row.state() != state) {
                     throw failed(
                             "the forge listed a pull request in another state than asked; read the"
@@ -293,6 +308,10 @@ final class ForgeCardProposals implements Proposals.Forge {
      */
     private Pull pull(final String url, final long number) {
         final ReviewFacts facts = asking("read", reader -> reader.pullRequest(access, url));
+        if (facts.number() != null && facts.number() != number) {
+            throw failed(
+                    "the forge answered another pull request than asked; read it on the forge");
+        }
         final PullRequestOpening opening = facts.opening();
         final String source = said(opening.sourceOwner(), "source owner");
         if (!isHeadRepository(facts.repository(), source)) {
@@ -323,25 +342,26 @@ final class ForgeCardProposals implements Proposals.Forge {
         return value;
     }
 
-    /** The number an address of the organization's pull requests ends in. */
-    private long number(final String url) {
-        final Matcher matcher = pulls.matcher(url);
-        if (!matcher.matches()) {
-            throw failed("the forge returned no usable pull request URL; read it on the forge");
-        }
-        return Long.parseLong(matcher.group(1));
-    }
-
     /**
-     * Refuses an address the adapter answered that is not the pull request of that number in the
-     * organization's repository at its forge, in the shape forges give it ({@code .../pull/<n>} or
-     * {@code .../pulls/<n>}, nothing after), or that holds the token.
+     * Refuses an address the adapter answered that does not lie below the organization's repository
+     * at its forge, or that holds the token.
      */
-    private String checked(final String url, final long number) {
-        if (number(url) != number || url.contains(access.token())) {
+    private String checked(final String url) {
+        if (!ReviewAddress.isPullRequestOf(url, repository, access.token())) {
             throw failed("the forge returned no usable pull request URL; read it on the forge");
         }
         return url;
+    }
+
+    /** Refuses an adapter that does not say the number of a pull request it opened or found. */
+    private long numbered(final @Nullable Long number) {
+        if (number == null) {
+            throw failed(
+                    "the forge adapter "
+                            + adapter
+                            + " does not say the pull request's number; install one that does");
+        }
+        return number;
     }
 
     /**

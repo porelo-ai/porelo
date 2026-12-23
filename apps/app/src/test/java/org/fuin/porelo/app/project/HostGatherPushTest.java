@@ -10,6 +10,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.fuin.porelo.app.ForgeKeyPageFixture;
 import org.fuin.porelo.app.base.CredentialSecrets;
 import org.fuin.porelo.app.base.ForgeAdapters;
 import org.fuin.porelo.app.base.PoreloContext;
@@ -83,7 +84,9 @@ class HostGatherPushTest {
     void fixture() throws Exception {
         conf = dir.resolve("forge.conf");
         home = dir.resolve("home");
-        Files.writeString(conf, "name=forge.example.org\naccount=porelo-forge\ngit_port=3001\n");
+        Files.writeString(
+                conf,
+                "name=forge.example.org\naccount=porelo-forge\nadapter=forgejo\ngit_port=3001\n");
         final var xdg =
                 XdgPaths.of(
                         name ->
@@ -114,6 +117,7 @@ class HostGatherPushTest {
                                     }
                                 },
                                 false));
+        ForgeKeyPageFixture.installHostForge(context, "forgejo", "host-user");
         final Path push = home.resolve(".config/porelo-host/push");
         Files.createDirectories(push);
         for (Path path :
@@ -142,13 +146,18 @@ class HostGatherPushTest {
     private static final String CENTRAL_ID = "central-example";
 
     /** The person's token for pushing at the central forge, declared where git pushes to it. */
+    /** What the central credential states; without one the adapter of the central decides. */
+    private Credential.Account account = new Credential.Account(null, "central-user");
+
+    private String centralAdapter = "git";
+
     private Credential central() {
         return new Credential(
                 CENTRAL_ID,
-                Credential.Instance.at("git", "https://central.example/"),
+                Credential.Instance.at(centralAdapter, "https://central.example/"),
                 null,
                 NeedCredentials.PERSON,
-                null,
+                account,
                 "token",
                 Map.of(),
                 Map.of(),
@@ -411,8 +420,43 @@ class HostGatherPushTest {
     private static String basic(String token) {
         return java.util.Base64.getEncoder()
                 .encodeToString(
-                        ("x-access-token:" + token)
+                        ((token.equals(LOCAL) ? "host-user:" : "central-user:") + token)
                                 .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    // Harm: with two forges' adapters installed, a token goes to one under the other's user name.
+    @Test
+    void eachTokenCarriesTheUserNameItsOwnForgesAdapterDeclares() throws Exception {
+        account = null;
+        centralAdapter = "forge-b";
+        ForgeKeyPageFixture.install(
+                context.paths().adapterRoots().getFirst(),
+                "forge-b",
+                java.util.List.of("https://central.example/"),
+                new org.fuin.porelo.wire.adapter.ForgeFacts(
+                        java.util.List.of(),
+                        java.util.List.of(),
+                        null,
+                        null,
+                        java.util.List.of(),
+                        null,
+                        null,
+                        null,
+                        "central-user",
+                        null));
+        centralVault(true);
+
+        push().push("acme", java.util.List.of(), (repository, stage) -> {}, () -> true);
+
+        final var sent =
+                runner.invocations().stream()
+                        .map(command -> command.environment().toString())
+                        .filter(words -> words.contains("Authorization: Basic"))
+                        .toList();
+        assertThat(sent)
+                .anyMatch(words -> words.contains(basic(LOCAL)))
+                .anyMatch(words -> words.contains(basic(CENTRAL)))
+                .allMatch(words -> words.contains(basic(LOCAL)) != words.contains(basic(CENTRAL)));
     }
 
     @Test

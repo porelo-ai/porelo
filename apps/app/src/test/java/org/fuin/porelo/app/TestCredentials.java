@@ -90,7 +90,8 @@ public final class TestCredentials {
                         value.isEmpty() ? "agent-key" : value,
                         kind,
                         match,
-                        null,
+                        // A token states its user, so that no forge's adapter need name one.
+                        "token".equals(kind) ? "alice" : null,
                         "any",
                         vault
                                 ? Credential.Source.VAULT

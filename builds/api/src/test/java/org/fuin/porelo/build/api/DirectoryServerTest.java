@@ -35,7 +35,8 @@ class DirectoryServerTest {
                         DirectoryProtocol.REPOSITORIES,
                         DirectoryProtocol.INSTALLATION,
                         DirectoryProtocol.REVISION,
-                        DirectoryProtocol.REACHABLE);
+                        DirectoryProtocol.REACHABLE,
+                        DirectoryProtocol.HOST_KEYS);
         assertThat(ServedCalls.of(new Directory(ALL), ForgeContracts.DIRECTORY))
                 .as("registered directory methods match the published description")
                 .containsExactlyInAnyOrderElementsOf(declared);
@@ -249,6 +250,42 @@ class DirectoryServerTest {
     }
 
     @Test
+    void hostKeysAreAnsweredAsPublishedAndOneThatIsNoKeyIsRefused() throws IOException {
+        final Directory reader = new Directory(ALL);
+        try (BuildServer server = new BuildServer(reader, directory.resolve("d.sock"))) {
+            Thread.ofPlatform().daemon().start(server::serve);
+            try (SocketClient client = new SocketClient(server.socketPath())) {
+                assertThat(client.call(DirectoryProtocol.HOST_KEYS, Map.of("api", API)))
+                        .isEqualTo(
+                                Map.of(
+                                        "keys",
+                                        List.of(
+                                                "ssh-ed25519 AAAAhost",
+                                                "ecdsa-sha2-nistp256 AAAAother==")));
+                for (final String mangled :
+                        List.of(
+                                "",
+                                "AAAAhost",
+                                "ssh-ed25519",
+                                "ssh-ed25519 AAAAhost root@forge",
+                                "github.com ssh-ed25519 AAAAhost",
+                                "ssh-ed25519 AAAA\nssh-ed25519 BBBB")) {
+                    reader.hostKeys = List.of("ssh-ed25519 AAAAhost", mangled);
+                    assertThatThrownBy(
+                                    () ->
+                                            client.call(
+                                                    DirectoryProtocol.HOST_KEYS,
+                                                    Map.of("api", API)))
+                            .as("mangled: '%s'", mangled)
+                            .isInstanceOfSatisfying(
+                                    ContractException.class,
+                                    refused -> assertThat(refused.error()).isEqualTo("Failed"));
+                }
+            }
+        }
+    }
+
+    @Test
     void aFunctionTheDescribeLeavesOutIsAnsweredNotSupportedAndTheReaderIsNeverCalled()
             throws IOException {
         final Directory reader = new Directory(Set.of("profile"));
@@ -426,7 +463,8 @@ class DirectoryServerTest {
                     "repositories",
                     "installation",
                     "revision",
-                    "reachable");
+                    "reachable",
+                    "host-keys");
 
     /**
      * A stand-in directory: fixed answers, recording each function called and each token lent. An
@@ -498,6 +536,14 @@ class DirectoryServerTest {
                 throw new org.fuin.porelo.wire.adapter.FunctionNotSupported("keys:signing");
             }
             return List.of("ssh-ed25519 AAAA" + kind.wire());
+        }
+
+        List<String> hostKeys = List.of("ssh-ed25519 AAAAhost", "ecdsa-sha2-nistp256 AAAAother==");
+
+        @Override
+        public List<String> hostKeys(final String api) {
+            call("host-keys", null);
+            return hostKeys;
         }
 
         @Override

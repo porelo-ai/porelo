@@ -26,7 +26,12 @@ class CiPathsChainTest {
                                                     List.of(),
                                                     null,
                                                     null,
-                                                    List.of()))));
+                                                    List.of(),
+                                                    null,
+                                                    null,
+                                                    null,
+                                                    null,
+                                                    null))));
 
     private static ServiceInstance reviews(final List<String> ciPaths) {
         return new ServiceInstance(

@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import org.fuin.porelo.app.ForgeKeyPageFixture;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.HostForgeLending;
@@ -18,6 +19,7 @@ import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.organization.access.FetchAccess;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -34,6 +36,56 @@ class HostForgeAccessTest {
     private static final String TOKEN = "token-of-the-person";
 
     @TempDir private Path dir;
+
+    @BeforeEach
+    void theHostsForge() throws Exception {
+        for (final XdgPaths xdg :
+                List.of(
+                        XdgPaths.of(name -> dir.resolve(name).toString(), dir),
+                        XdgPaths.of(name -> null, dir))) {
+            final PoreloContext context =
+                    new PoreloContext(
+                            answering(0, ""), new PoreloPaths(xdg, dir.resolve("bin")), args -> 0);
+            final Path conf = context.paths().hostDirectory().resolve("forge.conf");
+            java.nio.file.Files.createDirectories(conf.getParent());
+            java.nio.file.Files.writeString(conf, "adapter=forge-a\ngit_port=3000\n");
+            ForgeKeyPageFixture.installHostForge(context, "forge-a", "host-user");
+        }
+    }
+
+    // Harm: a lend that cannot tell the user name keeps the forge held, and no removal goes on.
+    @Test
+    void facts_that_do_not_read_refuse_and_leave_the_forge_free() throws Exception {
+        final Path features = java.nio.file.Files.createDirectories(dir.resolve("features"));
+        java.nio.file.Files.createFile(features.resolve("forge.lock"));
+        java.nio.file.Files.createDirectory(features.resolve("forge.d"));
+        final var locks = org.fuin.porelo.core.feature.FeatureLocks.at(features);
+        final PoreloContext context =
+                new PoreloContext(
+                        command -> {
+                            commands.add(command);
+                            return answering(0, TOKEN + "\n").run(command);
+                        },
+                        new PoreloPaths(
+                                XdgPaths.of(name -> dir.resolve(name).toString(), dir),
+                                dir.resolve("bin")),
+                        args -> 0,
+                        name -> null);
+        ForgeKeyPageFixture.installHostForge(context, "forge-a", null);
+        final HostForgeAccess access =
+                new HostForgeAccess(context, GATE, FetchAccess.NONE, () -> true, () -> true, locks);
+
+        assertThatThrownBy(() -> access.lend(GATE))
+                .isInstanceOf(HostForgeAccess.Denied.class)
+                .hasMessageContaining("forge-a")
+                .extracting(ex -> ((HostForgeAccess.Denied) ex).code())
+                .isEqualTo(69);
+
+        assertThat(commands).as("no token was asked for").isEmpty();
+        final var taken = locks.take("forge");
+        assertThat(taken).isInstanceOf(org.fuin.porelo.core.feature.FeatureLocks.Taken.class);
+        ((org.fuin.porelo.core.feature.FeatureLocks.Taken) taken).lock().close();
+    }
 
     private final List<Command> commands = new ArrayList<>();
 
@@ -139,7 +191,7 @@ class HostForgeAccessTest {
                             "Authorization: Basic "
                                     + Base64.getEncoder()
                                             .encodeToString(
-                                                    ("x-access-token:" + TOKEN)
+                                                    ("host-user:" + TOKEN)
                                                             .getBytes(StandardCharsets.UTF_8)))
                     .containsEntry("GIT_CONFIG_KEY_1", "http.followRedirects")
                     .containsEntry("GIT_CONFIG_VALUE_1", "false")
@@ -162,7 +214,7 @@ class HostForgeAccessTest {
                             TOKEN,
                             Base64.getEncoder()
                                     .encodeToString(
-                                            ("x-access-token:" + TOKEN)
+                                            ("host-user:" + TOKEN)
                                                     .getBytes(StandardCharsets.UTF_8)));
         }
     }

@@ -56,7 +56,7 @@ class BuildServerExtraServiceTest {
     void anExtraServiceTheDescribeNamesIsServedBesideTheDescribeOnOneConnection() throws Exception {
         try (BuildServer server =
                 new BuildServer(
-                        adapter(2, 0, "read", "labels", "execute"),
+                        own("read", "labels", "execute"),
                         directory.resolve("r.sock"),
                         List.of(issues()))) {
             Thread.ofPlatform().daemon().start(server::serve);
@@ -73,7 +73,7 @@ class BuildServerExtraServiceTest {
                         .satisfies(
                                 service -> {
                                     assertThat(service.name()).isEqualTo("issues");
-                                    assertThat(service.version()).isEqualTo("2.0");
+                                    assertThat(service.version()).isEqualTo(ISSUES.version());
                                 });
                 final IssuesClient asked = new IssuesClient(client);
                 assertThat(asked.labels(new LabelsRequest(ACCESS, "o/r", "o/r"), limits).labels())
@@ -95,7 +95,7 @@ class BuildServerExtraServiceTest {
     // Harm: an adapter's code runs for a function it says it does not have.
     @Test
     void aFunctionTheDescribeLeavesOutIsRefusedBeforeTheServicesCode() throws Exception {
-        final ContractRoutes served = served(adapter(2, 0, "read", "labels", "execute"));
+        final ContractRoutes served = served(own("read", "labels", "execute"));
 
         assertThatThrownBy(() -> call(served, "Comments"))
                 .isInstanceOfSatisfying(
@@ -113,7 +113,7 @@ class BuildServerExtraServiceTest {
 
     @Test
     void aFunctionTheServicesCodeRefusesIsAnsweredTheSameWay() {
-        final ContractRoutes served = served(adapter(2, 0, "read", "labels", "execute"));
+        final ContractRoutes served = served(own("read", "labels", "execute"));
 
         assertThatThrownBy(() -> call(served, "Execute"))
                 .isInstanceOfSatisfying(
@@ -140,9 +140,14 @@ class BuildServerExtraServiceTest {
     // Harm: a caller of the described version is answered by another one and misreads it.
     @Test
     void anExtraContractOfAnotherVersionThanDescribedIsRefusedBeforeItsRoutes() {
-        final Contract newer = new Contract("issues", "Issues", 2, 1, ISSUES.functions());
+        final Contract newer =
+                new Contract(
+                        "issues", "Issues", ISSUES.major(), ISSUES.minor() + 1, ISSUES.functions());
         for (final BuildReader reader :
-                List.of(adapter(1, 0, "read"), adapter(3, 0, "read"), adapter(2, 0, "read"))) {
+                List.of(
+                        adapter(1, 0, "read"),
+                        adapter(ISSUES.major() + 1, 0, "read"),
+                        own("read"))) {
             final ExtraService other =
                     service(
                             newer,
@@ -154,12 +159,12 @@ class BuildServerExtraServiceTest {
                     .as("the describe mode refuses it too")
                     .isEqualTo(70);
         }
-        assertThat(described(adapter(2, 0, "read"), issues())).isZero();
+        assertThat(described(own("read"), issues())).isZero();
     }
 
     @Test
     void aDescribedServiceNeitherPorelosNorExtraIsRefusedAtStart() {
-        assertThatThrownBy(() -> server(adapter(2, 0, "read")))
+        assertThatThrownBy(() -> server(own("read")))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("describes an issues service it does not implement");
     }
@@ -172,7 +177,7 @@ class BuildServerExtraServiceTest {
                         new Contract("mine", "Review", 9, 0, ISSUES.functions()),
                         new Contract("adapter", "Mine", 9, 0, ISSUES.functions()),
                         new Contract("mine", "Adapter", 9, 0, ISSUES.functions()))) {
-            assertThatThrownBy(() -> server(adapter(2, 0, "read"), service(taken, null)))
+            assertThatThrownBy(() -> server(own("read"), service(taken, null)))
                     .as(taken.toString())
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining(taken.service());
@@ -182,7 +187,7 @@ class BuildServerExtraServiceTest {
                         ISSUES,
                         new Contract("issues", "Mine", 1, 0, List.of()),
                         new Contract("mine", "Issues", 1, 0, List.of()))) {
-            assertThatThrownBy(() -> server(adapter(2, 0, "read"), issues(), service(again, null)))
+            assertThatThrownBy(() -> server(own("read"), issues(), service(again, null)))
                     .as(again.toString())
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining(again.service());
@@ -192,18 +197,20 @@ class BuildServerExtraServiceTest {
     // Harm: the describe is checked against one contract and calls are answered by another.
     @Test
     void routesOfAnotherContractThanTheExtraServiceNamesAreRefused() {
-        final Contract named = new Contract("issues", "Issues", 2, 1, ISSUES.functions());
+        final Contract named =
+                new Contract(
+                        "issues", "Issues", ISSUES.major(), ISSUES.minor() + 1, ISSUES.functions());
 
         assertThatThrownBy(
                         () ->
                                 server(
-                                        adapter(2, 1, "read"),
+                                        adapter(ISSUES.major(), ISSUES.minor() + 1, "read"),
                                         service(
                                                 named,
                                                 description -> issues().routes(description))))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("Issues 2.1")
-                .hasMessageContaining("Issues 2.0");
+                .hasMessageContaining("Issues " + named.version())
+                .hasMessageContaining("Issues " + ISSUES.version());
     }
 
     private void refusedVersion(final org.assertj.core.api.ThrowableAssert.ThrowingCallable start) {
@@ -288,6 +295,11 @@ class BuildServerExtraServiceTest {
     }
 
     /** An adapter that offers the issues service alone. */
+    /** An adapter that describes the version of the contract this build has. */
+    private static BuildReader own(final String... functions) {
+        return adapter(ISSUES.major(), ISSUES.minor(), functions);
+    }
+
     private static BuildReader adapter(
             final int major, final int minor, final String... functions) {
         return new BuildReader() {

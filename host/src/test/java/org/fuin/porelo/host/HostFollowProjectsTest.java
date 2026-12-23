@@ -938,12 +938,49 @@ class HostFollowProjectsTest {
         f.migrated();
         f.write(
                 "/etc/porelo-host/forge.conf",
-                "host=build-host\naccount=forge\ngit_port=3000\nname=\n");
+                "host=build-host\naccount=forge\nadapter=forgejo\ngit_port=3000\nname=\n");
         f.run();
         assertThat(publication())
                 .containsEntry("fetch_from", "http://127.0.0.1:3000/alpha/code.git")
                 .doesNotContainKey("builds");
         assertThat(f.journal.toString()).contains("no builds named");
+    }
+
+    // Harm: the builds of the host's forge are read with an adapter nobody named.
+    @Test
+    void theBuildsNameTheAdapterOfTheForgeFile() throws Exception {
+        f.migrated();
+        f.write(
+                "/etc/porelo-host/forge.conf",
+                "host=build-host\naccount=forge\nadapter=forge-a\ngit_port=3000\nname=forge.example.org\n");
+        f.run();
+        assertThat(row(publication().get("builds"))).containsEntry("adapter", "forge-a");
+    }
+
+    @Test
+    void aForgeFileWithoutItsAdapterLeavesTheCopyReadableAndSaysWhatWritesIt() throws Exception {
+        f.migrated();
+        f.write(
+                "/etc/porelo-host/forge.conf",
+                "host=build-host\naccount=forge\ngit_port=3000\nname=forge.example.org\n");
+        f.run();
+        assertThat(publication())
+                .containsEntry("fetch_from", "http://127.0.0.1:3000/alpha/code.git")
+                .doesNotContainKey("builds");
+        assertThat(f.journal.toString())
+                .contains(
+                        "no builds named",
+                        "no valid adapter",
+                        "install the forge again to write it");
+    }
+
+    // Harm: a host without a forge stops following because its file names no adapter.
+    @Test
+    void aHostWithoutAForgesAccountGoesOnFollowingWithoutAnAdapter() throws Exception {
+        f.write("/etc/porelo-host/forge.conf", "host=build-host\naccount=\n");
+        f.run();
+        assertThat(Files.exists(f.path(FollowFixture.ORG + "projects/alpha.json"))).isTrue();
+        assertThat(f.journal.toString()).doesNotContain("adapter");
     }
 
     @Test

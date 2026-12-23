@@ -68,7 +68,7 @@ class BuildWatchTest {
     private PullRequest pullRequest;
 
     private static final PullRequest OPENED =
-            new PullRequest("https://forge.example/owner/name/pulls/7", true);
+            new PullRequest("https://forge.example/owner/name/pulls/7", 7L, true);
 
     private BuildRefused pullRequestRefusal;
 
@@ -154,7 +154,7 @@ class BuildWatchTest {
                         }
                         final PullRequest answer = pullRequest;
                         if (answer != null) {
-                            pullRequest = new PullRequest(answer.url(), false);
+                            pullRequest = new PullRequest(answer.url(), answer.number(), false);
                         }
                         return answer;
                     }

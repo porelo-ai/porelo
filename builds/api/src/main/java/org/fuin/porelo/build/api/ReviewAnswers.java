@@ -100,9 +100,12 @@ final class ReviewAnswers implements ReviewServer {
         final String upstream = upstream(asked.upstream(), access);
         final String branch = Parameters.required(asked.branch(), "branch");
         final String from = Parameters.optional(asked.from(), "from");
-        return new PullRequestOfAnswer(
-                ReviewAnswers.<@Nullable String>answering(
-                        access, () -> reader.pullRequestOf(access, upstream, branch, from)));
+        final @Nullable FoundPullRequest found =
+                ReviewAnswers.<@Nullable FoundPullRequest>answering(
+                        access, () -> reader.pullRequestOf(access, upstream, branch, from));
+        return found == null
+                ? new PullRequestOfAnswer(null, null)
+                : new PullRequestOfAnswer(found.url(), found.number());
     }
 
     @Override
@@ -128,7 +131,7 @@ final class ReviewAnswers implements ReviewServer {
                 answering(
                         access,
                         () -> reader.open(access, upstream, branch, asked.title(), from, body));
-        return new OpenPullRequestAnswer(opened.url(), opened.opened());
+        return new OpenPullRequestAnswer(opened.url(), opened.opened(), opened.number());
     }
 
     @Override

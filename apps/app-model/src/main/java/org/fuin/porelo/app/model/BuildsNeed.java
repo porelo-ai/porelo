@@ -181,14 +181,23 @@ public final class BuildsNeed {
      * @param builds The project's builds.
      * @param attributes Where the forge settings' ownership is read from.
      * @return Whether it is, by the forge settings the host's root keeps.
-     * @throws ProjectException When this machine is a host whose forge settings do not read.
+     * @throws ProjectException When this machine is a host whose forge settings do not read or name
+     *     no adapter.
      */
     public static boolean onHostForge(
             final PoreloContext context,
             final Builds builds,
             final RootOwnedFile.Attributes attributes) {
-        return hostForge(context, builds.address(), attributes) != null
-                && HostForgeSettings.ADAPTER.equals(builds.adapter());
+        final HostForgeSettings settings = hostForge(context, builds.address(), attributes);
+        if (settings == null) {
+            return false;
+        }
+        final Path conf = context.paths().hostDirectory().resolve("forge.conf");
+        if (settings.validAccount() && settings.adapter().isEmpty()) {
+            throw new ProjectException(
+                    String.valueOf(HostForgeSettings.refusal(settings, conf, true)));
+        }
+        return settings.adapter().equals(builds.adapter());
     }
 
     /**
