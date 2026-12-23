@@ -683,7 +683,7 @@ public final class TaskLaunch {
      * @param steps Where progress goes.
      */
     public TaskLaunch(PoreloContext context, LaunchRequest request, StartSteps steps) {
-        this(context, request, steps, new HostPerson(context), agentSocket());
+        this(context, request, steps, new HostPerson(context), agentSocket(context));
     }
 
     /**
@@ -701,7 +701,7 @@ public final class TaskLaunch {
                 request,
                 steps,
                 new HostPerson(context),
-                agentSocket(),
+                agentSocket(context),
                 OrganizationProjects.of(context),
                 context::agents,
                 options);
@@ -6961,8 +6961,9 @@ public final class TaskLaunch {
     }
 
     /** The agent of the person starting the task, or {@code null} when there is none. */
-    static java.nio.file.@org.jspecify.annotations.Nullable Path agentSocket() {
-        final String socket = System.getenv("SSH_AUTH_SOCK");
+    static java.nio.file.@org.jspecify.annotations.Nullable Path agentSocket(
+            final PoreloContext context) {
+        final String socket = context.environment().apply("SSH_AUTH_SOCK");
         return socket == null || socket.isBlank() ? null : java.nio.file.Path.of(socket);
     }
 

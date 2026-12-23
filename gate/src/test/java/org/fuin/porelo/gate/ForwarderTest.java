@@ -504,6 +504,71 @@ class ForwarderTest extends GitGateFixture {
                 .isTrue();
     }
 
+    // The merge goes through git's own configuration, so a person who keeps one identity per folder
+    // signs as the one for where the merge is made, never as nobody or as the other.
+    @Test
+    void approvingSignedTakesTheNameAndTheKeyAnIncludedConfigurationGives() throws IOException {
+        final Path upstream = upstreamWithMain();
+        for (final String each : List.of("work-key", "other-key")) {
+            runner.runOrFail(
+                    Command.of(
+                            "ssh-keygen",
+                            "-q",
+                            "-t",
+                            "ed25519",
+                            "-N",
+                            "",
+                            "-f",
+                            root.resolve(each).toString()));
+        }
+        final Path included =
+                Files.writeString(
+                        root.resolve("included"),
+                        "[user]\n\tname = Person At Work\n\temail = work@example.org\n\tsigningkey = "
+                                + root.resolve("work-key.pub")
+                                + "\n");
+        final Path config =
+                Files.writeString(
+                        root.resolve("gitconfig"),
+                        "[user]\n\tname = Person\n\temail = person@example.org\n\tsigningkey = "
+                                + root.resolve("other-key.pub")
+                                + "\n[gpg]\n\tformat = ssh\n[includeIf \"gitdir:"
+                                + root.toRealPath()
+                                + "/merge/\"]\n\tpath = "
+                                + included
+                                + "\n");
+        final GitGate gate =
+                new GitGate(
+                        withGitConfig(config), mirror, GateMode.GATEKEEPING, upstream.toString());
+        gate.initialize();
+        pendingEnrolment(gate);
+
+        gate.approveSigned(
+                "enroll-second",
+                "main",
+                root.resolve("merge"),
+                gate.pendingWork("enroll-second").commit());
+
+        final Path signers =
+                Files.writeString(
+                        root.resolve("signers"),
+                        "work@example.org " + Files.readString(root.resolve("work-key.pub")));
+        assertThat(
+                        runner.runOrFail(
+                                        Command.of(
+                                                "git",
+                                                "-c",
+                                                "gpg.ssh.allowedSignersFile=" + signers,
+                                                "--git-dir",
+                                                upstream.toString(),
+                                                "log",
+                                                "-1",
+                                                "--format=%an <%ae> %G? %GS",
+                                                "main"))
+                                .trimmedOutput())
+                .isEqualTo("Person At Work <work@example.org> G work@example.org");
+    }
+
     @Test
     void approvingSignedWithNoSigningKeyPushesNothing() throws IOException {
         final Path upstream = upstreamWithMain();

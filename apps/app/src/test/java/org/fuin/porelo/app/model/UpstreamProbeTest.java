@@ -583,7 +583,7 @@ class UpstreamProbeTest {
         assertThat(answer.detail())
                 .contains("forge.example.org:7999 refused this machine")
                 .contains("default key files")
-                .contains("Through the daemon only a key in the vault");
+                .contains("Through the daemon a key works that is in the vault");
         assertThat(answer.fix()).startsWith("porelo credentials declare --id");
     }
 

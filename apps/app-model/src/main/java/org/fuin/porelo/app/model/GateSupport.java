@@ -297,6 +297,50 @@ public final class GateSupport {
     }
 
     /**
+     * Lends the person's own credential for an address that belongs to no project file.
+     *
+     * @param context The machine.
+     * @param label Names the credential's agent socket, so two uses cannot collide.
+     * @return It, with the person's credential for each address's own host.
+     */
+    public static org.fuin.porelo.gate.GitCredentials lending(
+            final PoreloContext context, final String label) {
+        return HostForgeLending.around(context, new VaultGitCredentials(context, label));
+    }
+
+    /**
+     * Adds what keeps a connection of git from waiting without end or asking.
+     *
+     * @param context The machine.
+     * @param lent The variables a credential lent.
+     * @return Them, and those.
+     */
+    public static java.util.Map<String, String> bounded(
+            final PoreloContext context, final java.util.Map<String, String> lent) {
+        return UpstreamProbe.bounded(lent, context.limits());
+    }
+
+    /**
+     * What the person's own git says of them outside any repository.
+     *
+     * @param name Their name, or "".
+     * @param email Their address, or "".
+     * @param signingKey The public half of the ssh key it signs with, or {@code null} when it signs
+     *     with none this can name.
+     */
+    public record OwnGit(String name, String email, @Nullable String signingKey) {}
+
+    /**
+     * Reads what the person's own git says of them.
+     *
+     * @param context The machine.
+     * @return It.
+     */
+    public static OwnGit ownGit(final PoreloContext context) {
+        return UnattendedGit.own(context);
+    }
+
+    /**
      * Builds what asks and reaches the repository a source comes from, without ever waiting for a
      * person.
      *
@@ -309,8 +353,8 @@ public final class GateSupport {
             final PoreloContext context, final String label, final java.time.Duration limit) {
         return new org.fuin.porelo.gate.SourceRemote(
                 UnattendedGit.runner(context),
-                HostForgeLending.around(context, new VaultGitCredentials(context, label)),
-                lent -> UpstreamProbe.bounded(lent, context.limits()),
+                lending(context, label),
+                lent -> bounded(context, lent),
                 context.limits().services(limit));
     }
 

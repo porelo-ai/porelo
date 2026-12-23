@@ -5,6 +5,7 @@ import java.time.Instant;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.gate.CommentIntake;
 import org.fuin.porelo.app.gate.ReviewOpen;
+import org.fuin.porelo.app.kernel.AnswerSize;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.gate.review.HoldJournal;
@@ -15,6 +16,18 @@ import org.fuin.porelo.testing.FakeCommandRunner;
  * The gate contract's parts over an empty machine, with the one a test is about put in its place.
  */
 final class GateParts {
+
+    private static final SignedMergeMethods NO_MERGES =
+            new SignedMergeMethods(
+                    new SignedMergeMethods.Merges(
+                            asked -> {
+                                throw new AssertionError("nothing is merged here");
+                            },
+                            (id, commit, branchCommit, fingerprint) -> {
+                                throw new AssertionError("nothing is merged here");
+                            },
+                            id -> {}),
+                    AnswerSize.MOST);
 
     private GateParts() {}
 
@@ -38,6 +51,28 @@ final class GateParts {
                 context, CommentIntake.Parts.of(context), ReviewOpen.of(context), holds, released);
     }
 
+    /** What shows and makes merges given, everything else an empty machine's. */
+    static GateMethods.Parts merges(final Path dir, final SignedMergeMethods merges) {
+        final PoreloContext context = context(dir);
+        final GateMethods.Parts parts =
+                parts(
+                        context,
+                        CommentIntake.Parts.of(context),
+                        ReviewOpen.of(context),
+                        holds(context),
+                        () -> {});
+        return new GateMethods.Parts(
+                context,
+                parts.comments(),
+                parts.open(),
+                parts.holds(),
+                parts.released(),
+                parts.begin(),
+                parts.pullRequests(),
+                parts.reviews(),
+                merges);
+    }
+
     private static GateMethods.Parts parts(
             final PoreloContext context,
             final CommentIntake.Parts comments,
@@ -54,7 +89,8 @@ final class GateParts {
                     throw new AssertionError("no run is begun here");
                 },
                 new PullRequestPages(Instant::now),
-                new KeptReviews(Instant::now));
+                new KeptReviews(Instant::now),
+                NO_MERGES);
     }
 
     private static ReviewHolds holds(final PoreloContext context) {

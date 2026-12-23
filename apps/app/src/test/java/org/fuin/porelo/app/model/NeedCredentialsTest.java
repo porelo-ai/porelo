@@ -459,6 +459,43 @@ class NeedCredentialsTest {
                 .isEqualTo("forge-a");
     }
 
+    private NeedCredentials twoForAnyHost(final Credential... credentials) {
+        return new NeedCredentials(
+                        context(),
+                        () ->
+                                new org.fuin.porelo.core.credential.CredentialRegistry(
+                                        List.of(credentials)))
+                .describedBy(
+                        List.of(
+                                reviewing("forge-a", "https://<host>/"),
+                                reviewing("forge-b", "https://<host>/")));
+    }
+
+    // Harm: a person signed in to their own forge, and git finds no token there as soon as a second
+    // adapter is installed that could serve it too.
+    @Test
+    void theAdapterAStoredCredentialNamesAnswersGitBesideAnotherForAnyHost() {
+        final Credential found =
+                twoForAnyHost(held("forge-b")).git("https://forge.example/team/r.git", "push");
+
+        assertThat(java.util.Objects.requireNonNull(found).id()).isEqualTo("forge-b-token");
+        assertThat(twoForAnyHost(held("forge-b")).git("https://other.example/team/r.git", "push"))
+                .as("it answers at its own address alone")
+                .isNull();
+    }
+
+    @Test
+    void credentialsOfTwoAdaptersAtOneAddressAreNeverChosenBetween() {
+        assertThatThrownBy(
+                        () ->
+                                twoForAnyHost(held("forge-a"), held("forge-b"))
+                                        .git("https://forge.example/team/r.git", "push"))
+                .isInstanceOfSatisfying(
+                        CredentialRefusal.class,
+                        refusal -> assertThat(refusal.outcome()).isEqualTo("INSTANCE_AMBIGUOUS"))
+                .hasMessageContaining("forge-a and forge-b");
+    }
+
     private static final String CENTRAL = "https://forge.example/acme/organization.git";
 
     private static Credential held(final String adapter) {

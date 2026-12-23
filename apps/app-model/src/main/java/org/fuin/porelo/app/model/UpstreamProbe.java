@@ -614,12 +614,13 @@ public final class UpstreamProbe {
         final CredentialDeclarations.Check check = new NeedCredentials(context).checkGit(url);
         final org.fuin.porelo.core.credential.Credential used = check.credential();
         final boolean overSsh = GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.KEY;
-        // Said for every case: the daemon has no ssh agent, so what works at a terminal may not
-        // work through it.
+        // Said for every case: the daemon may know no ssh agent, so what works at a terminal may
+        // not work through it.
         final String daemon =
                 overSsh
-                        ? " Through the daemon only a key in the vault, or one without a passphrase,"
-                                + " works."
+                        ? " Through the daemon a key works that is in the vault or has no passphrase, and"
+                                + " one your ssh agent serves only where your systemd user"
+                                + " environment names that agent in SSH_AUTH_SOCK."
                         : "";
         if (check.outcome() == CredentialDeclarations.Outcome.VAULT_LOCKED) {
             return new Answer(

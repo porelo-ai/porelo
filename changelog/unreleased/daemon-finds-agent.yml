@@ -1,0 +1,2 @@
+title: The daemon finds an SSH agent that was started after it. Whenever it needs the agent it asks the account's systemd for `SSH_AUTH_SOCK` and takes that socket when it belongs to the account and answers, else the one the daemon was started with; a task it starts gets the same agent
+type: fixed

@@ -1,0 +1,2 @@
+title: The daemon on a person's own computer shows the merge of a change that waits on another machine, signs it with a key of the person's SSH agent and pushes it with their credential, only while the branch is where it was shown (SignedMergePrepare, SignedMergeMake)
+type: added

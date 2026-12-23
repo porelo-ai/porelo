@@ -196,6 +196,40 @@ class FollowCredentialTest {
     }
 
     @Test
+    void anSshDestinationIsReachedWithTheAgentThatIsThereNow(@TempDir Path dir) {
+        // Harm: git keeps the agent this process was started with, and an agent started later signs
+        // nothing in although the person was told that it is found.
+        final PoreloContext context =
+                context(dir)
+                        .withEnvironment(
+                                name -> "SSH_AUTH_SOCK".equals(name) ? "/run/later/agent" : null);
+        try (FollowCredential none =
+                        FollowCredential.open(
+                                context, "ssh://dev@forge.example/team/repo.git", "test");
+                FollowCredential agents =
+                        FollowCredential.open(
+                                context,
+                                "git@forge.example:team/repo.git",
+                                "test",
+                                "git",
+                                TestCredentials.of(
+                                        "",
+                                        "ssh-key",
+                                        "ssh://forge.example/team/repo.git",
+                                        null,
+                                        "git",
+                                        Credential.Source.AGENT));
+                FollowCredential https =
+                        FollowCredential.open(
+                                context, "https://forge.example/team/repo.git", "test")) {
+            assertThat(none.environment()).containsEntry("SSH_AUTH_SOCK", "/run/later/agent");
+            assertThat(none.lent()).isFalse();
+            assertThat(agents.environment()).containsEntry("SSH_AUTH_SOCK", "/run/later/agent");
+            assertThat(https.environment()).doesNotContainKey("SSH_AUTH_SOCK");
+        }
+    }
+
+    @Test
     void aDestinationThatIsNotSshIsGivenNoSshPolicy(@TempDir Path dir) {
 
         try (FollowCredential lent =

@@ -35,6 +35,7 @@ public final class DaemonFunctions {
                     Map.entry("GateMethods", "Gate"),
                     Map.entry("AdapterMethods", "Gate"),
                     Map.entry("CommitSignatureMethods", "Gate"),
+                    Map.entry("SignedMergeMethods", "Gate"),
                     Map.entry("AgentMethods", "Agents"),
                     Map.entry("MessagingMethods", "Messaging"),
                     Map.entry("MachineMethods", "Machine"),

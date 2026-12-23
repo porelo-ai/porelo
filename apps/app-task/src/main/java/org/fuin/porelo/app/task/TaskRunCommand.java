@@ -2104,7 +2104,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                         request,
                         new StartSteps(step -> StartSteps.render(out, step), err),
                         hosts.apply(context),
-                        TaskLaunch.agentSocket(),
+                        TaskLaunch.agentSocket(context),
                         OrganizationProjects.of(context),
                         context::agents,
                         options.build());

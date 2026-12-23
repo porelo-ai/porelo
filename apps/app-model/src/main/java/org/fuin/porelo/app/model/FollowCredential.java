@@ -938,6 +938,11 @@ public final class FollowCredential implements AutoCloseable {
                         GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.KEY
                                 ? Map.of("GIT_SSH_COMMAND", sshCommand(context, null))
                                 : new GitCertificates(context.paths().xdg()).environment(url));
+        if (GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.KEY) {
+            // The agent that is there now, which need not be the one this process started with.
+            final String agent = context.environment().apply("SSH_AUTH_SOCK");
+            if (agent != null) environment.put("SSH_AUTH_SOCK", agent);
+        }
         if (!context.input().canPrompt()) environment.putAll(UnattendedGit.environment());
         return Map.copyOf(environment);
     }

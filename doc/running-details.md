@@ -897,4 +897,5 @@ your own daemon socket. Which methods it offers comes from the daemon's interfac
   - one that signs an agent in on the host's own network (`AgentSignInStart`, `AgentSignInWait`);
   - one that reads or writes a review or pull request as the owner account or with the person's forge identity,
     or releases approved work (`PushToCentral`);
+  - one that merges with the person's signature (`SignedMergePrepare`, `SignedMergeMake`);
   - one that reads every task's command lines, results or reports, or a conversation's members.

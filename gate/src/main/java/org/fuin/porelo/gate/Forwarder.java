@@ -621,45 +621,9 @@ final class Forwarder {
                 // review again, naming both commits.
                 throw new GateException.MovedSinceReview(name, commit, fetched);
             }
-            final CommandResult merged;
-            try {
-                merged =
-                        access.gitAt(
-                                target,
-                                "merge",
-                                "--no-ff",
-                                "-S",
-                                "-m",
-                                "Merge " + name + ", reviewed and signed",
-                                "FETCH_HEAD");
-            } catch (CommandException ex) {
-                throw new GateException(
-                        "The merge of '"
-                                + name
-                                + "' could not be made or signed: "
-                                + ex.getMessage()
-                                + ". Signing uses your own git: set user.signingkey (and gpg.format ssh"
-                                + " for an ssh key) where you approve",
-                        ex);
-            }
-            // Whether it carries a signature at all - not whether this machine can verify it: '%G?'
-            // answers "N" for an ssh signature whenever no allowed-signers file is configured,
-            // which is the ordinary case here.
-            final boolean signed =
-                    access.gitAt(target, "cat-file", "commit", "HEAD")
-                            .standardOutput()
-                            .lines()
-                            .anyMatch(line -> line.startsWith("gpgsig "));
-            if (!signed) {
-                throw new GateException(
-                        "The merge of '"
-                                + name
-                                + "' came out unsigned, so it is not pushed; set"
-                                + " user.signingkey where you approve ("
-                                + merged.standardOutput().strip()
-                                + ")");
-            }
-            pushed = access.gitAt(target, "rev-parse", "HEAD").standardOutput().strip();
+            pushed =
+                    new SignedMerge(arguments -> access.gitAt(target, arguments))
+                            .inCheckout(name, "FETCH_HEAD");
             final List<String> push = new ArrayList<>(List.of("-C", target, "push"));
             if (owned != null) {
                 push.add("--force-with-lease=refs/heads/" + branch + ":" + owned);

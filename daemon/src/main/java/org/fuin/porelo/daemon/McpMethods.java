@@ -35,6 +35,10 @@ final class McpMethods {
                     "Records",
                     "RecordCalls",
                     "PushToCentral",
+                    // A merge signed with the person's key and pushed as theirs, at their word
+                    // alone.
+                    "SignedMergePrepare",
+                    "SignedMergeMake",
                     "PullRequests",
                     "PullRequestsPage",
                     "WatchPullRequests",

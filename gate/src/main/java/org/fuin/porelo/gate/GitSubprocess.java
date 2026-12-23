@@ -4,7 +4,11 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Runs {@code git} for one smart-HTTP request, in bytes.
@@ -19,7 +23,11 @@ public class GitSubprocess implements GitHttpServer.GitProcess {
     /** How long one git request may take. */
     static final java.time.Duration TIMEOUT = java.time.Duration.ofMinutes(5);
 
-    private final String executable;
+    /** The most bytes kept of what a failed git said. */
+    private static final int MOST_SAID = 4096;
+
+    /** The program and what stands before git's arguments. */
+    private final List<String> program;
 
     private final long timeoutSeconds;
 
@@ -38,7 +46,7 @@ public class GitSubprocess implements GitHttpServer.GitProcess {
      * @param limits The factors.
      */
     public GitSubprocess(final org.fuin.porelo.wire.LimitFactors limits) {
-        this("git", timeout(limits), false);
+        this(List.of("git"), timeout(limits), false);
     }
 
     /**
@@ -58,11 +66,11 @@ public class GitSubprocess implements GitHttpServer.GitProcess {
      * @param timeoutSeconds How long a single request may take.
      */
     public GitSubprocess(String executable, long timeoutSeconds) {
-        this(executable, timeoutSeconds, false);
+        this(List.of(executable), timeoutSeconds, false);
     }
 
-    private GitSubprocess(String executable, long timeoutSeconds, boolean withoutConfig) {
-        this.executable = executable;
+    private GitSubprocess(List<String> program, long timeoutSeconds, boolean withoutConfig) {
+        this.program = List.copyOf(program);
         this.timeoutSeconds = timeoutSeconds;
         this.withoutConfig = withoutConfig;
     }
@@ -85,13 +93,27 @@ public class GitSubprocess implements GitHttpServer.GitProcess {
      * @return The runner.
      */
     public static GitSubprocess withoutConfig(final org.fuin.porelo.wire.LimitFactors limits) {
-        return new GitSubprocess("git", timeout(limits), true);
+        return new GitSubprocess(List.of("git"), timeout(limits), true);
+    }
+
+    /**
+     * Returns a runner as {@link #withoutConfig(org.fuin.porelo.wire.LimitFactors)} does, of a git
+     * started by the given words and ended after the given time.
+     *
+     * @param program The words, git and its own options among them.
+     * @param limit How long one request may take.
+     * @return The runner.
+     */
+    static GitSubprocess withoutConfig(final List<String> program, final java.time.Duration limit) {
+        return new GitSubprocess(program, Math.ceilDiv(limit.toMillis(), 1000), true);
     }
 
     private ProcessBuilder configured(final ProcessBuilder builder) {
         if (withoutConfig) {
             builder.environment().put("GIT_CONFIG_GLOBAL", "/dev/null");
             builder.environment().put("GIT_CONFIG_NOSYSTEM", "1");
+            // What it says of an error is read in English.
+            builder.environment().put("LC_ALL", "C");
         }
         return builder;
     }
@@ -100,7 +122,7 @@ public class GitSubprocess implements GitHttpServer.GitProcess {
     public void stream(List<String> arguments, java.nio.file.Path input, OutputStream output)
             throws IOException {
 
-        final List<String> command = new ArrayList<>(List.of(executable));
+        final List<String> command = new ArrayList<>(program);
         command.addAll(arguments);
 
         // Read from the file and written as it comes: a push or a fetch is held by neither side in
@@ -122,9 +144,44 @@ public class GitSubprocess implements GitHttpServer.GitProcess {
      *     cannot be taken.
      */
     public void streamOrFail(List<String> arguments, OutputStream output) throws IOException {
-        final List<String> command = new ArrayList<>(List.of(executable));
+        final List<String> command = new ArrayList<>(program);
         command.addAll(arguments);
         transfer(arguments, configured(new ProcessBuilder(command)), output, true);
+    }
+
+    /** A git that exited other than 0, with what ended it. */
+    static final class Failed extends IOException {
+
+        private static final long serialVersionUID = 1L;
+
+        private final boolean timedOut;
+
+        private final String said;
+
+        private Failed(final String message, final boolean timedOut, final String said) {
+            super(message);
+            this.timedOut = timedOut;
+            this.said = said;
+        }
+
+        /** Whether it was ended at its limit of time. */
+        boolean timedOut() {
+            return timedOut;
+        }
+
+        /** The start of what it said as its error; it can hold the content's text. */
+        String said() {
+            return said;
+        }
+    }
+
+    /** Reads the start of what git says as its error, and the rest without keeping it. */
+    private static String words(final Process process) throws IOException {
+        try (java.io.InputStream error = process.getErrorStream()) {
+            final byte[] start = error.readNBytes(MOST_SAID);
+            error.transferTo(OutputStream.nullOutputStream());
+            return new String(start, java.nio.charset.StandardCharsets.UTF_8);
+        }
     }
 
     private void transfer(
@@ -133,7 +190,15 @@ public class GitSubprocess implements GitHttpServer.GitProcess {
             OutputStream output,
             boolean mustSucceed)
             throws IOException {
-        final Process process = builder.redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        if (!mustSucceed) {
+            builder.redirectError(ProcessBuilder.Redirect.DISCARD);
+        }
+        final Process process = builder.start();
+        final FutureTask<String> said = new FutureTask<>(() -> words(process));
+        if (mustSucceed) {
+            Thread.ofVirtual().start(said);
+        }
+        final AtomicBoolean timedOut = new AtomicBoolean();
         // The limit runs from the start, on a thread of its own: a git that hangs is ended, and the
         // copy below with it.
         final Thread watch =
@@ -142,6 +207,7 @@ public class GitSubprocess implements GitHttpServer.GitProcess {
                                 () -> {
                                     try {
                                         if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                                            timedOut.set(true);
                                             process.destroyForcibly();
                                         }
                                     } catch (InterruptedException ex) {
@@ -153,7 +219,15 @@ public class GitSubprocess implements GitHttpServer.GitProcess {
                 // Given no input, git reads an end at once.
                 process.getOutputStream().close();
             }
-            in.transferTo(output);
+            try {
+                in.transferTo(output);
+            } catch (IOException ex) {
+                if (mustSucceed && timedOut.get()) {
+                    // Ending git closed what it was read from.
+                    throw new Failed("git " + arguments.getFirst() + " timed out", true, "");
+                }
+                throw ex;
+            }
             if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
                 throw new IOException(
                         "git "
@@ -163,9 +237,13 @@ public class GitSubprocess implements GitHttpServer.GitProcess {
                                 + " s");
             }
             if (mustSucceed && process.exitValue() != 0) {
-                throw new IOException(
-                        "git " + arguments.getFirst() + " exited " + process.exitValue());
+                throw new Failed(
+                        "git " + arguments.getFirst() + " exited " + process.exitValue(),
+                        timedOut.get(),
+                        timedOut.get() ? "" : said.get(timeoutSeconds, TimeUnit.SECONDS));
             }
+        } catch (ExecutionException | TimeoutException ex) {
+            throw new IOException("what git said could not be read", ex);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted while running git", ex);
@@ -188,7 +266,7 @@ public class GitSubprocess implements GitHttpServer.GitProcess {
     private byte[] running(List<String> arguments, byte[] input, boolean mustSucceed)
             throws IOException {
 
-        final List<String> command = new ArrayList<>(List.of(executable));
+        final List<String> command = new ArrayList<>(program);
         command.addAll(arguments);
 
         final Process process =

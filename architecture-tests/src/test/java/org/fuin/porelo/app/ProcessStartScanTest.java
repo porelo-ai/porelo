@@ -166,6 +166,8 @@ class ProcessStartScanTest {
             Map.ofEntries(
                     gate("Forwarder"),
                     gate("GitSubprocess"),
+                    gate("BoundedGit"),
+                    gate("IncomingMerge"),
                     gate("LocalRepository"),
                     gate("MirrorAccess"),
                     gate("MirrorBackup"),

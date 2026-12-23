@@ -61,6 +61,30 @@ final class UnattendedGit {
         };
     }
 
+    /** Reads the person's configuration where no repository adds its own. */
+    static GateSupport.OwnGit own(PoreloContext context) {
+        final Command git = Command.of("git", "-C", "/");
+        String key = null;
+        if (setting(context, git, git.arguments(), "gpg.format").equals("ssh")) {
+            try {
+                key =
+                        publicKey(
+                                context,
+                                git,
+                                setting(context, git, git.arguments(), "user.signingkey"));
+            } catch (Unavailable
+                    | CredentialException
+                    | IOException
+                    | java.nio.file.InvalidPathException ex) {
+                // No key this can name: none of the agent's is marked as git's own.
+            }
+        }
+        return new GateSupport.OwnGit(
+                setting(context, git, git.arguments(), "user.name"),
+                setting(context, git, git.arguments(), "user.email"),
+                key);
+    }
+
     private record Signer(String key, String socket) {}
 
     private static Signer servedSigningKey(PoreloContext context, Command command) {
@@ -120,9 +144,16 @@ final class UnattendedGit {
 
     private static String configured(PoreloContext context, Command command, String property) {
         // Ask in the merge's scratch repository, where includeIf may choose a different signer.
-        final List<String> arguments =
-                new ArrayList<>(
-                        command.arguments().subList(0, command.arguments().indexOf("merge")));
+        return setting(
+                context,
+                command,
+                command.arguments().subList(0, command.arguments().indexOf("merge")),
+                property);
+    }
+
+    private static String setting(
+            PoreloContext context, Command command, List<String> before, String property) {
+        final List<String> arguments = new ArrayList<>(before);
         arguments.addAll(List.of("config", "--get", property));
         final var configured =
                 context.runner()

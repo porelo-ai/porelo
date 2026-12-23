@@ -1523,6 +1523,36 @@ The daemon's `Reject.reviewed` is required: the full ID of the revision the pers
 the push is no longer that revision, the reject is refused as `NewerPushWaits(name, reviewed, now)`, with nothing
 discarded, recorded or told; `now` is what waits, for its own review, and is absent when nothing waits.
 
+### Signed merge protocol
+
+`SignedMergePrepare` and `SignedMergeMake` merge a change that waits on another machine on the computer the person sits
+at. The window takes the change there with `PendingBundle` and gives it to the daemon here, which opens no gate of its
+own for it. No command does the same, and neither call is ever offered to a task or over MCP.
+
+`SignedMergePrepare` names the project, the change, the full commit reviewed, the bundle and the repository's address,
+and a branch when it is not the repository's default. It signs and pushes nothing. It answers the branch and its commit,
+the change's commits and files, the whole diff from the branch to the merge, the merge's message, and the keys the
+person's SSH agent serves, the one their git signs with marked.
+
+- **The address is an `https` one without a user, a query or a fragment**, and when the person's organization names a
+  repository for the project, it is that one: another is `NotTheProjectsRepository`. An organization that cannot be read
+  now is `UpstreamUnreadable`, and nothing is merged until it can.
+- **The repository is read and pushed to with the person's own credential** kept on this computer; without a usable one
+  the answer is `MergeCredentialMissing`.
+- **The merge carries the name and address of the person's git**, or of their card when git has none; without either it is
+  `NoAuthor`.
+- **A change is shown whole or refused.** One beyond the limit is `MergeTooLarge`, and is merged with git instead. One
+  that does not merge cleanly is `MergeConflict`, with the files.
+
+`SignedMergeMake` names the preparation, both commits as they were shown and the fingerprint of one of the keys. It
+signs exactly the merge that was shown, checks the signature and pushes it, only while the branch is still at the commit
+shown; otherwise it is `BranchMoved` and nothing is pushed. When an answer to the push is lost, the branch is read again
+before anything is said. `MergePushRefused` says why a merge is not on the branch, or that it cannot be told.
+
+A preparation can be made once, within 30 minutes, whatever that one call answers; after that it is `PreparationGone`.
+A value that is not the one shown is refused as `InvalidParameter` and leaves it standing. The daemon keeps no
+preparation over its own restart.
+
 ### Comment protocol
 
 The daemon's `Comment`, `Reply`, `Comments` and `ResolveThread` are the same three commands over the daemon's
@@ -2397,8 +2427,10 @@ daemon answers `MethodNotFound`, which a client reads as "this machine cannot pr
 ### Credentials for default repositories
 
 Approved work in `default` reaches `origin` with your own ssh agent or key, or a token stored with
-`porelo credentials`; never handed into the task. The daemon has no ssh agent, so through it only a
-key without a passphrase works. Trust an ssh host first with `porelo credentials trust-host`; until then the
+`porelo credentials`; never handed into the task. The daemon uses the agent that your
+systemd user environment names in `SSH_AUTH_SOCK`, else the one it was started with; for an agent started in a
+shell, run `systemctl --user import-environment SSH_AUTH_SOCK` there. Without one, only a key without a
+passphrase works through the daemon. Trust an ssh host first with `porelo credentials trust-host`; until then the
 task does not start.
 
 ### Known secret findings

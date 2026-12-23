@@ -35,7 +35,8 @@ public final class RemoteBranches {
 
     private static final String SYMREF = "ref: ";
 
-    private static final Map<String, String> UNATTENDED =
+    /** Git without the account's and the system's configuration, asking nobody. */
+    static final Map<String, String> UNATTENDED =
             Map.of(
                     "GIT_CONFIG_GLOBAL",
                     "/dev/null",

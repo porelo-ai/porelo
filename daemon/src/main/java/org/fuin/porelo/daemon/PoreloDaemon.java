@@ -959,12 +959,19 @@ public final class PoreloDaemon {
                 org.fuin.porelo.app.messaging.MessageWatch.interval(System::getenv);
         // Each opening of a vault by this daemon moves what an older Porelo kept in it, before any
         // credential is answered.
-        final PoreloContext context =
+        final PoreloContext started =
                 checkedContext(
                         PoreloContext.real(
                                 org.fuin.porelo.app.model.OldForgeEntries.hook(),
                                 org.fuin.porelo.app.Composition.RUNTIMES,
                                 org.fuin.porelo.app.Composition::reader));
+        final PoreloContext context =
+                started.withEnvironment(
+                        new AgentSocket(
+                                started.runner(),
+                                started::limits,
+                                started.environment(),
+                                org.fuin.porelo.core.process.SocketPeer::ownUid));
         // Who the person's socket answers, named once: a daemon that cannot name it stops here.
         final org.fuin.porelo.contracts.http.Caller.Owner caller =
                 ownerOrExit(context.paths().daemonSocket());
@@ -1040,6 +1047,9 @@ public final class PoreloDaemon {
                                 known);
                 McpTaskSockets taskSockets =
                         new McpTaskSockets(owned, signIns, watches.reviews())) {
+            // The socket is this daemon's now, and no call is answered yet: what lies there is an
+            // earlier daemon's.
+            org.fuin.porelo.app.gate.SignedMerging.clear(owned);
             // A task's start asks for its MCP socket through this; nothing else installs one.
             org.fuin.porelo.app.task.McpDaemonSockets.install(taskSockets);
             // On this thread, before anything that could call podman beside it is started.

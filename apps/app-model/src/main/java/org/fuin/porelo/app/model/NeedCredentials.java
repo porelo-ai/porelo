@@ -2,7 +2,9 @@ package org.fuin.porelo.app.model;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.base.CredentialSecrets;
 import org.fuin.porelo.app.base.ForgeAdapters;
@@ -267,7 +269,8 @@ public final class NeedCredentials {
         }
         // The adapter that hosts git at the address answers first; a record of Porelo's own git
         // at the host answers too, so that two adapters covering any host, or one that covers it,
-        // never hide a git record declared for the host itself.
+        // never hide a git record declared for the host itself. Last, where several adapters only
+        // serve any host, the one a stored credential names.
         CredentialRefusal ambiguous = null;
         CredentialNeed need = null;
         try {
@@ -308,8 +311,61 @@ public final class NeedCredentials {
             if (ambiguous != null) {
                 throw ambiguous;
             }
+            final Credential recorded = recorded(url, function, naming, snapshot);
+            return recorded == null ? null : pickedCheck.check(recorded);
+        }
+    }
+
+    /**
+     * Returns the credential stored for one of several adapters that only serve any host: which of
+     * them the forge is, the person said when they stored it.
+     *
+     * @throws CredentialRefusal When credentials of two of them answer.
+     */
+    private @Nullable Credential recorded(
+            final String url,
+            final @Nullable String function,
+            final boolean naming,
+            final CredentialRegistry snapshot) {
+        final List<AdapterDescription> all = descriptions();
+        final AddressInstance.Found every = AddressInstance.of(OrganizationForge.hosting(all), url);
+        if (!every.ambiguous()) {
             return null;
         }
+        final Map<String, Credential> answers = new TreeMap<>();
+        for (final String adapter : every.candidates()) {
+            final AddressInstance.Found one =
+                    AddressInstance.of(
+                            OrganizationForge.hosting(
+                                    all.stream()
+                                            .filter(each -> each.adapter().equals(adapter))
+                                            .toList()),
+                            url);
+            if (!one.found()) {
+                continue;
+            }
+            try {
+                final Credential answer =
+                        snapshot.answer(
+                                new CredentialNeed(
+                                        instance(one), "git", function, PERSON, null, null),
+                                gitKinds(url));
+                if (!naming || names(answer, function)) {
+                    answers.put(adapter, answer);
+                }
+            } catch (NoCredential none) {
+                // The next adapter's may.
+            }
+        }
+        if (answers.size() > 1) {
+            throw new CredentialRefusal(
+                    "INSTANCE_AMBIGUOUS",
+                    "credentials of the adapters "
+                            + String.join(" and ", answers.keySet())
+                            + " both answer for "
+                            + url);
+        }
+        return answers.isEmpty() ? null : answers.values().iterator().next();
     }
 
     private static boolean names(final Credential answer, final @Nullable String function) {

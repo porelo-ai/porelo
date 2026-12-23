@@ -75,7 +75,6 @@ import org.fuin.porelo.contracts.daemon.gate.HeldItemsRequest;
 import org.fuin.porelo.contracts.daemon.gate.LandedAnswer;
 import org.fuin.porelo.contracts.daemon.gate.LandedRequest;
 import org.fuin.porelo.contracts.daemon.gate.MovedSinceReview;
-import org.fuin.porelo.contracts.daemon.gate.NoSigningKey;
 import org.fuin.porelo.contracts.daemon.gate.OpenPoint;
 import org.fuin.porelo.contracts.daemon.gate.Operation;
 import org.fuin.porelo.contracts.daemon.gate.PendingAnswer;
@@ -83,7 +82,6 @@ import org.fuin.porelo.contracts.daemon.gate.PendingBundleAnswer;
 import org.fuin.porelo.contracts.daemon.gate.PendingBundleRequest;
 import org.fuin.porelo.contracts.daemon.gate.PendingPush;
 import org.fuin.porelo.contracts.daemon.gate.PendingRequest;
-import org.fuin.porelo.contracts.daemon.gate.PreparationGone;
 import org.fuin.porelo.contracts.daemon.gate.PullRequestsAnswer;
 import org.fuin.porelo.contracts.daemon.gate.PullRequestsPageAnswer;
 import org.fuin.porelo.contracts.daemon.gate.PullRequestsPageRequest;
@@ -181,6 +179,7 @@ final class GateMethods implements GateServer {
      * @param begin Begins a task's run at the place its start recorded.
      * @param pullRequests Readings too large for one answer, kept for their pages.
      * @param reviews Reviews just read, kept for their pages.
+     * @param merges Shows, signs and pushes a change that waits on another machine.
      */
     record Parts(
             PoreloContext context,
@@ -190,7 +189,8 @@ final class GateMethods implements GateServer {
             Runnable released,
             Function<String, BeginRunAnswer> begin,
             PullRequestPages pullRequests,
-            KeptReviews reviews) {}
+            KeptReviews reviews,
+            SignedMergeMethods merges) {}
 
     /**
      * Adds the contract over this machine's gate, and to the sweep what it releases and sends.
@@ -216,7 +216,8 @@ final class GateMethods implements GateServer {
                         reviews::send,
                         reviews::begun,
                         new PullRequestPages(Instant::now),
-                        new KeptReviews(Instant::now));
+                        new KeptReviews(Instant::now),
+                        SignedMergeMethods.of(context, sweep));
         sendOnTimer(sweep, reviews::send);
         sweep.add(parts.pullRequests()::release);
         sweep.add(parts.reviews()::release);
@@ -331,12 +332,12 @@ final class GateMethods implements GateServer {
 
     @Override
     public SignedMergePrepareAnswer signedMergePrepare(final Call<SignedMergePrepareRequest> call) {
-        throw new NoSigningKey("this daemon signs no merge");
+        return parts.merges().prepare(call.request());
     }
 
     @Override
     public SignedMergeMakeAnswer signedMergeMake(final Call<SignedMergeMakeRequest> call) {
-        throw new PreparationGone();
+        return parts.merges().make(call.request());
     }
 
     @Override
@@ -624,17 +625,20 @@ final class GateMethods implements GateServer {
     /** The commits of a review, newest first, as Review.commits holds them. */
     private static List<ReviewCommit> commits(final Reading reading) {
         return reading.gate().made(reading.head(), reading.against()).stream()
-                .map(
-                        made ->
-                                ReviewCommit.builder()
-                                        .commit(made.commit())
-                                        .subject(made.subject())
-                                        .author(made.author())
-                                        .committer(made.committer())
-                                        .trailers(made.trailers())
-                                        .message(made.message() == null ? "" : made.message())
-                                        .build())
+                .map(GateMethods::commit)
                 .toList();
+    }
+
+    /** One commit, as a review and a merge show it. */
+    static ReviewCommit commit(final GitGate.Made made) {
+        return ReviewCommit.builder()
+                .commit(made.commit())
+                .subject(made.subject())
+                .author(made.author())
+                .committer(made.committer())
+                .trailers(made.trailers())
+                .message(made.message() == null ? "" : made.message())
+                .build();
     }
 
     /** The files of a review, ranked, as Review.files holds them. */
@@ -661,21 +665,24 @@ final class GateMethods implements GateServer {
                 .map(
                         file -> {
                             final DeliveredOrigins.Origin origin = origins.get(file.path());
-                            return ReviewFile.builder()
-                                    .path(file.path())
-                                    .status(file.status())
-                                    .added(file.added())
-                                    .removed(file.removed())
-                                    .addedIgnoringLineEndings(
-                                            (long) file.addedIgnoringLineEndings())
-                                    .removedIgnoringLineEndings(
-                                            (long) file.removedIgnoringLineEndings())
-                                    .rank(file.rank().name())
-                                    .reason(file.reason())
-                                    .origin(origin == null ? null : origin(origin))
-                                    .build();
+                            return file(file, origin == null ? null : origin(origin));
                         })
                 .toList();
+    }
+
+    /** One changed file, as a review and a merge show it, with what was handed in as it, if any. */
+    static ReviewFile file(final ReviewRanking.File file, final @Nullable DeliveredOrigin origin) {
+        return ReviewFile.builder()
+                .path(file.path())
+                .status(file.status())
+                .added(file.added())
+                .removed(file.removed())
+                .addedIgnoringLineEndings((long) file.addedIgnoringLineEndings())
+                .removedIgnoringLineEndings((long) file.removedIgnoringLineEndings())
+                .rank(file.rank().name())
+                .reason(file.reason())
+                .origin(origin)
+                .build();
     }
 
     private static DeliveredOrigin origin(final DeliveredOrigins.Origin origin) {

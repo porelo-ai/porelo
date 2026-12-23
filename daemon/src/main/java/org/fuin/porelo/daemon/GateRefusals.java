@@ -20,9 +20,12 @@ import org.fuin.porelo.contracts.daemon.common.NotTheTasksPush;
 import org.fuin.porelo.contracts.daemon.common.PlaceUnreadable;
 import org.fuin.porelo.contracts.daemon.common.SourcePush;
 import org.fuin.porelo.contracts.daemon.common.UnknownForge;
+import org.fuin.porelo.contracts.daemon.common.UpstreamUnreadable;
 import org.fuin.porelo.contracts.daemon.gate.AlreadyDecided;
+import org.fuin.porelo.contracts.daemon.gate.AlreadyUpstream;
 import org.fuin.porelo.contracts.daemon.gate.AnchorOutsideBlob;
 import org.fuin.porelo.contracts.daemon.gate.BranchExists;
+import org.fuin.porelo.contracts.daemon.gate.BranchMoved;
 import org.fuin.porelo.contracts.daemon.gate.BranchRefused;
 import org.fuin.porelo.contracts.daemon.gate.CentralPushRefused;
 import org.fuin.porelo.contracts.daemon.gate.CentralPushUncertain;
@@ -37,17 +40,26 @@ import org.fuin.porelo.contracts.daemon.gate.HostPushRefused;
 import org.fuin.porelo.contracts.daemon.gate.HostPushTokenUnavailable;
 import org.fuin.porelo.contracts.daemon.gate.IdReused;
 import org.fuin.porelo.contracts.daemon.gate.Lapsed;
+import org.fuin.porelo.contracts.daemon.gate.MergeConflict;
+import org.fuin.porelo.contracts.daemon.gate.MergeCredentialMissing;
+import org.fuin.porelo.contracts.daemon.gate.MergePushRefused;
+import org.fuin.porelo.contracts.daemon.gate.MergeTooLarge;
 import org.fuin.porelo.contracts.daemon.gate.MissingCentralToken;
 import org.fuin.porelo.contracts.daemon.gate.MissingHostForgeToken;
 import org.fuin.porelo.contracts.daemon.gate.MovedSinceReview;
 import org.fuin.porelo.contracts.daemon.gate.NewerPushWaits;
+import org.fuin.porelo.contracts.daemon.gate.NoAuthor;
+import org.fuin.porelo.contracts.daemon.gate.NoSigningKey;
 import org.fuin.porelo.contracts.daemon.gate.NoSuchItem;
 import org.fuin.porelo.contracts.daemon.gate.NoSuchPush;
 import org.fuin.porelo.contracts.daemon.gate.NoSuchThread;
 import org.fuin.porelo.contracts.daemon.gate.NotARegularFile;
+import org.fuin.porelo.contracts.daemon.gate.NotTheProjectsRepository;
 import org.fuin.porelo.contracts.daemon.gate.NothingToPush;
 import org.fuin.porelo.contracts.daemon.gate.OldSideFix;
+import org.fuin.porelo.contracts.daemon.gate.PreparationGone;
 import org.fuin.porelo.contracts.daemon.gate.PushRefused;
+import org.fuin.porelo.contracts.daemon.gate.SigningFailed;
 import org.fuin.porelo.contracts.daemon.gate.SourcePushRefused;
 import org.fuin.porelo.contracts.daemon.gate.TextRefused;
 import org.fuin.porelo.contracts.daemon.gate.TooLarge;
@@ -55,6 +67,7 @@ import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.contracts.http.InvalidParameter;
 import org.fuin.porelo.core.credential.CredentialNeed;
 import org.fuin.porelo.gate.GateException;
+import org.fuin.porelo.gate.MergeRefused;
 import org.fuin.porelo.gate.review.HoldRefused;
 import org.fuin.porelo.gate.review.Push;
 import org.fuin.porelo.gate.review.ReviewRefusal;
@@ -200,6 +213,34 @@ final class GateRefusals {
             case ALREADY_DECIDED -> new AlreadyDecided(ex.id());
             case DIGEST_CHANGED -> new DigestChanged(ex.id());
             case LAPSED -> new Lapsed(ex.id());
+        };
+    }
+
+    /**
+     * A merge of a change from another machine that is not shown, not signed or not pushed.
+     *
+     * @param refused Why.
+     * @return The error with what the person needs next.
+     */
+    static ContractException merge(final MergeRefused refused) {
+        return switch (refused) {
+            case MergeRefused.NotTaken ex -> new InvalidParameter(ex.parameter());
+            case MergeRefused.Moved ex -> new MovedSinceReview(ex.name(), ex.reviewed(), ex.now());
+            case MergeRefused.AlreadyThere ex -> new AlreadyUpstream(ex.name());
+            case MergeRefused.Conflict ex -> new MergeConflict(ex.files());
+            case MergeRefused.TooLarge ex -> new MergeTooLarge(ex.bytes(), ex.limit());
+            case MergeRefused.NotTheProjects ex ->
+                    new NotTheProjectsRepository(ex.address(), ex.expected());
+            case MergeRefused.NoAuthor ex -> new NoAuthor();
+            case MergeRefused.NoCredential ex ->
+                    new MergeCredentialMissing(ex.outcome(), ex.detail());
+            case MergeRefused.NoKey ex -> new NoSigningKey(ex.detail());
+            case MergeRefused.Unreadable ex ->
+                    new UpstreamUnreadable(ex.why(), ex.detail(), ex.fix());
+            case MergeRefused.BranchMoved ex -> new BranchMoved(ex.now());
+            case MergeRefused.NotSigned ex -> new SigningFailed(ex.detail());
+            case MergeRefused.Gone ex -> new PreparationGone();
+            case MergeRefused.NotPushed ex -> new MergePushRefused(ex.detail());
         };
     }
 

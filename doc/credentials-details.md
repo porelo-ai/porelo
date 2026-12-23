@@ -974,7 +974,8 @@ porelo credentials check git@forge.example:acme/x.git    # what would be used, a
 - **None is refused as `NoCredential`, naming the need; two equally narrow as `CredentialsCollide`, naming both
   ids; a need naming no kind with candidates of two kinds, naming both kinds.** All are refused before any secret
   is read, and the instance a repository belongs to is the one whose adapter's git addresses cover it, two that
-  cover it equally being refused by name.
+  cover it equally being refused by name. Where several adapters only serve any host, git takes the credential stored
+  for one of them at that address, and refuses to choose between credentials of two.
 - **A project file's `credential` names an id only where a person settled the choice ahead;** it is refused when
   it does not fit the need. A review uses its project's matching `reviews` instance, then an instance named by credential metadata,
   then an installed adapter describing review at the address. No separate forge registry is read.

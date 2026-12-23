@@ -401,6 +401,32 @@ public record PoreloContext(
     }
 
     /**
+     * Returns this context reading its environment from the given function: for a process that
+     * outlives what it was started with.
+     *
+     * @param read Reads an environment variable.
+     * @return The context.
+     */
+    public PoreloContext withEnvironment(final java.util.function.UnaryOperator<String> read) {
+        return new PoreloContext(
+                runner,
+                paths,
+                exec,
+                read,
+                recognizesTasks,
+                prompt,
+                input,
+                machineName,
+                hostVault,
+                accountSettings,
+                vaultSession,
+                runtimes,
+                enforcements,
+                vaultEntries,
+                projectReader);
+    }
+
+    /**
      * Returns this context handing out the runtime the given factory builds: for the programs'
      * composition, and for a test that reaches a container.
      *

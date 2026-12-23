@@ -55,6 +55,18 @@ public record GatePaths(PoreloPaths paths) {
         return paths.xdg().state().resolve("review-holds");
     }
 
+    /**
+     * Returns the directory the merges prepared for a person's signature are made in, one folder
+     * each, readable by the owner account alone.
+     *
+     * <p>State, not data: a folder goes with its preparation, and at the daemon's start all do.
+     *
+     * @return The directory, which may not exist yet.
+     */
+    public Path signedMerges() {
+        return paths.xdg().state().resolve("signed-merges");
+    }
+
     /** Returns the owner-only root for staged scanner imports and their terminal manifests. */
     public Path scannerImports() {
         return paths.xdg().state().resolve("scanner-imports");
