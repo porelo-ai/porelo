@@ -325,14 +325,8 @@ final class AgentRun {
         final RunFollower follower =
                 RunFollower.start(
                         log,
+                        calls.readBy(selected::toolEvents),
                         lines -> {
-                            try {
-                                calls.read(selected.toolEvents(lines), java.time.Instant.now());
-                            } catch (RuntimeException ex) {
-                                // The lines are still shown; the record says the agent could not
-                                // say, never that no tool ran.
-                                calls.read(java.util.Optional.empty(), java.time.Instant.now());
-                            }
                             if (following == null) {
                                 final java.util.List<@Nullable String> hidden =
                                         new java.util.ArrayList<>();

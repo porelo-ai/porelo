@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import org.fuin.porelo.agent.api.ToolEvent;
 import org.jspecify.annotations.Nullable;
 
@@ -35,7 +36,10 @@ public final class ToolCalls {
     /** The agent answered which tool calls its output holds. */
     public static final String ASKED = "ASKED";
 
-    /** The agent has no way to say: never read as no tool having run. */
+    /**
+     * The agent has no way to say, failed to, or was not asked about a line too long for a request:
+     * calls may be missing, and it is never read as no tool having run.
+     */
     public static final String CANNOT_SAY = "CANNOT_SAY";
 
     /** Nothing was asked: no unattended run was read. */
@@ -73,6 +77,34 @@ public final class ToolCalls {
     public ToolCalls(final String task, final CommandMask mask) {
         this.task = task;
         this.mask = mask;
+    }
+
+    /**
+     * Returns what reads a run's whole lines into these entries.
+     *
+     * @param agent How the agent answers which tool calls lines hold, empty when it cannot say.
+     * @return The reader; a call that fails and a line that is missed are kept as {@link
+     *     #CANNOT_SAY}.
+     */
+    public RunFollower.WholeLines readBy(
+            final Function<List<String>, Optional<List<ToolEvent>>> agent) {
+        return new RunFollower.WholeLines() {
+            @Override
+            public void read(final List<String> lines) {
+                try {
+                    ToolCalls.this.read(agent.apply(lines), Instant.now());
+                } catch (RuntimeException ex) {
+                    // The run goes on and its lines are still shown; the record says the agent
+                    // could not say, never that no tool ran.
+                    missed();
+                }
+            }
+
+            @Override
+            public void missed() {
+                ToolCalls.this.read(Optional.empty(), Instant.now());
+            }
+        };
     }
 
     /**

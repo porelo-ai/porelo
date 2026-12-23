@@ -24,6 +24,13 @@ public final class CommandMask {
     /** What a masked value is replaced by. */
     public static final String MASK = "***";
 
+    /**
+     * The most characters of a command line whose secrets are looked for. The search may take the
+     * square of a line's length, and the end of a run waits for it; a longer line is masked whole,
+     * since one cut first could keep a part of a secret that no longer looks like one.
+     */
+    public static final int MOST_SEARCHED = 16 * 1024;
+
     /** One value as a shell word gives it: quoted, or up to the next blank. */
     private static final String VALUE = "(?:'[^']*'|\"[^\"]*\"|[^\\s'\"]+)";
 
@@ -112,12 +119,23 @@ public final class CommandMask {
      * Masks one command line.
      *
      * @param line The whole command line, as the agent's stream gives it.
-     * @return The line with every secret replaced by {@link #MASK}.
+     * @return The line with every secret replaced by {@link #MASK}, or {@link #MASK} alone for one
+     *     longer than {@link #MOST_SEARCHED} or one the search cannot end on.
      */
     public String mask(final String line) {
-        if (whole) {
+        if (whole || line.length() > MOST_SEARCHED) {
             return MASK;
         }
+        try {
+            return searched(line);
+        } catch (final StackOverflowError ex) {
+            // A pattern calls itself once a word: this line has too many, and the calls after it
+            // are still to be read.
+            return MASK;
+        }
+    }
+
+    private String searched(final String line) {
         String masked = line;
         for (final String value : values) {
             masked = masked.replace(value, MASK);

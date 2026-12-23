@@ -1,0 +1,2 @@
+title: A tool call of an unattended run is recorded however long its output line is, up to the 4 MiB one request to the agent may have, where a line of 16 KiB or more was cut before the agent read it and its call was missing; past that `toolCallsAsked` is `CANNOT_SAY`, and a command line of more than 16,384 characters is recorded as `***`
+type: fixed

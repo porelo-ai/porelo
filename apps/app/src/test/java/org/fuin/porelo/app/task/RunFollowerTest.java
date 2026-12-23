@@ -18,6 +18,16 @@ import org.junit.jupiter.api.io.TempDir;
 
 class RunFollowerTest {
 
+    /** Reads no tool calls, for a test of what is shown. */
+    private static final RunFollower.WholeLines UNREAD =
+            new RunFollower.WholeLines() {
+                @Override
+                public void read(final List<String> lines) {}
+
+                @Override
+                public void missed() {}
+            };
+
     private static List<@Nullable String> formatted(final List<String> lines) {
         final List<@Nullable String> shown = new ArrayList<>();
         for (final String line : lines) {
@@ -44,6 +54,7 @@ class RunFollowerTest {
         try (RunFollower follower =
                 RunFollower.start(
                         log,
+                        UNREAD,
                         RunFollowerTest::formatted,
                         sent::add,
                         Duration.ofMillis(20),
@@ -67,6 +78,7 @@ class RunFollowerTest {
         final RunFollower follower =
                 RunFollower.start(
                         log,
+                        UNREAD,
                         RunFollowerTest::formatted,
                         line -> {
                             sent.add(line);
@@ -106,6 +118,7 @@ class RunFollowerTest {
         try (RunFollower follower =
                 RunFollower.start(
                         log,
+                        UNREAD,
                         lines -> new ArrayList<>(lines),
                         sent::add,
                         Duration.ofMillis(10),
@@ -130,6 +143,7 @@ class RunFollowerTest {
         try (RunFollower follower =
                 RunFollower.start(
                         log,
+                        UNREAD,
                         RunFollowerTest::formatted,
                         sent::add,
                         Duration.ofMillis(10),
@@ -152,6 +166,7 @@ class RunFollowerTest {
         final RunFollower follower =
                 RunFollower.start(
                         log,
+                        UNREAD,
                         lines -> {
                             if (Thread.currentThread().isInterrupted()) {
                                 interrupted.add("format");
@@ -188,6 +203,7 @@ class RunFollowerTest {
         final RunFollower follower =
                 RunFollower.start(
                         log,
+                        UNREAD,
                         RunFollowerTest::formatted,
                         line -> {
                             try {
@@ -216,6 +232,7 @@ class RunFollowerTest {
         final RunFollower follower =
                 RunFollower.start(
                         log,
+                        UNREAD,
                         ArrayList::new,
                         sent::add,
                         Duration.ofMillis(10),
@@ -241,6 +258,7 @@ class RunFollowerTest {
         final RunFollower follower =
                 RunFollower.start(
                         log,
+                        UNREAD,
                         ArrayList::new,
                         sent::add,
                         Duration.ofMillis(50),
@@ -273,6 +291,7 @@ class RunFollowerTest {
         try (RunFollower follower =
                 RunFollower.start(
                         log,
+                        UNREAD,
                         ArrayList::new,
                         sent::add,
                         Duration.ofMillis(10),

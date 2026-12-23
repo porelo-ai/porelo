@@ -970,7 +970,7 @@ answer a project's records, oldest first:
 | `end` | `done` or `failed` by a run's exit code, else `stopped` or `removed`, whichever came first since its last run. |
 | `totals` | As `Usage` answers them. |
 | `agentEnded`, `ended`, `landed` | As a task's row answers them, kept at a run's end and at the task's removal, so a reader that comes after the task left the list still reads how its run ended, what its task declared and where its work landed; absent where the record kept none, and in older records. |
-| `toolCallsAsked` | `ASKED`, `CANNOT_SAY` for an agent that cannot say, or `DID_NOT_ASK` where no unattended run was read. An agent that cannot say is never read as no tool having run. |
+| `toolCallsAsked` | `ASKED`, `CANNOT_SAY` for an agent that cannot say or a run some of whose calls may be missing, or `DID_NOT_ASK` where no unattended run was read. `CANNOT_SAY` is never read as no tool having run. |
 | `toolCalls`, `runs` | Every call of all runs, and the unattended runs read. |
 | `reports` | Only in `porelo task records`: what the task reported back, each with `seq`, `kind`, `text` and `at` as `Reports` answers them. The daemon's `Records` leaves these to `Reports`. |
 
@@ -1032,9 +1032,12 @@ Porelo adds no entry's
 nested one's is its agent's stream's to say. `command` is a shell call's whole command line, masked before it is stored: an option's token, password or key, an `Authorization:`
 value, an environment value whose name ends in `_TOKEN`, `_KEY`, `_SECRET` or `_PASSWORD`, a URL's user information,
 a string shaped like a known credential (inside a longer word too) and every non-blank value of the vault read
-`***`, the rest of the line kept; with the vault unreadable the whole line is `***`.
+`***`, the rest of the line kept; with the vault unreadable, and for a command line of more than 16,384 characters, the
+whole line is `***`.
 
-Only an unattended run is read.
+Only an unattended run is read. An agent reads each line of its output whole, also one that is shown in pieces. A line
+that does not fit one request to the agent, 4 MiB as JSON, is not read: the calls of the run's other lines are kept,
+and `toolCallsAsked` is `CANNOT_SAY`.
 
 ### Image settings
 

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import org.fuin.porelo.app.task.CommandMask;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -76,5 +77,22 @@ class CommandMaskTest {
         assertThat(CommandMask.whole().mask("./publish fake-vault-value-0123 now"))
                 .as("its values cannot be looked for")
                 .isEqualTo(CommandMask.MASK);
+    }
+
+    @Test
+    void aLineTooLongToSearchIsMaskedWholeInsteadOfHoldingTheRunsEnd() {
+        // The search takes the square of such a line's length: at megabytes the run never ends.
+        final String longest = "echo " + "x".repeat(CommandMask.MOST_SEARCHED - 5);
+
+        assertThat(MASK.mask(longest)).as("still searched").isEqualTo(longest);
+        assertThat(MASK.mask(longest + "x")).isEqualTo(CommandMask.MASK);
+    }
+
+    @Test
+    void aLineTheSearchCannotEndOnIsMaskedWholeAndTheNextCallsAreStillRead() {
+        // The search calls itself once a word here; an error of its thread would lose what follows.
+        final String line = "curl -H 'authorization: " + "x ".repeat(8_000) + "'";
+
+        assertThat(MASK.mask(line)).isEqualTo(CommandMask.MASK);
     }
 }

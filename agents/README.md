@@ -486,7 +486,8 @@ line answered for is how the run ended.
 (`START` or `END`), `tool` (the agent's own name), `kind`, `command`, `background`, `jobId`, `at`, `name`,
 `parent`, `durationMs` and `usage`. `kind` is the
 closed set `shell`, `edit`, `read`, `search`, `web`, `sub-agent`, `mcp` and `other`; a tool the agent does not know is
-`other`, never left out. The mapping is per line and holds no state: Porelo joins a start to its end by `id`, and a
+`other`, never left out. A line arrives whole, however long, up to the 4 MiB one request may have. The mapping is per
+line and holds no state: Porelo joins a start to its end by `id`, and a
 background job's start and end by `jobId`, its end then the job's end. `command` is a shell call's whole command line
 as the stream gives it, never masked by the agent, since Porelo masks it before anything is stored. `at` is the
 stream's own time where it has one; without it Porelo stamps the line's arrival. `name` is, for a `sub-agent`

@@ -17,16 +17,22 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import org.fuin.porelo.wire.adapter.AdapterHttp;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Sends the lines an unattended run writes to its log while it runs, as the agent shows them.
+ * Sends the lines an unattended run writes to its log while it runs, as the agent shows them, and
+ * hands the same lines whole to what reads the run's tool calls.
  *
  * <p><strong>It never holds the run.</strong> The log is read on one thread and the lines are sent
  * on another, through a bounded queue: a caller that stops reading blocks only the sending thread,
  * and lines that do not fit are counted, not waited for. The log is read in bounded batches, each
  * formatted in parts well below an answer's limit, a line longer than {@link #MOST_LINE} is sent in
  * pieces cut at a code point, and a log that is a link is not read.
+ *
+ * <p><strong>Only what is shown is cut.</strong> A line's tool calls are read from the whole line,
+ * once it ended. What a run writes is not trusted, so a line is held up to {@link #MOST_WHOLE}: one
+ * that grows past it is given up and said to be missed, and is still shown in its pieces.
  *
  * <p><strong>No thread is interrupted.</strong> Either may be in a socket's write, and an
  * interrupted write closes the socket: the agent's, which formats the lines, or the caller's, which
@@ -42,6 +48,12 @@ public final class RunFollower implements AutoCloseable {
     /** The most bytes of one line sent; a longer one is sent in pieces. */
     public static final int MOST_LINE = 16 * 1024;
 
+    /**
+     * The most bytes of one line held whole: what one request to an agent takes. A longer line
+     * cannot be sent to it, since none gets shorter when a request is written.
+     */
+    public static final int MOST_WHOLE = AdapterHttp.LARGEST;
+
     /** How long the end waits for the waiting lines to be sent before it drops the rest. */
     public static final Duration LAST_WAIT = Duration.ofSeconds(2);
 
@@ -50,7 +62,25 @@ public final class RunFollower implements AutoCloseable {
 
     private static final int PIECE = 64 * 1024;
 
+    /** Takes a run's lines whole. Neither method throws: the lines are still to be shown. */
+    public interface WholeLines {
+
+        /**
+         * Takes lines that ended.
+         *
+         * @param lines The lines, in the order the run wrote them.
+         */
+        void read(List<String> lines);
+
+        /** Is told, once a line, that a line is longer than {@link #MOST_WHOLE} and not handed. */
+        void missed();
+    }
+
+    /** What one look at the log found: the pieces to show, and the lines that ended, whole. */
+    private record Batch(List<String> pieces, List<String> whole) {}
+
     private final Path log;
+    private final WholeLines wholeLines;
     private final Function<List<String>, List<@Nullable String>> formatting;
     private final Consumer<String> send;
     private final Duration poll;
@@ -63,6 +93,9 @@ public final class RunFollower implements AutoCloseable {
     volatile Runnable taken = () -> {};
     volatile Runnable idle = () -> {};
     private final ByteArrayOutputStream partial = new ByteArrayOutputStream();
+    // The line being read, whole; replaced at its end, so a long one's memory is given back.
+    private ByteArrayOutputStream held = new ByteArrayOutputStream();
+    private boolean tooLong;
     private volatile boolean ending;
     private volatile boolean stopping;
     private long position;
@@ -71,11 +104,13 @@ public final class RunFollower implements AutoCloseable {
 
     private RunFollower(
             final Path log,
+            final WholeLines wholeLines,
             final Function<List<String>, List<@Nullable String>> formatting,
             final Consumer<String> send,
             final Duration poll,
             final Duration lastWait) {
         this.log = log;
+        this.wholeLines = wholeLines;
         this.formatting = formatting;
         this.send = send;
         this.poll = poll;
@@ -88,6 +123,7 @@ public final class RunFollower implements AutoCloseable {
      * Starts following a run's log.
      *
      * @param log The run's log, emptied before the run.
+     * @param wholeLines What reads the lines whole, before they are shown.
      * @param formatting How the agent shows its lines, {@code null} for a line it hides.
      * @param send Where each line goes; may block.
      * @param poll How often the log is looked at.
@@ -97,11 +133,13 @@ public final class RunFollower implements AutoCloseable {
      */
     public static RunFollower start(
             final Path log,
+            final WholeLines wholeLines,
             final Function<List<String>, List<@Nullable String>> formatting,
             final Consumer<String> send,
             final Duration poll,
             final Duration lastWait) {
-        final RunFollower follower = new RunFollower(log, formatting, send, poll, lastWait);
+        final RunFollower follower =
+                new RunFollower(log, wholeLines, formatting, send, poll, lastWait);
         follower.sender.start();
         follower.reader.start();
         return follower;
@@ -167,13 +205,19 @@ public final class RunFollower implements AutoCloseable {
     private void read(final boolean last) {
         boolean more = true;
         while (more) {
-            final List<String> lines = new ArrayList<>();
-            more = readBatch(lines);
-            if (last && !more && partial.size() > 0) {
-                lines.add(partial.toString(StandardCharsets.UTF_8));
-                partial.reset();
+            final Batch batch = new Batch(new ArrayList<>(), new ArrayList<>());
+            more = readBatch(batch);
+            if (last && !more) {
+                if (partial.size() > 0) {
+                    batch.pieces().add(partial.toString(StandardCharsets.UTF_8));
+                    partial.reset();
+                }
+                if (held.size() > 0) {
+                    endWhole(batch.whole());
+                }
             }
-            queue(lines);
+            parts(batch.whole()).forEach(wholeLines::read);
+            queue(batch.pieces());
             // While the run lasts one batch a poll; at its end, all that is left, a batch at a
             // time.
             more = more && last;
@@ -181,7 +225,7 @@ public final class RunFollower implements AutoCloseable {
     }
 
     /** Reads at most {@link #MOST_BATCH} bytes; answers whether more is waiting. */
-    private boolean readBatch(final List<String> lines) {
+    private boolean readBatch(final Batch batch) {
         if (!Files.isRegularFile(log, LinkOption.NOFOLLOW_LINKS)) {
             return false;
         }
@@ -191,6 +235,7 @@ public final class RunFollower implements AutoCloseable {
                 // Emptied under the follower: start again from its beginning.
                 position = 0;
                 partial.reset();
+                forgetWhole();
             }
             final byte[] piece = new byte[PIECE];
             long read = 0;
@@ -202,7 +247,7 @@ public final class RunFollower implements AutoCloseable {
                 }
                 position += got;
                 read += got;
-                split(piece, got, lines);
+                split(piece, got, batch);
             }
             return position < length;
         } catch (IOException ex) {
@@ -211,10 +256,15 @@ public final class RunFollower implements AutoCloseable {
         }
     }
 
-    private void split(final byte[] piece, final int read, final List<String> lines) {
+    private void split(final byte[] piece, final int read, final Batch batch) {
+        final List<String> lines = batch.pieces();
+        int from = 0;
         for (int i = 0; i < read; i++) {
             final byte b = piece[i];
             if (b == '\n') {
+                hold(piece, from, i);
+                endWhole(batch.whole());
+                from = i + 1;
                 lines.add(partial.toString(StandardCharsets.UTF_8));
                 partial.reset();
             } else {
@@ -224,6 +274,33 @@ public final class RunFollower implements AutoCloseable {
                 }
             }
         }
+        hold(piece, from, read);
+    }
+
+    /** Keeps more of the line being read, or gives the line up where it grows past the bound. */
+    private void hold(final byte[] piece, final int from, final int to) {
+        if (tooLong) {
+            return;
+        }
+        if (to - from > MOST_WHOLE - held.size()) {
+            forgetWhole();
+            tooLong = true;
+            wholeLines.missed();
+            return;
+        }
+        held.write(piece, from, to - from);
+    }
+
+    private void endWhole(final List<String> whole) {
+        if (!tooLong) {
+            whole.add(held.toString(StandardCharsets.UTF_8));
+        }
+        forgetWhole();
+    }
+
+    private void forgetWhole() {
+        held = new ByteArrayOutputStream();
+        tooLong = false;
     }
 
     /** Takes the partial line up to its last whole code point, keeping the rest for the next. */
@@ -267,8 +344,9 @@ public final class RunFollower implements AutoCloseable {
     }
 
     /**
-     * Splits lines into parts of at most a quarter of {@link #MOST_BATCH} characters, so one format
-     * call stays far below an answer's limit even escaped.
+     * Splits lines into parts of at most a quarter of {@link #MOST_BATCH} characters, so one call
+     * stays far below the limit of a request and an answer even escaped; a longer line is a part of
+     * its own.
      *
      * @param lines The lines.
      * @return The parts, in order.
