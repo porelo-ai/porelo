@@ -12,7 +12,7 @@ Porelo runs five agents, each as its own package. They do not all behave alike, 
 Each cell is marked by how its behavior was established; a later version of an agent can change any of them, and each agent's own repository holds the recorded runs:
 
 - **S** — covered by a scenario in the agent's acceptance suite.
-- **M** — run by hand and observed, often once and on the CLI alone rather than through Porelo, at the column's version unless the cell names an older one.
+- **M** — run by hand and observed, often once and on the CLI alone rather than through Porelo, at the column's version unless the cell names another one.
 - **R** — read from the agent's definition, help, or source, with no run recorded here.
 
 ## Soft bounds
@@ -49,14 +49,14 @@ A task allows no subagents unless `limits.subagents` or `--subagents` says other
 
 | | Claude Code | Oh My Pi | Pi | Codex CLI | Antigravity CLI |
 |---|---|---|---|---|---|
-| No subagent allowed, the default | Off: its tools are denied (S) | Off: its tool is gone (S), and `agent()` in eval refused (M) | None seen to start, and nothing to switch off (M) | Off: a hook blocks the start (S) | Off: a hook denies the tools (S) |
-| What shows that in a scenario | The tool calls and the session's record | The tool calls | **No scenario** | The count of session files, **and no workflow runs it** | **Only what the model answers** |
-| Subagents allowed | At 1, of three asked at once one ran and two were refused (M); no higher number run | At 1, none was refused, and each waited as the agent reports it (M, 18.12.1); no higher number run | **Refused** by Porelo with exit code 64 above 0 (R) | At 1, of three asked at once two were refused (M); no higher number run, and whether it counts a subagent's own is open | **Refused** by Porelo with exit code 64 above 0 (M) |
-| A subagent starting its own | Porelo sets a depth of 1, which holds on the CLI (M); not run again through the adapter | Porelo sets a depth of 1 (R); not run through the adapter | Does not apply | **Not stopped:** no setting measured holds (M) | Does not apply |
+| No subagent allowed, the default | Off: its tools are denied (S) | Off: its tool is gone (S), and `agent()` in eval refused (M) | Off: there is no such tool (S, 1.10.0) | Off: a hook blocks the start (S) | Off: a hook denies the tools (S) |
+| What shows that in a scenario | The tool calls and the session's record | The tool calls | The tool calls in the task's log | The count of session files, **and no workflow runs it** | The tool calls in the task's log, and the hook's reason in the session's record |
+| Subagents allowed | At 1, of three asked at once one ran and two were refused (M); no higher number run | At 1, none was refused, and each waited as the agent reports it (M, 18.12.1); no higher number run | At most the number at once: at 2, of four asked at once never more than two ran, and the others waited their turn (S, 1.10.0: scenario "a task that allows two subagents never runs three at the same time") | At 1, of three asked at once two were refused (M); no higher number run, and whether it counts a subagent's own is open | At most the number at once: at 2, of four asked at once never more than two ran (S, 1.6.0: scenario "a task that allows two subagents never runs three at the same time"); a start above the number is denied with the reason, and the agent can start it again later (M, 1.6.0) |
+| A subagent starting its own | Porelo sets a depth of 1, which holds on the CLI (M); not run again through the adapter | Porelo sets a depth of 1 (R); not run through the adapter | Not through the tool: a subagent does not have it (M, 1.10.0) | **Not stopped:** no setting measured holds (M) | Denied by the hook (R) |
 | Workflows | Off: the tool is denied (M) | Not looked for by name; asked for a second way to a subagent, it found none (M) | None named in its help (R) | Not looked for by name; asked for a second way to a subagent, it found none (M) | Not offered unattended (M), and the hook names it; not asked at a terminal |
 | Skills | Off: the tool is denied (M) | Off: `skills.enabled: false` (M, one run, no scenario) | Off: `--no-skills` (M, one run, no scenario) | **Hidden only:** left out of its instructions (M, one run, no scenario) | **Not off:** nothing measured switches them off or hides them (M) |
 | Reading a skill's file anyway | Possible | Possible | Possible | Possible | Possible, and it is told of them |
-| Another way to a model | `claude -p` from its shell (M) | Its shell (R); `completion()` and `judge()` in eval (M) | Another `pi` from its shell (R) | Its shell (R) | Its shell (R); whether `schedule` starts an agent later is open (M) |
+| Another way to a model | `claude -p` from its shell (M) | Its shell (R); `completion()` and `judge()` in eval (M) | Another `pi` from its shell (R), which is not counted | Its shell (R) | Its shell (R), which is not counted; whether `schedule` starts an agent later is open (M) |
 
 ## What is not on this page
 
