@@ -78,10 +78,8 @@
                 <groupId>com.github.siom79.japicmp</groupId>
                 <artifactId>japicmp-maven-plugin</artifactId>
                 <configuration>
-                    <parameter>
-                        <!-- No baseline until this artifact has a release of its own. -->
-                        <ignoreMissingOldVersion>true</ignoreMissingOldVersion>
-                    </parameter>
+                    <!-- Not compared until this artifact has a release of its own. -->
+                    <skip>true</skip>
                 </configuration>
             </plugin>
 
