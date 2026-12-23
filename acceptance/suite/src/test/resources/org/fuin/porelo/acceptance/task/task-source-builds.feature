@@ -1,5 +1,5 @@
 # Reads porelo's printed form: the status page's source lines; what each source got is the listing's own fields.
-@slow
+@slow @long
 Feature: The builds of each repository an online task pushed to
 
     The checkout of an online project holds three repositories as squashed subtrees. The task's push is passed on to

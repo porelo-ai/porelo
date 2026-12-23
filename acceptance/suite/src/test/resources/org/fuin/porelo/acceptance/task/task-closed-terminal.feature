@@ -1,5 +1,5 @@
 # Reads the processes of the machine, since a helper that is gone is what a person meets as a push that fails.
-@slow
+@slow @long
 Feature: A task keeps its helpers when the terminal it was started at is closed
 
     Background:

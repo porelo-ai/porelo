@@ -519,6 +519,13 @@ public final class Leg {
     }
 
     /**
+     * A name no test class has. Surefire is asked for it alone, so the modules built on the way to
+     * the suite run no unit test: the Build's own job runs them on the same commit, and here they
+     * never reached the rented machine. Failsafe reads another property and runs its scenarios.
+     */
+    static final String NO_UNIT_TEST = "NoUnitTestOnALeg";
+
+    /**
      * The suite's command line for one pass.
      *
      * @param address The machine.
@@ -541,6 +548,8 @@ public final class Leg {
                                 "settings.xml",
                                 // The Build job compares the contracts with their last release.
                                 "-Djapicmp.skip=true",
+                                "-Dtest=" + NO_UNIT_TEST,
+                                "-Dsurefire.failIfNoSpecifiedTests=false",
                                 "-Dporelo.acceptance.host=" + address,
                                 "-Dporelo.acceptance.user=" + USER,
                                 // The suite would otherwise look for a key file that CI

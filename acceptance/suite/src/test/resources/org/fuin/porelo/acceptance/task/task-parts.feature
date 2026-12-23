@@ -1,5 +1,5 @@
 # Reads porelo's printed form: the start's refusal; that no row lists a task is a --json field.
-@slow
+@slow @long
 Feature: What a task holds is what its start names, through its own endpoint, at its gate and in its messages
 
     A start names the parts of a task: its workspace, the project's services and its

@@ -233,10 +233,10 @@ jobs:
         name: Leg - ${{ matrix.os }}
         # Pinned, not ubuntu-latest: the packages' C library floor is measured on what this builds.
         runs-on: ubuntu-24.04
-        # A leg's step took 50 to 63 minutes: 1 to 2 to rent, 10 to 12 to build, 30 to 41 for the features beside each
-        # other and 7 to 8 for what runs alone. The step that rents the machine stops at 80, which the machine's own
-        # time limit in acceptance/legs matches, so the clean-up below still runs inside this limit and deletes what
-        # the run created.
+        # With six accounts a leg's step took 50 to 63 minutes: 1 to 2 to rent, 10 to 12 to build, 30 to 41 for the
+        # features beside each other and 7 to 8 for what runs alone. The step that rents the machine stops at 80, which
+        # the machine's own time limit in acceptance/legs matches, so the clean-up below still runs inside this limit
+        # and deletes what the run created.
         timeout-minutes: 95
         needs: [proven]
         # Not when a run already proved this tree: 'proven' is skipped on a tag and a dispatch, which always run.
@@ -266,8 +266,8 @@ jobs:
             # porelo.buildtools.version, which is resolved before anything is created, so the cleanup below finds it.
             # What it builds on the machine is ci/leg-build.sh.
             # HETZNER_API and HETZNER_SSH come from the environment; the key goes to an agent, never a file.
-            # Six accounts run the features beside each other, and a restart runs alone afterwards: the
-            # scenarios mostly wait, so a faster machine did not shorten them and doing more at once does.
+            # Eight accounts run the features beside each other, and a restart runs alone afterwards. On a machine
+            # with eight processors, eight took a quarter less time than six and kept those processors busy.
             - name: Build, install and run the acceptance suite on ${{ matrix.os }}
               timeout-minutes: 80
               env:
@@ -277,7 +277,7 @@ jobs:
                   PORELO_CI_LEG: ${{ matrix.os }}
               run: |
                   ./mvnw -B -q -s settings.xml -Ptools -pl acceptance/legs compile exec:exec@legs \
-                      -Dlegs.args="leg --os ${{ matrix.os }} --repo . --acceptance --accounts 6 ${{ matrix.os == 'ubuntu' && '--fetch binaries' || '' }} ${{ vars.LEG_TYPES && format('--type {0}', vars.LEG_TYPES) || '' }}"
+                      -Dlegs.args="leg --os ${{ matrix.os }} --repo . --acceptance --accounts 8 ${{ matrix.os == 'ubuntu' && '--fetch binaries' || '' }} ${{ vars.LEG_TYPES && format('--type {0}', vars.LEG_TYPES) || '' }}"
 
             # Which thread ran which feature and when, so the features that end a pass last can be split.
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

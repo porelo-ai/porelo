@@ -1,4 +1,4 @@
-@slow
+@slow @long
 Feature: An agent reaches work without being asked anything
 
     An agent repository proves its agent reached work with nothing asked first, attached and unattended,

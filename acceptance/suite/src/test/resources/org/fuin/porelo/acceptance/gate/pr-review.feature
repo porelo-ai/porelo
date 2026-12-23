@@ -1,5 +1,5 @@
 # Reads porelo's facts as --json fields: that porelo task list --json has no row for a refused start.
-@slow @pr-review
+@slow @pr-review @long
 Feature: A task's runs at a pull request on a forge, each answer released before it goes out
 
     A task reviews a pull request, or answers on its own, in runs: each run is handed the whole conversation

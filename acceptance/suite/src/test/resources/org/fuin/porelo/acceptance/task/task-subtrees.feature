@@ -1,5 +1,5 @@
 # Reads porelo's printed form: the start's lines and its refusal; the subtrees' facts are the daemon's own fields.
-@slow
+@slow @long
 Feature: A task works on the repositories its checkout holds as squashed subtrees
 
     Each source is a directory of the checkout, added with git subtree and --squash, so nothing of its history but one

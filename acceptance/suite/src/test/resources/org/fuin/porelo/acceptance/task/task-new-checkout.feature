@@ -1,5 +1,5 @@
 # Reads porelo's printed form: the start's refusal and the approval's lines.
-@slow
+@slow @long
 Feature: A task starts in a checkout Porelo makes of the repositories it names
 
     The checkout is nobody else's repository: an approval gives each changed directory to its source and sends the

@@ -1,3 +1,4 @@
+@long
 Feature: The tasks of a conversation talk to each other, and to nobody else
 
     A start names the conversation its task takes part in. The tasks of one conversation reach each other by name; a

@@ -1,5 +1,5 @@
 # Reads porelo's printed form: the start's notices.
-@slow
+@slow @long
 Feature: A repository says what its tasks are built in
 
     A repository's own porelo.yml chooses the image a task on that repository is built from. It is

@@ -163,6 +163,16 @@ class LegTest {
                 .contains("-Djapicmp.skip=true");
     }
 
+    // Harm: named without the second switch, a module without such a test ends the leg; named for
+    // failsafe too, the leg would run no scenario.
+    @Test
+    void theSuitesMavenRunsNoUnitTestsAgain() {
+        assertThat(Leg.suiteCommand("192.0.2.7", HostKey.any("a test"), List.of()))
+                .contains("-Dtest=" + Leg.NO_UNIT_TEST, "-Dsurefire.failIfNoSpecifiedTests=false")
+                .noneMatch(argument -> argument.startsWith("-Dit.test"))
+                .noneMatch(argument -> argument.startsWith("-DskipTests"));
+    }
+
     @Test
     void theSuiteIsToldTheHostKeyTheMachineWasMadeWith() {
         final String line =

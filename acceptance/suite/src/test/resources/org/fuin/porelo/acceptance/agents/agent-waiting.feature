@@ -1,4 +1,4 @@
-@slow
+@slow @long
 Feature: Porelo shows an agent waiting for a person, read by the agent's own declaration
 
     An agent declares what waiting for a person looks like in its own output; Porelo reads the screen tmux

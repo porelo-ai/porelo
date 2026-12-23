@@ -1,4 +1,4 @@
-@slow
+@slow @long
 Feature: A task outlives the daemon that started it
 
     A task ends when something asks for that task to end - not when the daemon that started it is

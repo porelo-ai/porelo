@@ -40,7 +40,7 @@ class NamedFeaturesTest {
                         .configurationParameter("cucumber.features", "classpath:" + FEATURE);
         final List<String> excluded = excludedEngines();
         assertThat(excluded)
-                .as("failsafe leaves the cucumber engine to the suite alone")
+                .as("both leave the cucumber engine to the suite alone")
                 .containsExactly("cucumber");
         request.filters(EngineFilter.excludeEngines(excluded));
         final long scenarios = scenarios();
@@ -58,13 +58,22 @@ class NamedFeaturesTest {
                                         .hasValue("junit-platform-suite"));
     }
 
+    /** Read of surefire's block and failsafe's, which must agree: a run takes one of them. */
     private static List<String> excludedEngines() throws IOException {
         final String pom = Files.readString(Path.of("pom.xml")).replaceAll("(?s)<!--.*?-->", "");
-        final var block = EXCLUDED.matcher(pom);
-        if (!block.find()) {
-            return List.of();
-        }
-        return ENGINE.matcher(block.group(1)).results().map(found -> found.group(1)).toList();
+        final List<List<String>> blocks =
+                EXCLUDED.matcher(pom)
+                        .results()
+                        .map(
+                                block ->
+                                        ENGINE.matcher(block.group(1))
+                                                .results()
+                                                .map(found -> found.group(1))
+                                                .toList())
+                        .toList();
+        assertThat(blocks).as("what surefire and failsafe leave out").hasSize(2);
+        assertThat(blocks.getLast()).as("failsafe's, as surefire's").isEqualTo(blocks.getFirst());
+        return blocks.getLast();
     }
 
     private static long scenarios() throws IOException {

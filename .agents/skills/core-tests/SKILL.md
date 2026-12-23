@@ -70,7 +70,7 @@ description: porelo (core) test rules: the suites, installing on a machine to te
   never sees, so it runs against a real machine before a push is proposed:
 
       ./mvnw -q -s settings.xml -Ptools -pl acceptance/legs compile exec:exec@legs -Dlegs.args="deploy --vm <user>@<host> --key <key> --account"
-      ./mvnw -B -s settings.xml -pl acceptance/suite -am verify -Dsurefire.skip=true \
+      ./mvnw -B -s settings.xml -pl acceptance/suite -am verify -Dtest=NoUnitTest -Dsurefire.failIfNoSpecifiedTests=false \
           -Dporelo.acceptance.host=<host> -Dporelo.acceptance.user=<user> 2>&1 | tee suite.log
 
 - **`-am` builds the acceptance kit from this checkout**; without it the suite takes whatever kit was last installed,

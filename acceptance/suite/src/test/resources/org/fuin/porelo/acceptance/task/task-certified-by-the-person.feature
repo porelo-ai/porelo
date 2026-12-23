@@ -1,5 +1,5 @@
 # Reads porelo's facts as --json fields: the task's row of porelo task list --json.
-@slow
+@slow @long
 Feature: A start through the daemon has the person's own computer certify its task
 
     A host holds no person's agent, and starts no task uncertified. So an interface asks the daemon's

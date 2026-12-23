@@ -1,5 +1,5 @@
 # Reads porelo's printed form: the supply chain and the start's notices; the task's provider and the stub's refused domains are --json fields; its providers' hosts are read from the printed provider lines.
-@slow
+@slow @long
 Feature: A task in a guarded project, from its image to what it hands back
 
     What a guarded task is promised, checked on a real container: the image it runs, the hardening it

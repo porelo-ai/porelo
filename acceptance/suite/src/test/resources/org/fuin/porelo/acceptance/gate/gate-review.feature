@@ -1,4 +1,4 @@
-@slow
+@slow @long
 Feature: Work waiting at the gate, reviewed, backed up and restored
 
     What an agent pushed exists in the gate's mirror and nowhere else until somebody approves it, so

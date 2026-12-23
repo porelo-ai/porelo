@@ -1,4 +1,4 @@
-@slow
+@slow @long
 Feature: A project that lists a service under signed has its tasks' requests to that service signed as the task
 
     A task's porelo-mcp asks the task's own daemon socket to sign each request it sends a service its project lists

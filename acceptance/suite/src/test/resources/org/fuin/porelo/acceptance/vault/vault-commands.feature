@@ -1,4 +1,5 @@
 # Reads porelo's facts as --json fields: the task's row of porelo task list --json.
+@long
 Feature: The vault commands
 
     Fourteen commands, and the ones that matter most here are the refusals: this is the group where a

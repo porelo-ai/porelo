@@ -1,4 +1,4 @@
-@slow
+@slow @long
 Feature: A task that comes back continues the conversation it was having
 
     Where an agent declares how it names its sessions, Porelo records the one a task's agent was running -

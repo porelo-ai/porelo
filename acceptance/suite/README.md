@@ -35,7 +35,11 @@ repository is served by `StubGitForge`: a loopback https server on the machine, 
 to the account's `ca-certificates.pem` while it runs, serving repositories by git's smart http to the
 scenario's token alone, so a reviewer's start fetches the head the facts name.
 
-**A run on a kept machine has one account, a leg has six.** `Leg.prepare` gives the accounts beside the build user a copy of
+**A feature that takes four minutes or more on a leg carries `@long`.** Features are handed to the accounts one after
+another, and `LongFeaturesFirst` hands out those with the tag first, so none of them begins when the other accounts are
+nearly done. The timeline a leg keeps shows which ones are that long; a missing tag costs time and nothing else.
+
+**A run on a kept machine has one account, a leg has eight.** `Leg.prepare` gives the accounts beside the build user a copy of
 what the build user has installed, and only what it names. A scenario relying on something new in an account's install passes on one
 account and can fail on the others, so add it there; a run on one account cannot show this, only a Build's legs can.
 

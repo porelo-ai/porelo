@@ -1,4 +1,4 @@
-@slow
+@slow @long
 Feature: A task shows its person a picture, and the person gets Porelo's copy
 
     A task whose project's `mcp.methods` names Show and whose `limits.shown` is above 0 calls Show with a file in its

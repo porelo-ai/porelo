@@ -1,5 +1,5 @@
 # Reads porelo's facts as --json fields: that porelo task list --json has no row for a refused start.
-@slow
+@slow @long
 Feature: A task reads another task's push where it waits at the gate
 
     A task started at another task's waiting push of its own project reads that push alone, pinned at its

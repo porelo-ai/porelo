@@ -1,5 +1,5 @@
 # Reads porelo's printed form: the status page's ended line and the starts' notices.
-@slow
+@slow @long
 Feature: An unattended run, started at the terminal and through the daemon
 
     The two ways a person or an interface starts an agent with a prompt: 'task start -P', and the
