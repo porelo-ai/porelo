@@ -71,12 +71,16 @@ class CodeGrantTest {
     }
 
     private CodeGrant grant(int port) {
+        return grant(port, null);
+    }
+
+    private CodeGrant grant(int port, String clientSecret) {
         return new CodeGrant(
                 new CodeGrant.Client(
                         "https://auth.example.invalid/authorize",
                         "http://127.0.0.1:" + service.getAddress().getPort() + "/token",
                         "porelo-client",
-                        null,
+                        clientSecret,
                         "repo offline_access",
                         port,
                         null),
@@ -201,6 +205,105 @@ class CodeGrantTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    /** What a person reads of a refusal: the outcome's words, or the failure's message. */
+    private String refusal(
+            final String error, final java.util.function.UnaryOperator<String> description)
+            throws Exception {
+        final int port = freePort();
+        final CodeGrant grant = grant(port, "client-secret-value");
+        final CodeGrant.Started started = grant.start(Duration.ofSeconds(10));
+        final String state = query(started.link()).get("state");
+        final String said = description.apply(state);
+        final String asked =
+                "error="
+                        + error
+                        + (said == null
+                                ? ""
+                                : "&error_description="
+                                        + java.net.URLEncoder.encode(said, StandardCharsets.UTF_8));
+        try {
+            assertThat(answer(port, asked + "-of-a-stranger&state=wrong")).isEqualTo(400);
+            assertThat(answer(port, asked + "&code=code-value&state=" + state)).isEqualTo(200);
+            return grant.await(started).said();
+        } catch (TokenPurchase.Refused ex) {
+            return ex.getMessage();
+        } finally {
+            grant.stop();
+        }
+    }
+
+    @Test
+    void aRefusalSaysTheServicesReasonBesideItsCode() throws Exception {
+        assertThat(refusal("access_denied", state -> "Not a member"))
+                .as("without the reason the person cannot tell what to change")
+                .isEqualTo("the service says \"Not a member\"");
+        assertThat(refusal("invalid_scope", state -> "No scope 'repo'"))
+                .contains("'invalid_scope'")
+                .endsWith("; the service says \"No scope 'repo'\"");
+    }
+
+    @Test
+    void aRefusalsReasonCannotSteerTheTerminalOrEndItsQuotes() throws Exception {
+        assertThat(
+                        refusal(
+                                "access_denied",
+                                state ->
+                                        "No\r\nporelo: granted\u001b[2J\u009b1m\u202e\u2028\"\\\u00e9\ud83d\ude00"))
+                .as("only what RFC 6749 allows there, on one line")
+                .matches("the service says \"[\\x20\\x21\\x23-\\x5B\\x5D-\\x7E]+\"")
+                .contains("porelo: granted");
+    }
+
+    @Test
+    void aRequestWithAnotherStateAddsNoReason() throws Exception {
+        final int port = freePort();
+        final CodeGrant grant = grant(port);
+        final CodeGrant.Started started = grant.start(Duration.ofSeconds(10));
+        try {
+            answer(port, "error=access_denied&error_description=a-strangers-words&state=wrong");
+            answer(port, "error=access_denied&state=" + query(started.link()).get("state"));
+
+            assertThat(grant.await(started).said())
+                    .as("anybody on this machine can call the loopback address")
+                    .isEmpty();
+        } finally {
+            grant.stop();
+        }
+    }
+
+    @Test
+    void aReasonHoldingAValueOfTheSignInIsNotShown() throws Exception {
+        final String cut = "x".repeat(CodeGrant.MOST_SAID - 10);
+
+        assertThat(refusal("access_denied", state -> "bad state " + state)).isEmpty();
+        assertThat(refusal("access_denied", state -> cut + state))
+                .as("a cut leaves no part of the value either")
+                .isEmpty();
+        assertThat(refusal("access_denied", state -> "bad code-value")).isEmpty();
+        assertThat(refusal("invalid_scope", state -> "bad client-secret-value"))
+                .contains("'invalid_scope'")
+                .doesNotContain("client-secret-value")
+                .doesNotContain("the service says");
+    }
+
+    @Test
+    void aLongReasonIsCut() throws Exception {
+        assertThat(refusal("access_denied", state -> "x".repeat(5000)))
+                .as("a stranger's text never fills the terminal")
+                .endsWith("x...\"")
+                .hasSizeLessThan(CodeGrant.MOST_SAID + 30);
+    }
+
+    @Test
+    void aRefusalWithoutAReasonAddsNoWords() throws Exception {
+        assertThat(refusal("access_denied", state -> null)).isEmpty();
+        assertThat(refusal("access_denied", state -> " ")).isEmpty();
+        assertThat(refusal("invalid_scope", state -> null))
+                .isEqualTo(
+                        "the service at auth.example.invalid answered 'invalid_scope' instead of a"
+                                + " code");
     }
 
     @Test

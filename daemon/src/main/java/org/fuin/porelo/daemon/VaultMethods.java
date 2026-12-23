@@ -769,7 +769,7 @@ final class VaultMethods implements VaultServer {
             final VaultAuthorizing.Kept kept =
                     granted
                             ? VaultAuthorizing.of(context).keepGranted(name, outcome)
-                            : new VaultAuthorizing.Kept(false, "");
+                            : new VaultAuthorizing.Kept(false, outcome.said());
             answers.last(
                     ended(granted && !kept.kept() ? "refused" : outcome.state(), kept.detail()));
         } catch (TokenPurchase.Refused | VaultException ex) {

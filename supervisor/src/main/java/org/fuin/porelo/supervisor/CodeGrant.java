@@ -22,8 +22,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.vault.RegistryText;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -172,6 +174,13 @@ public final class CodeGrant {
         }
     }
 
+    /** What RFC 6749, section 4.1.2.1, does not allow in an {@code error_description}. */
+    private static final Pattern NOT_IN_A_DESCRIPTION =
+            Pattern.compile("[^\\x20\\x21\\x23-\\x5B\\x5D-\\x7E]");
+
+    /** The most characters of a refusal's description a line shows. */
+    static final int MOST_SAID = 512;
+
     private final Client client;
 
     private final HttpClient http;
@@ -285,15 +294,17 @@ public final class CodeGrant {
         }
         final String error = query.get("error");
         if (error != null) {
+            final String said = said(query);
             if ("access_denied".equals(error)) {
-                return new DeviceGrant.Outcome("refused", null, null, null);
+                return new DeviceGrant.Outcome("refused", null, null, null, said);
             }
             throw new TokenPurchase.Refused(
                     "the service at "
                             + Grants.host(client.authorizationUrl())
                             + " answered '"
                             + Grants.named(error)
-                            + "' instead of a code");
+                            + "' instead of a code"
+                            + (said.isEmpty() ? "" : "; " + said));
         }
         final Map<String, String> form = new LinkedHashMap<>();
         form.put("grant_type", "authorization_code");
@@ -342,6 +353,41 @@ public final class CodeGrant {
                 document.get("expires_in") instanceof Number seconds
                         ? Duration.ofSeconds(seconds.longValue())
                         : null);
+    }
+
+    /**
+     * Returns the description of a refusal (RFC 6749, section 4.1.2.1) as a line may say it. Only
+     * for a redirect whose state matched, since anybody on this machine can call the loopback
+     * address.
+     *
+     * @param query The redirect's parameters.
+     * @return The description between double quotes, which it cannot hold itself, or "" where there
+     *     is none or it holds a value of this sign-in.
+     */
+    private String said(final Map<String, String> query) {
+        final String description = query.getOrDefault("error_description", "");
+        // Asked of the whole text, before a cut could leave a part of such a value.
+        if (holds(description, state)
+                || holds(description, verifier)
+                || holds(description, query.get("code"))
+                || holds(description, client.clientSecret())) {
+            return "";
+        }
+        final String plain =
+                NOT_IN_A_DESCRIPTION
+                        .matcher(RegistryText.printable(description))
+                        .replaceAll("?")
+                        .strip();
+        if (plain.isEmpty()) {
+            return "";
+        }
+        return "the service says \""
+                + (plain.length() > MOST_SAID ? plain.substring(0, MOST_SAID - 3) + "..." : plain)
+                + "\"";
+    }
+
+    private static boolean holds(final String text, final @Nullable String value) {
+        return value != null && !value.isEmpty() && text.contains(value);
     }
 
     /** Stops listening; the answer is either in or no longer wanted. */

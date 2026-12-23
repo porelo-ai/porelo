@@ -56,12 +56,32 @@ public final class DeviceGrant {
      * @param accessToken The first access token, when granted.
      * @param expiresIn How long that access token lasts, when granted; {@code null} when the
      *     service said nothing, which is how a token that never expires is granted.
+     * @param said The service's own words about a refusal, marked as its words and safe to print;
+     *     empty for none.
      */
     public record Outcome(
             String state,
             @Nullable String refreshToken,
             @Nullable String accessToken,
-            @Nullable Duration expiresIn) {
+            @Nullable Duration expiresIn,
+            String said) {
+
+        /**
+         * Constructor for an outcome the service said nothing about.
+         *
+         * @param state {@code granted}, {@code refused} or {@code expired}.
+         * @param refreshToken The refresh token, when granted.
+         * @param accessToken The first access token, when granted.
+         * @param expiresIn How long that access token lasts, or {@code null}.
+         */
+        public Outcome(
+                String state,
+                @Nullable String refreshToken,
+                @Nullable String accessToken,
+                @Nullable Duration expiresIn) {
+            this(state, refreshToken, accessToken, expiresIn, "");
+        }
+
         /** Without what it holds, as a line must never carry that. */
         @Override
         public String toString() {

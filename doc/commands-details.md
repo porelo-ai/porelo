@@ -1325,7 +1325,8 @@ Credentials, and the broker that lets a task use one without holding it. See
 
 - `oauth-code` (settings `client_id`, `authorization_url`, `token_url`, `scopes`, `redirect_port`,
   default 9420) answers at `http://127.0.0.1:<redirect_port>/callback`. From another machine,
-  forward that port with `ssh -L` first.
+  forward that port with `ssh -L` first. A refusal is printed with the reason the service gives in its redirect,
+  marked as the service's words; a reason that holds a value of the sign-in is left out.
 
 - Either takes `revocation_url`.
 

@@ -3274,6 +3274,7 @@ class PoreloDaemonTest {
                                                                                         "http://127.0.0.1:"
                                                                                                 + port
                                                                                                 + "/callback?error=access_denied"
+                                                                                                + "&error_description=Not+a+member"
                                                                                                 + "&state="
                                                                                                 + state))
                                                                         .build(),
@@ -3295,7 +3296,10 @@ class PoreloDaemonTest {
                             assertThat(String.valueOf(replies.getFirst().get("link")))
                                     .startsWith("https://auth.example.invalid/authorize?")
                                     .contains("code_challenge=");
-                            assertThat(replies.getLast()).containsEntry("state", "refused");
+                            assertThat(replies.getLast())
+                                    .as("a refusal without its reason leaves the person guessing")
+                                    .containsEntry("state", "refused")
+                                    .containsEntry("detail", "the service says \"Not a member\"");
                         }
                     });
         } finally {

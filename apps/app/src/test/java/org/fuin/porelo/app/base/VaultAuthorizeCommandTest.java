@@ -112,6 +112,69 @@ class VaultAuthorizeCommandTest {
         }
     }
 
+    @Test
+    void aBrowserRefusalIsPrintedWithTheServicesReason(@TempDir final Path dir) throws Exception {
+        final int port;
+        try (java.net.ServerSocket free = new java.net.ServerSocket(0)) {
+            port = free.getLocalPort();
+        }
+        final PoreloContext context =
+                new PoreloContext(
+                                new FakeCommandRunner(),
+                                new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
+                                arguments -> 0)
+                        .asking(prompt -> PASSPHRASE.clone());
+        context.vault()
+                .write(
+                        Map.of(
+                                "service",
+                                new org.fuin.porelo.vault.VaultEntry(
+                                        "-",
+                                        org.fuin.porelo.supervisor.CodeGrant.KIND,
+                                        Map.of(
+                                                "client_id", "test-client",
+                                                "authorization_url", "http://127.0.0.1:1/auth",
+                                                "token_url", "http://127.0.0.1:1/token",
+                                                "redirect_port", String.valueOf(port)))),
+                        PASSPHRASE);
+        context.requireOpener();
+        final java.io.StringWriter err = new java.io.StringWriter();
+        final picocli.CommandLine line = PoreloCli.commandLine(context);
+        line.setErr(new java.io.PrintWriter(err));
+        // The browser: it answers as soon as the link is shown, when the listener is already up.
+        line.setOut(
+                new java.io.PrintWriter(new java.io.StringWriter()) {
+                    @Override
+                    public void println(final String shown) {
+                        if (shown.startsWith("open ")) {
+                            refuse(port, shown.replaceAll(".*[?&](state=[^&]*).*", "$1"));
+                        }
+                    }
+                });
+
+        assertThat(line.execute("vault", "authorize", "service")).isEqualTo(1);
+        assertThat(err.toString())
+                .as("a refusal without its reason leaves the person guessing")
+                .contains("the authorization was refused; the service says \"Not a member\"");
+    }
+
+    private static void refuse(final int port, final String state) {
+        try (java.net.http.HttpClient browser = java.net.http.HttpClient.newHttpClient()) {
+            browser.send(
+                    java.net.http.HttpRequest.newBuilder(
+                                    java.net.URI.create(
+                                            "http://127.0.0.1:"
+                                                    + port
+                                                    + "/callback?error=access_denied"
+                                                    + "&error_description=Not+a+member&"
+                                                    + state))
+                            .build(),
+                    java.net.http.HttpResponse.BodyHandlers.discarding());
+        } catch (java.io.IOException | InterruptedException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"refresh", "lasting", "refused"})
     void authorizationReportsTheUseOnlyAfterKeepingAGrant(

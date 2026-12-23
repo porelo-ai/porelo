@@ -521,7 +521,9 @@ final class CredentialSignIn {
                 case "refused" ->
                         throw new Stop(
                                 NOT_GRANTED,
-                                "the sign-in was refused at the instance; nothing was stored");
+                                "the sign-in was refused at the instance"
+                                        + (outcome.said().isEmpty() ? "" : "; " + outcome.said())
+                                        + "; nothing was stored");
                 default ->
                         throw new Stop(
                                 NOT_GRANTED,

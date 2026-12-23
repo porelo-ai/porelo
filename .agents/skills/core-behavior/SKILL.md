@@ -108,6 +108,9 @@ description: How porelo's parts behave: containers, firewall, credentials, tasks
   only as a code OAuth defines (`Grants.named`), a failing passphrase command by its exit code, and every value handed
   to a transport is withheld from its standard error, in its failure and its streamed lines alike. `porelo vault
   credential` answers a pipe, a socket, a file or `/dev/null`, never a terminal.
+- **The one exception is the `error_description` of a browser sign-in's redirect** (`CodeGrant.said`): shown beside the
+  code only once the redirect's `state` matched, made printable, cut, marked as the service's words, and left out when
+  it holds a value of the sign-in. A token endpoint's description is never repeated.
 
 ### Tasks and their helpers
 

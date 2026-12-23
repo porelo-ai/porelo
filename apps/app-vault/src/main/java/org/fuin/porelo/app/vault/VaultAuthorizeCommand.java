@@ -121,7 +121,9 @@ public class VaultAuthorizeCommand implements Callable<Integer>, PoreloFactory.C
                     return 0;
                 }
                 case "refused" -> {
-                    err.println("porelo: the authorization was refused");
+                    err.println(
+                            "porelo: the authorization was refused"
+                                    + (outcome.said().isEmpty() ? "" : "; " + outcome.said()));
                     err.flush();
                     return 1;
                 }

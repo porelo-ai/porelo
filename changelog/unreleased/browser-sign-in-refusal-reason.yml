@@ -1,0 +1,2 @@
+title: "A browser sign-in the service refuses is answered with the reason the service gave in its redirect, marked as the service's words, where `porelo vault authorize`, `porelo credentials sign-in` and the daemon's `Authorize` said only that it was refused"
+type: changed
