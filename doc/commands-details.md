@@ -1029,7 +1029,7 @@ stream gives none), and null for any other call and an agent that gives none, ne
 
 Porelo adds no entry's
 `tokens` to another's or to the task's `totals`, which stay the usage record's: whether a sub-agent's count holds a
-nested one's is its agent's stream's to say. `command` is a shell call's whole command line, masked before it is stored: an option's token, password or key, an `Authorization:`
+nested one's is its agent's stream's to say. `command` is a shell call's whole command line, empty where the call gave none, masked before it is stored: an option's token, password or key, an `Authorization:`
 value, an environment value whose name ends in `_TOKEN`, `_KEY`, `_SECRET` or `_PASSWORD`, a URL's user information,
 a string shaped like a known credential (inside a longer word too) and every non-blank value of the vault read
 `***`, the rest of the line kept; with the vault unreadable, and for a command line of more than 16,384 characters, the

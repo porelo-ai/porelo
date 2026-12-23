@@ -157,9 +157,9 @@ public final class ToolCalls {
                         event.kind().wire(),
                         time(event.at()),
                         arrival,
-                        event.kind() == ToolEvent.Kind.SHELL && command != null
-                                ? mask.mask(command)
-                                : null,
+                        event.kind() != ToolEvent.Kind.SHELL
+                                ? null
+                                : command == null ? "" : mask.mask(command),
                         event.background(),
                         parent,
                         event.kind() == ToolEvent.Kind.SUB_AGENT
@@ -288,10 +288,10 @@ public final class ToolCalls {
      * @return Each with {@code task}, {@code id} (the agent's own), {@code parent} (the id of the
      *     open sub-agent call it ran under, else null), {@code tool}, {@code kind}, {@code start}
      *     and {@code startFrom}, {@code end} and {@code endFrom} (null for one the run never
-     *     ended), {@code command} (a shell call's, masked; else null), {@code background}, {@code
-     *     subAgent} (null outside a named sub-agent) and {@code tokens} (a sub-agent's, each kind
-     *     null where its agent gave none; null for any other call and where its agent gave none at
-     *     all).
+     *     ended), {@code command} (a shell call's, masked, empty where it gave none; else null),
+     *     {@code background}, {@code subAgent} (null outside a named sub-agent) and {@code tokens}
+     *     (a sub-agent's, each kind null where its agent gave none; null for any other call and
+     *     where its agent gave none at all).
      */
     public synchronized List<Map<String, Object>> entries() {
         final List<Map<String, Object>> entries = new ArrayList<>();

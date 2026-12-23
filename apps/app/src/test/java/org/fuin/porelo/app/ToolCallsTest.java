@@ -36,6 +36,23 @@ class ToolCallsTest {
     }
 
     @Test
+    void aShellCallWithoutACommandHasAnEmptyOneSoTheRecordCanBeRead() {
+        // A reader takes a shell call's command as text and refuses the whole answer without it.
+        final ToolCalls calls = calls();
+        final ToolCalls unreadableVault = new ToolCalls("porelo-uc_work", CommandMask.whole());
+        final var answer = Optional.of(List.of(start("c1", Kind.SHELL, null, null)));
+        calls.read(answer, ARRIVED);
+        unreadableVault.read(answer, ARRIVED);
+
+        assertThat(calls.entries()).singleElement().extracting("command").isEqualTo("");
+        assertThat(unreadableVault.entries())
+                .as("no command is nothing to mask")
+                .singleElement()
+                .extracting("command")
+                .isEqualTo("");
+    }
+
+    @Test
     void aCallsStartAndEndAreJoinedByItsIdAndItsCommandIsMasked() {
         final ToolCalls calls = calls();
         calls.read(

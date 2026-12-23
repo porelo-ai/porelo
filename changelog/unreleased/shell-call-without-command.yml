@@ -1,0 +1,2 @@
+title: A shell call an agent reports without a command stands in the task's record with an empty command line, where it had none and a reader of the record refused the whole answer
+type: fixed
