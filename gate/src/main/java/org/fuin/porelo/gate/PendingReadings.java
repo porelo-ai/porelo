@@ -9,6 +9,7 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.gate.GitGate.Waiting;
 import org.fuin.porelo.wire.Directories;
 
 /** Hands out what waits at the gate as files: a checkout, the main branch and a bundle. */
@@ -35,7 +36,7 @@ final class PendingReadings {
     /** Materialises an incoming ref into a working copy somebody can open. */
     String checkout(String name, Path into) {
 
-        reader.requirePending(name);
+        final Waiting waiting = reader.pendingWork(name);
         if (Files.exists(into)) {
             throw new GateException(
                     into
@@ -43,12 +44,18 @@ final class PendingReadings {
                             + " it cannot quietly mix with something already there");
         }
         final String target = into.toString();
+        reader.judge(waiting);
+        return PendingReviewReader.reading(waiting, () -> opened(name, into, target));
+    }
+
+    private String opened(final String name, final Path into, final String target) {
+        final MirrorAccess held = reader.acting();
         access.git("init", "--quiet", target);
 
         // The mirror, under the name the container's own working copy uses, so the two read the
         // same to anybody who has seen both.
         access.gitAt(target, "remote", "add", "porelo", mirror.toString());
-        access.gitAt(target, "fetch", "--quiet", "porelo", GitGate.refOf(name));
+        held.gitAt(target, "fetch", "--quiet", "porelo", GitGate.refOf(name));
 
         // Set before anything is checked out: a hook cannot run in a tree that does not exist yet,
         // and after the checkout would be one command too late.
@@ -60,7 +67,7 @@ final class PendingReadings {
         }
         access.gitAt(target, "config", "core.hooksPath", noHooks.toString());
 
-        access.gitAt(target, "checkout", "--quiet", "--detach", "FETCH_HEAD");
+        held.gitAt(target, "checkout", "--quiet", "--detach", "FETCH_HEAD");
         return access.gitAt(target, "rev-parse", "--verify", "HEAD").trimmedOutput();
     }
 
@@ -156,11 +163,16 @@ final class PendingReadings {
      * mirror has no branch at all. A commit a branch already holds goes as itself alone.
      */
     long bundle(String name, Path into) {
-        reader.requirePending(name);
+        final Waiting waiting = reader.pendingWork(name);
+        return PendingReviewReader.reading(waiting, () -> bundled(name, into));
+    }
+
+    private long bundled(final String name, final Path into) {
+        final MirrorAccess held = reader.held();
         final List<String> arguments =
                 new ArrayList<>(List.of("bundle", "create", into.toString(), GitGate.refOf(name)));
         arguments.addAll(List.of("--not", "--branches"));
-        if (access.gitIn("rev-list", "-1", GitGate.refOf(name), "--not", "--branches")
+        if (held.gitIn("rev-list", "-1", GitGate.refOf(name), "--not", "--branches")
                 .standardOutput()
                 .isBlank()) {
             // Some branch already holds the pending commit: git refuses an empty bundle, and the
@@ -175,7 +187,7 @@ final class PendingReadings {
                             "--not",
                             GitGate.refOf(name) + "^@"));
         }
-        access.gitIn(arguments.toArray(String[]::new));
+        held.gitIn(arguments.toArray(String[]::new));
         try {
             return Files.size(into);
         } catch (java.io.IOException ex) {

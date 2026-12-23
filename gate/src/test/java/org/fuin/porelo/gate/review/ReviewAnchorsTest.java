@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.gate.GitSubprocess;
+import org.fuin.porelo.gate.SmallGit;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -69,6 +70,39 @@ class ReviewAnchorsTest {
                 .contains(new ReviewRefusal(ReviewError.ANCHOR_OUTSIDE_BLOB, "past the end"));
         assertThat(anchors.check(push, comment("a.txt", Side.NEW, 9, 9)))
                 .contains(new ReviewRefusal(ReviewError.ANCHOR_OUTSIDE_BLOB, "past the end"));
+    }
+
+    // Harm: a comment on a crafted push takes the machine's memory.
+    @Test
+    void whatGitCannotReadWithinItsMemoryIsRefusedAsTooLarge() throws Exception {
+        final String blob = hashObject("1\n".getBytes(StandardCharsets.UTF_8));
+        final StringBuilder wide = new StringBuilder();
+        for (int index = 0; index < 200_000; index++) {
+            wide.append("100644 blob ").append(blob).append('\t');
+            wide.append(String.format("name-%045d", index)).append('\n');
+        }
+        final String root =
+                mktree(
+                        "100644 blob "
+                                + blob
+                                + "\ta.txt\n040000 tree "
+                                + mktree(wide.toString())
+                                + "\tdir\n");
+        final Push push = push(commitTree(root), null);
+        final ReviewAnchors small =
+                new ReviewAnchors(
+                        each -> work.resolve(".git"),
+                        () -> SmallGit.within(6L * 1024 * 1024),
+                        StandardCharsets.UTF_8);
+
+        assertThat(small.check(push, comment("a.txt", Side.NEW, 1, 1))).isEmpty();
+        assertThat(small.check(push, comment("dir/name-" + "0".repeat(45), Side.NEW, 1, 1)))
+                .contains(new ReviewRefusal(ReviewError.TOO_LARGE, "git's memory or time"));
+    }
+
+    @Test
+    void whatWaitsIsReadByAGitHeldToItsMemory() {
+        assertThat(SmallGit.words(anchors.git())).contains(SmallGit.limit());
     }
 
     @Test
@@ -351,7 +385,9 @@ class ReviewAnchorsTest {
         Files.writeString(script, RECORDING_GIT);
         Files.setPosixFilePermissions(script, PosixFilePermissions.fromString("rwx------"));
         return new ReviewAnchors(
-                push -> work.resolve(".git"), new GitSubprocess(script.toString(), 60), arguments);
+                push -> work.resolve(".git"),
+                () -> new GitSubprocess(script.toString(), 60),
+                arguments);
     }
 
     /** The calls the recording Git saw so far, in order. */

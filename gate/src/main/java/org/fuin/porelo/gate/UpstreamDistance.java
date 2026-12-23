@@ -165,7 +165,12 @@ public final class UpstreamDistance {
      *     project that cannot be reached must not stop the others being measured.
      */
     public static Distance measure(CommandRunner runner, Path mirror, GateMode mode) {
-        return measure(runner, mirror, mode, GitCredentials.NONE);
+        return measure(
+                runner,
+                mirror,
+                mode,
+                GitCredentials.NONE,
+                org.fuin.porelo.wire.LimitFactors.DEFAULT);
     }
 
     /**
@@ -179,10 +184,25 @@ public final class UpstreamDistance {
      * @param mirror The project's bare mirror.
      * @param mode What the project's security class allows.
      * @param credentials What reaches the upstream.
+     * @param limits The account's factors: what waits is compared under the gate's limit.
      * @return The distance, always an answer and never an exception.
      */
     public static Distance measure(
-            CommandRunner runner, Path mirror, GateMode mode, GitCredentials credentials) {
+            CommandRunner runner,
+            Path mirror,
+            GateMode mode,
+            GitCredentials credentials,
+            org.fuin.porelo.wire.LimitFactors limits) {
+        return measure(runner, () -> HeldGit.of(runner, limits), mirror, mode, credentials);
+    }
+
+    /** Measures with the git that reads what waits, for a test that holds it to less. */
+    static Distance measure(
+            CommandRunner runner,
+            java.util.function.Supplier<CommandRunner> held,
+            Path mirror,
+            GateMode mode,
+            GitCredentials credentials) {
 
         if (!mode.canForward()) {
             // An offline project's whole promise is that nothing leaves. Contacting the upstream to
@@ -225,7 +245,9 @@ public final class UpstreamDistance {
                     Instant.now(),
                     Reason.MEASURED,
                     null,
-                    alreadyUpstream(runner, mirror));
+                    alreadyUpstream(held.get(), mirror));
+        } catch (GateException ex) {
+            return new Distance(0, null, Reason.FAILED, ex.getMessage());
         } catch (NumberFormatException ex) {
             return new Distance(
                     0,
@@ -251,13 +273,13 @@ public final class UpstreamDistance {
      * be wrong in: it leaves the entry in the queue rather than clearing something that is not
      * really there.
      *
-     * @param runner Runs git.
+     * @param held Runs git under the limit of a review.
      * @param mirror The bare mirror, with FETCH_HEAD from the fetch just made.
      * @return Short ref names, without the incoming namespace.
      */
-    private static List<String> alreadyUpstream(CommandRunner runner, Path mirror) {
+    private static List<String> alreadyUpstream(CommandRunner held, Path mirror) {
         final CommandResult listed =
-                git(runner, mirror, "for-each-ref", "--format=%(refname)", GitGate.INCOMING);
+                git(held, mirror, "for-each-ref", "--format=%(refname)", GitGate.INCOMING);
         if (!listed.successful()) {
             return List.of();
         }
@@ -268,18 +290,22 @@ public final class UpstreamDistance {
                 .filter(line -> line.startsWith(GitGate.INCOMING))
                 .forEach(
                         ref -> {
-                            if (git(
-                                            runner,
-                                            mirror,
-                                            "merge-base",
-                                            "--is-ancestor",
-                                            ref,
-                                            "FETCH_HEAD")
-                                    .successful()) {
+                            if (merged(held, mirror, ref)) {
                                 found.add(ref.substring(GitGate.INCOMING.length()));
                             }
                         });
         return List.copyOf(found);
+    }
+
+    /**
+     * Whether the upstream has a ref; work past the limit is not known to be there, so it waits.
+     */
+    private static boolean merged(CommandRunner held, Path mirror, String ref) {
+        try {
+            return git(held, mirror, "merge-base", "--is-ancestor", ref, "FETCH_HEAD").successful();
+        } catch (BoundedGit.Exceeded ex) {
+            return false;
+        }
     }
 
     @Nullable

@@ -549,7 +549,9 @@ public record RunPlace(
         }
         try {
             final GitGate.Waiting waiting =
-                    new GitGate(context.runner(), mirror, GateMode.GATEKEEPING, null).waiting(name);
+                    new GitGate(context.runner(), mirror, GateMode.GATEKEEPING, null)
+                            .limitedBy(context.limits())
+                            .waiting(name);
             return waiting == null ? "" : waiting.commit();
         } catch (RuntimeException ex) {
             // A mirror git cannot read holds no head anybody could name.

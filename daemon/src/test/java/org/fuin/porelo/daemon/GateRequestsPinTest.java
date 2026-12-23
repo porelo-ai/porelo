@@ -21,6 +21,7 @@ import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.testing.GitCalls;
 import org.fuin.porelo.wire.Sidecar;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -681,7 +682,7 @@ class GateRequestsPinTest {
         return new PoreloContext(
                         command -> {
                             ran.add(command.describe());
-                            return "git".equals(command.describe().split(" ", 2)[0])
+                            return GitCalls.isGit(command)
                                     ? real.run(gitAlone(command))
                                     : others.run(command);
                         },

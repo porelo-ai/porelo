@@ -23,6 +23,7 @@ import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.testing.GitCalls;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -70,7 +71,7 @@ class PoreloDaemonTest {
     private org.fuin.porelo.core.process.CommandRunner routed(PoreloPaths paths) {
         final String mirrors = paths.xdg().data().resolve("mirrors") + "/";
         return command ->
-                command.program().equals("git")
+                GitCalls.isGit(command)
                                 && command.arguments().contains("credential.helper=")
                                 && command.arguments().stream()
                                         .anyMatch(argument -> argument.startsWith(mirrors))
@@ -5916,7 +5917,7 @@ class PoreloDaemonTest {
                                                                 && command.arguments()
                                                                         .contains(
                                                                                 "porelo-read-main"))
-                                                        || (command.program().equals("git")
+                                                        || (GitCalls.isGit(command)
                                                                 && command.arguments()
                                                                         .contains(
                                                                                 dir.resolve(

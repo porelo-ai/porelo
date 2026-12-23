@@ -95,6 +95,12 @@ final class Forwarder {
     /** Forwards the commit a person reviewed to the upstream. */
     @Nullable String approve(String name, String branch, String reviewed) {
         final String commit = forwardable(name, reviewed);
+        return PendingReviewReader.reading(
+                new Waiting(commit, ""), () -> forwarded(name, branch, commit));
+    }
+
+    private @Nullable String forwarded(
+            final String name, final String branch, final String commit) {
         final String upstream = forwardingTo();
         // The one command here that reaches the forge. It ran with nothing: an approved change
         // could not be forwarded to a private upstream unless the account happened to have a key of
@@ -268,7 +274,8 @@ final class Forwarder {
         access.gitWith(
                 lease, "fetch", "--quiet", "--end-of-options", upstream, "refs/heads/" + branch);
         final CommandResult grewFrom =
-                runner.run(
+                comparing(
+                        commit,
                         Command.of(
                                 "git",
                                 "--git-dir",
@@ -491,7 +498,9 @@ final class Forwarder {
         if (refused != null) {
             throw new GateException(refused);
         }
-        return reader.pendingWork(name);
+        final Waiting waiting = reader.pendingWork(name);
+        reader.judge(waiting);
+        return waiting;
     }
 
     /** The upstream an approval goes to; refused when there is none. */
@@ -514,7 +523,9 @@ final class Forwarder {
             throw new GateException(refused);
         }
         reader.requirePending(name);
-        return reviewedCommit(name, reviewed);
+        final String commit = reviewedCommit(name, reviewed);
+        reader.judge(new Waiting(commit, ""));
+        return commit;
     }
 
     /**
@@ -570,6 +581,13 @@ final class Forwarder {
      */
     @Nullable String approveSigned(String name, String branch, Path scratch, String reviewed) {
         final String commit = forwardable(name, reviewed);
+        return PendingReviewReader.reading(
+                new Waiting(commit, ""), () -> forwardedSigned(name, branch, scratch, commit));
+    }
+
+    private @Nullable String forwardedSigned(
+            final String name, final String branch, final Path scratch, final String commit) {
+        final MirrorAccess held = reader.acting();
         final String upstream = forwardingTo();
         final String target = scratch.toString();
         access.git("init", "--quiet", target);
@@ -608,7 +626,7 @@ final class Forwarder {
                 throw new GateException(
                         branch + " moved at the upstream meanwhile; nothing was replaced");
             }
-            access.gitAt(
+            held.gitAt(
                     target,
                     "fetch",
                     "--quiet",
@@ -622,7 +640,7 @@ final class Forwarder {
                 throw new GateException.MovedSinceReview(name, commit, fetched);
             }
             pushed =
-                    new SignedMerge(arguments -> access.gitAt(target, arguments))
+                    new SignedMerge(arguments -> held.gitAt(target, arguments))
                             .inCheckout(name, "FETCH_HEAD");
             final List<String> push = new ArrayList<>(List.of("-C", target, "push"));
             if (owned != null) {
@@ -664,10 +682,12 @@ final class Forwarder {
         all.addAll(lease.arguments());
         all.addAll(arguments);
         try {
-            runner.runOrFail(
-                    Command.of(all)
-                            .withEnvironment(lease.environment())
-                            .withTimeout(passOnLimit.get()));
+            reader.acting()
+                    .runner()
+                    .runOrFail(
+                            Command.of(all)
+                                    .withEnvironment(lease.environment())
+                                    .withTimeout(passOnLimit.get()));
         } catch (CommandException ex) {
             final java.time.Duration waited = ex.limit();
             if (waited == null) {
@@ -713,7 +733,8 @@ final class Forwarder {
                     "the upstream's " + branch + " could not be fetched: " + ex.getMessage());
         }
         final CommandResult ancestor =
-                runner.run(
+                comparing(
+                        commit,
                         Command.of(
                                 "git",
                                 "--git-dir",
@@ -825,6 +846,15 @@ final class Forwarder {
                 throw none;
             }
             throw new GateException.NewerPushWaits(name, reviewed, now);
+        }
+    }
+
+    /** Compares waiting work with what the upstream has, held to the memory a review may take. */
+    private CommandResult comparing(final String commit, final Command command) {
+        try {
+            return reader.acting().runner().run(command);
+        } catch (final BoundedGit.Exceeded ex) {
+            throw new GateException.TooLargeToReview(commit, ex.limit());
         }
     }
 

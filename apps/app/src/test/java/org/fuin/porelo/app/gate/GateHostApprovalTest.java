@@ -115,7 +115,7 @@ class GateHostApprovalTest {
                 new PoreloContext(
                                 command -> {
                                     // The approval runs git for real, without a terminal.
-                                    if (command.program().equals("git")) {
+                                    if (org.fuin.porelo.testing.GitCalls.isGit(command)) {
                                         return runner.run(command);
                                     }
                                     // The task is up, under the id its start recorded.

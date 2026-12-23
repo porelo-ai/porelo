@@ -88,6 +88,7 @@ import org.fuin.porelo.contracts.daemon.gate.PullRequestsPageRequest;
 import org.fuin.porelo.contracts.daemon.gate.PullRequestsRequest;
 import org.fuin.porelo.contracts.daemon.gate.PushToCentralAnswer;
 import org.fuin.porelo.contracts.daemon.gate.PushToCentralRequest;
+import org.fuin.porelo.contracts.daemon.gate.PushTooLarge;
 import org.fuin.porelo.contracts.daemon.gate.RejectAnswer;
 import org.fuin.porelo.contracts.daemon.gate.RejectRequest;
 import org.fuin.porelo.contracts.daemon.gate.ReplyAnswer;
@@ -311,6 +312,10 @@ final class GateMethods implements GateServer {
 
     @Override
     public ApproveAnswer approve(final Call<ApproveRequest> call) {
+        return withinLimit(() -> call.request().name(), () -> approved(call));
+    }
+
+    private ApproveAnswer approved(final Call<ApproveRequest> call) {
         return approve(call.request(), parts.context(), AccountOwner.current());
     }
 
@@ -321,6 +326,10 @@ final class GateMethods implements GateServer {
      */
     @Override
     public PendingBundleAnswer pendingBundle(final Call<PendingBundleRequest> call) {
+        return withinLimit(() -> call.request().name(), () -> bundled(call));
+    }
+
+    private PendingBundleAnswer bundled(final Call<PendingBundleRequest> call) {
         final PendingBundleRequest request = call.request();
         final GitGate gate =
                 GateOpening.gate(
@@ -596,6 +605,20 @@ final class GateMethods implements GateServer {
                 .ciPaths(GateOpening.project(project, context).reviews());
     }
 
+    /**
+     * Answers a call that reads waiting work, naming work past the limit as such.
+     *
+     * @param name The work's name, read only then: the answer checks the call's fields in its
+     *     order.
+     */
+    static <T> T withinLimit(final Supplier<String> name, final Supplier<T> answer) {
+        try {
+            return answer.get();
+        } catch (final GateException.TooLargeToReview ex) {
+            throw new PushTooLarge(name.get(), ex.commit(), ex.limit());
+        }
+    }
+
     /** Takes pending work through a bundling and says its refusals as the interface's errors. */
     @FunctionalInterface
     interface Bundling {
@@ -831,6 +854,10 @@ final class GateMethods implements GateServer {
     /** The rest of a review too large for one answer, page by page, read as Review read it. */
     @Override
     public ReviewPageAnswer reviewPage(final Call<ReviewPageRequest> call) {
+        return withinLimit(() -> call.request().name(), () -> reviewedPage(call));
+    }
+
+    private ReviewPageAnswer reviewedPage(final Call<ReviewPageRequest> call) {
         final PoreloContext context = parts.context();
         final GateAsked.Page page = GateAsked.page(call);
         final ReviewPageRequest request = page.request();
@@ -877,6 +904,10 @@ final class GateMethods implements GateServer {
 
     @Override
     public ReviewAnswer review(final Call<ReviewRequest> call) {
+        return withinLimit(() -> call.request().name(), () -> reviewed(call));
+    }
+
+    private ReviewAnswer reviewed(final Call<ReviewRequest> call) {
         final PoreloContext context = parts.context();
         final ReviewRequest request = call.request();
         final Reading reading = reading(request, context);

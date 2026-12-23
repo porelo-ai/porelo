@@ -1508,6 +1508,11 @@ For a task on [a checkout made of several repositories](how-it-works-details.md#
 
 All but `protect`, `check`, `held` and `decide` take `-p PROJECT` and `-r REPOSITORY`.
 
+Git reads what waits under a limit of memory and time. A push past it is said to be too large to review: no part of it
+is shown, checked out, bundled or approved. It stays waiting, `gate pending` goes on listing it with every other, and
+`gate reject` discards it. A comment is refused as too large where git cannot read its place within that limit, and
+work that cannot be compared with the upstream within it goes on waiting.
+
 `gate review` and `gate pending` show each waiting commit by its full id, which is what `gate approve --commit` and
 `gate reject --commit` take;
 a shortened id is refused, since another commit could be made to share it. Use the command printed at the end of the review, such as

@@ -19,6 +19,7 @@ import org.fuin.porelo.app.kernel.GatePaths;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
+import org.fuin.porelo.gate.HeldGit;
 import org.fuin.porelo.gate.SourceInputs;
 import org.fuin.porelo.gate.SourceRemote;
 import org.fuin.porelo.gate.SubtreeRelease;
@@ -196,7 +197,7 @@ public final class SourceReleases {
             final java.util.function.BiConsumer<String, TaskSources.Source> pushed) {
         final SubtreeRelease release =
                 new SubtreeRelease(
-                        UnattendedGit.runner(context),
+                        HeldGit.of(UnattendedGit.runner(context), context.limits()),
                         mirror,
                         new SourceRemote(
                                 UnattendedGit.runner(context),
@@ -221,7 +222,7 @@ public final class SourceReleases {
             final TaskSources sources,
             final String commit) {
         return SubtreeRelease.outside(
-                UnattendedGit.runner(context),
+                HeldGit.of(UnattendedGit.runner(context), context.limits()),
                 mirror,
                 sources.start(),
                 commit,

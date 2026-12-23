@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.cli.StandardInput;
@@ -15,6 +16,8 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,14 +25,14 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** Terminal decisions with scripted git output; no child process or signing key is used. */
+/** Terminal decisions with scripted git output over two real commits; no signing key is used. */
 class GateTerminalSafetyTest {
 
-    private static final String COMMIT = "a".repeat(40);
-    private static final String BASE = "b".repeat(40);
     private static final String SUBJECT = "hidden\u001b[8m\r\b\u007f\u009b";
     private static final String PATH = "hidden\u001b[8m\r\b\u007f\u009b.txt";
     @TempDir Path dir;
+    private String commit = "";
+    private String base = "";
     private final FakeCommandRunner runner = new FakeCommandRunner();
     private final StringWriter out = new StringWriter();
     private final StringWriter err = new StringWriter();
@@ -49,28 +52,66 @@ class GateTerminalSafetyTest {
                         "");
         final var project = GateSupport.byName(context, "default");
         final var gate = GateSupport.gate(context, project, project.repository("app"), null, null);
-        Files.createDirectories(gate.mirror().resolve("objects"));
+        Files.createDirectories(gate.mirror());
+        git("init", "-q", "--bare", gate.mirror().toString());
+        final String tree = git("--git-dir", gate.mirror().toString(), "mktree");
+        base = made(gate.mirror(), tree, "the base");
+        commit = made(gate.mirror(), tree, "the work");
         runner.answering("--show-toplevel", dir.resolve("checkout") + "\n")
                 .answering(
                         "--sort=committerdate",
                         "refs/porelo/incoming/writer\t"
-                                + COMMIT
+                                + commit
                                 + "\t1700000000\tcommit\t"
                                 + SUBJECT
                                 + "\n")
                 .answering("for-each-ref", "refs/porelo/incoming/writer\n")
-                .answering("--format=%H%n%s", COMMIT + "\n" + SUBJECT + "\n")
-                .answering("--format=%H %s", COMMIT + " " + SUBJECT + "\n")
+                .answering("--format=%H%n%s", commit + "\n" + SUBJECT + "\n")
+                .answering("--format=%H %s", commit + " " + SUBJECT + "\n")
                 .answering("--numstat", "1\t0\t" + PATH + "\0")
                 .answering(
                         "--raw",
-                        ":000000 100644 " + "0".repeat(40) + " " + COMMIT + " A\0" + PATH + "\0")
+                        ":000000 100644 " + "0".repeat(40) + " " + commit + " A\0" + PATH + "\0")
                 .answering(
                         "--patch", "diff --git a/file.txt b/file.txt\n" + "+captured\n".repeat(130))
-                .answering("--end-of-options HEAD^{commit}", BASE + "\n")
-                .answering("--end-of-options " + BASE + "^{commit}", BASE + "\n")
+                .answering("--end-of-options HEAD^{commit}", base + "\n")
+                .answering("--end-of-options " + base + "^{commit}", base + "\n")
+                .answering("merge-base", base + "\n")
                 .answering("symbolic-ref", "refs/heads/main\n")
                 .failing("rev-parse --verify --quiet refs/heads/porelo/writer", 1, "");
+    }
+
+    /** Makes a commit: how much a review lists is counted by git itself. */
+    private static String made(final Path mirror, final String tree, final String message) {
+        return git(
+                "--git-dir",
+                mirror.toString(),
+                "-c",
+                "user.name=T",
+                "-c",
+                "user.email=t@example.com",
+                "commit-tree",
+                "--no-gpg-sign",
+                "-m",
+                message,
+                tree);
+    }
+
+    private static String git(final String... arguments) {
+        final List<String> all = new ArrayList<>(List.of("git"));
+        all.addAll(List.of(arguments));
+        return new ProcessCommandRunner()
+                .runOrFail(
+                        Command.of(all)
+                                .withEnvironment(
+                                        Map.of(
+                                                "GIT_CONFIG_GLOBAL",
+                                                "/dev/null",
+                                                "GIT_CONFIG_NOSYSTEM",
+                                                "1"))
+                                .withInput(""))
+                .standardOutput()
+                .strip();
     }
 
     @ParameterizedTest
@@ -97,10 +138,10 @@ class GateTerminalSafetyTest {
         assertThat(code).as(err.toString()).isEqualTo(70);
         assertThat(err.toString())
                 .contains(
-                        COMMIT,
+                        commit,
                         "hidden\\x1b[8m\\x0d\\x08\\x7f\\x9b",
                         "porelo gate approve --project default --repository app --commit "
-                                + COMMIT);
+                                + commit);
         if (signed) assertThat(err.toString()).contains("--signed");
         assertThat(runner.lines())
                 .noneMatch(line -> line.contains(" push ") || line.contains(" fetch "));
@@ -121,7 +162,7 @@ class GateTerminalSafetyTest {
                 .contains(
                         "hidden\\x1b[8m\\x0d\\x08\\x7f\\x9b.txt",
                         // The log keeps its line breaks, a carriage return among them.
-                        COMMIT + " hidden\\x1b[8m\n\\x08\\x7f\\x9b")
+                        commit + " hidden\\x1b[8m\n\\x08\\x7f\\x9b")
                 .doesNotContain("\u001b", "\r", "\b", "\u007f", "\u009b");
     }
 
@@ -142,8 +183,8 @@ class GateTerminalSafetyTest {
                         "porelo gate review",
                         "--project default",
                         "--repository app",
-                        "--commit " + COMMIT,
-                        "--against " + BASE,
+                        "--commit " + commit,
+                        "--against " + base,
                         "-- writer");
     }
 
@@ -164,16 +205,16 @@ class GateTerminalSafetyTest {
                         "-r",
                         "app",
                         "--commit",
-                        COMMIT,
+                        commit,
                         "--against",
-                        BASE,
+                        base,
                         "writer");
 
         assertThat(code)
                 .as("the captured patch cannot authorize a newer waiting commit")
                 .isEqualTo(70);
         assertThat(out.toString())
-                .contains("+captured", "reviewed  " + COMMIT, "none for this commit", moved)
+                .contains("+captured", "reviewed  " + commit, "none for this commit", moved)
                 .doesNotContain("porelo gate approve", "+unseen");
         assertThat(
                         runner.invocations().stream()
@@ -183,7 +224,7 @@ class GateTerminalSafetyTest {
                         command ->
                                 assertThat(command.arguments())
                                         .as("the patch is the captured range, not the new tip")
-                                        .contains(BASE + "..." + COMMIT));
+                                        .contains(base + "..." + commit));
     }
 
     @Test
@@ -194,7 +235,7 @@ class GateTerminalSafetyTest {
                 "refs/porelo/incoming/"
                         + name
                         + "\t"
-                        + COMMIT
+                        + commit
                         + "\t1700000000\tcommit\treviewed\n");
         final List<String> questions = new ArrayList<>();
 

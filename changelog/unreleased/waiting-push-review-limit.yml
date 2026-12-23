@@ -1,0 +1,2 @@
+title: "Reading a waiting push has a limit of memory and time: a push past it is said to be too large to review, is neither shown nor approved, and stays waiting beside the others until it is rejected"
+type: security

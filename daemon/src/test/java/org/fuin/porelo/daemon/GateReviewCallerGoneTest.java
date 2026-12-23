@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -23,6 +24,7 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.testing.DaemonClient;
+import org.fuin.porelo.testing.GitCalls;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -37,11 +39,11 @@ import org.junit.jupiter.api.io.TempDir;
 @Timeout(60)
 class GateReviewCallerGoneTest {
 
-    private static final String COMMIT = "a".repeat(40);
-
     private static final String EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
     @TempDir Path dir;
+
+    private String commit = "";
 
     /** Whether a diff waits, as the review's reading does when its caller goes. */
     private final AtomicBoolean diffWaits = new AtomicBoolean(true);
@@ -56,17 +58,17 @@ class GateReviewCallerGoneTest {
 
     @Test
     void aReviewPageWhoseCallerClosesEndsItsGitReadAndKeepsNothing() throws Exception {
-        callerGoes("ReviewPage", page());
+        callerGoes("ReviewPage", null);
     }
 
-    private static Map<String, Object> page() {
+    private Map<String, Object> page() {
         return Map.of(
                 "project",
                 "uc",
                 "name",
                 "t",
                 "commit",
-                COMMIT,
+                commit,
                 "part",
                 "diff",
                 "from",
@@ -81,12 +83,13 @@ class GateReviewCallerGoneTest {
             throws Exception {
         final Path pid = dir.resolve("diff.pid");
         final PoreloContext context = context(pid);
+        final Map<String, Object> asked = parameters == null ? page() : parameters;
         final Path socket = dir.resolve("porelod.sock");
         try (DaemonSocket server = PoreloDaemon.serving(context, socket)) {
             final Thread serving = Thread.ofVirtual().start(server);
             try {
                 try (SocketChannel raw = SocketChannel.open(UnixDomainSocketAddress.of(socket))) {
-                    final String request = Json.write(parameters);
+                    final String request = Json.write(asked);
                     raw.write(
                             ByteBuffer.wrap(
                                     ("POST /"
@@ -170,18 +173,51 @@ class GateReviewCallerGoneTest {
         // The gate reads only a mirror this machine holds.
         final org.fuin.porelo.core.project.Project project =
                 org.fuin.porelo.app.model.GateSupport.byName(context, "uc");
-        Files.createDirectories(
+        final String mirror =
                 org.fuin.porelo.app.model.GateSupport.gate(context, project, null)
                         .mirror()
-                        .resolve("objects"));
+                        .toString();
+        Files.createDirectories(Path.of(mirror));
+        git(real, "init", "-q", "--bare", mirror);
+        // How much the work lists is counted by git itself.
+        commit =
+                git(
+                        real,
+                        "--git-dir",
+                        mirror,
+                        "-c",
+                        "user.name=T",
+                        "-c",
+                        "user.email=t@example.com",
+                        "commit-tree",
+                        "--no-gpg-sign",
+                        "-m",
+                        "the work",
+                        git(real, "--git-dir", mirror, "mktree"));
         return context;
+    }
+
+    private static String git(final ProcessCommandRunner real, final String... arguments) {
+        final List<String> all = new ArrayList<>(List.of("git"));
+        all.addAll(List.of(arguments));
+        return real.runOrFail(
+                        Command.of(all)
+                                .withEnvironment(
+                                        Map.of(
+                                                "GIT_CONFIG_GLOBAL",
+                                                "/dev/null",
+                                                "GIT_CONFIG_NOSYSTEM",
+                                                "1"))
+                                .withInput(""))
+                .standardOutput()
+                .strip();
     }
 
     /** Git as one waiting push needs it, its diff a program that waits while asked to. */
     private CommandResult answer(
             final Command command, final ProcessCommandRunner real, final Path pid) {
         final List<String> arguments = command.arguments();
-        if (!"git".equals(command.program())) {
+        if (!GitCalls.isGit(command)) {
             return new CommandResult(command, 0, "", "");
         }
         if (arguments.contains("diff")) {
@@ -201,13 +237,13 @@ class GateReviewCallerGoneTest {
             return new CommandResult(command, 0, "refs/porelo/incoming/t\n", "");
         }
         if (arguments.contains("log")) {
-            return new CommandResult(command, 0, COMMIT + "\nthe work\n", "");
+            return new CommandResult(command, 0, commit + "\nthe work\n", "");
         }
         if (arguments.contains("hash-object")) {
             return new CommandResult(command, 0, EMPTY_TREE + "\n", "");
         }
-        if (arguments.contains("rev-parse")) {
-            return new CommandResult(command, 0, COMMIT + "\n", "");
+        if (arguments.contains("rev-parse") || arguments.contains("merge-base")) {
+            return new CommandResult(command, 0, commit + "\n", "");
         }
         return new CommandResult(command, 0, "", "");
     }

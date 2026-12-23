@@ -130,7 +130,8 @@ public final class UpstreamWatch implements AutoCloseable {
                                     Path.of(repository.mirror()),
                                     GateMode.of(project.securityClass()),
                                     GateSupport.credentials(
-                                            context, summary.name(), repository.name())),
+                                            context, summary.name(), repository.name()),
+                                    context.limits()),
                             Path.of(repository.mirror()));
                     looked++;
                 } catch (RuntimeException ex) {

@@ -108,6 +108,11 @@ public class GitSubprocess implements GitHttpServer.GitProcess {
         return new GitSubprocess(program, Math.ceilDiv(limit.toMillis(), 1000), true);
     }
 
+    /** The words that start git, a limit it is held to among them. */
+    List<String> program() {
+        return program;
+    }
+
     private ProcessBuilder configured(final ProcessBuilder builder) {
         if (withoutConfig) {
             builder.environment().put("GIT_CONFIG_GLOBAL", "/dev/null");

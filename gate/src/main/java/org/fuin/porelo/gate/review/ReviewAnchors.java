@@ -1,5 +1,6 @@
 package org.fuin.porelo.gate.review;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
@@ -15,7 +16,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.fuin.porelo.gate.GitSubprocess;
+import org.fuin.porelo.gate.HeldGit;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
@@ -31,7 +34,8 @@ import org.jspecify.annotations.Nullable;
  * each listed name byte for byte, so no pathspec magic, no {@code <commit>:<path>} and no name
  * holding a slash in a crafted tree can lead elsewhere. A listing is read one entry at a time and
  * never held whole, however wide the tree. A blob's size is read from the listing first, and one
- * over {@link #MAX_BLOB_BYTES} is never read.
+ * over {@link #MAX_BLOB_BYTES} is never read. Git reads under the memory and the time one may take
+ * on what a task pushed, and an anchor it cannot read within them is refused as too large.
  *
  * <p>Lines are counted as Git's diff counts them: only a line feed ends a line, a carriage return
  * before it belongs to the line, and a last line without a line feed is a line.
@@ -56,8 +60,6 @@ public final class ReviewAnchors implements CommentCheck {
 
     private static final String TREE = "040000";
 
-    private static final byte[] NOTHING = new byte[0];
-
     /**
      * How many bytes an entry of {@code ls-tree -z -l} holds at most before its name: mode, type,
      * object id, size and their separators.
@@ -66,7 +68,7 @@ public final class ReviewAnchors implements CommentCheck {
 
     private final Function<Push, Path> mirrors;
 
-    private final GitSubprocess git;
+    private final Supplier<GitSubprocess> git;
 
     /** The encoding a program's arguments are given in. */
     private final Charset arguments;
@@ -87,21 +89,28 @@ public final class ReviewAnchors implements CommentCheck {
      * @param limits The account's factors for how long Git may take.
      */
     public ReviewAnchors(final Function<Push, Path> mirrors, final LimitFactors limits) {
-        this(mirrors, GitSubprocess.withoutConfig(limits), argumentEncoding());
+        this(mirrors, () -> HeldGit.reading(limits), argumentEncoding());
     }
 
     /**
      * Constructor with the Git to run, for a test that records what is asked of it.
      *
      * @param mirrors Answers the mirror that holds a push's commits.
-     * @param git Runs Git.
+     * @param git Answers what runs Git, asked for each check.
      * @param arguments The encoding a program's arguments are given in.
      */
     ReviewAnchors(
-            final Function<Push, Path> mirrors, final GitSubprocess git, final Charset arguments) {
+            final Function<Push, Path> mirrors,
+            final Supplier<GitSubprocess> git,
+            final Charset arguments) {
         this.mirrors = Objects.requireNonNull(mirrors, "mirrors");
         this.git = Objects.requireNonNull(git, "git");
         this.arguments = Objects.requireNonNull(arguments, "arguments");
+    }
+
+    /** Answers what runs Git. */
+    GitSubprocess git() {
+        return git.get();
     }
 
     /**
@@ -170,6 +179,9 @@ public final class ReviewAnchors implements CommentCheck {
         } catch (DuplicateEntry ex) {
             return refused(ReviewError.NOT_A_REGULAR_FILE, "duplicate entry");
         } catch (IOException ex) {
+            if (HeldGit.exceeded(ex)) {
+                return refused(ReviewError.TOO_LARGE, "git's memory or time");
+            }
             if (!holds(mirror, commit)) {
                 throw new CommitNotInMirror(commit);
             }
@@ -186,9 +198,10 @@ public final class ReviewAnchors implements CommentCheck {
         final byte[] answer;
         try {
             answer =
-                    git.runOrFail(
-                            List.of("--git-dir=" + mirror, "cat-file", "--batch-check"),
-                            (commit + "^{commit}\n").getBytes(StandardCharsets.US_ASCII));
+                    git.get()
+                            .runOrFail(
+                                    List.of("--git-dir=" + mirror, "cat-file", "--batch-check"),
+                                    (commit + "^{commit}\n").getBytes(StandardCharsets.US_ASCII));
         } catch (IOException ex) {
             // Git did not answer at all: the mirror is unreadable, not missing a commit.
             return true;
@@ -215,15 +228,17 @@ public final class ReviewAnchors implements CommentCheck {
         if (file.size() > MAX_BLOB_BYTES) {
             return refused(ReviewError.TOO_LARGE, "blob 10 MiB");
         }
-        final byte[] content =
-                git.runOrFail(
+        final ByteArrayOutputStream read = new ByteArrayOutputStream();
+        git.get()
+                .streamOrFail(
                         List.of(
                                 "--literal-pathspecs",
                                 "--git-dir=" + mirror,
                                 "cat-file",
                                 "blob",
                                 file.object()),
-                        NOTHING);
+                        read);
+        final byte[] content = read.toByteArray();
         if (content.length != file.size()) {
             throw new IOException("A blob's length differs from its listed size");
         }
@@ -263,7 +278,7 @@ public final class ReviewAnchors implements CommentCheck {
             command.add(name);
         }
         final Lookup lookup = new Lookup(wanted);
-        git.streamOrFail(command, lookup);
+        git.get().streamOrFail(command, lookup);
         return lookup.found();
     }
 

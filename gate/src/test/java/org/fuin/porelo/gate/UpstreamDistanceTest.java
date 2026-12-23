@@ -10,6 +10,7 @@ import java.util.Map;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
+import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -104,11 +105,22 @@ class UpstreamDistanceTest {
 
         assertThat(
                         UpstreamDistance.measure(
-                                        runner, mirror, GateMode.GATEKEEPING, GitCredentials.NONE)
+                                        runner,
+                                        mirror,
+                                        GateMode.GATEKEEPING,
+                                        GitCredentials.NONE,
+                                        LimitFactors.DEFAULT)
                                 .reason())
                 .as("without the lent credential")
                 .isEqualTo(UpstreamDistance.Reason.FAILED);
-        assertThat(UpstreamDistance.measure(runner, mirror, GateMode.GATEKEEPING, lending).reason())
+        assertThat(
+                        UpstreamDistance.measure(
+                                        runner,
+                                        mirror,
+                                        GateMode.GATEKEEPING,
+                                        lending,
+                                        LimitFactors.DEFAULT)
+                                .reason())
                 .isEqualTo(UpstreamDistance.Reason.MEASURED);
     }
 

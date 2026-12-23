@@ -8,6 +8,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.SecretsKnown;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.gate.HeldGit;
 import org.fuin.porelo.gate.SecretScan;
 import org.jspecify.annotations.Nullable;
 
@@ -41,7 +42,12 @@ final class SecretCheck {
      * @param err Where a refusal or a scan that could not run is said.
      */
     SecretCheck(PoreloContext context, Project project, PrintWriter out, PrintWriter err) {
-        this(context.runner(), SecretsKnown.of(context, project.name()), project, out, err);
+        this(
+                HeldGit.of(context.runner(), context.limits()),
+                SecretsKnown.of(context, project.name()),
+                project,
+                out,
+                err);
     }
 
     SecretCheck(

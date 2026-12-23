@@ -190,6 +190,57 @@ public class GateException extends RuntimeException {
     }
 
     /**
+     * What waits takes more to read than the gate gives one review: it was not shown, and it stays
+     * waiting.
+     */
+    public static final class TooLargeToReview extends GateException {
+
+        private static final long serialVersionUID = 1L;
+
+        /** The commit that waits. */
+        private final String commit;
+
+        /** The limit. */
+        private final long limit;
+
+        /**
+         * Constructor.
+         *
+         * @param commit The commit that waits.
+         * @param limit The limit, in bytes.
+         */
+        public TooLargeToReview(final String commit, final long limit) {
+            this(
+                    "too large to review: reading "
+                            + commit
+                            + " takes more memory or time than one review is given. It stays"
+                            + " waiting; 'porelo gate reject' discards it",
+                    commit,
+                    limit);
+        }
+
+        TooLargeToReview(final String message, final String commit, final long limit) {
+            super(message);
+            this.commit = commit;
+            this.limit = limit;
+        }
+
+        /**
+         * @return The commit that waits.
+         */
+        public String commit() {
+            return commit;
+        }
+
+        /**
+         * @return The limit, in bytes.
+         */
+        public long limit() {
+            return limit;
+        }
+    }
+
+    /**
      * A push moved after a person reviewed it, so nothing was forwarded: what goes is what was
      * read.
      */

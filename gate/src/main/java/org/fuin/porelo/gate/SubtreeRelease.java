@@ -455,7 +455,10 @@ public final class SubtreeRelease {
                                 ":/"));
         directories.forEach(
                 directory -> line.add(":(top,exclude,literal)" + SourceInputs.prefix(directory)));
-        final CommandResult listed = runner.runOrFail(Command.of(line));
+        final CommandResult listed =
+                PendingReviewReader.reading(
+                        new GitGate.Waiting(reviewed, ""),
+                        () -> runner.runOrFail(Command.of(line)));
         if (listed.standardOutputCut()) {
             throw new GateException("the task changed more files than can be listed");
         }

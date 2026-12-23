@@ -13,6 +13,7 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.gate.GateException;
+import org.fuin.porelo.gate.HeldGit;
 
 /** Keeps Git from starting credential dialogs or signing prompts when nobody can answer. */
 final class UnattendedGit {
@@ -41,8 +42,13 @@ final class UnattendedGit {
 
     static CommandRunner runner(PoreloContext context) {
         if (context.input().canPrompt()) return context.runner();
-        return command -> {
-            if (!command.program().equals("git")) return context.runner().run(command);
+        return given -> {
+            final int at = HeldGit.gitIn(given);
+            if (at < 0) return context.runner().run(given);
+            // What holds git to its limit stays in front of the prepared one.
+            final List<String> holding = given.arguments().subList(0, at);
+            final Command command =
+                    given.withArguments(given.arguments().subList(at, given.arguments().size()));
             final boolean signing =
                     command.arguments().contains("merge") && command.arguments().contains("-S");
             Command prepared = prepare(context, command, signing);
@@ -57,7 +63,9 @@ final class UnattendedGit {
                 variables.put("SSH_AUTH_SOCK", signer.socket());
                 prepared = copy(prepared, arguments, variables);
             }
-            return context.runner().run(prepared);
+            final List<String> words = new ArrayList<>(holding);
+            words.addAll(prepared.arguments());
+            return context.runner().run(prepared.withArguments(words));
         };
     }
 

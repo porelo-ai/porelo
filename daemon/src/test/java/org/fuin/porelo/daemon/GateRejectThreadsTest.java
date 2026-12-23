@@ -43,6 +43,7 @@ import org.fuin.porelo.gate.review.ReviewWriter;
 import org.fuin.porelo.gate.review.Side;
 import org.fuin.porelo.gate.review.ThreadState;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.testing.GitCalls;
 import org.fuin.porelo.wire.Sidecar;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -636,7 +637,7 @@ class GateRejectThreadsTest {
         final ProcessCommandRunner real = new ProcessCommandRunner();
         return new PoreloContext(
                         command -> {
-                            if (!"git".equals(command.describe().split(" ", 2)[0])) {
+                            if (!GitCalls.isGit(command)) {
                                 return others.run(command);
                             }
                             final CommandResult result = real.run(command);

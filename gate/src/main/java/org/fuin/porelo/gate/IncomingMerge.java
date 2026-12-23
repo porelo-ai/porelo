@@ -311,7 +311,9 @@ public final class IncomingMerge {
                         new MirrorAccess(git::run, repository),
                         GateMode.GATEKEEPING,
                         // Four lists of files and a patch, and the commits at half of it.
-                        () -> 8 * mostShown);
+                        () -> 8 * mostShown,
+                        // Judged above, and its git is held already.
+                        () -> null);
         return new Shown(
                 branch,
                 base,

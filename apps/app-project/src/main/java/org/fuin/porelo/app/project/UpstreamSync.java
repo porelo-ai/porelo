@@ -146,7 +146,8 @@ public final class UpstreamSync {
                             context.runner(),
                             Path.of(chosen.mirror()),
                             GateMode.of(read.securityClass()),
-                            GateSupport.credentials(context, project, wanted));
+                            GateSupport.credentials(context, project, wanted),
+                            context.limits());
             // Written where every listing reads it, so a triggered measurement and a timed one
             // leave the same trace and a listing shows the newer of the two without asking; what
             // the host last said of central is not this measure's to replace.

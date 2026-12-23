@@ -67,7 +67,9 @@ class WorkspaceSetupTest {
                                                 "",
                                                 "Host key verification failed.\nfatal: Could not read"
                                                         + " from remote repository.")
-                                        : List.of("git", "tar", "sh").contains(command.program())
+                                        : org.fuin.porelo.testing.GitCalls.isGit(command)
+                                                        || List.of("tar", "sh")
+                                                                .contains(command.program())
                                                 ? gitRun(command)
                                                 : other.run(command),
                         new PoreloPaths(xdg, dir.resolve("bin")),

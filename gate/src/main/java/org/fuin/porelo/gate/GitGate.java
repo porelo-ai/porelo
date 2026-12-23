@@ -216,14 +216,19 @@ public class GitGate {
     /** How long the gate asks after a push the forge did not answer, at most. */
     private java.time.Duration askingAfter = ASKING_AFTER;
 
+    /** What one git that reads waiting work may take; none before {@link #limitedBy}. */
+    private BoundedGit.@Nullable Limit reviewLimit;
+
     /**
-     * Returns this gate with its own time limits under the account's factors.
+     * Returns this gate with its own limits, of time and of what reading waiting work may take,
+     * under the account's factors.
      *
      * @param limits The factors.
      * @return This gate.
      */
     public GitGate limitedBy(final org.fuin.porelo.wire.LimitFactors limits) {
         this.askingAfter = askingAfter(limits);
+        this.reviewLimit = HeldGit.limit(limits);
         return this;
     }
 
@@ -302,7 +307,7 @@ public class GitGate {
                 new MirrorRepository(
                         access, mode, upstreamUrl, seedUrl, () -> lending, () -> taskBranches);
         backup = new MirrorBackup(access, repository);
-        reader = new PendingReviewReader(access, mode, () -> readBound);
+        reader = new PendingReviewReader(access, mode, () -> readBound, () -> reviewLimit);
         readings = new PendingReadings(access, repository, reader);
         landedRefs = new LandedRefs(access, upstreamUrl, () -> lending, reader, () -> hostPushLock);
         forwarder =
@@ -823,6 +828,17 @@ public class GitGate {
      */
     GitGate readingAtMost(final long bound) {
         this.readBound = bound;
+        return this;
+    }
+
+    /**
+     * Returns this gate with another limit on each git that reads waiting work.
+     *
+     * @param limit The limit.
+     * @return This gate.
+     */
+    GitGate readingWithin(final BoundedGit.Limit limit) {
+        this.reviewLimit = limit;
         return this;
     }
 

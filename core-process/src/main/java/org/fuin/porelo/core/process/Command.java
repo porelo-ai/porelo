@@ -194,6 +194,24 @@ public record Command(
                 true);
     }
 
+    /**
+     * Returns a copy of this command that runs other words, everything else kept.
+     *
+     * @param words The program and its arguments.
+     * @return New command.
+     */
+    public Command withArguments(List<String> words) {
+        return new Command(
+                words,
+                workingDirectory,
+                environment,
+                input,
+                inheritsEnvironment,
+                binaryInput,
+                timeout,
+                limitInstead);
+    }
+
     /** Returns a copy that writes bytes without text encoding. */
     public Command withBinaryInput(byte[] bytes) {
         return new Command(

@@ -75,9 +75,15 @@ final class BoundedGit {
         }
     }
 
+    /** The exit code of a program the system ended for a file past its limit (SIGXFSZ). */
+    private static final int FILE_TOO_LARGE = 128 + 25;
+
     private final CommandRunner runner;
 
     private final Limit limit;
+
+    /** The most bytes of one file git may write; none where it is negative. */
+    private long mostWritten = -1;
 
     BoundedGit(final CommandRunner runner, final Limit limit) {
         if (!Files.isExecutable(limit.prlimit())) {
@@ -91,6 +97,17 @@ final class BoundedGit {
     }
 
     /**
+     * Returns this git with a limit on the file it writes, for one that writes its answer to one.
+     *
+     * @param most The most bytes of one file.
+     * @return This git.
+     */
+    BoundedGit writingAtMost(final long most) {
+        mostWritten = most;
+        return this;
+    }
+
+    /**
      * Returns git under the limit of memory, for a command of another limit of time.
      *
      * <p>The limit counts what a program writes to, not the addresses it reserves: git starts
@@ -101,12 +118,12 @@ final class BoundedGit {
      */
     List<String> program() {
         final List<String> program =
-                new ArrayList<>(
-                        List.of(
-                                limit.prlimit().toString(),
-                                "--data=" + limit.memory(),
-                                "--",
-                                "git"));
+                new ArrayList<>(List.of(limit.prlimit().toString(), "--data=" + limit.memory()));
+        if (mostWritten >= 0) {
+            // No core of a git that is ended for its file.
+            program.addAll(List.of("--fsize=" + mostWritten, "--core=0"));
+        }
+        program.addAll(List.of("--", "git"));
         program.addAll(FRUGAL);
         return program;
     }
@@ -122,20 +139,24 @@ final class BoundedGit {
         if (!command.program().equals("git")) {
             throw new IllegalArgumentException("only git is run here");
         }
-        final List<String> held = program();
-        held.addAll(command.arguments().subList(1, command.arguments().size()));
+        return timed(held(command).withEnvironment(RemoteBranches.UNATTENDED));
+    }
+
+    /**
+     * Runs a git under the limit with the configuration and the credential its command brings.
+     *
+     * @param command The command, {@code git} its program.
+     * @return How it ended.
+     * @throws Exceeded When it took more than the limit.
+     */
+    CommandResult runAsIs(final Command command) {
+        return timed(held(command));
+    }
+
+    private CommandResult timed(final Command held) {
         final CommandResult result;
         try {
-            result =
-                    runner.run(
-                            new Command(
-                                            held,
-                                            command.workingDirectory(),
-                                            command.environment(),
-                                            command.input(),
-                                            command.inheritsEnvironment())
-                                    .withEnvironment(RemoteBranches.UNATTENDED)
-                                    .withTimeout(limit.time()));
+            result = runner.run(held.timeout() == null ? held.withTimeout(limit.time()) : held);
         } catch (final CommandException ex) {
             if (ex.timedOut()) {
                 throw exceeded();
@@ -147,18 +168,59 @@ final class BoundedGit {
     }
 
     /**
+     * Where a command names git, by itself or behind the limit; -1 when it runs another program.
+     */
+    static int gitIn(final Command command) {
+        final List<String> words = command.arguments();
+        if (command.program().equals("git")) {
+            return 0;
+        }
+        final int end = words.indexOf("--");
+        return command.program().equals(Limit.PRLIMIT.toString())
+                        && end >= 0
+                        && end + 1 < words.size()
+                        && words.get(end + 1).equals("git")
+                ? end + 1
+                : -1;
+    }
+
+    private Command held(final Command command) {
+        final List<String> words = program();
+        words.addAll(command.arguments().subList(1, command.arguments().size()));
+        return command.withArguments(words);
+    }
+
+    /**
+     * Returns a runner that holds each git to the limit of memory alone, for one that acts for the
+     * person: it keeps their configuration, its credential and its own limit of time.
+     *
+     * @return The runner; every other program runs as it is.
+     */
+    CommandRunner holding() {
+        return command -> {
+            if (!command.program().equals("git")) {
+                return runner.run(command);
+            }
+            final CommandResult result = runner.run(held(command));
+            judge(result);
+            return result;
+        };
+    }
+
+    /**
      * Refuses a git that ended for want of memory.
      *
      * @param result How it ended.
      * @throws Exceeded When it did.
      */
     void judge(final CommandResult result) {
-        if (!result.successful() && exhausted(result.standardError())) {
+        if (result.exitCode() == FILE_TOO_LARGE
+                || !result.successful() && exhausted(result.standardError())) {
             throw exceeded();
         }
     }
 
-    private static boolean exhausted(final String said) {
+    static boolean exhausted(final String said) {
         final String lower = said.toLowerCase(Locale.ROOT);
         return EXHAUSTED.stream().anyMatch(lower::contains);
     }
@@ -203,7 +265,8 @@ final class BoundedGit {
         return most - counted.left;
     }
 
-    private GitSubprocess streaming() {
+    /** Returns this git for a reader that takes its output as it comes. */
+    GitSubprocess streaming() {
         return GitSubprocess.withoutConfig(program(), limit.time());
     }
 

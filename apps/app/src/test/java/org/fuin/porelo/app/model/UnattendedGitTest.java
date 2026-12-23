@@ -14,8 +14,10 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.gate.HeldGit;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.SigningKey;
+import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -70,6 +72,23 @@ class UnattendedGitTest {
                         "GIT_CONFIG_VALUE_0",
                         "GIT_CONFIG_PARAMETERS");
         assertThat(signed.inheritsEnvironment()).isFalse();
+    }
+
+    // Harm: a git held to its memory would ask a hidden prompt, or sign with no checked key.
+    @Test
+    void aHeldGitIsPreparedAsAnyOtherAndStaysHeld() {
+        configured = "key::" + key;
+
+        HeldGit.of(UnattendedGit.runner(context()), LimitFactors.DEFAULT).run(merge());
+
+        final Command signed = commands.getLast();
+        assertThat(signed.program()).endsWith("/prlimit");
+        assertThat(signed.arguments())
+                .containsSubsequence(
+                        "--", "git", "credential.helper=", "user.signingkey=key::" + key, "merge");
+        assertThat(signed.environment())
+                .containsEntry("SSH_AUTH_SOCK", "/checked-agent")
+                .containsEntry("GIT_TERMINAL_PROMPT", "0");
     }
 
     @Test

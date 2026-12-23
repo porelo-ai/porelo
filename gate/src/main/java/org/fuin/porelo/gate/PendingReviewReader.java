@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
@@ -20,7 +21,7 @@ import org.jspecify.annotations.Nullable;
 /** Reads what waits at the gate: the pending pushes, what they changed and who made them. */
 final class PendingReviewReader {
 
-    private final MirrorAccess access;
+    private final MirrorAccess direct;
 
     private final CommandRunner runner;
 
@@ -30,19 +31,113 @@ final class PendingReviewReader {
 
     private final LongSupplier readBound;
 
-    PendingReviewReader(MirrorAccess access, GateMode mode, LongSupplier readBound) {
-        this.access = access;
+    private final Supplier<BoundedGit.@Nullable Limit> limit;
+
+    /**
+     * Constructor.
+     *
+     * @param access The mirror.
+     * @param mode What the gate may do.
+     * @param readBound The most characters one review reads.
+     * @param limit What each git that reads waiting work may take, {@code null} for one whose git
+     *     is held already.
+     */
+    PendingReviewReader(
+            MirrorAccess access,
+            GateMode mode,
+            LongSupplier readBound,
+            Supplier<BoundedGit.@Nullable Limit> limit) {
+        this.direct = access;
+        this.limit = limit;
         this.runner = access.runner();
         this.mirror = access.mirror();
         this.mode = mode;
         this.readBound = readBound;
     }
 
+    /** The mirror, read by a git that holds to the limit: an agent wrote what is read. */
+    MirrorAccess held() {
+        return held(bounded());
+    }
+
+    private MirrorAccess held(final @Nullable BoundedGit git) {
+        return git == null ? direct : new MirrorAccess(git::run, mirror);
+    }
+
+    private @Nullable BoundedGit bounded() {
+        final BoundedGit.Limit most = limit.get();
+        return most == null ? null : new BoundedGit(runner, most);
+    }
+
+    /** The mirror for a git that acts for the person on waiting work, held to its memory. */
+    MirrorAccess acting() {
+        final BoundedGit git = bounded();
+        return git == null ? direct : new MirrorAccess(git.holding(), mirror);
+    }
+
+    /** The same, for a git that writes what is read to a file. */
+    private MirrorAccess writing() {
+        final BoundedGit git = bounded();
+        // A character is at most three bytes of it.
+        return held(git == null ? null : git.writingAtMost(3 * readBound.getAsLong()));
+    }
+
+    /**
+     * Refuses waiting work that lists more than one review reads, before anything is made of it.
+     *
+     * @throws GateException.TooLargeToReview When it does.
+     */
+    void judge(final Waiting waiting) {
+        try {
+            judge(waiting, null);
+        } catch (final BoundedGit.Exceeded ex) {
+            throw new GateException.TooLargeToReview(waiting.commit(), ex.limit());
+        }
+    }
+
+    /** Counts what the work lists beyond its base: git's comparison would hold all of it. */
+    private void judge(final Waiting waiting, final @Nullable String base) {
+        final BoundedGit git = bounded();
+        if (git == null) {
+            return;
+        }
+        String began = base;
+        if (base != null) {
+            final CommandResult met =
+                    git.run(
+                            Command.of(
+                                    "git",
+                                    "--git-dir",
+                                    mirror.toString(),
+                                    "merge-base",
+                                    base,
+                                    waiting.commit()));
+            began = met.successful() ? met.trimmedOutput() : base;
+        }
+        try {
+            new ListedFiles(git, mirror).judge(began, waiting.commit(), readBound.getAsLong());
+        } catch (final IOException ex) {
+            throw new GateException("what waits could not be listed: " + ex.getMessage(), ex);
+        }
+    }
+
+    /** Reads waiting work, and says so where it takes more than the limit. */
+    static <T> T reading(final Waiting waiting, final Supplier<T> read) {
+        try {
+            return read.get();
+        } catch (final BoundedGit.Exceeded ex) {
+            throw new GateException.TooLargeToReview(waiting.commit(), ex.limit());
+        }
+    }
+
     /** Returns the refs an agent has pushed and nobody has reviewed. */
     List<String> pending() {
         final CommandResult result =
-                access.gitIn(
-                        "for-each-ref", "--format=%(refname)", GitGate.INCOMING, GitGate.RESCUES);
+                held().gitIn(
+                                "for-each-ref",
+                                "--format=%(refname)",
+                                GitGate.INCOMING,
+                                GitGate.RESCUES);
         final List<String> refs = new ArrayList<>();
         // As git names them: a name ending in a Unicode space is not the name without it.
         result.standardOutput()
@@ -58,16 +153,47 @@ final class PendingReviewReader {
 
     /** Returns the pending pushes with the information needed to judge them, oldest first. */
     List<PendingPush> pendingDetail() {
-        final CommandResult result =
-                access.gitIn(
-                        "for-each-ref",
-                        "--format=%(refname)\t%(objectname)\t%(committerdate:unix)\t%(objecttype)\t%(contents:subject)",
-                        "--sort=committerdate",
-                        GitGate.INCOMING,
-                        GitGate.RESCUES);
+        try {
+            return detail(GitGate.INCOMING, GitGate.RESCUES);
+        } catch (final BoundedGit.Exceeded ex) {
+            // One is too large to read: each is read alone, so that it takes nothing from another.
+            final List<PendingPush> pushes = new ArrayList<>();
+            held().gitIn(
+                            "for-each-ref",
+                            "--format=%(refname)\t%(objectname)",
+                            GitGate.INCOMING,
+                            GitGate.RESCUES)
+                    .standardOutput()
+                    .lines()
+                    .map(line -> line.split("\t", 2))
+                    .forEach(each -> pushes.addAll(alone(each[0], each[1])));
+            pushes.sort(java.util.Comparator.comparing(PendingPush::at));
+            return List.copyOf(pushes);
+        }
+    }
+
+    private List<PendingPush> alone(final String ref, final String commit) {
+        try {
+            return detail(ref);
+        } catch (final BoundedGit.Exceeded ex) {
+            return pushes(ref + "\t" + commit + "\t\tcommit\t" + UNREAD);
+        }
+    }
+
+    private List<PendingPush> detail(final String... refs) {
+        final List<String> arguments =
+                new ArrayList<>(
+                        List.of(
+                                "for-each-ref",
+                                "--format=%(refname)\t%(objectname)\t%(committerdate:unix)\t%(objecttype)\t%(contents:subject)",
+                                "--sort=committerdate"));
+        arguments.addAll(List.of(refs));
+        return pushes(held().gitIn(arguments.toArray(String[]::new)).standardOutput());
+    }
+
+    private List<PendingPush> pushes(final String listed) {
         final List<PendingPush> pushes = new ArrayList<>();
-        result.standardOutput()
-                .lines()
+        listed.lines()
                 .forEach(
                         line -> {
                             final String[] fields = line.split("\t", 5);
@@ -162,12 +288,15 @@ final class PendingReviewReader {
     /** Returns what an incoming ref would change, as a patch. */
     String review(String name, @Nullable String against) {
         final Waiting waiting = pendingWork(name);
-        return access.gitIn(
-                        join(
-                                List.of("diff"),
-                                List.of(),
-                                refs(waiting.commit(), reviewBase(against))))
-                .standardOutput();
+        final String base = reviewBase(against);
+        return reading(
+                waiting,
+                () -> {
+                    judge(waiting, base);
+                    return held().gitIn(
+                                    join(List.of("diff"), List.of(), refs(waiting.commit(), base)))
+                            .standardOutput();
+                });
     }
 
     /**
@@ -182,13 +311,14 @@ final class PendingReviewReader {
 
     /** The tree with nothing in it, in the mirror's object format. */
     private String emptyTree() {
-        return access.gitWithInput(
+        return held().gitWithInput(
                         GitCredentials.Lease.EMPTY, "", "hash-object", "-t", "tree", "--stdin")
                 .trimmedOutput();
     }
 
     private List<String> comparedObjects(final String against, final String head) {
-        return runner.run(
+        return held().runner()
+                        .run(
                                 Command.of(
                                         List.of(
                                                 "git",
@@ -209,8 +339,12 @@ final class PendingReviewReader {
 
     /** Returns file blobs from the captured revision, even if another push has arrived. */
     Blobs blobs(Waiting waiting, java.util.Collection<String> paths) {
+        return reading(waiting, () -> blobsOf(waiting, paths));
+    }
+
+    private Blobs blobsOf(final Waiting waiting, final java.util.Collection<String> paths) {
         final String format =
-                access.gitIn("rev-parse", "--show-object-format").standardOutput().strip();
+                held().gitIn("rev-parse", "--show-object-format").standardOutput().strip();
         final java.util.Map<String, String> byPath = new java.util.LinkedHashMap<>();
         if (paths.isEmpty()) {
             return new Blobs(format, byPath);
@@ -220,7 +354,7 @@ final class PendingReviewReader {
         final java.util.Set<String> wanted = new java.util.HashSet<>(paths);
         // Read with -z, as the review's counts are: a quoted path would match no delivery.
         for (final String entry :
-                access.gitIn("ls-tree", "-r", "-z", "--full-tree", waiting.commit())
+                held().gitIn("ls-tree", "-r", "-z", "--full-tree", waiting.commit())
                         .standardOutput()
                         .split("\0")) {
             final int tab = entry.indexOf('\t');
@@ -263,17 +397,26 @@ final class PendingReviewReader {
             @Nullable String against,
             boolean ignoreLineEndings,
             java.util.Collection<String> ciPaths) {
+        return reading(waiting, () -> ranked(waiting, against, ignoreLineEndings, ciPaths));
+    }
+
+    private ReviewRanking.Review ranked(
+            final Waiting waiting,
+            final @Nullable String against,
+            final boolean ignoreLineEndings,
+            final java.util.Collection<String> ciPaths) {
+        final String base = against == null || against.isBlank() ? null : namedBase(against);
+        judge(waiting, base);
         final List<String> verb = List.of("diff", "--no-renames");
         // Pinned once: the ranking, the counts and the patch are read from the same objects, so a
         // push that moves meanwhile cannot rank one change and show another, and whatever part of
         // the patch a reply later shows, the ranking was made from the whole change.
         final String pinned = waiting.commit();
-        final List<String> refs =
-                refs(pinned, against == null || against.isBlank() ? null : namedBase(against));
+        final List<String> refs = refs(pinned, base);
         // Each answer is read whole from the file git writes it to, never from its standard output,
         // which the runner keeps only the end of beyond a bound; together they hold at most what
         // this gate reads of one review.
-        final DiffReading reading = new DiffReading(verb, refs);
+        final DiffReading reading = new DiffReading(pinned, verb, refs);
         // Read with -z: without it git quotes a path holding a byte beyond ASCII, a '"' or a tab,
         // and the quoted name matched no dangerous place - a workflow ranked ordinary.
         final Map<String, int[]> counts =
@@ -363,13 +506,16 @@ final class PendingReviewReader {
      */
     private final class DiffReading {
 
+        private final String commit;
+
         private final List<String> verb;
 
         private final List<String> refs;
 
         private long held;
 
-        private DiffReading(final List<String> verb, final List<String> refs) {
+        private DiffReading(final String commit, final List<String> verb, final List<String> refs) {
+            this.commit = commit;
             this.verb = verb;
             this.refs = refs;
         }
@@ -392,7 +538,7 @@ final class PendingReviewReader {
             try {
                 final List<String> written = new ArrayList<>(options);
                 written.add("--output=" + out);
-                access.gitIn(join(verb, written, refs));
+                writing().gitIn(join(verb, written, refs));
                 final String answer = readAtMost(out, readBound.getAsLong() - held);
                 if (answer == null) {
                     throw changeTooLarge(out, what);
@@ -417,10 +563,10 @@ final class PendingReviewReader {
                 size = -1;
             }
             final String stat =
-                    access.gitIn(join(verb, List.of("--shortstat"), refs)).trimmedOutput();
+                    held().gitIn(join(verb, List.of("--shortstat"), refs)).trimmedOutput();
             final java.util.regex.Matcher files =
                     java.util.regex.Pattern.compile("(\\d+) files? changed").matcher(stat);
-            return new GateException(
+            return new GateException.TooLargeToReview(
                     "the review is too large to read: its "
                             + what
                             + (size < 0 ? "" : " alone is " + size + " bytes")
@@ -429,7 +575,9 @@ final class PendingReviewReader {
                             + " changed files, more than the "
                             + readBound.getAsLong()
                             + " characters the gate reads of one review; review it against a"
-                            + " nearer base");
+                            + " nearer base",
+                    commit,
+                    readBound.getAsLong());
         }
     }
 
@@ -488,7 +636,7 @@ final class PendingReviewReader {
         final List<String> unique = List.copyOf(new java.util.LinkedHashSet<>(blobs));
         final Map<String, Long> sizes = new java.util.HashMap<>();
         final String checked =
-                access.gitWithInput(
+                held().gitWithInput(
                                 GitCredentials.Lease.EMPTY,
                                 String.join("\n", unique) + "\n",
                                 "cat-file",
@@ -535,11 +683,11 @@ final class PendingReviewReader {
             input.append(header).append('\n');
         }
         final CommandResult result =
-                access.gitWithInput(
-                        GitCredentials.Lease.EMPTY,
-                        input.toString(),
-                        "cat-file",
-                        "--batch=%(objectname) %(rest)");
+                held().gitWithInput(
+                                GitCredentials.Lease.EMPTY,
+                                input.toString(),
+                                "cat-file",
+                                "--batch=%(objectname) %(rest)");
         if (result.standardOutputCut()) {
             // Its start is lost, and with it the heads: none is guessed from what is left.
             return;
@@ -600,6 +748,10 @@ final class PendingReviewReader {
 
     /** Returns the makers and messages belonging to the captured review. */
     List<Made> made(Waiting waiting, @Nullable String against) {
+        return reading(waiting, () -> madeOf(waiting, against));
+    }
+
+    private List<Made> madeOf(final Waiting waiting, final @Nullable String against) {
         final String range = range(waiting, against);
         final List<Made> made = new ArrayList<>();
         long held = 0;
@@ -615,7 +767,7 @@ final class PendingReviewReader {
                 held += one.size();
             }
             if (held > readBound.getAsLong() / 2) {
-                throw tooLarge(range);
+                throw tooLarge(waiting, range);
             }
             if (part.size() < window) {
                 return List.copyOf(made);
@@ -624,15 +776,17 @@ final class PendingReviewReader {
     }
 
     /** Refuses a review that holds more than this gate reads of one, naming how many commits. */
-    private GateException tooLarge(final String range) {
-        final String count = access.gitIn("rev-list", "--count", range, "--").trimmedOutput();
-        return new GateException(
+    private GateException tooLarge(final Waiting waiting, final String range) {
+        final String count = held().gitIn("rev-list", "--count", range, "--").trimmedOutput();
+        return new GateException.TooLargeToReview(
                 "the review is too large to read: its "
                         + count
                         + " commits hold more than the "
                         + readBound.getAsLong()
                         + " characters the gate reads of one review; review it against a nearer"
-                        + " base");
+                        + " base",
+                waiting.commit(),
+                readBound.getAsLong());
     }
 
     /** Returns half a window that came back cut, refusing when one commit alone did. */
@@ -671,7 +825,7 @@ final class PendingReviewReader {
             // 'git log' peels an annotated tag, and would name the makers of a commit the ref
             // does not hold.
             if (!"commit"
-                    .equals(access.gitIn("cat-file", "-t", GitGate.refOf(name)).trimmedOutput())) {
+                    .equals(held().gitIn("cat-file", "-t", GitGate.refOf(name)).trimmedOutput())) {
                 return null;
             }
             final List<Made> head = made(GitGate.refOf(name), 1);
@@ -814,7 +968,7 @@ final class PendingReviewReader {
         arguments.add("--format=" + format);
         arguments.add(range);
         arguments.add("--");
-        return access.gitIn(arguments.toArray(String[]::new));
+        return held().gitIn(arguments.toArray(String[]::new));
     }
 
     /** At most so many code points, so the cut never parts a surrogate pair. */
@@ -853,6 +1007,10 @@ final class PendingReviewReader {
 
     /** Returns the log belonging to the captured review. */
     String log(Waiting waiting, @Nullable String against) {
+        return reading(waiting, () -> logOf(waiting, against));
+    }
+
+    private String logOf(final Waiting waiting, final @Nullable String against) {
         final String range = range(waiting, against);
         // Each commit in full: it is what 'gate approve --commit' takes, and seven characters are
         // not, since another commit an agent makes can be made to share them. One line each, as a
@@ -867,7 +1025,7 @@ final class PendingReviewReader {
                 continue;
             }
             if ((long) log.length() + part.length() > readBound.getAsLong() / 2) {
-                throw tooLarge(range);
+                throw tooLarge(waiting, range);
             }
             final int lines = (int) part.chars().filter(c -> c == '\n').count();
             log.append(part);
@@ -916,17 +1074,27 @@ final class PendingReviewReader {
         return hash.matches("[0-9a-f]{40,64}") ? hash : null;
     }
 
+    /** The subject of work whose commit takes more to read than the limit. */
+    private static final String UNREAD = "(too large to read)";
+
     /** Captures the full commit and subject waiting under a task's name, in every gate mode. */
     @Nullable Waiting waiting(String name) {
         if (!resolves(GitGate.refOf(name))) {
             return null;
         }
-        final String[] parts =
-                access.gitIn("log", "-1", "--format=%H%n%s", GitGate.refOf(name))
-                        .standardOutput()
-                        .strip()
-                        .split("\n", 2);
-        return new Waiting(parts[0], parts.length > 1 ? parts[1] : "");
+        try {
+            final String[] parts =
+                    held().gitIn("log", "-1", "--format=%H%n%s", GitGate.refOf(name))
+                            .standardOutput()
+                            .strip()
+                            .split("\n", 2);
+            return new Waiting(parts[0], parts.length > 1 ? parts[1] : "");
+        } catch (final BoundedGit.Exceeded ex) {
+            // It still waits, and can be rejected.
+            return new Waiting(
+                    direct.gitIn("rev-parse", "--verify", GitGate.refOf(name)).trimmedOutput(),
+                    UNREAD);
+        }
     }
 
     /** Returns the work of a task's name that waits at the gate, for a start refused by name. */

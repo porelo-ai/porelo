@@ -1533,7 +1533,7 @@ public class TaskRunCommandTest {
         made = paths;
         return new PoreloContext(
                         command ->
-                                command.program().equals("git")
+                                org.fuin.porelo.testing.GitCalls.isGit(command)
                                                 && command.arguments().stream()
                                                         .anyMatch(
                                                                 argument ->
