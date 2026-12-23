@@ -252,13 +252,14 @@ Feature: Work starts without a project, in the project every machine has
             said = open(sys.argv[1]).read()
             keys = {key["fingerprint"]: key.get("published") for key in json.loads(said[said.index("{"):])["hostKeys"]}
             print("the published key:", keys.pop(sys.argv[2], "not offered"))
-            print("the others:", sorted(set(map(str, keys.values()))) or "none offered")
+            print("others not said to be unpublished:", sum(said is not False for said in keys.values()))
             EOF
             rm -f ~/published.answer
             """
         Then it exits zero
         And its output contains "the published key: True"
-        And its output contains "the others: ['False']"
+        # A machine may have that one key alone.
+        And its output contains "others not said to be unpublished: 0"
 
     Scenario: an upstream that refuses the key is said before anything is made, and reads once the key is stored
         # An sshd of this scenario's own, run as this account on a high port, admits only a key made here and serves a
