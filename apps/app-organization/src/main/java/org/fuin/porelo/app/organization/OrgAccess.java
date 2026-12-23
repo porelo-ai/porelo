@@ -624,14 +624,32 @@ public final class OrgAccess {
                 });
     }
 
+    /**
+     * Refuses settings {@link #settle} could not write an organization into, writing nothing.
+     *
+     * @param context The machine.
+     * @param organization The address and the forge's adapter.
+     * @throws Refused {@code usage} when their text cannot take it.
+     * @throws IOException When they cannot be read.
+     */
+    static void requireSettleable(final PoreloContext context, final OrganizationForge organization)
+            throws IOException {
+        settled(OrganizationForge.file(context), organization);
+    }
+
+    private static String settled(final Path file, final OrganizationForge organization)
+            throws IOException {
+        return settled(
+                Files.exists(file, LinkOption.NOFOLLOW_LINKS)
+                        ? Files.readString(file, StandardCharsets.UTF_8)
+                        : "",
+                organization);
+    }
+
     private static void write(final PoreloContext context, final OrganizationForge organization)
             throws IOException {
         final Path file = OrganizationForge.file(context);
-        final String original =
-                Files.exists(file, LinkOption.NOFOLLOW_LINKS)
-                        ? Files.readString(file, StandardCharsets.UTF_8)
-                        : "";
-        final String written = settled(original, organization);
+        final String written = settled(file, organization);
         Files.createDirectories(file.getParent());
         final Path temporary = Files.createTempFile(file.getParent(), "organization", ".yml");
         try {

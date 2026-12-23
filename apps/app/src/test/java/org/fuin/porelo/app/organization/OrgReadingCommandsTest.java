@@ -1081,6 +1081,9 @@ class OrgReadingCommandsTest {
         ((OrgSetup) setup.getMixins().get("organization")).opener =
                 (machine, asked) -> {
                     setupAsked.add(asked);
+                    if (served.containsKey(asked.repository())) {
+                        return reached(machine, asked);
+                    }
                     return new OrgAccess.Opened(
                             GitTreeStore.at(
                                     runner,
@@ -1163,6 +1166,94 @@ class OrgReadingCommandsTest {
         assertThat(setup("setup", "--organization", other, "--replace", "--json")).isZero();
         assertThat(OrgAccess.repository(context())).contains(other);
         assertThat(setup("setup", "--organization", other, "--json")).isZero();
+    }
+
+    private static final String OTHER = "git@forge.example:other/organization.git";
+
+    /** The repositories the forge serves at their own addresses, so that a record names those. */
+    private final Map<String, Path> served = new HashMap<>();
+
+    private OrgAccess.Opened reached(final PoreloContext machine, final OrganizationForge asked) {
+        return new OrgAccess.Opened(
+                GitTreeStore.open(
+                        command ->
+                                runner.run(
+                                        new Command(
+                                                command.arguments().stream()
+                                                        .map(
+                                                                each ->
+                                                                        served.containsKey(each)
+                                                                                ? served.get(each)
+                                                                                        .toString()
+                                                                                : each)
+                                                        .toList(),
+                                                command.workingDirectory(),
+                                                command.environment(),
+                                                command.input())),
+                        asked.repository(),
+                        FetchAccess.NONE,
+                        machine.paths().xdg().state().resolve("organization")),
+                forge);
+    }
+
+    private Path trustRecord() {
+        return dir.resolve("state/porelo/organization/trust-record.json");
+    }
+
+    /** This machine has read one organization, and the forge serves another beside it. */
+    private void twoOrganizations(final String settings) throws Exception {
+        served.put(NAMED, repo);
+        organizationYml(settings);
+        assertThat(run("org", "--json")).as("what it said: %s", err).isZero();
+        assertThat(trustRecord()).content().contains(NAMED);
+        repo = Files.createDirectory(dir.resolve("other"));
+        served.put(OTHER, repo);
+        git("init", "-q", "-b", "main");
+        git("config", "user.name", "Organization");
+        git("config", "user.email", "organization@example.org");
+        git("config", "gpg.format", "ssh");
+        write("owners.yml", "owners:\n  - login: mia\n    key: \"" + key("mia") + "\"\n");
+        commit("mia");
+        person("stranger");
+    }
+
+    // Harm: a person who replaced the organization is told that a file of theirs is damaged.
+    @Test
+    void theOrganizationPutInAnothersPlaceIsReadFromItsFirstCommitWithoutAWarning()
+            throws Exception {
+        twoOrganizations(ORGANIZATION_YML);
+
+        assertThat(setup("setup", "--organization", OTHER, "--replace", "--json"))
+                .as("what it said: %s", err)
+                .isZero();
+        assertThat(run("org", "--json")).as("what it said: %s", err).isZero();
+
+        assertThat(answer().get("name")).isEqualTo("other");
+        assertThat(answer().get("warnings")).as("nothing is damaged").isEqualTo(List.of());
+        assertThat(answer().get("owners").toString()).as("its first commit").contains("mia");
+        assertThat(answer().get("people").toString())
+                .as("its own people alone")
+                .contains("stranger")
+                .doesNotContain("alice");
+        assertThat(trustRecord()).content().contains(OTHER).doesNotContain(NAMED);
+    }
+
+    // Harm: a replacement that fails takes the trusted history of the organization that stays.
+    @Test
+    void aReplacementTheSettingsRefuseLeavesTheOrganizationAndItsRecord() throws Exception {
+        twoOrganizations("a: &x abc\nb: *x # alias note\n" + ORGANIZATION_YML);
+        iAm("alice");
+        final String record = Files.readString(trustRecord());
+        final String settings = settingsText();
+
+        assertThat(setup("setup", "--organization", OTHER, "--replace", "--json")).isEqualTo(64);
+
+        assertThat(setupAsked).as("refused before anything here changes").isEmpty();
+        assertThat(settingsText()).isEqualTo(settings);
+        assertThat(trustRecord()).content().isEqualTo(record);
+        assertThat(run("org", "--json")).as("what it said: %s", err).isZero();
+        assertThat(answer().get("name")).isEqualTo("acme");
+        assertThat(answer().get("warnings")).isEqualTo(List.of());
     }
 
     private void opened() throws Exception {
@@ -1813,7 +1904,10 @@ class OrgReadingCommandsTest {
         assertThat(hosts().of("broken")).as("a host file that does not read").isNull();
     }
 
-    private OrgAccess.Opened opened(final PoreloContext machine, final OrganizationForge ignored) {
+    private OrgAccess.Opened opened(final PoreloContext machine, final OrganizationForge asked) {
+        if (served.containsKey(asked.repository())) {
+            return reached(machine, asked);
+        }
         return new OrgAccess.Opened(
                 GitTreeStore.at(
                         runner,

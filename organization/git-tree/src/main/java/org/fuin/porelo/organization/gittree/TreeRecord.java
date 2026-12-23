@@ -208,8 +208,12 @@ record TreeRecord(
         } catch (RuntimeException ex) {
             throw new CardException("the trust record is not well-formed JSON");
         }
-        final Map<?, ?> record = map(parsed, "the record");
-        require(address.equals(record.get("address")), "address");
+        if (!(parsed instanceof Map<?, ?> record)) {
+            throw new CardException("the trust record is no JSON object");
+        }
+        if (!address.equals(string(record.get("address"), "address"))) {
+            throw new CardException("the trust record names another address");
+        }
         final String commit = string(record.get("commit"), "commit");
         require(OBJECT.matcher(commit).matches(), "commit");
         final Instant checkedAt;
@@ -471,6 +475,6 @@ record TreeRecord(
     }
 
     private static CardException malformed(final String field) {
-        return new CardException("the trust record's " + field + " are malformed");
+        return new CardException("the trust record's entry '" + field + "' is malformed");
     }
 }

@@ -1642,7 +1642,9 @@ history in full.
 
 **The organization's record of the new structure is under the same answer, and checked less.** The Git adapter keeps its own
 under `$XDG_STATE_HOME/porelo/organization/`, owner-only. A tip that does not continue its commit refuses the read, and one
-that does not read, names another address or is not owner-only is discarded with a warning and the store walked afresh. Its
+that does not read, names another address or is not owner-only is discarded with a warning and the store walked afresh.
+Only the record of the organization a person replaces with `porelo setup --organization ADDRESS --replace` goes without a
+warning, once the new address is written to the settings; a replacement that fails before that leaves it. A record's
 fields and each card against its fingerprint are checked; the changes are not judged again from the history, so a hand-edited
 record passes more easily than today's. The exposure and the reason are the ones above: who can write that directory can
 change Porelo too. A stale answer rests on this file alone, without a fetch, so no security check may rest on one.

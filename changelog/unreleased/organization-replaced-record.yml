@@ -1,0 +1,2 @@
+title: "`porelo setup --organization ADDRESS --replace` keeps the replaced organization's trust record until the settings are written, so a replacement that fails leaves that organization working and one that succeeds brings no warning of a damaged record; the warning about a record that is damaged now names the entry that is wrong"
+type: fixed

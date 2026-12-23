@@ -27,6 +27,18 @@ public interface KeptStore {
         boolean check() throws IOException;
     }
 
+    /** What makes this organization the one the settings name, given what was read of it. */
+    @FunctionalInterface
+    interface Settling {
+        /**
+         * Writes the settings.
+         *
+         * @param answers What was read of the organization.
+         * @throws IOException When they cannot be written; the organization they name stays.
+         */
+        void settle(OrganizationQuestions answers) throws IOException;
+    }
+
     /**
      * A locally validated kept value; neither field grants authority for a decision.
      *
@@ -44,6 +56,21 @@ public interface KeptStore {
      * @throws IOException When it cannot be read, or the record cannot be kept.
      */
     OrganizationQuestions read(IdentitySource identities) throws IOException;
+
+    /**
+     * Reads the organization as {@link #read(IdentitySource)} does, for a person who puts it in the
+     * place of another. The other's record is set aside without a warning, and only once the
+     * settings are written: whatever fails before leaves it as it is.
+     *
+     * @param identities Who says whose keys are whose.
+     * @param replaced The other's repository address, as the settings name it.
+     * @param settling Writes the settings.
+     * @return The answers.
+     * @throws org.fuin.porelo.organization.OrganizationUnreachable When it cannot be reached.
+     * @throws IOException When it cannot be read, or the settings or the record cannot be written.
+     */
+    OrganizationQuestions replace(IdentitySource identities, String replaced, Settling settling)
+            throws IOException;
 
     /**
      * Refreshes display state only while its configuration is current. Decisions always use {@link

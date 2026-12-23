@@ -2631,6 +2631,9 @@ ssh-agent lists the key of one person the forge vouches for, it keeps that perso
 this machine can change things too; it only asks the agent to list, and signs nothing. Without such
 a key the machine only reads. Run it again after your key changed on another machine.
 
+`--replace` puts this organization in the place of the one configured here, once it was read. If it cannot be read or
+the settings cannot be written, the configured one and what this machine trusts of it stay.
+
 `organization.yml` keeps the organization's address as `settings.repository` and the adapter of its forge as
 `settings.forge_adapter`. Everything at that forge goes through that adapter; at any other forge the adapter is found
 by the address. The one installed adapter that fits the address is written without a question, by `setup`, by

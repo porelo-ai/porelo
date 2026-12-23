@@ -20,6 +20,7 @@ import org.fuin.porelo.organization.OrganizationException;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationUnreachable;
+import org.fuin.porelo.organization.access.KeptStore;
 import org.fuin.porelo.organization.access.OrganizationKeeping;
 import org.fuin.porelo.vault.AgentKey;
 import org.fuin.porelo.vault.SshAgentClient;
@@ -148,7 +149,9 @@ public final class OrgSetup {
             final PoreloContext machine, final CommandSpec spec) throws IOException {
         final String named = OrgAccess.settable(String.valueOf(address));
         final OrganizationForge held = OrganizationForge.stated(machine).orElse(null);
-        if (held != null && !held.repository().equals(named) && !replace) {
+        final String replaced =
+                held == null || held.repository().equals(named) ? null : held.repository();
+        if (replaced != null && !replace) {
             throw new Refused(
                     Refused.EXISTS,
                     "this machine has an organization already: --replace puts this one in its"
@@ -156,16 +159,26 @@ public final class OrgSetup {
                     null);
         }
         final OrganizationForge organization = OrgAccess.chosen(machine, named, forgeAdapter, held);
+        if (replaced != null) {
+            // Before this person's card changes: the organization that stays needs the old one.
+            OrgAccess.requireSettleable(machine, organization);
+        }
         spec.commandLine().getErr().println("porelo: reading the organization's repository");
         spec.commandLine().getErr().flush();
-        final OrganizationQuestions state = checked(machine, organization);
-        final String login = keepOwnCard(machine, state);
-        OrgAccess.settle(machine, organization);
         final Map<String, @Nullable Object> answer = new LinkedHashMap<>();
-        answer.put("name", state.describe().name());
-        answer.put("revision", state.revision());
-        answer.put("address", org.fuin.porelo.organization.ForgeAddress.withoutUserinfo(named));
-        answer.put("login", login);
+        checked(
+                machine,
+                organization,
+                replaced,
+                state -> {
+                    answer.put("name", state.describe().name());
+                    answer.put("revision", state.revision());
+                    answer.put(
+                            "address",
+                            org.fuin.porelo.organization.ForgeAddress.withoutUserinfo(named));
+                    answer.put("login", keepOwnCard(machine, state));
+                    OrgAccess.settle(machine, organization);
+                });
         return answer;
     }
 
@@ -279,12 +292,25 @@ public final class OrgSetup {
         }
     }
 
-    /** Settings a machine could not read an organization with would only fail later. */
-    private OrganizationQuestions checked(
-            final PoreloContext machine, final OrganizationForge organization) throws IOException {
+    /**
+     * Settles an organization once it is read: settings a machine could not read one with would
+     * only fail later.
+     *
+     * @param replaced The address of the organization this person replaces, or {@code null}.
+     */
+    private void checked(
+            final PoreloContext machine,
+            final OrganizationForge organization,
+            final @Nullable String replaced,
+            final KeptStore.Settling settling)
+            throws IOException {
         final OrgAccess.Opened opened = opener.open(machine, organization);
         try {
-            return opened.store().read(opened.identities());
+            if (replaced == null) {
+                settling.settle(opened.store().read(opened.identities()));
+            } else {
+                opened.store().replace(opened.identities(), replaced, settling);
+            }
         } catch (OrganizationUnreachable.Empty ex) {
             throw new Refused(
                     Refused.CANNOT_SAY,

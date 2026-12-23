@@ -811,9 +811,19 @@ class OrgDisplayTest {
                 setup,
                 OrgSetup.class,
                 "checked",
-                new Class<?>[] {PoreloContext.class, OrganizationForge.class},
+                new Class<?>[] {
+                    PoreloContext.class,
+                    OrganizationForge.class,
+                    String.class,
+                    org.fuin.porelo.organization.access.KeptStore.Settling.class
+                },
                 context,
-                new OrganizationForge(TestOrganization.ADDRESS, null));
+                new OrganizationForge(TestOrganization.ADDRESS, null),
+                null,
+                (org.fuin.porelo.organization.access.KeptStore.Settling)
+                        answers -> {
+                            throw new AssertionError("settled without a check");
+                        });
         assertThat(fetches.get()).as("setup checks now").isEqualTo(1);
     }
 

@@ -2326,6 +2326,10 @@ class GitTreeStoreTest {
         return dir.resolve("state");
     }
 
+    private static final String DISCARDED =
+            "the trust record was discarded and the organization read afresh from its first"
+                    + " commit: ";
+
     private Path trustRecord() {
         return state().resolve("trust-record.json");
     }
@@ -2437,7 +2441,129 @@ class GitTreeStoreTest {
 
         assertThat(keeping().read(forge).getWarnings())
                 .as("another organization's trust says nothing of this one")
+                .containsExactly(DISCARDED + "the trust record names another address");
+    }
+
+    private static final String REPLACED = "git@forge.example:replaced/organization.git";
+
+    /** The record the replaced organization left, beside the repository taking its place. */
+    private String replacedRecord() throws Exception {
+        founded();
+        project();
+        keeping().read(forge);
+        final String record = Files.readString(trustRecord()).replace(repo.toString(), REPLACED);
+        Files.writeString(trustRecord(), record);
+        return record;
+    }
+
+    // Harm: a person who replaced the organization is told that a file of theirs is damaged.
+    @Test
+    void theRecordOfAnOrganizationAPersonReplacedGivesWayWithoutAWarning() throws Exception {
+        final String record = replacedRecord();
+        final List<String> settled = new ArrayList<>();
+
+        final OrganizationQuestions answers =
+                keeping()
+                        .replace(
+                                forge,
+                                REPLACED,
+                                read -> {
+                                    assertThat(trustRecord())
+                                            .as("it stands until the settings are written")
+                                            .content()
+                                            .isEqualTo(record);
+                                    settled.add(read.revision());
+                                });
+
+        assertThat(answers.getWarnings()).as("the person knows").isEmpty();
+        assertThat(settled).containsExactly(answers.revision());
+        assertThat(answers.isProjectMember("demo", "bob")).as("from the first commit").isPresent();
+        final OrganizationQuestions next = keeping().read(forge);
+        assertThat(next.getWarnings()).as("nor does the next read warn").isEmpty();
+        assertThat(next.revision()).isEqualTo(answers.revision());
+    }
+
+    // Harm: a replacement that fails takes the trusted history of the organization that stays.
+    @Test
+    void aReplacementThatFailsLeavesTheRecordAsItWas() throws Exception {
+        final String record = replacedRecord();
+
+        assertThatThrownBy(
+                        () ->
+                                keeping()
+                                        .replace(
+                                                forge,
+                                                REPLACED,
+                                                read -> {
+                                                    throw new IOException("no space left");
+                                                }))
+                .hasMessage("no space left");
+
+        assertThat(trustRecord()).content().isEqualTo(record);
+    }
+
+    // Harm: a replacement hides a damaged record, or one nobody replaced.
+    @Test
+    void aReplacementSetsAsideNoOtherRecordInSilence() throws Exception {
+        final String record = replacedRecord();
+
+        Files.writeString(trustRecord(), record.replace("\"owners\":", "\"owners-gone\":"));
+        assertThat(keeping().replace(forge, REPLACED, read -> {}).getWarnings())
+                .as("it is the replaced one's, and damaged")
                 .hasSize(1);
+
+        Files.writeString(trustRecord(), record);
+        assertThat(
+                        keeping()
+                                .replace(forge, "git@forge.example:third/o.git", read -> {})
+                                .getWarnings())
+                .as("another than the replaced one's")
+                .containsExactly(DISCARDED + "the trust record names another address");
+    }
+
+    // Harm: a replacement asked again lets the forge serve an older state than it served before.
+    @Test
+    void aReplacementHoldsTheOrganizationToItsOwnRecord() throws Exception {
+        founded();
+        project();
+        keeping().read(forge);
+        final String record = Files.readString(trustRecord());
+        git("reset", "-q", "--hard", "HEAD~1");
+
+        assertThatThrownBy(
+                        () ->
+                                keeping()
+                                        .replace(
+                                                forge,
+                                                REPLACED,
+                                                read -> {
+                                                    throw new AssertionError("settled");
+                                                }))
+                .isInstanceOfSatisfying(
+                        OrganizationQuestions.Refused.class,
+                        refused -> assertThat(refused.reason()).isEqualTo("refused-state"));
+        assertThat(trustRecord()).content().isEqualTo(record);
+    }
+
+    // Harm: a person cannot tell from the warning what is wrong with the file.
+    @Test
+    void aDamagedRecordIsNamedByTheEntryThatIsWrong() throws Exception {
+        founded();
+        keeping().read(forge);
+        final String whole = Files.readString(trustRecord());
+
+        for (final String entry : List.of("owners", "commit", "address")) {
+            Files.writeString(
+                    trustRecord(), whole.replace("\"" + entry + "\":", "\"" + entry + "-gone\":"));
+
+            assertThat(keeping().read(forge).getWarnings())
+                    .containsExactly(
+                            DISCARDED + "the trust record's entry '" + entry + "' is malformed");
+        }
+
+        Files.writeString(trustRecord(), "[]");
+        assertThat(keeping().read(forge).getWarnings())
+                .containsExactly(DISCARDED + "the trust record is no JSON object");
     }
 
     @Test

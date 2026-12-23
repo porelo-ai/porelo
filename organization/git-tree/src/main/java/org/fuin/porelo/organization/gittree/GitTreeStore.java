@@ -156,6 +156,38 @@ public final class GitTreeStore implements KeptStore {
     }
 
     /**
+     * Reads the organization as {@link #read(IdentitySource)} does, for a person who puts it in the
+     * place of another. The settings are written under the record's transaction lock, so that a
+     * refresh waiting for it sees them, and only then does the other's record go.
+     *
+     * @param identities Who says whose keys are whose.
+     * @param replaced The other's repository address, as the settings name it.
+     * @param settling Writes the settings.
+     * @return The answers, at the commit the walk reached.
+     * @throws OrganizationUnreachable When it cannot be fetched.
+     * @throws IOException When it cannot be read, or the settings or the record cannot be written.
+     * @throws OrganizationException When its history proves nothing.
+     */
+    @Override
+    public OrganizationQuestions replace(
+            final IdentitySource identities, final String replaced, final Settling settling)
+            throws IOException {
+        final TreeReadLock.Read<OrganizationQuestions> replacing =
+                () ->
+                        walkLocked(
+                                identities,
+                                null,
+                                () -> TreeRepository.fetch(repository, runner, access),
+                                () -> true,
+                                true,
+                                new Replacing(replaced, settling));
+        return state == null ? replacing.run() : TreeReadLock.holding(state, replacing);
+    }
+
+    /** The organization a person replaces by this one, and what writes that into the settings. */
+    private record Replacing(String address, Settling settling) {}
+
+    /**
      * Refreshes display state only while its configuration is current, checked under the record's
      * transaction lock and again before keeping anything. An incomplete walk leaves the kept
      * snapshot unchanged. Decisions always use {@link #read}.
@@ -177,7 +209,8 @@ public final class GitTreeStore implements KeptStore {
                                     null,
                                     () -> TreeRepository.fetch(repository, runner, access),
                                     current,
-                                    false);
+                                    false,
+                                    null);
                     return current.check() ? Optional.of(answer) : Optional.empty();
                 };
         return state == null ? refreshing.run() : TreeReadLock.holding(state, refreshing);
@@ -274,7 +307,7 @@ public final class GitTreeStore implements KeptStore {
     private OrganizationQuestions walkLocked(
             final IdentitySource identities, final @Nullable String revision, final Opening opening)
             throws IOException {
-        return walkLocked(identities, revision, opening, () -> true, true);
+        return walkLocked(identities, revision, opening, () -> true, true, null);
     }
 
     private OrganizationQuestions walkLocked(
@@ -282,10 +315,12 @@ public final class GitTreeStore implements KeptStore {
             final @Nullable String revision,
             final Opening opening,
             final Current current,
-            final boolean keepIncomplete)
+            final boolean keepIncomplete,
+            final @Nullable Replacing replacing)
             throws IOException {
         final List<String> warnings = new ArrayList<>();
-        final TreeRecord kept = kept(warnings);
+        final boolean gives = replacing != null && holds(replacing.address());
+        final TreeRecord kept = gives ? null : kept(warnings);
         try (TreeRepository clone = opening.open()) {
             final List<String> line = clone.line(null).stream().map(Map.Entry::getKey).toList();
             final String commit = kept == null ? null : kept.commit();
@@ -302,6 +337,12 @@ public final class GitTreeStore implements KeptStore {
             final TreeRecord start = start(walk, kept, line, revision, warnings);
             final TreeRecord walked = walk.read(revision, start);
             final boolean whole = revision != null || line.getLast().equals(walked.commit());
+            if (replacing != null) {
+                replacing.settling().settle(answers(walked, warnings, whole));
+                if (gives && state != null) {
+                    Files.deleteIfExists(state.resolve(RECORD));
+                }
+            }
             if ((whole || keepIncomplete)
                     && revision == null
                     && keeps(line, commit, walked.commit())
@@ -476,13 +517,7 @@ public final class GitTreeStore implements KeptStore {
             return null;
         }
         try {
-            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
-                    || !Collections.disjoint(
-                            Files.getPosixFilePermissions(file, LinkOption.NOFOLLOW_LINKS),
-                            NOT_OWNERS)) {
-                throw new CardException("the trust record is no owner-only regular file");
-            }
-            return TreeRecord.read(Files.readString(file, StandardCharsets.UTF_8), repository);
+            return record(file, repository);
         } catch (CardException | MalformedInputException ex) {
             warnings.add(
                     "the trust record was discarded and the organization read afresh from its"
@@ -492,6 +527,29 @@ public final class GitTreeStore implements KeptStore {
                                     : "it is not UTF-8 text"));
             return null;
         }
+    }
+
+    /** Whether the record kept passes every check as the one of an address. */
+    private boolean holds(final String address) throws IOException {
+        if (state == null || !Files.exists(state.resolve(RECORD), LinkOption.NOFOLLOW_LINKS)) {
+            return false;
+        }
+        try {
+            record(state.resolve(RECORD), address);
+            return true;
+        } catch (CardException | MalformedInputException ex) {
+            return false;
+        }
+    }
+
+    private static TreeRecord record(final Path file, final String address) throws IOException {
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
+                || !Collections.disjoint(
+                        Files.getPosixFilePermissions(file, LinkOption.NOFOLLOW_LINKS),
+                        NOT_OWNERS)) {
+            throw new CardException("the trust record is no owner-only regular file");
+        }
+        return TreeRecord.read(Files.readString(file, StandardCharsets.UTF_8), address);
     }
 
     /** Writes the record owner-only and whole: a reader never finds half of one. */
