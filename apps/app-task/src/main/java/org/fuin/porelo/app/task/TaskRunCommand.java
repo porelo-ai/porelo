@@ -2534,7 +2534,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             PrintWriter out,
             PrintWriter err) {
         render(
-                agent,
+                agent == null ? null : agent::formatLog,
                 context.paths().tasks().containerState(container).resolve("task.log"),
                 raw,
                 out,
@@ -2544,14 +2544,17 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
     /**
      * Shows a task's log as its agent renders it, or as it came.
      *
-     * @param agent The agent that ran, or {@code null} when none did.
+     * @param format Hands each entry of a log to its taker as the agent that ran shows it, or
+     *     {@code null} when none did.
      * @param log The task's log.
      * @param raw Whether to leave the agent's formatter out.
      * @param out Where the output goes.
      * @param err Where a rendering failure is reported.
      */
     static void render(
-            org.fuin.porelo.agent.api.@org.jspecify.annotations.Nullable InstalledAgent agent,
+            java.util.function.@org.jspecify.annotations.Nullable BiConsumer<
+                            java.nio.file.Path, java.util.function.Consumer<String>>
+                    format,
             java.nio.file.Path log,
             boolean raw,
             PrintWriter out,
@@ -2561,13 +2564,13 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         // and an escape sequence printed raw rewrites what the person reads, or their window's
         // title, or their clipboard.
         final java.util.function.Consumer<String> show =
-                line -> out.println(TerminalText.line(line));
+                entry -> out.println(TerminalText.lines(entry));
         try {
-            if (raw || agent == null) {
+            if (raw || format == null) {
                 java.nio.file.Files.readAllLines(log).forEach(show);
             } else {
                 final int[] shown = {0};
-                agent.formatLog(
+                format.accept(
                         log,
                         line -> {
                             shown[0]++;

@@ -15964,6 +15964,24 @@ public class TaskRunCommandTest {
                 .contains("all well");
     }
 
+    // Harm: a run's final message cannot be read, or its text acts on the terminal.
+    @Test
+    void anAgentsMessageOfSeveralLinesKeepsThemAndWritesItsControlsOut(@TempDir final Path dir)
+            throws IOException {
+        final Path log = Files.writeString(dir.resolve("task.log"), "{}\n");
+        final StringWriter shown = new StringWriter();
+
+        TaskRunCommand.render(
+                (read, line) -> line.accept("a\nb\u001b[2J"),
+                log,
+                false,
+                new PrintWriter(shown),
+                new PrintWriter(new StringWriter()));
+
+        assertThat(shown.toString().lines()).containsSequence("a", "b\\x1b[2J");
+        assertThat(shown.toString()).doesNotContain("\u001b");
+    }
+
     /** What a start with these arguments would have the host run. */
     private List<String> hostArguments(Path dir, String... args) throws IOException {
         final CommandLine cmd = PoreloCli.commandLine(context(dir, false));

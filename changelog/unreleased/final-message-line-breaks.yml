@@ -1,0 +1,2 @@
+title: "An agent's final message is shown with its own line breaks, at the end of a run and in `porelo task status`, where `\\x0a` stood in their place; every other control character still shows as its escape"
+type: fixed

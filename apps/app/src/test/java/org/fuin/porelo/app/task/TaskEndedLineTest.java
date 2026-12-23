@@ -59,4 +59,12 @@ class TaskEndedLineTest {
                                         false)))
                 .isEqualTo("with an error at t: the agent - error_max_turns");
     }
+
+    // Harm: a message's second line that starts the page's own way reads as what Porelo says of the
+    // task, and an escape sequence in it rewrites the page.
+    @Test
+    void whatTheAgentSaidLastKeepsItsLinesUnderTheFirst() {
+        assertThat(TaskStatusCommand.saidLines("done\nstate      stopped\u001b[2J\n"))
+                .isEqualTo("done\n           state      stopped\\x1b[2J");
+    }
 }

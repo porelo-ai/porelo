@@ -173,7 +173,7 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
                 "last said",
                 task.derived().lastMessage().isEmpty()
                         ? null
-                        : TerminalText.line(task.derived().lastMessage()));
+                        : saidLines(task.derived().lastMessage()));
         line(
                 out,
                 "session",
@@ -418,6 +418,17 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
         if (value != null && !value.isBlank()) {
             out.printf("%-10s %s%n", name, value);
         }
+    }
+
+    /**
+     * What the agent said last, with its own line breaks: each further line stands under the first,
+     * so none reads as a field of this page.
+     *
+     * @param message The message.
+     * @return The same, safe to print.
+     */
+    static String saidLines(String message) {
+        return TerminalText.lines(message.stripTrailing()).replace("\n", "\n" + " ".repeat(11));
     }
 
     /**
