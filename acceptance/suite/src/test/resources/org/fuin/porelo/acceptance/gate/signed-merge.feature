@@ -17,8 +17,8 @@ Feature: A change that waits on one machine is merged and signed on the person's
         And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "stub-forge-git" for the instance "git@{forge}/" of kind "token"
         And a daemon of this scenario's own
         And the scenario's vault is open to its daemon
-        And a project called "signing" of class "guarded" with a file in it
-        When a task called "rules" is started in "signing" for the "stub" agent and left running
+        And a project called "countersigned" of class "guarded" with a file in it
+        When a task called "rules" is started in "countersigned" for the "stub" agent and left running
         And a script runs about the task:
             """
             podman exec --user agent {task} sh -c 'cd /workspace && echo "# read by a person first" >> project.yml && git add project.yml && git -c user.email=agent@localhost -c user.name=agent commit -qm "acceptance: change the rules" && timeout 30 git push -q porelo HEAD:"$PORELO_TASK_REF"'
@@ -56,14 +56,14 @@ Feature: A change that waits on one machine is merged and signed on the person's
             eval "$(ssh-agent -a "$work/agent")" > /dev/null && ssh-add -q "$work/key"
             systemctl --user import-environment SSH_AUTH_SOCK
 
-            served="$forge/served/shop/signing"
+            served="$forge/served/shop/countersigned"
             mkdir -p "$forge/served/shop"
             git init -q --bare --initial-branch=main "$served"
-            git -C ~/signing push -q "$served" HEAD:main
+            git -C ~/countersigned push -q "$served" HEAD:main
             { daemon_python; cat <<'PY'; } > "$work/merge.py"
             import subprocess, sys
             address, served, work = sys.argv[1:]
-            named = {"project": "signing", "name": "rules"}
+            named = {"project": "countersigned", "name": "rules"}
 
             def git(*arguments):
                 return subprocess.run(["git", "--git-dir", served, *arguments], check=True, capture_output=True,
@@ -114,9 +114,9 @@ Feature: A change that waits on one machine is merged and signed on the person's
             print("signed by the person's key")
             print("merged twice:", prepare().get("error"))
             PY
-            python3 -I "$work/merge.py" "$(cat "$forge/origin")/shop/signing" "$served" "$work"
+            python3 -I "$work/merge.py" "$(cat "$forge/origin")/shop/countersigned" "$served" "$work"
             result=$?
-            porelo gate pending --project signing | grep -c '^rules ' | sed 's/^/still waiting where it was: /'
+            porelo gate pending --project countersigned | grep -c '^rules ' | sed 's/^/still waiting where it was: /'
             exit $result
             """
         Then it exits zero
