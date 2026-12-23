@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationUnreachable;
@@ -98,6 +99,12 @@ class OrgCreatingTest {
                         @Override
                         public boolean hasToken(final OrganizationForge organization) {
                             return token;
+                        }
+
+                        @Override
+                        public OrganizationAccess.TokenStep tokenStep(
+                                final OrganizationForge organization) {
+                            return new OrganizationAccess.TokenStep(true, "store-a-token");
                         }
                     });
 

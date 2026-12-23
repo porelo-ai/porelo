@@ -1027,13 +1027,15 @@ porelo credentials check git@forge.example:acme/x.git    # what would be used, a
 
 - **What only an organization owner may do at the forge goes with a token declared for it:** making a project's
   repository (`porelo project create-repository`), a host's read keys (`porelo host give-up`, `porelo org host
-  refresh`) and the founding check of `porelo org create` ask git's need at the organization's instance with the
+  refresh`) and `token-reach` in the check of `porelo org create` ask git's need at the organization's instance with the
   function `admin`, holder the person, kind `token`. Only a credential whose scope names `git: admin` answers it: a
   sign-in token, or one declared for fetching and pushing or for the whole instance, never does, so a token a person
   signed in for is not used to administer the organization.
 - **Declaring it** is `porelo credentials declare --id ID --instance git@https://forge.example.org/ --holder PERSON
   --service git:admin --kind token`, the token on standard input. With none declared, each of those commands refuses
   naming that line; `porelo org add-read-key` and `remove-read-key` take the token on standard input, as before.
+- **Founding needs no admin token:** `porelo org create` and the `token` its check looks for ask with the token that
+  answers git's `fetch` at the organization's https address, and an admin token alone does not answer that.
 
 ### A package repository's credential is a record at its address and path
 

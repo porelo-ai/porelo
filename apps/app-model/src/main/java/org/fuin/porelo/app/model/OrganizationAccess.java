@@ -345,6 +345,118 @@ public final class OrganizationAccess {
         return found == null || token == null ? null : new ForgeToken(found.id(), token);
     }
 
+    /** The id a token for the organization's forge is declared under, unless it is taken. */
+    private static final String FORGE_TOKEN_ID = "central-forge";
+
+    /**
+     * Returns the command that stores a token {@link #forgeToken(PoreloContext, OrganizationForge)}
+     * finds from then on, typed as it stands and the token given on standard input. A declared
+     * token that answers and does not serve is replaced under its id; a login, or a token of
+     * another port, is kept, and the new token is declared for the repository alone, where it wins.
+     *
+     * @param context The machine.
+     * @param organization The organization's address and adapter, as the caller read them.
+     * @return The step: the command, which makes the vault first where this account has none, or
+     *     what to change where no token can win beside the credential that is there.
+     */
+    public static TokenStep forgeTokenStep(
+            final PoreloContext context, final OrganizationForge organization) {
+        final NeedCredentials needs = new NeedCredentials(context).forOrganization(organization);
+        final ForgeAddress address = organization.address();
+        final Credential held = needs.git(https(address), "fetch");
+        final Credential declared;
+        if (held == null) {
+            declared =
+                    vaultToken(
+                            freeId(needs),
+                            Credential.Instance.at("git", address.forge() + "/"),
+                            null,
+                            null);
+        } else if (isTokenFor(held, address)) {
+            declared = vaultToken(held.id(), held.instance(), held.exception(), held.account());
+        } else {
+            if (narrowestFor(held, address)) {
+                return new TokenStep(
+                        false,
+                        "no token can be declared beside '"
+                                + held.id()
+                                + "', which is for git's fetch at this repository alone: declare '"
+                                + held.id()
+                                + "' again without --service, then ask again");
+            }
+            final Credential.Instance here =
+                    Credential.Instance.at(held.instance().adapter(), https(address));
+            declared =
+                    vaultToken(
+                            freeId(needs),
+                            here,
+                            // Beside a login for the repository itself only a narrower one wins.
+                            here.equals(held.instance())
+                                    ? new Credential.Scope("git", List.of("fetch"))
+                                    : held.exception(),
+                            null);
+        }
+        final String declare = CredentialDeclarations.storeCommandFor(declared);
+        final CredentialDeclarations.Check would =
+                new CredentialDeclarations(context).wouldDeclare(declared);
+        return new TokenStep(
+                true,
+                would.outcome() == CredentialDeclarations.Outcome.NO_VAULT
+                        ? would.storeCommand() + " && " + declare
+                        : declare);
+    }
+
+    /** Whether nothing narrower can be declared: for git's fetch by name, at the repository. */
+    private static boolean narrowestFor(final Credential held, final ForgeAddress address) {
+        final Credential.Scope scope = held.exception();
+        final Credential.Instance here =
+                Credential.Instance.at(held.instance().adapter(), https(address));
+        final String path = held.instance().path();
+        return scope != null
+                && !scope.functions().isEmpty()
+                && held.instance().address().equals(here.address())
+                && path != null
+                && path.replaceAll("/+$", "").equals(here.path());
+    }
+
+    /**
+     * What makes the forge's token there to be found.
+     *
+     * @param command Whether {@code text} is a command, run as it stands with the token on standard
+     *     input.
+     * @param text The command, or what to change first.
+     */
+    public record TokenStep(boolean command, String text) {}
+
+    /** An id no declared credential has, so that storing under it replaces none. */
+    private static String freeId(final NeedCredentials needs) {
+        String id = FORGE_TOKEN_ID;
+        for (int next = 2; needs.holds(id); next++) {
+            id = FORGE_TOKEN_ID + "-" + next;
+        }
+        return id;
+    }
+
+    private static Credential vaultToken(
+            final String id,
+            final Credential.Instance instance,
+            final Credential.@Nullable Scope scope,
+            final Credential.@Nullable Account account) {
+        return new Credential(
+                id,
+                instance,
+                scope,
+                NeedCredentials.PERSON,
+                account,
+                "token",
+                Map.of(),
+                Map.of(),
+                Credential.Source.VAULT,
+                null,
+                null,
+                false);
+    }
+
     /**
      * Finds the token an organization owner declared for administering the organization at its
      * forge: making repositories, deploy keys and memberships. Only a credential whose scope names
@@ -536,10 +648,7 @@ public final class OrganizationAccess {
             final java.util.function.Function<Credential, @Nullable VaultEntry> secrets,
             final UnaryOperator<String> environment,
             final ForgeAddress address) {
-        if (found == null || !"token".equals(found.kind())) {
-            return null;
-        }
-        if (address.port() >= 0 && !namesPort(found.prefix(), address)) {
+        if (found == null || !isTokenFor(found, address)) {
             return null;
         }
         if (found.source() == Credential.Source.ENVIRONMENT) {
@@ -551,6 +660,12 @@ public final class OrganizationAccess {
         final VaultEntry entry =
                 found.source() == Credential.Source.VAULT ? secrets.apply(found) : null;
         return entry == null ? null : blankless(entry.value());
+    }
+
+    /** Whether a record is a token, and for the port the address names when it names one. */
+    private static boolean isTokenFor(final Credential found, final ForgeAddress address) {
+        return "token".equals(found.kind())
+                && (address.port() < 0 || namesPort(found.prefix(), address));
     }
 
     private static @Nullable String blankless(final @Nullable String value) {

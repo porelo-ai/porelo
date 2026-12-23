@@ -947,7 +947,7 @@ class OrgWritingCommandsTest {
                 .as("the forge is asked who owns it with a token, and none is declared")
                 .asString()
                 .contains(
-                        "porelo credentials declare --id ID --instance git@https://git.example/ --holder PERSON --kind token");
+                        "porelo credentials declare --id central-forge --instance git@https://git.example/ --holder PERSON --kind token");
         assertThat(answer().get("revision"))
                 .as("an empty repository has no revision, and a script reads null as none")
                 .isNull();

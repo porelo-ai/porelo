@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.ForgeServices;
 import org.fuin.porelo.app.model.HostKeys;
@@ -67,9 +68,9 @@ final class OrgCreateCheck {
         ForgeDirectory.TokenAccount token();
 
         /**
-         * Reports how far the token reaches in the organization, for what a move asks of it.
+         * Reports how far the token a move administers the organization with reaches there.
          *
-         * @return One reach per need, none without a token.
+         * @return One reach per need, none without a token declared for it.
          */
         List<ForgeDirectory.Reach> tokenReach();
 
@@ -121,7 +122,7 @@ final class OrgCreateCheck {
                                     machine,
                                     organization,
                                     origin,
-                                    OrganizationAccess.adminToken(machine, organization));
+                                    OrganizationAccess.forgeToken(machine, organization));
                 }
                 return asked;
             }
@@ -151,7 +152,13 @@ final class OrgCreateCheck {
             @Override
             public List<ForgeDirectory.Reach> tokenReach() {
                 try {
-                    return directory().tokenReach(origin.organization(), origin.repository());
+                    // A move makes repositories and read keys with the admin token alone.
+                    return ForgeServices.directory(
+                                    machine,
+                                    organization,
+                                    origin,
+                                    OrganizationAccess.adminToken(machine, organization))
+                            .tokenReach(origin.organization(), origin.repository());
                 } catch (IllegalArgumentException ex) {
                     // A name the forge's API would not take is no answer about the token.
                     return List.of();
@@ -246,7 +253,12 @@ final class OrgCreateCheck {
         // Asked first, said in its place: reading it opens a shut vault, which the token needs.
         final List<Map<String, Object>> repository = new ArrayList<>();
         repository(address, ssh, held != null, forge, repository);
-        token(origin, forge, card, needs);
+        token(
+                origin,
+                forge,
+                card,
+                () -> OrganizationAccess.forgeTokenStep(machine, organization),
+                needs);
         if (card != null) {
             listed(card, origin, forge, needs);
         }
@@ -345,11 +357,8 @@ final class OrgCreateCheck {
             final ForgeAddress origin,
             final Forge forge,
             final @Nullable PersonCard card,
+            final Supplier<OrganizationAccess.TokenStep> declare,
             final List<Map<String, Object>> needs) {
-        final String declare =
-                "porelo credentials declare --id ID --instance git@"
-                        + origin.forge()
-                        + "/ --holder PERSON --kind token, the token on standard input";
         final ForgeDirectory.TokenAccount account = forge.token();
         switch (account.state()) {
             case NONE ->
@@ -360,14 +369,17 @@ final class OrgCreateCheck {
                                             CANNOT_TELL,
                                             "the vault is shut, so its token cannot be read",
                                             "porelo vault unlock")
-                                    : need(
-                                            "token",
-                                            MISSING,
+                                    : missing(
                                             "the forge must say that you own this organization,"
                                                     + " and that takes a token",
-                                            declare));
+                                            ", given to the next step on standard input",
+                                            declare.get()));
             case REFUSED ->
-                    needs.add(need("token", MISSING, "the forge refused the token", declare));
+                    needs.add(
+                            missing(
+                                    "the forge refused the token",
+                                    ": give the next step another on standard input",
+                                    declare.get()));
             case NOT_REACHED ->
                     needs.add(
                             need(
@@ -407,6 +419,12 @@ final class OrgCreateCheck {
         if (card != null) {
             owner(card, origin, forge, needs);
         }
+    }
+
+    /** The token is missing; only a command takes one on standard input. */
+    private static Map<String, Object> missing(
+            final String words, final String given, final OrganizationAccess.TokenStep step) {
+        return need("token", MISSING, step.command() ? words + given : words, step.text());
     }
 
     /**

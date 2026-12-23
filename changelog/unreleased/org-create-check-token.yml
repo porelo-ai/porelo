@@ -1,0 +1,2 @@
+title: "`porelo org create --check` looks for the forge token as `porelo org create` does, so it says `missing` only where creating would stop for it, and its next step is a whole command that stores a token the check then finds"
+type: fixed

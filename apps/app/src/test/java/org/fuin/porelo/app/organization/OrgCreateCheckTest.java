@@ -2,10 +2,13 @@ package org.fuin.porelo.app.organization;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -16,11 +19,15 @@ import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.RegistryCheckout;
 import org.fuin.porelo.app.TestOrganization;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.cli.StandardInput;
+import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.app.vault.IdentityRun;
 import org.fuin.porelo.app.vault.IdentityStore;
 import org.fuin.porelo.build.api.DirectoryProtocol;
 import org.fuin.porelo.build.api.RawForgeAdapter;
+import org.fuin.porelo.build.stub.StubReader;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.organization.ForgeDirectory;
 import org.fuin.porelo.organization.ForgeDirectory.TokenAccount;
 import org.fuin.porelo.organization.ForgeDirectory.TokenState;
@@ -35,6 +42,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import picocli.CommandLine;
 
 /**
@@ -436,7 +445,8 @@ class OrgCreateCheckTest {
         says(
                 "token",
                 "missing",
-                "porelo credentials declare --id ID --instance git@https://forge.example/");
+                "porelo vault init && porelo credentials declare --id central-forge --instance"
+                        + " git@https://forge.example/ --holder PERSON --kind token");
     }
 
     @Test
@@ -849,5 +859,310 @@ class OrgCreateCheckTest {
 
         assertThat(String.valueOf(registry.answer().get("words")))
                 .contains("forge-b", "--forge-adapter NAME");
+    }
+
+    private static final String GOOD = "tok-good-marker";
+
+    private static final String STALE = "tok-stale-marker";
+
+    private static final String PASSWORD = "pw-marker";
+
+    /** This machine with an open vault and an adapter whose forge takes one token, alice's. */
+    private PoreloContext askingAForge() throws Exception {
+        final PoreloContext machine =
+                registry.context().asking(prompt -> "correct horse".toCharArray());
+        machine.vault()
+                .write(
+                        Map.of("a", org.fuin.porelo.vault.VaultEntry.of("one")),
+                        "correct horse".toCharArray());
+        final Path answers =
+                Files.writeString(
+                        dir.resolve("stub-answers.json"),
+                        Json.write(
+                                Map.of(
+                                        "gitAddresses",
+                                        InstalledForges.ANY_HOST,
+                                        "token",
+                                        GOOD,
+                                        StubReader.ACCOUNTS,
+                                        Map.of(
+                                                StubReader.tokenKey(GOOD),
+                                                Map.of(
+                                                        "porelo/forgeAccountId",
+                                                        "7",
+                                                        "porelo/forgeAccountName",
+                                                        "alice")),
+                                        "directory",
+                                        Map.of(
+                                                "roles",
+                                                Map.of("acme", Map.of("alice", "owner")),
+                                                "keys",
+                                                Map.of(
+                                                        "alice",
+                                                        Map.of(
+                                                                "authentication",
+                                                                List.of(aliceKey),
+                                                                "signing",
+                                                                List.of()))))));
+        final Path folder =
+                Files.createDirectories(
+                        machine.paths().adapterRoots().get(0).resolve(StubReader.FORGE));
+        final Path adapter =
+                Files.writeString(
+                        folder.resolve("adapter"),
+                        "#!/bin/sh\n"
+                                + StubReader.ANSWERS
+                                + "='"
+                                + answers
+                                + "' exec '"
+                                + Path.of(System.getProperty("java.home"), "bin", "java")
+                                + "' -cp '"
+                                + System.getProperty("java.class.path")
+                                + "' '"
+                                + StubReader.class.getName()
+                                + "' \"$@\"\n");
+        Files.setPosixFilePermissions(adapter, PosixFilePermissions.fromString("rwx------"));
+        Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("rwx------"));
+        return machine;
+    }
+
+    /** Runs a command as a person types it, its secret on standard input. */
+    private int typed(
+            final PoreloContext machine, final String secret, final List<String> arguments) {
+        registry.out.getBuffer().setLength(0);
+        registry.err.getBuffer().setLength(0);
+        final CommandLine cli =
+                PoreloCli.commandLine(
+                        machine.reading(
+                                new StandardInput(
+                                        new ByteArrayInputStream(
+                                                secret.getBytes(StandardCharsets.UTF_8)),
+                                        false)));
+        cli.setOut(new PrintWriter(registry.out));
+        cli.setErr(new PrintWriter(registry.err));
+        ((OrgCreateCommand)
+                                cli.getSubcommands()
+                                        .get("org")
+                                        .getSubcommands()
+                                        .get("create")
+                                        .getCommand())
+                        .asker =
+                (at, organization) -> {
+                    final OrgCreateCheck.Forge real = OrgCreateCheck.real(at, organization);
+                    // Everything but the repository, which only git over the network could read.
+                    return new StandIn() {
+                        @Override
+                        public boolean vaultShut() {
+                            return real.vaultShut();
+                        }
+
+                        @Override
+                        public TokenAccount token() {
+                            return real.token();
+                        }
+
+                        @Override
+                        public List<ForgeDirectory.Reach> tokenReach() {
+                            return real.tokenReach();
+                        }
+
+                        @Override
+                        public Optional<Boolean> owns(final String login) {
+                            return real.owns(login);
+                        }
+
+                        @Override
+                        public Optional<List<String>> authenticationKeys(final String login) {
+                            return real.authenticationKeys(login);
+                        }
+                    };
+                };
+        final int code = cli.execute(arguments.toArray(String[]::new));
+        assertThat(registry.out.toString() + registry.err)
+                .as("no output says a secret")
+                .doesNotContain(GOOD)
+                .doesNotContain(STALE)
+                .doesNotContain(PASSWORD);
+        return code;
+    }
+
+    private void checked(final PoreloContext machine) {
+        assertThat(typed(machine, "", List.of("org", "create", "--check", SSH, "--json")))
+                .as("an answer, whatever it says: %s", registry.err)
+                .isZero();
+    }
+
+    private void declared(
+            final PoreloContext machine, final String secret, final String... arguments) {
+        final List<String> all =
+                new ArrayList<>(
+                        List.of("credentials", "declare", "--holder", "PERSON", "--instance"));
+        all.add("git@https://forge.example/");
+        all.addAll(List.of(arguments));
+        assertThat(typed(machine, secret, all)).as("declared: %s", registry.err).isZero();
+    }
+
+    /** Whether the founding itself would be told who owns the organization. */
+    private static Optional<Boolean> foundingIsTold(final PoreloContext machine) {
+        return OrgAccess.real(machine, new OrganizationForge(SSH, StubReader.FORGE))
+                .identities()
+                .owns("acme", "alice");
+    }
+
+    // Harm: the check sends a person whose founding works to make and store another token.
+    @Test
+    void theTokenTheFoundingIsToldWithIsReadyForTheCheck() throws Exception {
+        final PoreloContext machine = askingAForge();
+        checked(machine);
+        declared(machine, GOOD, "--id", "mine", "--kind", "token");
+        assertThat(foundingIsTold(machine)).contains(true);
+
+        checked(machine);
+
+        assertThat(need("token").get("state")).as("%s", need("token")).isEqualTo("ready");
+        assertThat(need("owner").get("state")).as("%s", need("owner")).isEqualTo("ready");
+        assertThat(registry.answer().get("ready"))
+                .as("what it said: %s", registry.answer())
+                .isEqualTo(true);
+    }
+
+    // Harm: a move is called possible by a token it never administers the organization with.
+    @Test
+    void whatAMoveMayDoIsAskedOfTheAdminTokenAlone() throws Exception {
+        final PoreloContext machine = askingAForge();
+        checked(machine);
+        declared(machine, GOOD, "--id", "mine", "--kind", "token");
+
+        checked(machine);
+        assertThat(need("token-reach").get("state")).isEqualTo("cannot-tell");
+
+        declared(machine, GOOD, "--id", "owner", "--kind", "token", "--service", "git:admin");
+        checked(machine);
+        assertThat(need("token-reach").get("state"))
+                .as("%s", need("token-reach"))
+                .isEqualTo("ready");
+    }
+
+    // Harm: a person types the step they are told and the check, or the founding, still refuses;
+    // or the step replaces a credential that something else is reached with.
+    @ParameterizedTest
+    @ValueSource(strings = {"none", "admin", "refused", "login", "login-here", "id-taken"})
+    void theStepOfAMissingTokenTypedAsItStandsMakesTheNextCheckReady(final String held)
+            throws Exception {
+        final PoreloContext machine = askingAForge();
+        checked(machine);
+        switch (held) {
+            case "admin" ->
+                    declared(
+                            machine,
+                            GOOD,
+                            "--id",
+                            "owner",
+                            "--kind",
+                            "token",
+                            "--service",
+                            "git:admin");
+            case "refused" -> declared(machine, STALE, "--id", "mine", "--kind", "token");
+            case "login" ->
+                    declared(
+                            machine,
+                            PASSWORD,
+                            "--id",
+                            "mine",
+                            "--kind",
+                            "basic",
+                            "--account",
+                            "alice");
+            case "login-here" -> loginHere(machine);
+            case "id-taken" ->
+                    declared(
+                            machine,
+                            GOOD,
+                            "--id",
+                            "central-forge",
+                            "--kind",
+                            "token",
+                            "--service",
+                            "git:push");
+            default -> {}
+        }
+        final List<org.fuin.porelo.core.credential.Credential> before =
+                machine.credentialRegistry().all();
+        assertThat(foundingIsTold(machine)).as("the founding is not told").isNotEqualTo(yes());
+        checked(machine);
+        assertThat(need("token").get("state")).as("%s", need("token")).isEqualTo("missing");
+        final List<String> step =
+                CredentialDeclarations.argumentsOf(String.valueOf(need("token").get("next")));
+        assertThat(step).as("one command of this program").startsWith("porelo", "credentials");
+
+        assertThat(typed(machine, GOOD, step.subList(1, step.size())))
+                .as("%s: %s %s", step, registry.out, registry.err)
+                .isZero();
+
+        assertThat(foundingIsTold(machine)).as("the founding is told").isEqualTo(yes());
+        checked(machine);
+        assertThat(need("token").get("state")).as("%s", need("token")).isEqualTo("ready");
+        assertThat(registry.answer().get("ready"))
+                .as("what it said: %s", registry.answer())
+                .isEqualTo(true);
+        if (!"refused".equals(held)) {
+            assertThat(machine.credentialRegistry().all())
+                    .as("nothing declared before is replaced")
+                    .containsAll(before)
+                    .hasSize(before.size() + 1);
+        }
+    }
+
+    // Harm: a person types the step they are told, stores a token with it, and nothing finds it.
+    @ParameterizedTest
+    @ValueSource(strings = {"git:fetch", "git:fetch,push"})
+    void aLoginNoTokenCanStandBesideIsNamedInPlaceOfAStep(final String service) throws Exception {
+        final PoreloContext machine = askingAForge();
+        checked(machine);
+        loginHere(machine, "--service", service);
+
+        checked(machine);
+
+        assertThat(need("token").get("state")).as("%s", need("token")).isEqualTo("missing");
+        assertThat(String.valueOf(need("token").get("next")))
+                .contains("'mine'")
+                .doesNotStartWith("porelo ");
+        assertThat(String.valueOf(need("token").get("words"))).doesNotContain("next step");
+
+        // What it says instead: the login declared for the whole of git leaves room for a token.
+        loginHere(machine);
+        checked(machine);
+        final List<String> step =
+                CredentialDeclarations.argumentsOf(String.valueOf(need("token").get("next")));
+        assertThat(typed(machine, GOOD, step.subList(1, step.size())))
+                .as("%s: %s", step, registry.err)
+                .isZero();
+        checked(machine);
+        assertThat(need("token").get("state")).as("%s", need("token")).isEqualTo("ready");
+    }
+
+    /** Declares a login at the organization's repository itself. */
+    private void loginHere(final PoreloContext machine, final String... more) {
+        final List<String> all =
+                new ArrayList<>(
+                        List.of(
+                                "credentials",
+                                "declare",
+                                "--holder",
+                                "PERSON",
+                                "--instance",
+                                "git@" + HTTPS + ".git",
+                                "--id",
+                                "mine",
+                                "--kind",
+                                "basic",
+                                "--account",
+                                "alice"));
+        all.addAll(List.of(more));
+        assertThat(typed(machine, PASSWORD, all)).as("declared: %s", registry.err).isZero();
+    }
+
+    private static Optional<Boolean> yes() {
+        return Optional.of(true);
     }
 }

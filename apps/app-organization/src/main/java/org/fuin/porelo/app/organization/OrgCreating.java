@@ -6,7 +6,6 @@ import java.util.UUID;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.app.model.OrganizationForge;
-import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.OrganizationWrites;
@@ -96,6 +95,14 @@ final class OrgCreating {
          * @return Whether one is.
          */
         boolean hasToken(OrganizationForge organization);
+
+        /**
+         * Names the command that stores the token {@link #hasToken} looks for.
+         *
+         * @param organization The organization at the forge.
+         * @return The step, the token given on standard input where it is a command.
+         */
+        OrganizationAccess.TokenStep tokenStep(OrganizationForge organization);
     }
 
     /**
@@ -170,6 +177,12 @@ final class OrgCreating {
                     public boolean hasToken(final OrganizationForge organization) {
                         return OrganizationAccess.forgeToken(machine, organization) != null;
                     }
+
+                    @Override
+                    public OrganizationAccess.TokenStep tokenStep(
+                            final OrganizationForge organization) {
+                        return OrganizationAccess.forgeTokenStep(machine, organization);
+                    }
                 });
     }
 
@@ -222,19 +235,17 @@ final class OrgCreating {
 
     /** The founder's ownership is the forge's to say, and it says so only to a token. */
     private Refused needingToken(final OrganizationForge organization, final Refused refused) {
-        final ForgeAddress origin = organization.address();
         final String revision = refused.revision();
         final String standing = revision == null || revision.isEmpty() ? null : revision;
         if (!Refused.CANNOT_SAY.equals(refused.reason()) || parts.hasToken(organization)) {
             return new Refused(refused.reason(), String.valueOf(refused.getMessage()), standing);
         }
+        final OrganizationAccess.TokenStep step = parts.tokenStep(organization);
         return new Refused(
                 Refused.CANNOT_SAY,
-                "the forge must say that you own this organization, and that takes a token:"
-                        + " porelo credentials declare --id ID --instance git@"
-                        + origin.forge()
-                        + "/ --holder PERSON --kind token, the token on standard input, then ask"
-                        + " again",
+                "the forge must say that you own this organization, and that takes a token: "
+                        + step.text()
+                        + (step.command() ? ", the token on standard input, then ask again" : ""),
                 standing);
     }
 }
