@@ -16,11 +16,11 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Guards what the host's own program names of Porelo: the wire's package, which host-files shares,
- * the process identities of {@code core-process}, and the installed forge adapter client. Which jar
- * of the shared package it may use, porelo-wire, porelo-wire-adapter and porelo-host-files but not
- * porelo-task-records, ModuleRelationsTest holds. Harm: root's program reaching into the
- * applications or their environment-derived paths, or into the organization's adapter beyond the
- * forge's administration, so that what runs as root grows with every area.
+ * the process identities and the feature locks of {@code core-process}, and the installed forge
+ * adapter client. Which jar of the shared package it may use, porelo-wire, porelo-wire-adapter and
+ * porelo-host-files but not porelo-task-records, ModuleRelationsTest holds. Harm: root's program
+ * reaching into the applications or their environment-derived paths, or into the organization's
+ * adapter beyond the forge's administration, so that what runs as root grows with every area.
  */
 class HostBoundaryTest {
 
@@ -33,7 +33,8 @@ class HostBoundaryTest {
                     "org\\.fuin\\.porelo\\.((?:[a-z][a-z0-9]*\\.)*[a-z][a-z0-9]*)\\.([A-Z]\\w*|\\*)");
 
     /** The packages whose every class the host may name. */
-    private static final Set<String> PACKAGES = Set.of("wire", "host", "core.process");
+    private static final Set<String> PACKAGES =
+            Set.of("wire", "host", "core.process", "core.feature");
 
     /** The single classes the host may name in packages it may not otherwise. */
     private static final Set<String> CLASSES =
@@ -88,6 +89,7 @@ class HostBoundaryTest {
     void the_check_finds_a_class_of_another_package() {
         assertThat(beyond("import org.fuin.porelo.contracts.base.Json;")).isEmpty();
         assertThat(beyond("import org.fuin.porelo.core.process.LinuxProcesses;")).isEmpty();
+        assertThat(beyond("import org.fuin.porelo.core.feature.FeatureLocks;")).isEmpty();
         assertThat(beyond("x = new org.fuin.porelo.build.api.InstalledAdminWriter(e, n, s);"))
                 .isEmpty();
         assertThat(beyond("import org.fuin.porelo.core.project.Project;"))

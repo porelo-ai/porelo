@@ -16,6 +16,8 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.core.feature.FeatureLocks;
+import org.fuin.porelo.core.feature.Features;
 
 /** Root's full-ref comparison with central before a project can be removed. */
 final class ProjectCentralCheck {
@@ -26,9 +28,17 @@ final class ProjectCentralCheck {
 
     private final ProjectRuntime runtime;
 
+    private final FeatureLocks features;
+
     ProjectCentralCheck(ProjectFiles files, ProjectRuntime runtime) {
+        this(files, runtime, FeatureLocks.system());
+    }
+
+    /** With the feature locks of a folder of its own, as a test lays them out. */
+    ProjectCentralCheck(ProjectFiles files, ProjectRuntime runtime, FeatureLocks features) {
         this.files = files;
         this.runtime = runtime;
+        this.features = features;
     }
 
     void check(
@@ -50,8 +60,7 @@ final class ProjectCentralCheck {
         }
         final var records = new ProjectRecords(files);
         final var values = records.values(records.conf(), 69);
-        final String port =
-                ProjectRecords.setting(values, "git_port", "[1-9][0-9]{0,4}", records.conf(), 69);
+        final String port = gitPort(records, values);
         if (Integer.parseInt(port) > 65535) {
             throw new HostRefusal(69, records.conf() + " names no valid git_port");
         }
@@ -163,20 +172,7 @@ final class ProjectCentralCheck {
                         scratch, "unix:mode", 0700, java.nio.file.LinkOption.NOFOLLOW_LINKS);
                 for (String name : targets) {
                     final Path repo = scratch.resolve(name);
-                    final String localUrl =
-                            "http://127.0.0.1:" + port + "/" + project + "/" + name + ".git";
-                    git(
-                            name,
-                            "local refs could not be read",
-                            List.of(
-                                    "clone",
-                                    "--quiet",
-                                    "--mirror",
-                                    "--",
-                                    localUrl,
-                                    repo.toString()),
-                            localToken,
-                            null);
+                    cloneHeld(records, port, project, name, repo, localToken);
                     final List<String> localRefs = refs(name, repo, "local", "");
                     git(
                             name,
@@ -222,6 +218,94 @@ final class ProjectCentralCheck {
         } finally {
             Arrays.fill(central, '\0');
             Arrays.fill(localToken, '\0');
+        }
+    }
+
+    private static String gitPort(ProjectRecords records, Map<String, String> values) {
+        return ProjectRecords.setting(values, "git_port", "[1-9][0-9]{0,4}", records.conf(), 69);
+    }
+
+    /**
+     * Clones one repository from this host's forge with its token, the forge held for the clone
+     * alone: while it is held no removal frees its port for another account to listen on.
+     */
+    private void cloneHeld(
+            ProjectRecords records,
+            String port,
+            String project,
+            String name,
+            Path repo,
+            char[] localToken)
+            throws IOException {
+        final AutoCloseable held = holdForge(name);
+        try {
+            // Hold first: a removal cannot replace the port between this reading and the clone.
+            final String now;
+            try {
+                now = gitPort(records, records.values(records.conf(), 69));
+            } catch (HostRefusal ex) {
+                throw new HostRefusal(69, name + ": " + ex.getMessage());
+            }
+            if (!port.equals(now)) {
+                throw new HostRefusal(
+                        69,
+                        name
+                                + ": "
+                                + records.conf()
+                                + " names another git_port than when the check began");
+            }
+            git(
+                    name,
+                    "local refs could not be read",
+                    List.of(
+                            "clone",
+                            "--quiet",
+                            "--mirror",
+                            "--",
+                            "http://127.0.0.1:" + port + "/" + project + "/" + name + ".git",
+                            repo.toString()),
+                    localToken,
+                    null);
+        } finally {
+            letGo(held);
+        }
+    }
+
+    private AutoCloseable holdForge(String name) {
+        final FeatureLocks.RequestOutcome outcome;
+        try {
+            outcome = features.forRequest(Features.FORGE);
+        } catch (IOException ex) {
+            throw new HostRefusal(
+                    69,
+                    name
+                            + ": whether this host's forge is being taken out cannot be checked: "
+                            + ex.getMessage());
+        }
+        return switch (outcome) {
+            case FeatureLocks.ForRequest request -> request.lock();
+            case FeatureLocks.BeingTakenOut _ ->
+                    throw new HostRefusal(
+                            69,
+                            name
+                                    + ": this host's forge is being taken out, so its token is sent"
+                                    + " nowhere");
+            case FeatureLocks.NotInstalled _ ->
+                    throw new HostRefusal(
+                            69,
+                            name
+                                    + ": "
+                                    + features.lockFile(Features.FORGE)
+                                    + " is missing, so this host's forge cannot be held; running"
+                                    + " the installation again (up) makes it");
+        };
+    }
+
+    private static void letGo(AutoCloseable held) {
+        try {
+            held.close();
+        } catch (Exception ex) {
+            // The descriptor is closed: the kernel let the lock go.
         }
     }
 

@@ -8,6 +8,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.time.Duration;
 import java.util.*;
+import java.util.function.Consumer;
+import org.fuin.porelo.core.feature.FeatureLocks;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -31,13 +33,18 @@ class HostProjectCentralCheckTest {
     final List<Map<String, String>> environments = new ArrayList<>();
     final List<byte[]> inputs = new ArrayList<>();
     String first;
+    FeatureLocks features;
+    List<String> repositories = List.of("code");
+    Consumer<List<String>> onCommand = argv -> {};
     final List<Duration> timeouts = new ArrayList<>();
 
     @BeforeEach
     void start() throws Exception {
         host = new ProjectFixture(root);
         host.write("/etc/porelo-host/forge.conf", "account=forge\ngit_port=3012\n");
-        host.directories("/etc/ssl/certs");
+        host.directories("/etc/ssl/certs", "/run/porelo-features");
+        host.write("/run/porelo-features/forge.lock", "");
+        features = FeatureLocks.at(host.files.at("/run/porelo-features"));
         host.write("/etc/ssl/certs/ca-certificates.crt", "fixture-ca");
         centralPath = root.resolve("central.git");
         localPath = root.resolve("local.git");
@@ -64,6 +71,7 @@ class HostProjectCentralCheckTest {
     HostPrograms.Result run(
             List<String> argv, byte[] input, Map<String, String> environment, Duration timeout)
             throws IOException {
+        onCommand.accept(argv);
         commands.add(List.copyOf(argv));
         environments.add(Map.copyOf(environment));
         inputs.add(input.clone());
@@ -99,11 +107,33 @@ class HostProjectCentralCheckTest {
             mapped.add(
                     arg.equals(ADDRESS)
                             ? centralPath.toString()
-                            : arg.equals("http://127.0.0.1:3012/alpha/code.git")
+                            : arg.matches("http://127\\.0\\.0\\.1:3012/alpha/(code|docs)\\.git")
                                     ? localPath.toString()
                                     : arg);
         }
         return new HostPrograms(timeout, 1024 * 1024, Path::of).run(mapped, input, environment);
+    }
+
+    String listed() {
+        return repositories.stream()
+                .map(name -> "{\"name\":\"" + name + "\",\"original_url\":\"" + original + "\"}")
+                .collect(java.util.stream.Collectors.joining(",", "[", "]"));
+    }
+
+    void noClone() {
+        assertThat(commands)
+                .as("no git clone was started, so the forge's token went nowhere")
+                .noneMatch(argv -> argv.contains("clone"));
+    }
+
+    void forgeIsFree(String when) {
+        final var outcome = features.take("forge");
+        assertThat(outcome).as(when).isInstanceOf(FeatureLocks.Taken.class);
+        try {
+            ((FeatureLocks.Taken) outcome).lock().close();
+        } catch (Exception ex) {
+            throw new AssertionError(ex);
+        }
     }
 
     Answer check(Map<String, String> environment, String... arguments) {
@@ -144,16 +174,14 @@ class HostProjectCentralCheckTest {
                                                                 ? "{}"
                                                                 : path.endsWith("page=1")
                                                                                 || unendingPages
-                                                                        ? "[{\"name\":\"code\",\"original_url\":\""
-                                                                                + original
-                                                                                + "\"}]"
+                                                                        ? listed()
                                                                         : "[]")
                                                         .getBytes(StandardCharsets.UTF_8));
                                     });
                         });
         int code = 0;
         try {
-            new ProjectCentralCheck(host.files, runtime)
+            new ProjectCentralCheck(host.files, runtime, features)
                     .check(List.of(arguments), environment, centralInput, new PrintWriter(err));
         } catch (HostRefusal ex) {
             code = ex.exitCode();
@@ -434,5 +462,154 @@ class HostProjectCentralCheckTest {
     void thePasswdLookupHasNoDeadlineInThePushScript() {
         assertThat(check(Map.of(), "alpha", "code").code()).isZero();
         assertThat(timeouts.getFirst()).isEqualTo(Duration.ZERO);
+    }
+
+    @Test
+    void aForgeBeingTakenOutIsSentNoToken() throws Exception {
+        final var removal = (FeatureLocks.Taken) features.take("forge");
+        try (AutoCloseable taken = removal.lock()) {
+            final var answer = check(Map.of(), "alpha", "code");
+            assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+            assertThat(answer.err()).contains("code: ", "being taken out");
+        }
+        noClone();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "link"})
+    void aForgeWhoseLockCannotBeHeldIsSentNoToken(String defect) throws Exception {
+        final Path lock = features.lockFile("forge");
+        Files.delete(lock);
+        if (defect.equals("link")) {
+            Files.createSymbolicLink(lock, root.resolve("elsewhere"));
+        }
+        final var answer = check(Map.of(), "alpha", "code");
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        assertThat(answer.err())
+                .contains("code: ", defect.equals("missing") ? "is missing" : "cannot be checked");
+        noClone();
+    }
+
+    @Test
+    void theForgeIsHeldForEachCloneAndNoLonger() {
+        repositories = List.of("code", "docs");
+        final List<String> seen = new ArrayList<>();
+        onCommand =
+                argv -> {
+                    if (argv.contains("clone")) {
+                        seen.add("clone");
+                        assertThat(features.take("forge"))
+                                .as("a removal is refused while the token is lent")
+                                .isInstanceOf(FeatureLocks.HeldBy.class);
+                    } else if (argv.contains("fetch")) {
+                        seen.add("fetch");
+                        forgeIsFree("the central fetch holds up no removal");
+                    }
+                };
+        centralInput =
+                new FilterInputStream(centralInput) {
+                    @Override
+                    public int read() throws IOException {
+                        forgeIsFree("the prompt for the central token holds up no removal");
+                        seen.add("prompt");
+                        return super.read();
+                    }
+
+                    @Override
+                    public int read(final byte[] into, final int from, final int most)
+                            throws IOException {
+                        forgeIsFree("the prompt for the central token holds up no removal");
+                        seen.add("prompt");
+                        return super.read(into, from, most);
+                    }
+                };
+        final var answer = check(Map.of(), "alpha", "code", "docs");
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(seen.stream().distinct()).containsExactly("prompt", "clone", "fetch");
+        assertThat(seen.stream().filter(each -> !each.equals("prompt")))
+                .containsExactly("clone", "fetch", "clone", "fetch");
+        forgeIsFree("the check has ended");
+    }
+
+    @Test
+    void aFailedCloneLetsTheForgeGo() {
+        localPath = root.resolve("absent.git");
+        final List<Object> removals = new ArrayList<>();
+        onCommand =
+                argv -> {
+                    if (argv.contains("clone")) {
+                        removals.add(features.take("forge"));
+                    }
+                };
+        final var answer = check(Map.of(), "alpha", "code");
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        assertThat(answer.err()).contains("local refs could not be read");
+        assertThat(removals)
+                .as("a removal while the clone ran")
+                .singleElement()
+                .isInstanceOf(FeatureLocks.HeldBy.class);
+        forgeIsFree("the clone has failed");
+    }
+
+    @Test
+    void aPortChangedSinceTheCheckBeganIsSentNoToken() {
+        onCommand =
+                argv -> {
+                    if (argv.contains("/usr/bin/cat")) {
+                        try {
+                            host.write(
+                                    "/etc/porelo-host/forge.conf",
+                                    "account=forge\ngit_port=3013\n");
+                        } catch (IOException ex) {
+                            throw new AssertionError(ex);
+                        }
+                    }
+                };
+        final var answer = check(Map.of(), "alpha", "code");
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        assertThat(answer.err()).contains("code: ", "git_port");
+        noClone();
+        forgeIsFree("the check has refused");
+    }
+
+    @Test
+    void aPortGoneSinceTheCheckBeganIsRefusedWithTheRepositorysName() {
+        onCommand =
+                argv -> {
+                    if (argv.contains("/usr/bin/cat")) {
+                        try {
+                            host.write("/etc/porelo-host/forge.conf", "account=forge\n");
+                        } catch (IOException ex) {
+                            throw new AssertionError(ex);
+                        }
+                    }
+                };
+        final var answer = check(Map.of(), "alpha", "code");
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        assertThat(answer.err()).contains("code: ");
+        noClone();
+    }
+
+    @Test
+    void aProjectRemovalWhileTheForgeIsBeingTakenOutIsUnavailableNotWrongUse() throws Exception {
+        host.write(
+                "/etc/porelo-host/forge.conf", "account=forge\nhost=build-host\ngit_port=3012\n");
+        host.add();
+        host.repositories.put("alpha/code", Map.of("name", "code"));
+        host.program =
+                argv ->
+                        argv.contains("check-central")
+                                ? new HostPrograms.Result(
+                                        check(Map.of(), "alpha", "code").code(), "")
+                                : null;
+        host.clear();
+        final var removal = (FeatureLocks.Taken) features.take("forge");
+        try (AutoCloseable taken = removal.lock()) {
+            final var answer = host.runInput("remove", CENTRAL_TOKEN + "\n", "alpha");
+            assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+            assertThat(answer.err()).contains("check exited 69");
+        }
+        noClone();
+        host.noMutation();
     }
 }
