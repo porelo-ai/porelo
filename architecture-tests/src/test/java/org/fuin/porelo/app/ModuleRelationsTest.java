@@ -650,6 +650,7 @@ class ModuleRelationsTest {
                                     "porelo-app-task",
                                     "porelo-app-task-state",
                                     "porelo-app-vault",
+                                    "porelo-build-api",
                                     "porelo-clearance",
                                     "porelo-core",
                                     "porelo-core-file",

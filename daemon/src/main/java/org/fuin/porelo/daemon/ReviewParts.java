@@ -46,6 +46,7 @@ import org.fuin.porelo.gate.review.ReviewPlaces;
 import org.fuin.porelo.gate.review.ReviewSarif;
 import org.fuin.porelo.runtime.ContainerSummary;
 import org.fuin.porelo.wire.TaskProfile;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The review's parts for runs at a pull request and at another task's push waiting at the gate,
@@ -235,6 +236,7 @@ final class ReviewParts {
                 unpinned.initCause(refused);
                 throw unpinned;
             }
+            numbered(at.gate(), facts.number());
             return new Push(
                     at.gate().project(),
                     at.gate().repository(),
@@ -243,6 +245,44 @@ final class ReviewParts {
                     facts.mergeBase(),
                     at.id());
         };
+    }
+
+    /**
+     * Keeps the pull request's number with the author's place, in the task's state and in its
+     * durable record where that holds the place already.
+     */
+    private static void numbered(final PullRequestPins.TaskGate gate, final @Nullable Long number)
+            throws PlaceUnreadable {
+        if (number == null) {
+            return;
+        }
+        try {
+            final RunPlace durable = RunPlace.readFrom(gate.record());
+            final RunPlace running = RunPlace.readFrom(gate.state());
+            final RunPlace earlier =
+                    durable != null && durable.pullRequest() != null ? durable : null;
+            if (earlier != null) {
+                earlier.numbered(number).writeTo(gate.record());
+            }
+            if (running != null && running.pullRequest() != null) {
+                try {
+                    running.numbered(number).writeTo(gate.state());
+                } catch (final IOException ex) {
+                    // Both say the same, or the task's place is refused as unclear.
+                    if (earlier != null) {
+                        earlier.writeTo(gate.record());
+                    }
+                    throw ex;
+                }
+            }
+        } catch (final IOException ex) {
+            final PlaceUnreadable unkept =
+                    new PlaceUnreadable(
+                            PlaceUnreadable.Reason.UNREACHABLE,
+                            "the pull request's number could not be kept with the task");
+            unkept.initCause(ex);
+            throw unkept;
+        }
     }
 
     /**

@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import org.fuin.porelo.app.base.ForgeAdapters;
+import org.fuin.porelo.app.base.ForgeFactsView;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.app.model.ProjectInventory;
@@ -113,6 +114,7 @@ final class AdapterMethods {
                 described.add(Objects.requireNonNull(adapter.description()));
             }
         }
+        final ForgeFactsView facts = ForgeFactsView.of(described);
         // adapter -> service -> address -> projects
         final Map<String, Map<String, Map<Instance, TreeSet<String>>>> named = new TreeMap<>();
         for (final Named project : projects) {
@@ -129,7 +131,8 @@ final class AdapterMethods {
                             (service, addresses) ->
                                     addresses.forEach(
                                             (instance, names) ->
-                                                    instances.add(row(service, instance, names))));
+                                                    instances.add(
+                                                            row(facts, service, instance, names))));
             answer.add(
                     AdapterInfo.builder()
                             .adapter(adapter.name())
@@ -161,12 +164,16 @@ final class AdapterMethods {
     }
 
     private static AdapterInstance row(
-            final String service, final Instance instance, final TreeSet<String> projects) {
+            final ForgeFactsView facts,
+            final String service,
+            final Instance instance,
+            final TreeSet<String> projects) {
         return AdapterInstance.builder()
                 .service(service)
                 .address(instance.address())
                 .comments("review".equals(service) ? instance.comments() : null)
                 .projects(List.copyOf(projects))
+                .forgeName(facts.displayName(instance.address()))
                 .build();
     }
 

@@ -1705,6 +1705,8 @@ adapter names, in the same way `vault authorize` runs a provider's, and keeps th
 
 Shows a host's keys and records the one you confirm. Name the port when its ssh is not on 22 - `forge.example.org:7999` - as the hint at a start does. `--json` answers `{"host", "keys": [{"type", "fingerprint", "key"}], "known"}`, recording nothing, or with `--fingerprint` `{"host", "recorded": {"type", "fingerprint"}}`. A host that offers nothing, or no key with that fingerprint, is exit 70 with the words on standard error. A start with `--host` on a host your organization's card lists needs none of this: the card pins its key.
 
+The daemon's answers about a host this machine never met carry its offered keys as `hostKeys`, each with `published`: `true` for a key the host's forge publishes as its own, `false` when the forge publishes only others, absent when nothing is known. Porelo asks the installed adapter that covers the host for the published keys at the forge's https address, `https://<host>/`, a second way beside the ssh connection, without a token and for at most five seconds. It asks only for a host on port 22, keeps an answer for an hour, and never trusts a key by it: you still confirm the key.
+
 ## card
 
 A person's card says who they are and names the one key they sign, log in and certify with. It is a
@@ -1986,7 +1988,7 @@ Admin's work. A person holding more than one role may exercise each of them.
 
 | Command | What it does |
 |---|---|
-| `porelo org [--json] [--refresh]` | Answers the organization: `name`, `kept_in`, `vouched_by`, `revision`, `stale`, `checked_at`, `age_seconds`, `me` (`null` for a person with no card), `owners`, `organization_admins` (a list of logins, or `null` before the list exists), `people`, `projects`, `hosts`, `warnings`, `refusals`, `sole_without_backup`. `me.organization_admin` is a boolean saying whether you do the Organization Admin's work. `vouched` is what the identity source says on a fresh check, and `cannot-say` on a kept answer; `cannot-say` is never read as yes. |
+| `porelo org [--json] [--refresh]` | Answers the organization: `name`, `kept_in`, `vouched_by`, `revision`, `stale`, `checked_at`, `age_seconds`, `me` (`null` for a person with no card), `owners`, `organization_admins` (a list of logins, or `null` before the list exists), `people`, `projects`, `hosts`, `warnings`, `refusals`, `sole_without_backup`, `forge` (the host its repository lies at), `forge_name` (the name to show for that forge, such as `GitHub`, or `null` where no installed adapter names that very host). `me.organization_admin` is a boolean saying whether you do the Organization Admin's work. `vouched` is what the identity source says on a fresh check, and `cannot-say` on a kept answer; `cannot-say` is never read as yes. |
 | `porelo org card LOGIN [--json]` | Answers a person's card as filed, whole, with `state`. |
 | `porelo org host-card HOST [--json]` | Answers a host's card as filed, whole. |
 | `porelo org signers --state FILE --project PROJECT --json` | Builds from the state `org fetch` answered a project's `signers` and `certifiers`, in allowed signers format: only the keys in force, each until its card ends, and a locked member's not at all. |

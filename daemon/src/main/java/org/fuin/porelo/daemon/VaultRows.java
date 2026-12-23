@@ -5,12 +5,14 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.TreeMap;
+import org.fuin.porelo.app.base.ForgeFactsView;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.VaultShare;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.LeftDeployKeys;
 import org.fuin.porelo.app.project.Clearing;
 import org.fuin.porelo.app.vault.SshKeys;
+import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.contracts.daemon.common.ClearedItem;
 import org.fuin.porelo.contracts.daemon.common.CredentialHolder;
 import org.fuin.porelo.contracts.daemon.common.CredentialInstance;
@@ -99,6 +101,15 @@ final class VaultRows {
                 .build();
     }
 
+    /** The name to show for a forge, or null where the installed adapters cannot be read. */
+    private static @Nullable String forgeName(final PoreloContext context, final String address) {
+        try {
+            return ForgeFactsView.reused(context).displayName(address);
+        } catch (final BuildReaderException ex) {
+            return null;
+        }
+    }
+
     /** A credential's record and whether its value is there, never the value. */
     static CredentialRecord record(final PoreloContext context, final Credential record) {
         final Credential.Scope exception = record.exception();
@@ -106,6 +117,7 @@ final class VaultRows {
         return CredentialRecord.builder()
                 .id(record.id())
                 .instance(instance(record.instance()))
+                .forgeName(forgeName(context, record.instance().address()))
                 .exception(
                         exception == null
                                 ? null

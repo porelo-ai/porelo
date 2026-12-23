@@ -47,6 +47,33 @@ final class ReviewerPin {
             final String task,
             final RunPlace.Pin pin)
             throws IOException {
+        pin(git, mirror, state, record, served, task, pin, null);
+    }
+
+    /**
+     * Pins a reviewer's task to a pull request's head, with the number to show of it.
+     *
+     * @param git Runs git on the host.
+     * @param mirror The task's mirror.
+     * @param state The task's runtime directory.
+     * @param record The task's durable record.
+     * @param served The repository its gate serves.
+     * @param task The task's name.
+     * @param pin The state.
+     * @param number The pull request's number, or {@code null} for none.
+     * @throws IOException As the pin without a number.
+     * @throws IllegalStateException When the task's recorded role is not a reviewer's.
+     */
+    static void pin(
+            final CommandRunner git,
+            final Path mirror,
+            final Path state,
+            final Path record,
+            final Path served,
+            final String task,
+            final RunPlace.Pin pin,
+            final @Nullable Long number)
+            throws IOException {
         final RunPlace recorded = RunPlace.readFrom(state);
         if (recorded == null || !recorded.parts().readsAnothersWork()) {
             throw new IllegalStateException(
@@ -65,7 +92,7 @@ final class ReviewerPin {
         boolean saved = false;
         try {
             moved(git, mirror, ref, pin.head());
-            final RunPlace pinned = recorded.pinnedTo(pin);
+            final RunPlace pinned = recorded.numbered(number).pinnedTo(pin);
             pinned.writeTo(record);
             saved = true;
             pinned.writeTo(state);

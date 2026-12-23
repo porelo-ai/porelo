@@ -217,6 +217,49 @@ Feature: Work starts without a project, in the project every machine has
         And its output contains "after trusting: "
         And its output does not contain 'after trusting: "outcome":"UNKNOWN_HOST_KEY"'
 
+    Scenario: of the keys an unknown host offers, the one its forge publishes is marked
+        # The machine's own ssh on port 22 is the host, and the stub is the forge that publishes one of its keys there.
+        When a script runs:
+            """
+            cat > ~/published.sh <<'SH'
+            file="${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/stub-forge/answers.json"
+            known="${XDG_STATE_HOME:-$HOME/.local/state}/porelo/known_hosts"
+            SH
+            . ~/published.sh
+            [ ! -e "$file" ] || cp "$file" ~/published.before
+            python3 -I - "$file" "$(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)" <<'EOF'
+            import json, pathlib, sys
+            file = pathlib.Path(sys.argv[1])
+            said = json.loads(file.read_text()) if file.exists() else {}
+            said["gitAddresses"] = ["https://127.0.0.1/"]
+            said["directory"] = {"hostKeys": {"https://127.0.0.1/": [sys.argv[2]]}}
+            file.write_text(json.dumps(said))
+            EOF
+            """
+        Then it exits zero
+        Given a daemon of this scenario's own
+        When a script runs:
+            """
+            . ~/published.sh
+            # Taken back whatever happens below.
+            trap 'porelo project default remove published > /dev/null 2>&1
+                if [ -e ~/published.before ]; then mv ~/published.before "$file"; else rm -f "$file"; fi; rm -f ~/published.sh' EXIT
+            sed -i '/^127\.0\.0\.1 /d' "$known" 2>/dev/null
+            porelo project default add "ssh://git@127.0.0.1/published.git" --name published > /dev/null
+            ask_daemon 60 TaskControl/CanStart '{"project":"default","agent":"stub","repository":"published"}' > ~/published.answer 2>/dev/null
+            python3 -I - ~/published.answer "$(ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | awk '{ print $2 }')" <<'EOF'
+            import json, sys
+            said = open(sys.argv[1]).read()
+            keys = {key["fingerprint"]: key.get("published") for key in json.loads(said[said.index("{"):])["hostKeys"]}
+            print("the published key:", keys.pop(sys.argv[2], "not offered"))
+            print("the others:", sorted(set(map(str, keys.values()))) or "none offered")
+            EOF
+            rm -f ~/published.answer
+            """
+        Then it exits zero
+        And its output contains "the published key: True"
+        And its output contains "the others: ['False']"
+
     Scenario: an upstream that refuses the key is said before anything is made, and reads once the key is stored
         # An sshd of this scenario's own, run as this account on a high port, admits only a key made here and serves a
         # bare repository. The account's own keys are not admitted, so what a start offers by default is refused.

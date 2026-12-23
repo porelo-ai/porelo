@@ -50,6 +50,41 @@ class ForgeFactsViewTest {
                 .contains("another host");
     }
 
+    // Harm: a stranger's forge is shown under a known forge's name.
+    @Test
+    void namesAForgeOnlyWhereItsAdapterNamesThatVeryHost() {
+        final ForgeFacts named =
+                new ForgeFacts(
+                        List.of(), List.of(), null, null, List.of(), null, null, null, null,
+                        "Acme");
+        final ForgeFactsView view =
+                ForgeFactsView.of(
+                        List.of(
+                                new AdapterDescription(
+                                                "acme",
+                                                List.of(),
+                                                List.of(
+                                                        "https://forge.example/",
+                                                        "https://<host>/",
+                                                        "http://127.0.0.1:<port>/"))
+                                        .withFacts(named)));
+
+        assertThat(view.displayName("https://forge.example/")).isEqualTo("Acme");
+        assertThat(view.displayName("https://forge.example")).isEqualTo("Acme");
+        for (final String other :
+                List.of(
+                        "https://git.stranger.example/",
+                        "https://forge.example.stranger.example/",
+                        "https://sub.forge.example/",
+                        "https://forge.example:8443/",
+                        "http://127.0.0.1:3000/",
+                        "no address")) {
+            assertThat(view.displayName(other)).as(other).isNull();
+        }
+        assertThat(DECLARED.displayName("https://forge.example/")).as("no name given").isNull();
+        assertThat(ForgeFactsView.NONE.displayName("https://forge.example/")).isNull();
+    }
+
     @Test
     void joinsTheAdaptersCiPathsWithTheProjectsEachOnce() {
         final ServiceInstance reviews =

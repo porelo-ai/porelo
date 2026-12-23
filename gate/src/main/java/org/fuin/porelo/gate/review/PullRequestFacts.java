@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
  * @param decidedAt When the forge merged or closed it, exactly when merged or closed, else null.
  * @param viewer The forge account the token the facts were read with stands for, or null when the
  *     forge does not say.
+ * @param number The pull request's number, or null when its forge's adapter gives none.
  */
 public record PullRequestFacts(
         PullRequestRef ref,
@@ -34,7 +35,50 @@ public record PullRequestFacts(
         @Nullable String mergeCommit,
         @Nullable String mergedHead,
         @Nullable Instant decidedAt,
-        @Nullable ForgeAccount viewer) {
+        @Nullable ForgeAccount viewer,
+        @Nullable Long number) {
+
+    /**
+     * Facts whose pull request's number the adapter does not give.
+     *
+     * @param ref The pull request.
+     * @param repository The repository its head is read from.
+     * @param head The commit reviewed.
+     * @param base The base branch's commit.
+     * @param mergeBase The merge base of both.
+     * @param state Open, merged or closed.
+     * @param approved Whether the forge shows it approved.
+     * @param mergeCommit The merge commit when merged, else null.
+     * @param mergedHead The branch it went onto when merged, else null.
+     * @param decidedAt When it was merged or closed, else null.
+     * @param viewer The account the token stands for, or null.
+     */
+    public PullRequestFacts(
+            final PullRequestRef ref,
+            final String repository,
+            final String head,
+            final String base,
+            final String mergeBase,
+            final PullRequestState state,
+            final boolean approved,
+            final @Nullable String mergeCommit,
+            final @Nullable String mergedHead,
+            final @Nullable Instant decidedAt,
+            final @Nullable ForgeAccount viewer) {
+        this(
+                ref,
+                repository,
+                head,
+                base,
+                mergeBase,
+                state,
+                approved,
+                mergeCommit,
+                mergedHead,
+                decidedAt,
+                viewer,
+                null);
+    }
 
     private static final String COMMIT = "[0-9a-f]{40}|[0-9a-f]{64}";
 

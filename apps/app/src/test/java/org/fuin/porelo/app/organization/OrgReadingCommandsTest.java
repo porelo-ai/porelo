@@ -342,6 +342,9 @@ class OrgReadingCommandsTest {
                 .as("no user part")
                 .isEqualTo("forge.example:acme/organization.git");
         assertThat(answer.get("forge")).as("for known_hosts").isEqualTo("forge.example");
+        assertThat(answer.containsKey("forge_name") && answer.get("forge_name") == null)
+                .as("no adapter names this host")
+                .isTrue();
         assertThat(answer.get("settings"))
                 .as("handed on unparsed to a host")
                 .isEqualTo(ORGANIZATION_YML);

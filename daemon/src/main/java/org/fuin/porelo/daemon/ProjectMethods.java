@@ -437,7 +437,7 @@ final class ProjectMethods implements ProjectsServer {
         return HostKeysAnswer.builder()
                 .host(host)
                 .known(HostKeys.known(context, host))
-                .keys(SourceListMethods.offered(context, host))
+                .keys(TaskAnswers.hostKeys(context, PublishedHostKeys.asking(context), host))
                 .build();
     }
 

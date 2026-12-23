@@ -1,0 +1,2 @@
+title: "The daemon marks which key of an unknown host the host's forge publishes as its own (`HostKey.published`), and names what a window shows: the forge (`forgeName` of a credential and an adapter's instance, `forge_name` in `porelo org --json`) and a pull request's number (`pullRequestNumber` of a task and its record)"
+type: added

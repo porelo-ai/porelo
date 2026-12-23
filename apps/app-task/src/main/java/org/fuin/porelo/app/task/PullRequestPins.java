@@ -210,7 +210,8 @@ public final class PullRequestPins implements PullRequestPinning {
                     gate.record(),
                     gate.served(),
                     gate.taskName(),
-                    new RunPlace.Pin(facts.head(), facts.mergeBase(), facts.repository()));
+                    new RunPlace.Pin(facts.head(), facts.mergeBase(), facts.repository()),
+                    facts.number());
         } catch (IOException ex) {
             throw new PlaceUnreadable(
                     PlaceUnreadable.Reason.UNREACHABLE,

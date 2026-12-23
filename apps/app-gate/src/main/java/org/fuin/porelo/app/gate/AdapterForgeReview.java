@@ -180,7 +180,8 @@ public final class AdapterForgeReview implements ForgeReview {
                             facts.mergeCommit(),
                             facts.mergedHead(),
                             facts.decidedAt(),
-                            viewer(facts.account(), ref)),
+                            viewer(facts.account(), ref),
+                            facts.number()),
                     facts.opening().branch(),
                     facts.opening().sourceOwner());
         } catch (IllegalArgumentException ex) {

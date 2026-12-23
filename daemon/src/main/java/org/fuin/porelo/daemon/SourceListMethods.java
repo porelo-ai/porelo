@@ -2,7 +2,6 @@ package org.fuin.porelo.daemon;
 
 import java.time.InstantSource;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Semaphore;
 import org.fuin.porelo.app.base.PoreloContext;
@@ -10,7 +9,6 @@ import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.HostKeys;
 import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.app.project.ForgeRepositories;
-import org.fuin.porelo.contracts.daemon.common.HostKey;
 import org.fuin.porelo.contracts.daemon.common.MissingCredential;
 import org.fuin.porelo.contracts.daemon.common.UnknownHostKey;
 import org.fuin.porelo.contracts.daemon.common.UpstreamUnreadable;
@@ -220,7 +218,7 @@ final class SourceListMethods {
         final String host = HostKeys.nameOf(address);
         return new UnknownHostKey(
                 host,
-                offered(context, host),
+                TaskAnswers.hostKeys(context, PublishedHostKeys.asking(context), host),
                 "this machine has never met "
                         + host
                         + "; confirm its key with TrustHostKey against what its owner"
@@ -229,24 +227,6 @@ final class SourceListMethods {
 
     private static UpstreamUnreadable unreadable(final UpstreamProbe.Answer answer) {
         return new UpstreamUnreadable(answer.cause().name(), answer.detail(), answer.fix());
-    }
-
-    /**
-     * Asks a host for the keys it offers.
-     *
-     * @param context The machine.
-     * @param host The host on its port.
-     * @return They, without the line this machine would record.
-     */
-    static List<HostKey> offered(final PoreloContext context, final String host) {
-        return HostKeys.offeredBy(context, host).stream()
-                .map(
-                        each ->
-                                HostKey.builder()
-                                        .type(each.type())
-                                        .fingerprint(each.fingerprint())
-                                        .build())
-                .toList();
     }
 
     private static ForgeRepository repository(

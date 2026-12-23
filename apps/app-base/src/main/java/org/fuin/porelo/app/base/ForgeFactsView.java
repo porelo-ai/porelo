@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import org.fuin.porelo.core.project.AddressInstance;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.ForgeFacts;
 import org.jspecify.annotations.Nullable;
@@ -308,6 +309,36 @@ public final class ForgeFactsView {
             // A name that cannot stand in the page's address has no page.
             return Optional.empty();
         }
+    }
+
+    /**
+     * Returns the name to show for the forge at an address: that of the one adapter whose git
+     * address names this very host. A forge an adapter serves at any host, or on any port of this
+     * machine, is the owner's own and is shown by its address.
+     *
+     * @param address The instance's address, {@code https://host[:port]/}.
+     * @return The name, or {@code null} when no adapter names the host or it gives no name.
+     */
+    public @Nullable String displayName(final String address) {
+        final List<AddressInstance.Hosting> naming =
+                adapters.stream()
+                        .map(
+                                each ->
+                                        new AddressInstance.Hosting(
+                                                each.adapter(),
+                                                each.gitAddresses().stream()
+                                                        .filter(form -> form.indexOf('<') < 0)
+                                                        .toList()))
+                        .toList();
+        // Any repository there: what is asked is whose instance it is.
+        final AddressInstance.Found found =
+                AddressInstance.of(
+                        naming, (address.endsWith("/") ? address : address + "/") + "owner/name");
+        return adapters.stream()
+                .filter(each -> each.adapter().equals(found.adapter()))
+                .flatMap(each -> java.util.stream.Stream.ofNullable(each.facts().displayName()))
+                .findFirst()
+                .orElse(null);
     }
 
     /**

@@ -123,6 +123,69 @@ class ReviewPartsTest {
                 .isEqualTo(new Push("uc", "shop", "shop-1", HEAD, "d".repeat(40), ID));
     }
 
+    // Harm: a task's row and its records name another pull request than the author works at.
+    @Test
+    void anAuthorsPullRequestKeepsTheNumberTheForgeGave() throws Exception {
+        final ReviewParts.Author at = author();
+        final PullRequestPlace.AuthorPins pins =
+                ReviewParts.authorPins(role(Optional.of(HEAD)), task -> at);
+        final Path state = dir.resolve("state").resolve(TASK);
+        final Path record = Files.createDirectories(dir.resolve("record"));
+        for (final Path kept : List.of(state, record)) {
+            RunPlace.atPullRequest(TaskParts.ownWork(), TASK, REF.url().toString()).writeTo(kept);
+        }
+
+        pins.pin(TASK, numbered(factsAt(HEAD), 41L));
+
+        for (final Path kept : List.of(state, record)) {
+            assertThat(RunPlace.readFrom(kept).pullRequestNumber()).as("in " + kept).isEqualTo(41L);
+        }
+    }
+
+    // Harm: the two copies of a task's place differ, so the task can never be pinned again.
+    @Test
+    void aNumberThatCannotBeKeptLeavesBothCopiesAsTheyWere() throws Exception {
+        final ReviewParts.Author at = author();
+        final PullRequestPlace.AuthorPins pins =
+                ReviewParts.authorPins(role(Optional.of(HEAD)), task -> at);
+        final Path state = dir.resolve("state").resolve(TASK);
+        final Path record = Files.createDirectories(dir.resolve("record"));
+        final RunPlace before =
+                RunPlace.atPullRequest(TaskParts.ownWork(), TASK, REF.url().toString());
+        for (final Path kept : List.of(state, record)) {
+            before.writeTo(kept);
+        }
+        Files.setPosixFilePermissions(
+                state, java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"));
+        try {
+            assertThatThrownBy(() -> pins.pin(TASK, numbered(factsAt(HEAD), 41L)))
+                    .isInstanceOf(PlaceUnreadable.class);
+        } finally {
+            Files.setPosixFilePermissions(
+                    state, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        }
+
+        for (final Path kept : List.of(state, record)) {
+            assertThat(RunPlace.readFrom(kept)).as("in " + kept).isEqualTo(before);
+        }
+    }
+
+    private static PullRequestFacts numbered(final PullRequestFacts facts, final long number) {
+        return new PullRequestFacts(
+                facts.ref(),
+                facts.repository(),
+                facts.head(),
+                facts.base(),
+                facts.mergeBase(),
+                facts.state(),
+                facts.approved(),
+                facts.mergeCommit(),
+                facts.mergedHead(),
+                facts.decidedAt(),
+                facts.viewer(),
+                number);
+    }
+
     @Test
     void anAuthorWhoseGateForwardedAnotherHeadIsRefusedAsNotTheTasksPush() throws Exception {
         final ReviewParts.Author at = author();

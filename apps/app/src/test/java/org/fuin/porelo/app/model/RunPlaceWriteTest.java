@@ -67,6 +67,32 @@ class RunPlaceWriteTest {
                 .isEqualTo("rw-------");
     }
 
+    // Harm: the window names another pull request than the one the run works at.
+    @Test
+    void aPullRequestsNumberIsKeptThroughThePinAndGivenBesideItsPlace() throws IOException {
+        final String url = "https://forge.example/uc/shop/pulls/7";
+        final RunPlace at =
+                RunPlace.atPullRequest(
+                        org.fuin.porelo.gate.review.TaskParts.ownWork(), "shop-2", url);
+        assertThat(at.members()).as("before its run began").doesNotContainKey("pullRequestNumber");
+
+        at.numbered(41L).pinnedTo(new RunPlace.Pin(PIN.head(), null, url, null)).writeTo(state);
+
+        final RunPlace read = RunPlace.readFrom(state);
+        assertThat(read.members())
+                .isEqualTo(
+                        java.util.Map.of(
+                                "place",
+                                java.util.Map.of("pullRequest", url),
+                                "pullRequestNumber",
+                                41L));
+        assertThat(read.numbered(null)).as("an answer without one keeps it").isEqualTo(read);
+        assertThatThrownBy(() -> reviewer().numbered(7L))
+                .as("a gate push has none")
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> at.numbered(0L)).isInstanceOf(IllegalArgumentException.class);
+    }
+
     private static RunPlace reviewer() {
         return new RunPlace(
                 org.fuin.porelo.gate.review.TaskParts.anothersWork(

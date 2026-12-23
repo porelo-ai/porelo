@@ -45,6 +45,7 @@ import org.jspecify.annotations.Nullable;
  *    "reachableOf": {"<tokenKey>": [{"fullName": "other/app", "https": "https://forge.example/other/app", "private": true}]},
  *    "reachablePage": 50,
  *    "revisions": {"https://forge.example/acme/app": "4f2a...", "https://forge.example/acme/empty": null},
+ *    "hostKeys": {"https://forge.example/": ["ssh-ed25519 AAAA..."]},
  *    "installation": true},
  *  "directoryRefuse": {"reason": "RATE_LIMITED", "retryAfter": 30},
  *  "deployKeys": {"https://forge.example/acme/app": [{"id": "7", "title": "t", "key": "ssh-ed25519 AAAA...", "readOnly": true}]},
@@ -57,12 +58,12 @@ import org.jspecify.annotations.Nullable;
  * {@code reachableOf} takes its place where tokens reach different repositories: each token by
  * {@link StubReader#tokenKey}, and one it does not name is refused. A login, organization or
  * repository the answers do not name is {@code NoSuchAccount}, {@code NoSuchOrganization} or {@code
- * NoSuchRepository}; a {@code signing} list that is absent is a function left out, {@code
- * keys:signing}. A {@code token} in the answers is the only one accepted. Each write to the deploy
- * keys is one line, never the token, in {@link #WRITES} beside the answers and the keys read
- * afterwards show it, so a test counts the writes that were sent. {@code writeOutcomeUnknown} names
- * {@code applied} or {@code lost}: the write is then recorded as made or not and answered {@code
- * WriteOutcomeUnknown}.
+ * NoSuchRepository}; an instance {@code hostKeys} does not name publishes none; a {@code signing}
+ * list that is absent is a function left out, {@code keys:signing}. A {@code token} in the answers
+ * is the only one accepted. Each write to the deploy keys is one line, never the token, in {@link
+ * #WRITES} beside the answers and the keys read afterwards show it, so a test counts the writes
+ * that were sent. {@code writeOutcomeUnknown} names {@code applied} or {@code lost}: the write is
+ * then recorded as made or not and answered {@code WriteOutcomeUnknown}.
  */
 final class StubForge {
 
@@ -79,7 +80,8 @@ final class StubForge {
                     "repositories",
                     "installation",
                     "revision",
-                    "reachable");
+                    "reachable",
+                    "host-keys");
 
     /** The administration functions the stub serves unless its answers leave some out. */
     static final List<String> ADMIN_FUNCTIONS = List.of("deploy-keys");
@@ -111,6 +113,14 @@ final class StubForge {
             throw new FunctionNotSupported("keys:" + kind.wire());
         }
         return keys.stream().map(StubForge::text).toList();
+    }
+
+    /** The host keys the answers publish for an instance, asked without a token. */
+    List<String> hostKeys(final String api) {
+        final Map<?, ?> directory = directory(null);
+        return map(directory.get("hostKeys")).get(api) instanceof List<?> keys
+                ? keys.stream().map(StubForge::text).toList()
+                : List.of();
     }
 
     DirectoryReader.Role membership(

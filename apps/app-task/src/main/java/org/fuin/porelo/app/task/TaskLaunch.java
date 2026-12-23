@@ -5808,6 +5808,9 @@ public final class TaskLaunch {
             String projectName,
             @Nullable InstalledAgent selected,
             StartNotices notices) {
+        // As it stands once the run began there: with the state and the number it was pinned with.
+        final RunPlace begun =
+                recordedPlace == null ? null : RunPlace.recordedPlace(context, container);
         records.recordStart(
                 container,
                 projectName,
@@ -5819,7 +5822,7 @@ public final class TaskLaunch {
                 request.effort(),
                 options.callerKey(),
                 options.startParts().parts(),
-                recordedPlace,
+                begun == null ? recordedPlace : begun,
                 request.parent(),
                 notices);
     }

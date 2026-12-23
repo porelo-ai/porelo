@@ -169,6 +169,9 @@ class HostKeysTest {
                                 FollowCredential.knownHostsFile(context), StandardCharsets.UTF_8))
                 .startsWith("[forge.example.org]:7999 ssh-ed25519 ");
         assertThat(HostKeys.known(context, "forge.example.org:7999")).isTrue();
+        assertThat(HostKeys.known(context, "Forge.Example.org:7999"))
+                .as("ssh looks a host up in small letters")
+                .isTrue();
         assertThat(HostKeys.known(context, "forge.example.org"))
                 .as("a key on 7999 says nothing about 22")
                 .isFalse();

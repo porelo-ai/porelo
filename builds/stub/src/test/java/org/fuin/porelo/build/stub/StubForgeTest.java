@@ -52,6 +52,7 @@ class StubForgeTest {
                  {"fullName": "Other/App-Two", "https": "https://forge.example/Other/App-Two",
                   "defaultBranch": "trunk", "private": false, "push": false}],
                "reachablePage": 1,
+               "hostKeys": {"https://forge.example/": ["ssh-ed25519 AAAAhost"]},
                "installation": true},
              "deployKeys": {"https://forge.example/acme/app": [
                {"id": "7", "title": "t", "key": "ssh-ed25519 AAAAold", "readOnly": true}]}
@@ -68,6 +69,8 @@ class StubForgeTest {
                         StubReader.FORGE,
                         Catalogs.of(stub(answers), StubReader.FORGE),
                         directory.resolve("d.sock"))) {
+            assertThat(reader.hostKeys(API)).containsExactly("ssh-ed25519 AAAAhost");
+            assertThat(reader.hostKeys("https://other.example/")).isEmpty();
             assertThat(reader.profile(new OptionalAccess(API, null), "alice").name())
                     .isEqualTo("Alice");
             assertThat(

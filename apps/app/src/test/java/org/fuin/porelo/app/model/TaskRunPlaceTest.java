@@ -121,6 +121,26 @@ class TaskRunPlaceTest {
         assertThat(row).as("held is never absent").containsEntry("held", 0);
     }
 
+    // Harm: the history of a task that went on at a pull request sends a reader to its old push.
+    @Test
+    void theRecordOfATaskThatRunsAgainSaysWhereItWorksNow() throws IOException {
+        final Path state = context.paths().tasks().containerState(TASK);
+        profile(state);
+        RunPlace.ownPush("demo", "demo", "fix").writeTo(state);
+        final TaskRunRecords records = new TaskRunRecords(context);
+        records.started(TASK, "demo", null, Map.of(), "an-agent", null, "default");
+        final String url = "https://forge.example/demo/demo/pulls/7";
+        RunPlace.atPullRequest(TaskParts.ownWork(), "fix", url).numbered(41L).writeTo(state);
+
+        records.runStarted(TASK);
+
+        assertThat(records.since("demo", java.time.Instant.EPOCH).getFirst())
+                .containsEntry("place", Map.of("pullRequest", url))
+                .extractingByKey(RunPlace.NUMBER)
+                .asString()
+                .isEqualTo("41");
+    }
+
     @Test
     void aTaskWithoutAGateShowsTheKindItRecordedAndNoPlace() throws IOException {
         final Path state = context.paths().tasks().containerState(TASK);

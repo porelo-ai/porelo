@@ -268,7 +268,7 @@ class DirectoryServerTest {
                                 "AAAAhost",
                                 "ssh-ed25519",
                                 "ssh-ed25519 AAAAhost root@forge",
-                                "github.com ssh-ed25519 AAAAhost",
+                                "forge.example ssh-ed25519 AAAAhost",
                                 "ssh-ed25519 AAAA\nssh-ed25519 BBBB")) {
                     reader.hostKeys = List.of("ssh-ed25519 AAAAhost", mangled);
                     assertThatThrownBy(

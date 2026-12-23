@@ -30,13 +30,34 @@ import org.jspecify.annotations.Nullable;
  *     none is.
  * @param pullRequest The pull request the run works at, its https address, or {@code null} for a
  *     gate push; with one, {@code name} is the task's own and {@code repository} is {@code null}.
+ * @param pullRequestNumber The pull request's number as its forge's adapter gave it, to show, or
+ *     {@code null} until its run began there and where the adapter gives none.
  */
 public record RunPlace(
         TaskParts parts,
         @Nullable String repository,
         String name,
         @Nullable Pin pinned,
-        @Nullable String pullRequest) {
+        @Nullable String pullRequest,
+        @Nullable Long pullRequestNumber) {
+
+    /**
+     * Parts and a place whose pull request, if any, has no number yet.
+     *
+     * @param parts The task's parts.
+     * @param repository The push's repository, or {@code null} for the project's own.
+     * @param name The push's name, or the task's own at a pull request.
+     * @param pinned The pinned state, or {@code null}.
+     * @param pullRequest The pull request, or {@code null} for a gate push.
+     */
+    public RunPlace(
+            final TaskParts parts,
+            final @Nullable String repository,
+            final String name,
+            final @Nullable Pin pinned,
+            final @Nullable String pullRequest) {
+        this(parts, repository, name, pinned, pullRequest, null);
+    }
 
     /**
      * Parts and a place, pinned or not, at a gate push.
@@ -142,7 +163,19 @@ public record RunPlace(
      * @return A copy.
      */
     public RunPlace pinnedTo(final Pin pin) {
-        return new RunPlace(parts, repository, name, pin, pullRequest);
+        return new RunPlace(parts, repository, name, pin, pullRequest, pullRequestNumber);
+    }
+
+    /**
+     * Returns these parts and place with the number of its pull request.
+     *
+     * @param number The number, or {@code null} when none was given, which keeps the one it has.
+     * @return A copy.
+     */
+    public RunPlace numbered(final @Nullable Long number) {
+        return number == null
+                ? this
+                : new RunPlace(parts, repository, name, pinned, pullRequest, number);
     }
 
     /**
@@ -181,6 +214,9 @@ public record RunPlace(
             }
             // Of the one shape a pull request's address has; refused otherwise.
             PullRequestRef.of(java.net.URI.create(pullRequest));
+        }
+        if (pullRequestNumber != null && (pullRequest == null || pullRequestNumber < 1)) {
+            throw new IllegalArgumentException("only a pull request has a number, from 1");
         }
     }
 
@@ -234,6 +270,21 @@ public record RunPlace(
     }
 
     /**
+     * The members a task's row and its work record carry of its place: {@code place} and, where it
+     * is known, {@code pullRequestNumber} beside it.
+     *
+     * @return Them.
+     */
+    public Map<String, Object> members() {
+        final Map<String, Object> members = new LinkedHashMap<>();
+        members.put("place", place());
+        if (pullRequestNumber != null) {
+            members.put(NUMBER, pullRequestNumber);
+        }
+        return members;
+    }
+
+    /**
      * Writes the parts and place into a task's state, which keeps them through a stop and a reboot;
      * the record before it stays whole when the write fails.
      *
@@ -247,6 +298,9 @@ public record RunPlace(
         if (pullRequest != null) {
             // A pull request's place does not name the task, which the record still does.
             document.put("name", name);
+        }
+        if (pullRequestNumber != null) {
+            document.put(NUMBER, pullRequestNumber);
         }
         if (pinned != null) {
             final Map<String, Object> pin = new LinkedHashMap<>();
@@ -307,6 +361,9 @@ public record RunPlace(
 
     /** The record's member that holds the parts. */
     private static final String PARTS = "parts";
+
+    /** The member that holds a pull request's number. */
+    public static final String NUMBER = "pullRequestNumber";
 
     /**
      * Reads the parts a task's start recorded: from its state, and from its durable record only
@@ -423,7 +480,8 @@ public record RunPlace(
                         null,
                         task,
                         document.containsKey("pinned") ? pin(document.get("pinned")) : null,
-                        url);
+                        url,
+                        document.get(NUMBER) instanceof Number number ? number.longValue() : null);
             }
             if (parsed instanceof Map<?, ?> document
                     && document.get(PARTS) != null

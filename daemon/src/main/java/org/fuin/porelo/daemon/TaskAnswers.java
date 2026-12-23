@@ -95,18 +95,27 @@ final class TaskAnswers {
     }
 
     /**
-     * Writes the keys a host offers, each without the line it would be recorded as.
+     * Asks a host for the keys it offers and, when this machine never met it, its forge which of
+     * them it publishes. Both reach the network.
      *
-     * @param offered The keys.
-     * @return They.
+     * @param context The machine.
+     * @param asking The questions to forges this answer asks, which share one time limit.
+     * @param host The host on its port.
+     * @return The keys, each without the line it would be recorded as.
      */
-    static List<HostKey> hostKeys(final List<HostKeys.Offered> offered) {
-        return offered.stream()
+    static List<HostKey> hostKeys(
+            final PoreloContext context, final PublishedHostKeys.Asking asking, final String host) {
+        final boolean met = HostKeys.known(context, host);
+        return HostKeys.offeredBy(context, host).stream()
                 .map(
                         key ->
                                 HostKey.builder()
                                         .type(key.type())
                                         .fingerprint(key.fingerprint())
+                                        .published(
+                                                met
+                                                        ? null
+                                                        : asking.published(host, key.fingerprint()))
                                         .build())
                 .toList();
     }
@@ -116,16 +125,21 @@ final class TaskAnswers {
      * offers now.
      *
      * @param context The machine.
+     * @param asking The questions to forges this answer asks.
      * @param checks The checks.
      * @return One for each; what is not known is left out.
      */
     static List<SourceCheck> sourceChecks(
-            final PoreloContext context, final List<SourceChecks.Check> checks) {
-        return checks.stream().map(check -> sourceCheck(context, check)).toList();
+            final PoreloContext context,
+            final PublishedHostKeys.Asking asking,
+            final List<SourceChecks.Check> checks) {
+        return checks.stream().map(check -> sourceCheck(context, asking, check)).toList();
     }
 
     private static SourceCheck sourceCheck(
-            final PoreloContext context, final SourceChecks.Check check) {
+            final PoreloContext context,
+            final PublishedHostKeys.Asking asking,
+            final SourceChecks.Check check) {
         final SourceCheck.Builder answer =
                 SourceCheck.builder()
                         .directory(check.directory())
@@ -140,7 +154,7 @@ final class TaskAnswers {
         }
         final String host = check.host();
         if (host != null) {
-            answer.host(host).hostKeys(hostKeys(HostKeys.offeredBy(context, host)));
+            answer.host(host).hostKeys(hostKeys(context, asking, host));
         }
         return answer.build();
     }

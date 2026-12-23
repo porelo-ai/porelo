@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.fuin.porelo.app.base.ForgeFactsView;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.IdentitySource;
@@ -57,6 +58,10 @@ public class OrgCommand extends OrgReading {
         final String address = OrgAccess.repository(machine).orElseThrow();
         answer.put("address", ForgeAddress.withoutUserinfo(address));
         answer.put("forge", ForgeAddress.of(address).forge().getHost());
+        answer.put(
+                "forge_name",
+                ForgeFactsView.shown(machine)
+                        .displayName(ForgeAddress.of(address).forge().toString()));
         answer.put("settings", OrgAccess.settings(machine));
         return answer;
     }

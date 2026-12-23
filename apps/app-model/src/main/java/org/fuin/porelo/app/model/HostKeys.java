@@ -310,7 +310,10 @@ public final class HostKeys {
      * @return {@code true} when something is recorded for it.
      */
     public static boolean known(final PoreloContext context, final String host) {
-        final String entry = Address.of(host).entry();
+        // In small letters too: ssh records a host so and looks for it so, however it was written.
+        final String given = Address.of(host).entry();
+        final java.util.Set<String> entries =
+                java.util.Set.copyOf(List.of(given, given.toLowerCase(java.util.Locale.ROOT)));
         final Path file = FollowCredential.knownHostsFile(context);
         if (!Files.isRegularFile(file)) {
             return false;
@@ -323,13 +326,20 @@ public final class HostKeys {
                             line ->
                                     java.util.Arrays.asList(
                                                     line.strip().split("\\s+")[0].split(","))
-                                            .contains(entry));
+                                            .stream()
+                                            .anyMatch(entries::contains));
         } catch (final IOException ex) {
             return false;
         }
     }
 
-    private static String fingerprintOf(final String base64) {
+    /**
+     * Returns a key's fingerprint as ssh prints it.
+     *
+     * @param base64 The key.
+     * @return {@code SHA256:...}, or empty when it is no base64.
+     */
+    public static String fingerprintOf(final String base64) {
         try {
             return "SHA256:"
                     + Base64.getEncoder()

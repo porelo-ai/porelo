@@ -445,6 +445,11 @@ public final class StubReader implements BuildReader, ReviewReader, DirectoryRea
     }
 
     @Override
+    public List<String> hostKeys(final String api) {
+        return new StubForge(answers).hostKeys(api);
+    }
+
+    @Override
     public DirectoryReader.Role membership(
             final ForgeAccess access, final String organization, final @Nullable String login) {
         return new StubForge(answers).membership(access, organization, login);

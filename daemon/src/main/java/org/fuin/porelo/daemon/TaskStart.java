@@ -13,7 +13,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.HostKeys;
 import org.fuin.porelo.app.task.LaunchExisting;
 import org.fuin.porelo.app.task.LaunchOptions;
 import org.fuin.porelo.app.task.LaunchRequest;
@@ -483,7 +482,7 @@ final class TaskStart {
         if (refusal instanceof org.fuin.porelo.app.task.TaskStarting.UnknownHost(String unmet)) {
             throw new UnknownHostKey(
                     unmet,
-                    TaskAnswers.hostKeys(HostKeys.offeredBy(context, unmet)),
+                    TaskAnswers.hostKeys(context, PublishedHostKeys.asking(context), unmet),
                     "this machine has never met "
                             + unmet
                             + "; confirm its key with TrustHostKey"
@@ -709,7 +708,9 @@ final class TaskStart {
         if (!org.fuin.porelo.app.task.SourceChecks.ready(launch.sources())) {
             System.out.println(startLine(start.asks().named(), "", code));
             // The guard of a task's socket takes the addresses out of a refusal as of an answer.
-            throw new SourcesRefused(TaskAnswers.sourceChecks(context, launch.sources()));
+            throw new SourcesRefused(
+                    TaskAnswers.sourceChecks(
+                            context, PublishedHostKeys.asking(context), launch.sources()));
         }
         final TaskLaunch.CheckoutRefused unmade = launch.checkoutRefused();
         if (unmade != null) {

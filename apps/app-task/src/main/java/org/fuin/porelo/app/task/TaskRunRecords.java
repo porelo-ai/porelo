@@ -295,7 +295,7 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
         // As the task's row: its parts written out, and its place only for a task with a gate.
         record.putAll(parts.document());
         if (place != null) {
-            record.put("place", place.place());
+            record.putAll(place.members());
         }
         // Nothing of a run just started is held yet; an answer counts it anew while the task is
         // there.
@@ -308,15 +308,21 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
     }
 
     /**
-     * Marks a task working again: a run starts, so its earlier end no longer holds.
+     * Marks a task working again: a run starts, so its earlier end no longer holds, and its place
+     * is the one this run begins at.
      *
      * @param container Its container name.
      * @throws IOException If it cannot be written.
      */
     public void runStarted(final String container) throws IOException {
+        final RunPlace place = RunPlace.recordedPlace(context, container);
         update(
                 container,
                 record -> {
+                    if (place != null) {
+                        record.remove(RunPlace.NUMBER);
+                        record.putAll(place.members());
+                    }
                     record.put("endedAt", null);
                     record.put("end", null);
                     record.remove("agentEnded");

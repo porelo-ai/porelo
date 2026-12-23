@@ -1685,7 +1685,7 @@ public final class TaskInventory {
         row.putAll(parts(task.name()).document());
         final RunPlace place = runPlace(task.name());
         if (place != null) {
-            row.put("place", place.place());
+            row.putAll(place.members());
         }
         // Counted where it is held, by the task's container name; a journal that cannot be read
         // leaves this task's count out rather than show nothing held or hide every task.

@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.HostKeys;
 import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.app.task.CertificateWaits;
 import org.fuin.porelo.app.task.LaunchRequest;
@@ -194,6 +193,7 @@ final class TaskStartMethods {
     /** Writes what the check found. */
     private static CanStartAnswer answer(
             final PoreloContext context, final StartCheck.Result checked) {
+        final PublishedHostKeys.Asking asking = PublishedHostKeys.asking(context);
         return CanStartAnswer.builder()
                 .ready(checked.ready())
                 .missing(checked.missing().stream().map(TaskAnswers::missingCredential).toList())
@@ -213,7 +213,7 @@ final class TaskStartMethods {
                 // network.
                 .hostKeys(
                         checked.outcome() == StartCheck.Outcome.UNKNOWN_HOST_KEY
-                                ? TaskAnswers.hostKeys(HostKeys.offeredBy(context, checked.host()))
+                                ? TaskAnswers.hostKeys(context, asking, checked.host())
                                 : List.of())
                 .settingsToAllow(
                         checked.settingsToAllow().stream()
@@ -222,7 +222,7 @@ final class TaskStartMethods {
                 .settingsHash(checked.settingsHash())
                 .file(checked.file())
                 .commit(checked.commit())
-                .sources(TaskAnswers.sourceChecks(context, checked.sources()))
+                .sources(TaskAnswers.sourceChecks(context, asking, checked.sources()))
                 .checkoutReason(orNull(checked.checkoutReason()))
                 .build();
     }
