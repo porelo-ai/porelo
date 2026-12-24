@@ -937,13 +937,14 @@ them are what the printed page shows:
 | `session` | string, "" when none | always | `session` |
 | `sessionContinued` | boolean | always | the start's `session   continuing <id>` |
 | `agentEnded` | object: `at`, `finished`, `error`, `source`, `status`, `unpushed`, `answer`, and `result` when there is one | once a run ended | how the agent's run ended |
+| `helpersEnded` | list of objects: `name`, `endedBy` | once memory ended a helper that does not run again | `helper`, or `mcp` for the MCP endpoint; see [A helper ended for memory](running-details.md#a-helper-ended-for-memory) |
 | `securityClass` | string, "" when none | always | `class` |
 | `branch`, `forgeBranch` | string, "" when none | always | `branch`, `forge` |
 
 `sessionContinued` is true when the task's last start, an unattended run's or an attached one's, continued a
-recorded session, and false for a fresh one or an agent that names no session. `ended`, `result`, `effort` and
-`buildsCredential` are present only where there is one. JSON escapes control characters; `lastMessage` and `prompt`
-are the agent's and the person's own text, unshortened.
+recorded session, and false for a fresh one or an agent that names no session. `ended`, `result`, `effort`,
+`helpersEnded` and `buildsCredential` are present only where there is one. JSON escapes control characters;
+`lastMessage` and `prompt` are the agent's and the person's own text, unshortened.
 
 ### Token usage
 

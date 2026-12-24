@@ -155,10 +155,46 @@ When the kernel ends a task's agent because memory ran out, `porelo task status`
   ended it, but not claim it where the kernel ended nothing.
 - A push whose own git the kernel ended for memory in the task's gate is refused with that reason. A reason the forge or
   the check of the commits gave stands as it is.
-- A helper that `porelo task status` says is not running has memory added as the reason when the account's journal says
-  the kernel ended a process of it for memory. The journal does not say which bound was reached, so none is named as the
-  cause; without a journal nothing is added.
 - The reason survives a restart of the daemon and is gone when the task's next run or session begins.
+
+#### A helper ended for memory
+
+When memory ends a helper of a running task, `porelo task status` says which helper and which memory was short. `--json`
+and the task's row in `List` and `Watch` carry the same in `helpersEnded`, a list of `name` and `endedBy` in the order
+the helpers were recorded in:
+
+| `name` | The helper |
+|---|---|
+| `gate` | Takes the task's pushes. |
+| `broker` | Lends the agent its provider's credentials, its relay included. |
+| `repository` | Lends the credentials of the package repositories, its relay included. |
+| `clearance` | Watches the connections the network block stops. |
+| `mcp` | Serves the task's MCP tools. |
+
+| `endedBy` | What was short |
+|---|---|
+| `helper_memory_limit` | The helper reached the bound Porelo sets for it. |
+| `person_memory_limit` | The bound a host sets for all of a person's work together was reached. |
+| `machine_memory` | The machine had no memory left. |
+| `memory` | Memory was the reason; which bound is not known. |
+
+- The helper that follows the builds is never in the list: `buildProblem` says in words why it ended.
+- `porelod` looks once a minute and asks the account's journal when a recorded helper is gone, once more a minute later
+  where the first answer names no memory. A list and `Watch` never ask the journal. A helper that was stopped, or that
+  ended for something else, has no entry.
+- `helpersEnded` is absent while nothing is known, as on an account without a journal. That does not say that every
+  helper is well.
+- `memory` stands where systemd left no record of the most the helper took, as for one that took little; where that lies
+  just below the helper's own bound, less than one part in 64; where the count of the person's bound cannot be read; and
+  where `porelod` had not looked at the task's present run before the helper ended and its own bound was not the reason.
+- Where the kernel ended a program the helper had started, and the helper ended for something else, memory is named all
+  the same when both fall between two looks, or into the ten seconds before the last look that found the helper running.
+  Where `porelod` had not looked before, memory is named only when the two lie at most ten seconds apart, and nothing is
+  said when the journal does not tell when the helper ended.
+- An entry goes when its helper runs again, and all go with the task's next start. A stopped task keeps them, and so
+  does a restart of `porelod`.
+- Until `porelod` has looked, `porelo task status` asks the journal itself about the MCP endpoint and the helper that
+  follows the builds, and names no bound as the cause.
 
 ### After an update
 

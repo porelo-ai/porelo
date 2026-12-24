@@ -17,6 +17,7 @@ import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.app.task.TaskControl.Outcome;
 import org.fuin.porelo.app.task.TaskControl.Resumed;
+import org.fuin.porelo.app.taskstate.HelperEndings;
 import org.fuin.porelo.app.taskstate.ScreenFile;
 import org.fuin.porelo.app.taskstate.TaskDone;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
@@ -491,6 +492,11 @@ final class TaskResumer {
         new TaskDone(context.paths()).clear(container);
         new TaskResult(context.paths()).clear(container);
         final List<String> problems = new java.util.ArrayList<>();
+        try {
+            new HelperEndings(state).forget();
+        } catch (IOException ex) {
+            problems.add("could not forget why its last helpers ended: " + ex.getMessage());
+        }
         try {
             // Brought back, it runs nothing until a run gives it a limit of its own: an earlier
             // run's deadline ended it soon after, and its clean-up stopped it.

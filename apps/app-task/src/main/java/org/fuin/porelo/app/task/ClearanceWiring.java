@@ -250,6 +250,7 @@ public final class ClearanceWiring {
         // Neither marker from a previous watcher says the new one came up.
         java.nio.file.Files.deleteIfExists(state.resolve("clearance.sock"));
         java.nio.file.Files.deleteIfExists(state.resolve("watcher.pid"));
+        new org.fuin.porelo.app.taskstate.HelperEndings(state).replaced("watcher");
         final Process watcher =
                 starter.start(
                         HelperStarts.traced(

@@ -15,6 +15,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.kernel.TaskPaths;
 import org.fuin.porelo.app.mailbox.Mailbox;
+import org.fuin.porelo.app.taskstate.HelperEndings;
 import org.fuin.porelo.app.taskstate.TaskDone;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
@@ -131,6 +132,8 @@ public final class TaskInventory {
      *     named none.
      * @param conversation The conversation of its project it takes part in, or {@code null} for a
      *     task that takes part in none.
+     * @param helpersEnded The helpers that memory ended and that do not run again, empty when none
+     *     is known.
      */
     public record Task(
             String name,
@@ -177,7 +180,8 @@ public final class TaskInventory {
             TaskResult.@Nullable Taken result,
             boolean readOnly,
             @Nullable String effort,
-            @Nullable String conversation) {
+            @Nullable String conversation,
+            List<HelperEndings.Ended> helpersEnded) {
 
         /**
          * Returns the task's name within its project.
@@ -281,6 +285,12 @@ public final class TaskInventory {
                 if (agentEnded.endedBy() != null) {
                     map.put("endedBy", agentEnded.endedBy());
                 }
+            }
+            // Absent where nothing is known, never empty, as the contract has it.
+            if (!helpersEnded.isEmpty()) {
+                map.put(
+                        "helpersEnded",
+                        helpersEnded.stream().map(HelperEndings.Ended::asMap).toList());
             }
             if (ended != null) {
                 map.put("ended", ended.asMap());
@@ -446,6 +456,7 @@ public final class TaskInventory {
             builder.readOnly = readOnly;
             builder.effort = effort;
             builder.conversation = conversation;
+            builder.helpersEnded = helpersEnded;
             builder.supplied.addAll(Builder.REQUIRED);
             return builder;
         }
@@ -529,6 +540,7 @@ public final class TaskInventory {
             private boolean readOnly;
             private @Nullable String effort;
             private @Nullable String conversation;
+            private List<HelperEndings.Ended> helpersEnded = List.of();
 
             private Builder() {}
 
@@ -1094,6 +1106,19 @@ public final class TaskInventory {
             }
 
             /**
+             * Sets {@code helpersEnded}. Defaults to none.
+             *
+             * @param value The helpers that memory ended and that do not run again.
+             * @return This builder.
+             */
+            public Builder helpersEnded(final List<HelperEndings.Ended> value) {
+                this.helpersEnded =
+                        List.copyOf(java.util.Objects.requireNonNull(value, "helpersEnded"));
+                supplied.add("helpersEnded");
+                return this;
+            }
+
+            /**
              * Builds the TaskInventory.Task.
              *
              * @return The TaskInventory.Task.
@@ -1151,7 +1176,8 @@ public final class TaskInventory {
                         result,
                         readOnly,
                         effort,
-                        conversation);
+                        conversation,
+                        helpersEnded);
             }
         }
     }
@@ -2230,6 +2256,7 @@ public final class TaskInventory {
                 .readOnly(new TaskRepositories(parts.paths().get(), summary.name()).exists())
                 .effort(profile == null ? null : profile.effort())
                 .conversation(profile == null ? null : profile.conversation())
+                .helpersEnded(new HelperEndings(state).ended())
                 .build();
     }
 
@@ -2335,9 +2362,14 @@ public final class TaskInventory {
                         .containerState(container)
                         .resolve(TaskBuilds.HELPER + ".pid");
         if (running && org.fuin.porelo.wire.HelperPid.verified(pid).isEmpty()) {
+            final HelperEndings.Ended ended =
+                    new HelperEndings(parts.paths().get().tasks().containerState(container))
+                            .builds();
             return new TaskBuilds.View(
                     view.reader(),
-                    BUILDS_GONE + "; stop the task and start it again to bring it back",
+                    BUILDS_GONE
+                            + (ended == null ? "" : ": " + ended.reason())
+                            + "; stop the task and start it again to bring it back",
                     view.builds(),
                     view.pullRequest(),
                     view.pullRequestProblem());

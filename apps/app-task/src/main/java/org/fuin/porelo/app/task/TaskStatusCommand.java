@@ -17,6 +17,7 @@ import org.fuin.porelo.app.model.TaskBuilds;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskTarget;
 import org.fuin.porelo.app.model.UnhandedWork;
+import org.fuin.porelo.app.taskstate.HelperEndings;
 import org.fuin.porelo.app.taskstate.MemoryEnding;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.core.process.HelperScope;
@@ -201,21 +202,41 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
         // project allows it no endpoint.
         final String mcp = McpWiring.statusLine(context, task.name());
         final java.util.Set<String> missing = new java.util.HashSet<>();
-        if (McpWiring.gone(mcp)) {
+        final HelperEndings endings =
+                new HelperEndings(context.paths().tasks().containerState(task.name()));
+        final boolean mcpGone = McpWiring.gone(mcp);
+        final HelperEndings.Ended mcpEnded =
+                task.helpersEnded().stream()
+                        .filter(each -> mcpGone && McpWiring.HELPER.equals(each.helper()))
+                        .findFirst()
+                        .orElse(null);
+        // Each on a line of its own but porelo-mcp, whose own line says it while it is gone.
+        task.helpersEnded().stream()
+                .filter(each -> !each.equals(mcpEnded))
+                .forEach(
+                        each ->
+                                line(
+                                        out,
+                                        "helper",
+                                        warn(each.name() + " ended: " + each.reason())));
+        if (mcpGone && !endings.told(McpWiring.HELPER)) {
             missing.add(McpWiring.HELPER);
         }
-        if (task.builds().problem().startsWith(TaskInventory.BUILDS_GONE)) {
+        if (task.builds().problem().startsWith(TaskInventory.BUILDS_GONE)
+                && !endings.told(TaskBuilds.HELPER)) {
             missing.add(TaskBuilds.HELPER);
         }
-        // One question for all of them, and none while they run.
+        // One question for all of them, and none while they run or where porelod has the answer.
         final java.util.Set<String> ended =
                 HelperMemory.ended(context.runner(), task.name(), task.since(), missing);
         line(
                 out,
                 "mcp",
-                ended.contains(McpWiring.HELPER)
-                        ? mcp + HelperMemory.said(HelperScope.bounds(McpWiring.HELPER))
-                        : mcp);
+                mcpEnded != null
+                        ? mcp + "; " + mcpEnded.reason()
+                        : ended.contains(McpWiring.HELPER)
+                                ? mcp + HelperMemory.said(HelperScope.bounds(McpWiring.HELPER))
+                                : mcp);
         // Each MCP server outside of Porelo whose tools are no longer the ones it first listed.
         toolChanges(CredentialWiring.mcpJournal(context, task.name()))
                 .forEach(line -> line(out, "mcp tools", warn(line)));

@@ -42,7 +42,7 @@ class HelperMemoryTest {
     }
 
     private static Set<String> among(final String... entries) {
-        return HelperMemory.among(String.join("\n", entries), TASK, BOTH);
+        return HelperMemory.among(String.join("\n", entries), TASK, BOTH).keySet();
     }
 
     @Test

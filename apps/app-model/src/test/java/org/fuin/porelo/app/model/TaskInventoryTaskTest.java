@@ -8,6 +8,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import org.fuin.porelo.app.taskstate.HelperEndings;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -27,6 +28,9 @@ class TaskInventoryTaskTest {
                                     false,
                                     "a".repeat(40),
                                     "b".repeat(40))));
+
+    private static final List<HelperEndings.Ended> HELPERS_ENDED =
+            List.of(new HelperEndings.Ended("gate", HelperEndings.Bound.HELPER));
 
     private static final RecordComponent[] COMPONENTS =
             TaskInventory.Task.class.getRecordComponents();
@@ -101,6 +105,7 @@ class TaskInventoryTaskTest {
                 .readOnly(true)
                 .effort("high")
                 .conversation("plan-1")
+                .helpersEnded(HELPERS_ENDED)
                 .build();
     }
 
@@ -207,7 +212,8 @@ class TaskInventoryTaskTest {
                                 null,
                                 false,
                                 null,
-                                null));
+                                null,
+                                List.of()));
     }
 
     @ParameterizedTest
@@ -274,6 +280,9 @@ class TaskInventoryTaskTest {
         assertThatThrownBy(() -> TaskInventory.Task.builder().modelFrom(null))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessage("modelFrom");
+        assertThatThrownBy(() -> TaskInventory.Task.builder().helpersEnded(null))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessage("helpersEnded");
     }
 
     @Test
@@ -373,6 +382,7 @@ class TaskInventoryTaskTest {
                 .isEqualTo(new TaskResult.Taken("out.txt", TaskResult.State.HANDED, 4L));
         assertThat(full.readOnly()).as("readOnly").isEqualTo(true);
         assertThat(full.effort()).as("effort").isEqualTo("high");
+        assertThat(full.helpersEnded()).as("helpersEnded").isEqualTo(HELPERS_ENDED);
     }
 
     @Test
@@ -402,6 +412,7 @@ class TaskInventoryTaskTest {
     @Test
     void theSetterOrderDoesNotMatter() {
         final TaskInventory.Task.Builder reversed = TaskInventory.Task.builder();
+        reversed.helpersEnded(HELPERS_ENDED);
         reversed.effort("high");
         reversed.readOnly(true);
         reversed.conversation("plan-1");

@@ -69,6 +69,8 @@ public final class RunLimitWatch implements AutoCloseable {
 
     private final MemoryEnding memory;
 
+    private final HelperWatch helpers;
+
     private volatile boolean running = true;
 
     /** The tasks whose stop failed, said once until it goes through. */
@@ -108,6 +110,7 @@ public final class RunLimitWatch implements AutoCloseable {
             final AgentEnding agentEnding) {
         this.settling = new RunSettling(context, log, clock, alive, boot, agentEnding);
         this.memory = MemoryEnding.of(context);
+        this.helpers = new HelperWatch(context, clock);
         this.context = context;
         this.every = every;
         this.log = log;
@@ -121,8 +124,9 @@ public final class RunLimitWatch implements AutoCloseable {
      * before anything reads which tasks a restart interrupted.
      */
     public void settleOnce() {
-        for (final ContainerSummary task : tasks()) {
-            settle(task);
+        final List<ContainerSummary> tasks = tasks();
+        if (tasks != null) {
+            tasks.forEach(this::settle);
         }
     }
 
@@ -154,9 +158,19 @@ public final class RunLimitWatch implements AutoCloseable {
     List<String> passOnce() {
         final List<String> ended = new ArrayList<>();
         final Instant now = clock.get();
-        for (final ContainerSummary task : tasks()) {
+        final List<ContainerSummary> tasks = tasks();
+        if (tasks == null) {
+            return ended;
+        }
+        helpers.only(
+                tasks.stream()
+                        .filter(ContainerSummary::running)
+                        .map(ContainerSummary::name)
+                        .toList());
+        for (final ContainerSummary task : tasks) {
             if (task.running()) {
                 lookAtMemory(task.name());
+                lookAtHelpers(task);
             }
             if (settle(task) || !task.running()) {
                 continue;
@@ -204,6 +218,21 @@ public final class RunLimitWatch implements AutoCloseable {
                             + "'s memory counts were not kept, tried again each pass: "
                             + ex.getMessage(),
                     "a task's memory counts were not kept",
+                    ex);
+        }
+    }
+
+    /** So that a listing can say that memory ended a helper without asking the journal. */
+    private void lookAtHelpers(final ContainerSummary task) {
+        try {
+            helpers.look(task.name(), task.since());
+        } catch (final java.io.IOException | RuntimeException ex) {
+            ProgramLog.failed(
+                    "porelod: why a helper of "
+                            + task.name()
+                            + " ended was not kept, tried again each pass: "
+                            + ex.getMessage(),
+                    "why a task's helper ended was not kept",
                     ex);
         }
     }
@@ -268,12 +297,13 @@ public final class RunLimitWatch implements AutoCloseable {
         running = false;
     }
 
-    private List<ContainerSummary> tasks() {
+    /** The tasks, or {@code null} when they could not be listed. */
+    private @org.jspecify.annotations.Nullable List<ContainerSummary> tasks() {
         try {
             return context.containers().taskCandidates();
         } catch (RuntimeException ex) {
             log.accept("could not list the tasks for their runs: " + ex.getMessage());
-            return List.of();
+            return null;
         }
     }
 }

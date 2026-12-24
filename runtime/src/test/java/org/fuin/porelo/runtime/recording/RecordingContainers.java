@@ -49,6 +49,7 @@ public final class RecordingContainers implements TaskContainers {
     @Override
     public List<ContainerSummary> taskCandidates() {
         state.ask("taskCandidates");
+        refuse("taskCandidates");
         return candidates().stream().map(this::summary).toList();
     }
 
@@ -270,7 +271,7 @@ public final class RecordingContainers implements TaskContainers {
         return new ContainerSummary(
                 task.name,
                 task.running ? "Up" : "Exited (0)",
-                "",
+                task.since,
                 task.labels.get(Sidecar.PROJECT_LABEL),
                 task.labels.get(Sidecar.CLASS_LABEL),
                 task.labels.get(Sidecar.REPOSITORY_LABEL),

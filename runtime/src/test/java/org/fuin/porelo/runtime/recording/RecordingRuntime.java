@@ -152,6 +152,9 @@ public final class RecordingRuntime implements ContainerRuntime {
         /** When its init process started; a restarted container has another. */
         public java.time.Instant started = java.time.Instant.parse("2026-01-01T00:00:00Z");
 
+        /** Since when a listing says it is as it is, ISO-8601, or "" when it does not say. */
+        public String since = "";
+
         /** Its processes while it runs, each by the words of its command line. */
         public final List<List<String>> processes = new ArrayList<>();
 
