@@ -173,7 +173,8 @@ class BuildWatchTest {
                             HandIns.sha256Of(file),
                             now.toString(),
                             HandIns.PORELO,
-                            RUN);
+                            RUN,
+                            null);
                 },
                 builds,
                 TASK,

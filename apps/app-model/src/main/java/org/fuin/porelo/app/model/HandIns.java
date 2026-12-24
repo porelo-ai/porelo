@@ -2,6 +2,7 @@ package org.fuin.porelo.app.model;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,9 +18,11 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.base.EventLog;
+import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.TaskPaths;
 import org.fuin.porelo.app.taskstate.ReviewText;
@@ -27,6 +30,7 @@ import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.runtime.Containerfile;
+import org.fuin.porelo.wire.BuildFields;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
@@ -52,6 +56,11 @@ import org.jspecify.annotations.Nullable;
  * outlives the task, as the clearance journal does. The content is not in it: a handed-in file is
  * often the very thing that is deliberately not in git. And it records what this did, not what
  * reached the container: a {@code podman cp} by hand is not in it.
+ *
+ * <p><strong>A fetched file is the lesser one.</strong> What a task's own porelo-mcp fetched comes
+ * in by {@link #fetchedPart} with the address it was fetched from, which is kept and shown and
+ * never followed. It never takes the place of a file a person or Porelo handed in, and its parts
+ * wait apart from a person's.
  */
 public final class HandIns {
 
@@ -75,9 +84,18 @@ public final class HandIns {
 
     private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
 
+    /** What a waiting part's bytes are called, after its file. */
+    private static final String PART_SUFFIX = ".part";
+
+    /** What is kept of what a waiting file said it is. */
+    private static final String META_SUFFIX = ".json";
+
+    /** The folder a task's fetched file waits in, apart from a person's. */
+    private static final String FETCHED = "fetched";
+
     /**
-     * One lock per task, so two calls for the same task never interleave their parts or their
-     * record.
+     * One lock per task for a person's parts and one for its fetched ones, so two calls never
+     * interleave theirs.
      */
     private static final Map<String, Object> LOCKS = new ConcurrentHashMap<>();
 
@@ -115,9 +133,17 @@ public final class HandIns {
      * @param at When it was complete in the task, UTC.
      * @param by Who handed it in: an account, or {@link #PORELO}.
      * @param run The container id of the task it went to.
+     * @param from The address a fetched file came from, as the task's porelo-mcp said it; {@code
+     *     null} for a file a person or Porelo handed in.
      */
     public record HandedFile(
-            String name, long bytes, String sha256, String at, String by, String run) {
+            String name,
+            long bytes,
+            String sha256,
+            String at,
+            String by,
+            String run,
+            @Nullable String from) {
 
         /**
          * Returns it as the daemon sends it.
@@ -132,6 +158,9 @@ public final class HandIns {
             map.put("at", at);
             map.put("by", by);
             map.put("run", run);
+            if (from != null) {
+                map.put("from", from);
+            }
             return map;
         }
     }
@@ -290,7 +319,7 @@ public final class HandIns {
     private final java.util.function.BiConsumer<String, String> events;
 
     /**
-     * Takes one part of a file for a running task.
+     * Takes one part of a file a person hands to a running task.
      *
      * @param container The task.
      * @param name The file's name in {@code /porelo/files}.
@@ -313,11 +342,112 @@ public final class HandIns {
             final String by)
             throws IOException {
         checkName(name);
+        checkWhole(container, name, bytes, sha256);
+        synchronized (LOCKS.computeIfAbsent(container, any -> new Object())) {
+            final Path staging = staging(container);
+            sweep(staging);
+            return take(
+                    container,
+                    new Arriving(name, bytes, sha256, by, null),
+                    new Slot(
+                            staging.resolve(name + PART_SUFFIX),
+                            staging.resolve(name + META_SUFFIX)),
+                    offset,
+                    part);
+        }
+    }
+
+    /**
+     * Takes one part of a file a task's own porelo-mcp fetched, for that task. One such file is on
+     * its way per task at a time, so that parts nobody finishes cannot fill the runtime directory.
+     *
+     * @param container The task.
+     * @param name The file's name in {@code /porelo/files}.
+     * @param bytes The whole file's size.
+     * @param sha256 The whole file's hash, hex.
+     * @param offset Where this part starts.
+     * @param part The part.
+     * @param by The account the call came from.
+     * @param from The address it was fetched from, as porelo-mcp says it.
+     * @return How far it has come, and the file once it is in the task.
+     * @throws Refused When the name, the address, the size, the order or the content is not what it
+     *     has to be, another fetched file is on its way, or a person's or Porelo's file has the
+     *     name.
+     * @throws IOException When the part cannot be kept or the file cannot be placed.
+     */
+    public Progress fetchedPart(
+            final String container,
+            final String name,
+            final long bytes,
+            final String sha256,
+            final long offset,
+            final byte[] part,
+            final String by,
+            final String from)
+            throws IOException {
+        checkName(name);
+        if (name.codePoints().anyMatch(HandIns::misleads)) {
+            throw invalid("name");
+        }
+        if (!fetchedFrom(from)) {
+            throw invalid("from");
+        }
+        checkWhole(container, name, bytes, sha256);
+        // A folder of its own: no name reaches a person's parts, whose files all have a suffix.
+        final Path staging = staging(container).resolve(FETCHED);
+        synchronized (LOCKS.computeIfAbsent(container + "/" + FETCHED, any -> new Object())) {
+            sweep(staging);
+            return take(
+                    container,
+                    new Arriving(name, bytes, sha256, by, from),
+                    new Slot(
+                            staging.resolve(FETCHED + PART_SUFFIX),
+                            staging.resolve(FETCHED + META_SUFFIX)),
+                    offset,
+                    part);
+        }
+    }
+
+    /**
+     * Tells whether an address may be kept as the one a file was fetched from: {@code https}, with
+     * a host, printable, without a user, a query or a fragment, where a credential would stand.
+     *
+     * @param from The address.
+     * @return Whether it may.
+     */
+    public static boolean fetchedFrom(final String from) {
+        if (BuildFields.page(from) == null) {
+            return false;
+        }
+        final URI address = URI.create(from);
+        return address.getRawQuery() == null && address.getRawFragment() == null;
+    }
+
+    /**
+     * Whether a character shows a name as another one: a format character, a line or paragraph
+     * separator, or half a surrogate pair, which a command's argument turns into a question mark.
+     */
+    private static boolean misleads(final int point) {
+        return switch (Character.getType(point)) {
+            case Character.FORMAT,
+                    Character.LINE_SEPARATOR,
+                    Character.PARAGRAPH_SEPARATOR,
+                    Character.SURROGATE ->
+                    true;
+            default -> false;
+        };
+    }
+
+    private static Refused invalid(final String parameter) {
+        return new Refused(
+                "InvalidParameter", Map.of("parameter", parameter), parameter + " is refused");
+    }
+
+    /** Refuses a hash that is none and a size the task does not take. */
+    private void checkWhole(
+            final String container, final String name, final long bytes, final String sha256) {
         if (!SHA256.matcher(sha256).matches()) {
-            throw new Refused(
-                    "FileNameRefused",
-                    Map.of("name", name, "reason", "sha256 must be 64 lower-case hex digits"),
-                    "sha256 must be 64 lower-case hex digits");
+            throw nameRefused(name, "sha256 must be 64 lower-case hex digits");
         }
         final long limit = limit(container);
         if (bytes < 0 || bytes > limit) {
@@ -326,85 +456,146 @@ public final class HandIns {
                     Map.of("bytes", bytes, "limit", limit),
                     name + " has " + bytes + " bytes; this task takes at most " + limit);
         }
-        synchronized (LOCKS.computeIfAbsent(container, any -> new Object())) {
-            final Path staging = staging(container);
-            sweep(staging);
-            final Path data = staging.resolve(name + ".part");
-            final Path meta = staging.resolve(name + ".json");
-            if (Files.isRegularFile(meta)) {
-                final Map<?, ?> was =
-                        (Map<?, ?>) Json.parse(Files.readString(meta, StandardCharsets.UTF_8));
-                final long received = Files.size(data);
-                if (was == null
-                        || !String.valueOf(was.get("sha256")).equals(sha256)
-                        || number(was.get("bytes")) != bytes) {
-                    throw new Refused(
-                            "HandInInProgress",
-                            Map.of(
-                                    "name",
-                                    name,
-                                    "received",
-                                    received,
-                                    "bytes",
-                                    was == null ? 0L : number(was.get("bytes"))),
-                            "a different file named " + name + " is being handed in");
-                }
-                if (offset != received) {
-                    throw new Refused(
-                            "PartOutOfOrder",
-                            Map.of("name", name, "received", received),
-                            "the part starts at "
-                                    + offset
-                                    + "; "
-                                    + received
-                                    + " bytes of "
-                                    + name
-                                    + " are here");
-                }
-            } else {
-                if (offset != 0) {
-                    throw new Refused(
-                            "PartOutOfOrder",
-                            Map.of("name", name, "received", 0L),
-                            "the part starts at " + offset + "; nothing of " + name + " is here");
-                }
-                Directories.create(
-                        staging,
-                        PosixFilePermissions.asFileAttribute(
-                                PosixFilePermissions.fromString("rwx------")));
-                Files.writeString(
-                        meta,
-                        Json.write(Map.of("bytes", bytes, "sha256", sha256)),
-                        StandardCharsets.UTF_8);
-                Files.write(data, new byte[0]);
+    }
+
+    /**
+     * A file on its way in, as every part of it says again.
+     *
+     * @param name Its name in {@code /porelo/files}.
+     * @param bytes Its size.
+     * @param sha256 Its hash.
+     * @param by Who hands it in.
+     * @param from The address it was fetched from, or {@code null}.
+     */
+    private record Arriving(
+            String name, long bytes, String sha256, String by, @Nullable String from) {
+
+        /** What its later parts are compared with. */
+        Map<String, Object> meta() {
+            final Map<String, Object> meta = new LinkedHashMap<>();
+            meta.put("name", name);
+            meta.put("bytes", bytes);
+            meta.put("sha256", sha256);
+            if (from != null) {
+                meta.put("from", from);
             }
-            final long received = Files.size(data) + part.length;
-            if (received > bytes) {
-                drop(data, meta);
+            return meta;
+        }
+
+        /** Whether the unfinished file is this one. */
+        boolean continues(final Map<?, ?> was) {
+            return name.equals(was.get("name"))
+                    && sha256.equals(was.get("sha256"))
+                    && was.get("bytes") instanceof Number size
+                    && size.longValue() == bytes
+                    && java.util.Objects.equals(from, was.get("from"));
+        }
+    }
+
+    /**
+     * Where an unfinished file waits.
+     *
+     * @param data Its bytes so far.
+     * @param meta What it said it is, there only once its data is.
+     */
+    private record Slot(Path data, Path meta) {}
+
+    /** Takes a part into its slot, under the slot's lock, and places the file once it is whole. */
+    private Progress take(
+            final String container,
+            final Arriving file,
+            final Slot slot,
+            final long offset,
+            final byte[] part)
+            throws IOException {
+        final String name = file.name();
+        final long bytes = file.bytes();
+        final String sha256 = file.sha256();
+        final Path data = slot.data();
+        final Path meta = slot.meta();
+        // One without the other is what a crash left of an unfinished file: nothing is here.
+        if (Files.isRegularFile(meta) && Files.isRegularFile(data)) {
+            final Map<?, ?> was =
+                    (Map<?, ?>) Json.parse(Files.readString(meta, StandardCharsets.UTF_8));
+            final long received = Files.size(data);
+            if (was == null || !file.continues(was)) {
+                final String other =
+                        was != null && was.get("name") instanceof String unfinished
+                                ? unfinished
+                                : name;
                 throw new Refused(
-                        "FileDiffers",
-                        Map.of("expected", sha256, "actual", "more than " + bytes + " bytes"),
-                        name + " is longer than the " + bytes + " bytes it said");
+                        "HandInInProgress",
+                        Map.of(
+                                "name",
+                                other,
+                                "received",
+                                received,
+                                "bytes",
+                                was == null ? 0L : number(was.get("bytes"))),
+                        "a different file named " + other + " is being handed in");
             }
-            Files.write(data, part, StandardOpenOption.APPEND);
-            if (received < bytes) {
-                return new Progress(received, null);
-            }
-            final Digests digests = digestsOf(data, bytes);
-            final String actual = digests.sha256();
-            if (!actual.equals(sha256)) {
-                drop(data, meta);
+            if (offset != received) {
                 throw new Refused(
-                        "FileDiffers",
-                        Map.of("expected", sha256, "actual", actual),
-                        name + " does not hash to what was said");
+                        "PartOutOfOrder",
+                        Map.of("name", name, "received", received),
+                        "the part starts at "
+                                + offset
+                                + "; "
+                                + received
+                                + " bytes of "
+                                + name
+                                + " are here");
             }
-            try {
-                return new Progress(
-                        received, place(container, name, bytes, sha256, data, by, digests.blobs()));
-            } finally {
-                drop(data, meta);
+        } else {
+            if (offset != 0) {
+                throw new Refused(
+                        "PartOutOfOrder",
+                        Map.of("name", name, "received", 0L),
+                        "the part starts at " + offset + "; nothing of " + name + " is here");
             }
+            if (file.from() != null) {
+                // Asked again before it is placed: here it only spares the caller the other parts.
+                underItsLock(
+                        container,
+                        () -> {
+                            checkReplaceable(container, name);
+                            return name;
+                        });
+            }
+            Directories.create(
+                    data.getParent(),
+                    PosixFilePermissions.asFileAttribute(
+                            PosixFilePermissions.fromString("rwx------")));
+            // What an older file said goes first: it must never speak for these bytes.
+            Files.deleteIfExists(meta);
+            Files.write(data, new byte[0]);
+            Files.writeString(meta, Json.write(file.meta()), StandardCharsets.UTF_8);
+        }
+        final long received = Files.size(data) + part.length;
+        if (received > bytes) {
+            drop(data, meta);
+            throw new Refused(
+                    "FileDiffers",
+                    Map.of("expected", sha256, "actual", "more than " + bytes + " bytes"),
+                    name + " is longer than the " + bytes + " bytes it said");
+        }
+        Files.write(data, part, StandardOpenOption.APPEND);
+        if (received < bytes) {
+            return new Progress(received, null);
+        }
+        final Digests digests = digestsOf(data, bytes);
+        final String actual = digests.sha256();
+        if (!actual.equals(sha256)) {
+            drop(data, meta);
+            throw new Refused(
+                    "FileDiffers",
+                    Map.of("expected", sha256, "actual", actual),
+                    name + " does not hash to what was said");
+        }
+        try {
+            return new Progress(received, place(container, file, data, digests.blobs()));
+        } finally {
+            drop(data, meta);
         }
     }
 
@@ -431,11 +622,13 @@ public final class HandIns {
                     Map.of("bytes", bytes, "limit", limit),
                     name + " has " + bytes + " bytes; this task takes at most " + limit);
         }
-        synchronized (LOCKS.computeIfAbsent(container, any -> new Object())) {
-            // Hashed in one read: the ids a review matches by are of the bytes that were hashed.
-            final Digests digests = digestsOf(source, bytes);
-            return place(container, name, bytes, digests.sha256(), source, by, digests.blobs());
-        }
+        // Hashed in one read: the ids a review matches by are of the bytes that were hashed.
+        final Digests digests = digestsOf(source, bytes);
+        return place(
+                container,
+                new Arriving(name, bytes, digests.sha256(), by, null),
+                source,
+                digests.blobs());
     }
 
     /**
@@ -450,30 +643,39 @@ public final class HandIns {
      */
     public HandedFile takeBack(final String container, final String name, final String by)
             throws IOException {
-        synchronized (LOCKS.computeIfAbsent(container, any -> new Object())) {
-            final HandedFile file =
-                    summary(container).files().stream()
-                            .filter(each -> each.name().equals(name))
-                            .findFirst()
-                            .orElseThrow(
-                                    () ->
-                                            new Refused(
-                                                    "NoSuchFile",
-                                                    Map.of("task", container, "name", name),
-                                                    container
-                                                            + " holds no file "
-                                                            + name
-                                                            + " that was handed in"));
-            run(
-                    container,
-                    List.of("rm", "-f", Containerfile.HAND_IN_FILES + "/" + name),
-                    null,
-                    "Could not remove " + name + " from " + container);
-            final HandedFile taken =
-                    new HandedFile(name, file.bytes(), file.sha256(), now(), by, file.run());
-            append(container, TAKEN_BACK, taken);
-            return taken;
-        }
+        return underItsLock(
+                container,
+                () -> {
+                    final HandedFile file =
+                            summary(container).files().stream()
+                                    .filter(each -> each.name().equals(name))
+                                    .findFirst()
+                                    .orElseThrow(
+                                            () ->
+                                                    new Refused(
+                                                            "NoSuchFile",
+                                                            Map.of("task", container, "name", name),
+                                                            container
+                                                                    + " holds no file "
+                                                                    + name
+                                                                    + " that was handed in"));
+                    run(
+                            container,
+                            List.of("rm", "-f", Containerfile.HAND_IN_FILES + "/" + name),
+                            null,
+                            "Could not remove " + name + " from " + container);
+                    final HandedFile taken =
+                            new HandedFile(
+                                    name,
+                                    file.bytes(),
+                                    file.sha256(),
+                                    now(),
+                                    by,
+                                    file.run(),
+                                    file.from());
+                    append(container, TAKEN_BACK, taken);
+                    return taken;
+                });
     }
 
     /**
@@ -492,15 +694,7 @@ public final class HandIns {
         final List<Entry> entries = new ArrayList<>();
         for (final String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
             if (!line.isBlank() && Json.parse(line) instanceof Map<?, ?> map) {
-                entries.add(
-                        new Entry(
-                                String.valueOf(map.get("event")),
-                                new HandedFile(
-                                        String.valueOf(map.get("name")), number(map.get("bytes")),
-                                        String.valueOf(map.get("sha256")),
-                                                String.valueOf(map.get("at")),
-                                        String.valueOf(map.get("by")),
-                                                String.valueOf(map.get("run")))));
+                entries.add(new Entry(String.valueOf(map.get("event")), fileOf(map)));
             }
         }
         return entries;
@@ -552,6 +746,18 @@ public final class HandIns {
         return container == null ? List.of() : delivered(container);
     }
 
+    /** The file a line of the record names. */
+    private static HandedFile fileOf(final Map<?, ?> line) {
+        return new HandedFile(
+                String.valueOf(line.get("name")),
+                number(line.get("bytes")),
+                String.valueOf(line.get("sha256")),
+                String.valueOf(line.get("at")),
+                String.valueOf(line.get("by")),
+                String.valueOf(line.get("run")),
+                line.get("from") instanceof String from ? from : null);
+    }
+
     /** One line of a record, or {@code null} where it does not read: the rest still does. */
     private static @Nullable Map<?, ?> entryOf(final String line) {
         if (line.isBlank()) {
@@ -588,16 +794,7 @@ public final class HandIns {
                     ids.forEach(
                             (format, id) -> blobs.put(String.valueOf(format), String.valueOf(id)));
                 }
-                delivered.add(
-                        new Delivered(
-                                new HandedFile(
-                                        String.valueOf(map.get("name")),
-                                        number(map.get("bytes")),
-                                        String.valueOf(map.get("sha256")),
-                                        String.valueOf(map.get("at")),
-                                        String.valueOf(map.get("by")),
-                                        String.valueOf(map.get("run"))),
-                                blobs));
+                delivered.add(new Delivered(fileOf(map), blobs));
             }
         } catch (IOException | RuntimeException ex) {
             // An unreadable record names no origin; the review it is read for still answers.
@@ -655,45 +852,138 @@ public final class HandIns {
         } else {
             return;
         }
-        throw new Refused(
+        throw nameRefused(name, reason);
+    }
+
+    private static Refused nameRefused(final String name, final String reason) {
+        return new Refused(
                 "FileNameRefused",
                 Map.of("name", name, "reason", reason),
                 "'" + name + "' cannot be a handed-in file's name: " + reason);
     }
 
+    /**
+     * Refuses a fetched file the name of one a person or Porelo handed in. Read off the record
+     * itself: a line that does not read may be theirs, so it refuses too, as a run nobody recorded
+     * does.
+     */
+    private void checkReplaceable(final String container, final String name) throws IOException {
+        final String run = run(container);
+        if (run.isEmpty()) {
+            throw nameRefused(name, "which files this task holds is not known");
+        }
+        final Path record = recordOf(container);
+        if (!Files.exists(record, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        boolean theirs = false;
+        for (final String line : Files.readAllLines(record, StandardCharsets.UTF_8)) {
+            if (line.isBlank()) {
+                continue;
+            }
+            final Map<?, ?> entry = entryOf(line);
+            if (entry == null
+                    || !(entry.get("event") instanceof String event)
+                    || !(entry.get("name") instanceof String held)
+                    || !(entry.get("run") instanceof String of)) {
+                throw nameRefused(name, "the record of the files this task holds does not read");
+            }
+            if (of.equals(run) && held.equals(name)) {
+                theirs = !TAKEN_BACK.equals(event) && !(entry.get("from") instanceof String);
+            }
+        }
+        if (theirs) {
+            throw nameRefused(name, "a file handed in by a person or by Porelo has it");
+        }
+    }
+
+    /**
+     * Runs a change of what a task holds alone: the check, the placement and the record of one are
+     * one step for this daemon and for a command at the terminal.
+     */
+    private <T> T underItsLock(final String container, final FileLocks.Locked<T> change)
+            throws IOException {
+        final Path record = recordOf(container);
+        privateFolder(record);
+        return FileLocks.holding(
+                record.resolveSibling("." + record.getFileName() + ".lock"), change);
+    }
+
+    private static void privateFolder(final Path record) throws IOException {
+        Directories.create(
+                record.getParent(),
+                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+    }
+
     private HandedFile place(
             final String container,
-            final String name,
-            final long bytes,
-            final String sha256,
+            final Arriving arriving,
             final Path source,
-            final String by,
             final Map<String, String> blobs)
             throws IOException {
-        final String incoming = Containerfile.HAND_IN_INCOMING + "/" + name;
+        return underItsLock(container, () -> placed(container, arriving, source, blobs));
+    }
+
+    private HandedFile placed(
+            final String container,
+            final Arriving arriving,
+            final Path source,
+            final Map<String, String> blobs)
+            throws IOException {
+        final String name = arriving.name();
+        if (arriving.from() != null) {
+            checkReplaceable(container, name);
+        }
+        // Of this placement alone, so that no other one writes into it.
+        final String incoming = Containerfile.HAND_IN_INCOMING + "/" + UUID.randomUUID();
         final String target = Containerfile.HAND_IN_FILES + "/" + name;
         final boolean replaced =
                 summary(container).files().stream().anyMatch(each -> each.name().equals(name));
-        run(
-                container,
-                List.of("dd", "of=" + incoming, "bs=1M", "status=none"),
-                source,
-                "Could not write " + name + " into " + container);
-        run(
-                container,
-                List.of("chmod", "0644", incoming),
-                null,
-                "Could not set the permissions of " + name + " in " + container);
-        // Renamed into place on the same filesystem: whole or not at all, to an agent that looks at
-        // any moment.
-        run(
-                container,
-                List.of("mv", "-f", incoming, target),
-                null,
-                "Could not move " + name + " into place in " + container);
-        final HandedFile file = new HandedFile(name, bytes, sha256, now(), by, run(container));
+        boolean moved = false;
+        try {
+            run(
+                    container,
+                    List.of("dd", "of=" + incoming, "bs=1M", "status=none"),
+                    source,
+                    "Could not write " + name + " into " + container);
+            run(
+                    container,
+                    List.of("chmod", "0644", incoming),
+                    null,
+                    "Could not set the permissions of " + name + " in " + container);
+            // Renamed into place on the same filesystem: whole or not at all, to an agent that
+            // looks at any moment.
+            run(
+                    container,
+                    List.of("mv", "-f", incoming, target),
+                    null,
+                    "Could not move " + name + " into place in " + container);
+            moved = true;
+        } finally {
+            if (!moved) {
+                discard(container, incoming);
+            }
+        }
+        final HandedFile file =
+                new HandedFile(
+                        name,
+                        arriving.bytes(),
+                        arriving.sha256(),
+                        now(),
+                        arriving.by(),
+                        run(container),
+                        arriving.from());
         append(container, replaced ? REPLACED : GIVEN, file, blobs);
         return file;
+    }
+
+    /** Takes away what a failed placement left, whose name no later one uses again. */
+    private void discard(final String container, final String incoming) {
+        try {
+            runner.get().run(container, List.of("rm", "-f", incoming), null);
+        } catch (IOException | RuntimeException ex) {
+            // The placement's own failure is what the caller is told.
+        }
     }
 
     private void run(
@@ -719,9 +1009,7 @@ public final class HandIns {
             final Map<String, String> blobs)
             throws IOException {
         final Path record = recordOf(container);
-        Directories.create(
-                record.getParent(),
-                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+        privateFolder(record);
         final Map<String, Object> line = new LinkedHashMap<>();
         line.put("event", event);
         line.putAll(file.asMap());
@@ -731,7 +1019,14 @@ public final class HandIns {
         // What a task holds that it did not bring: the hash, never the content.
         events.accept(
                 container,
-                event + " " + file.name() + " sha256 " + file.sha256() + " by " + file.by());
+                event
+                        + " "
+                        + file.name()
+                        + " sha256 "
+                        + file.sha256()
+                        + " by "
+                        + file.by()
+                        + (file.from() == null ? "" : " fetched from " + file.from()));
         if (!Files.exists(record)) {
             Files.createFile(
                     record,
@@ -799,13 +1094,14 @@ public final class HandIns {
         final Instant cutoff = clock.instant().minus(ABANDONED);
         try (var parts = Files.list(staging)) {
             for (final Path data :
-                    parts.filter(path -> path.toString().endsWith(".part")).toList()) {
+                    parts.filter(path -> path.toString().endsWith(PART_SUFFIX)).toList()) {
                 if (Files.getLastModifiedTime(data).toInstant().isBefore(cutoff)) {
                     final String base = data.getFileName().toString();
                     drop(
                             data,
                             staging.resolve(
-                                    base.substring(0, base.length() - ".part".length()) + ".json"));
+                                    base.substring(0, base.length() - PART_SUFFIX.length())
+                                            + META_SUFFIX));
                 }
             }
         }
@@ -816,8 +1112,9 @@ public final class HandIns {
     }
 
     private static void drop(final Path data, final Path meta) throws IOException {
-        Files.deleteIfExists(data);
+        // What it said first: bytes alone are swept, or overwritten by the next first part.
         Files.deleteIfExists(meta);
+        Files.deleteIfExists(data);
     }
 
     private String now() {

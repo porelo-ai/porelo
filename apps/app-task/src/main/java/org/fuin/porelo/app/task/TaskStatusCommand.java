@@ -249,7 +249,12 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
                             + " bytes, by "
                             + file.by()
                             + ", "
-                            + file.at());
+                            + file.at()
+                            + (file.from() == null
+                                    ? ""
+                                    : ", fetched from "
+                                            + file.from()
+                                            + ", as porelo-mcp reported"));
         }
         // Which forge follows its pushes, what keeps it from doing so, and what each push's build
         // did.

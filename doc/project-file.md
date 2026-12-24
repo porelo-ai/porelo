@@ -343,7 +343,7 @@ extensions:
       corp: "*"                    # this repository stands in for every other
 
 # Optional. Services whose requests a task's porelo-mcp has signed as the task, through its socket's
-# SignFor alone; a service not listed gets no signature, and no mcp section is needed. See "Signed services".
+# SignFor; a service not listed gets no signature, and no mcp section is needed. See "Signed services".
 # signed: [ledger]
 
 # Optional. What of each service under signed and each server under mcp_servers a task may be granted; one

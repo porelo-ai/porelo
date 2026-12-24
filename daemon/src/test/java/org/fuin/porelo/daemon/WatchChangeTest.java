@@ -181,7 +181,8 @@ class WatchChangeTest {
                                                                 "a".repeat(64),
                                                                 "2026-10-06T12:00:00Z",
                                                                 "core",
-                                                                "0123456789ab"))),
+                                                                "0123456789ab",
+                                                                null))),
                                         new TaskBuilds.View("stub-forge", "", List.of()))))
                 .as("a handed-in file")
                 .isNotEqualTo(before);

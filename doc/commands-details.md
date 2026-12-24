@@ -220,7 +220,7 @@ At a terminal a shut vault asks for its passphrase; a script must unlock it firs
 | `porelo task label TASK [CAPTION]` | Gives a task a caption. Not a rename. |
 | `porelo task give TASK FILE [--as NAME]` | Hands a file on this machine to a running task, read-only in its `/porelo/files`. |
 | `porelo task take-back TASK NAME` | Takes a handed-in file out of a running task's `/porelo/files` again. |
-| `porelo task files TASK` | Every file handed to a task, also after it is gone: who, when, size and sha256. |
+| `porelo task files TASK` | Every file handed to a task, also after it is gone: who, when, size, sha256, and the address a file porelo-mcp fetched came from. |
 | `porelo task subtrees [-C PATH] [--json]` | The repositories a checkout holds as [subtrees](#task-subtrees): each one's address, branch and commit, and whether its source moved. `--json` answers a program as the daemon's `Subtrees` does. |
 | `porelo task subtrees pull DIRECTORY... [-C PATH]` | Brings the named subtrees up to their confirmed sources, each as one squashed merge. |
 | `porelo task subtree-source keep DIRECTORY --address ADDRESS [--branch BRANCH] [-C PATH]` | Confirms where a subtree comes from, once the address holds the commit the subtree was taken at. |

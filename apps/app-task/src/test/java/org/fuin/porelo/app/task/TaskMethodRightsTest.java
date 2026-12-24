@@ -32,6 +32,9 @@ class TaskMethodRightsTest {
         assertThat(TaskMethodRights.fileAllows(signing, "SignFor")).isTrue();
         assertThat(TaskMethodRights.fileAllows(signing, "ToolsGranted")).isTrue();
         assertThat(TaskMethodRights.fileAllows(named, "ToolsGranted")).isFalse();
+        assertThat(TaskMethodRights.fileAllows(named, "HandInFetched"))
+                .as("a task that has an endpoint needs no key for it")
+                .isTrue();
     }
 
     @Test

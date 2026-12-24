@@ -457,7 +457,8 @@ class McpTaskSocketsTest {
                 Map.of(),
                 "MethodNotFound",
                 Map.of("method", DaemonClient.path("Start")));
-        assertThat(offered(socket)).containsExactly("Info", "ProjectFileSchema", "Stop");
+        assertThat(offered(socket))
+                .containsExactly("HandInFetched", "Info", "ProjectFileSchema", "Stop");
         assertThat(Files.getAttribute(socket, "unix:ino"))
                 .as("the mounted socket keeps its inode")
                 .isEqualTo(inode);
@@ -538,7 +539,8 @@ class McpTaskSocketsTest {
     void everyMethodTheFileDoesNotNameAnswersNotFound() throws Exception {
         // Each method is registered and refused at the call: one the check missed would answer.
         final Path socket = opened(HEAD + SECTION);
-        final Set<String> allowed = Set.of("Info", "ProjectFileSchema", "Start", "Stop");
+        final Set<String> allowed =
+                Set.of("HandInFetched", "Info", "ProjectFileSchema", "Start", "Stop");
 
         for (final String method : DaemonDocument.markers().keySet()) {
             if (!allowed.contains(method)) {
@@ -569,7 +571,8 @@ class McpTaskSocketsTest {
         assertThatThrownBy(() -> sockets.open(LEAD, "uc")).isInstanceOf(IOException.class);
 
         assertThat(call(socket, "ProjectFileSchema", Map.of())).containsKey("sections");
-        assertThat(offered(socket)).containsExactly("Info", "ProjectFileSchema", "Start", "Stop");
+        assertThat(offered(socket))
+                .containsExactly("HandInFetched", "Info", "ProjectFileSchema", "Start", "Stop");
     }
 
     @Test
@@ -640,9 +643,10 @@ class McpTaskSocketsTest {
                                 owners.add(name);
                             }
                         });
-        // The task's own: whoever holds a socket is told who answers, and a task signs as itself.
+        // The task's own: whoever holds a socket is told who answers, and a task signs as itself
+        // and takes in what it fetched.
         owners.remove("Info");
-        owners.removeAll(org.fuin.porelo.app.task.TaskMethodRights.SIGNED);
+        owners.removeAll(org.fuin.porelo.app.task.TaskMethodRights.TASK_ONLY);
         return owners;
     }
 
@@ -1404,7 +1408,8 @@ class McpTaskSocketsTest {
             cut = client.document();
         }
 
-        assertThat(offered(socket)).containsExactly("Info", "ProjectFileSchema", "Start", "Stop");
+        assertThat(offered(socket))
+                .containsExactly("HandInFetched", "Info", "ProjectFileSchema", "Start", "Stop");
         final String text = Json.write(cut);
         assertThat(text).doesNotContain(DaemonClient.path("Panic"));
         final Map<?, ?> types = (Map<?, ?>) ((Map<?, ?>) cut.get("components")).get("schemas");
@@ -3298,5 +3303,149 @@ class McpTaskSocketsTest {
         start.put("minutes", minutes);
         start.put("prompt", "go");
         return start;
+    }
+
+    private static final String FETCHED_FROM = "https://files.example/files/7/spec.txt";
+
+    private static final String CHILD = "porelo-uc-child";
+
+    /** One part of a fetched file, as porelo-mcp sends it. */
+    private static Map<String, Object> fetched(
+            final String whole, final int offset, final int end, final String from) {
+        final byte[] bytes = whole.getBytes(StandardCharsets.UTF_8);
+        final Map<String, Object> part = new java.util.HashMap<>();
+        part.put("name", "spec.txt");
+        part.put("bytes", bytes.length);
+        part.put("sha256", sha256(bytes));
+        part.put("offset", offset);
+        part.put(
+                "part",
+                java.util.Base64.getEncoder()
+                        .encodeToString(java.util.Arrays.copyOfRange(bytes, offset, end)));
+        part.put("from", from);
+        return part;
+    }
+
+    private static String sha256(final byte[] bytes) {
+        try {
+            return java.util.HexFormat.of()
+                    .formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (final java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private List<org.fuin.porelo.app.model.HandIns.Entry> handedTo(final String task)
+            throws IOException {
+        return org.fuin.porelo.app.model.HandIns.of(sockets.context()).record(task);
+    }
+
+    /** Lets the file commands a hand-in runs in its container succeed without a podman. */
+    private static void placingFiles() {
+        System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, "true");
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void forgetTheStandIn() {
+        System.clearProperty(org.fuin.porelo.runtime.Podman.NAMED);
+    }
+
+    @Test
+    void aFetchedFileReachesTheSocketsOwnTaskAndNoOtherWhateverTheCallNames() throws IOException {
+        // Harm: one task writes into another.
+        placingFiles();
+        final Path socket = opened(HEAD + SECTION);
+        runner.answering("podman ps", row(LEAD, "uc") + row(CHILD, "uc"));
+
+        final Map<String, Object> first = fetched("whole", 0, 3, FETCHED_FROM);
+        first.put("task", CHILD);
+        final Map<String, Object> last = fetched("whole", 3, 5, FETCHED_FROM);
+        last.put("task", CHILD);
+        assertThat(call(socket, "HandInFetched", first))
+                .doesNotContainKey("file")
+                .hasEntrySatisfying("received", at -> assertThat(at).hasToString("3"));
+        assertThat(call(socket, "HandInFetched", last).get("file"))
+                .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
+                .containsEntry("name", "spec.txt")
+                .containsEntry("from", FETCHED_FROM);
+        assertThat(handedTo(CHILD)).isEmpty();
+        assertThat(handedTo(LEAD))
+                .singleElement()
+                .satisfies(entry -> assertThat(entry.file().from()).isEqualTo(FETCHED_FROM));
+    }
+
+    @Test
+    void aFetchedFileWithAUserInItsAddressOrAMisleadingNameIsRefusedNamingWhich()
+            throws IOException {
+        // Harm: a credential in an address is kept, shown and logged.
+        final Path socket = opened(HEAD + SECTION);
+        runner.answering("podman ps", row(LEAD, "uc"));
+
+        refused(
+                socket,
+                "HandInFetched",
+                fetched("whole", 0, 5, "https://user:word@files.example/a"),
+                "InvalidParameter",
+                Map.of("parameter", "from"));
+        final Map<String, Object> misleading = fetched("whole", 0, 5, FETCHED_FROM);
+        misleading.put("name", "a\u202etxt.exe");
+        refused(
+                socket,
+                "HandInFetched",
+                misleading,
+                "InvalidParameter",
+                Map.of("parameter", "name"));
+        assertThat(handedTo(LEAD)).isEmpty();
+    }
+
+    @Test
+    void aTaskCannotHandItselfAFileAsAPersonNorNameEitherCallAsATool() throws IOException {
+        // Harm: an agent hands itself a file as if a person had.
+        final Path socket = opened(HEAD + SECTION);
+        final Map<String, Object> asPerson = fetched("whole", 0, 5, FETCHED_FROM);
+        asPerson.remove("from");
+        asPerson.put("task", LEAD);
+
+        refused(
+                socket,
+                "HandIn",
+                asPerson,
+                "MethodNotFound",
+                Map.of("method", DaemonClient.path("HandIn")));
+        for (final String method : List.of("HandIn", "HandInFetched")) {
+            assertThat(TaskRightsPolicy.refusals(List.of(method)))
+                    .singleElement()
+                    .asString()
+                    .contains("'" + method + "'");
+        }
+    }
+
+    @Test
+    void theAddressOfAFetchedFileIsToldItsOwnTaskAndNoOtherOfTheProject() throws IOException {
+        // Harm: where one task's porelo-mcp reads from is told to every task of the project.
+        placingFiles();
+        context(HEAD + SECTION.replace("\"Stop\"]", "\"Stop\", \"List\", \"HandIns\"]"));
+        child(sockets.context(), CHILD, LEAD);
+        final Path socket = sockets.open(LEAD, "uc").orElseThrow();
+        runner.answering("podman ps", row(LEAD, "uc") + row(CHILD, "uc"));
+        final byte[] bytes = "whole".getBytes(StandardCharsets.UTF_8);
+        for (final String task : List.of(LEAD, CHILD)) {
+            org.fuin.porelo.app.model.HandIns.of(sockets.context())
+                    .fetchedPart(
+                            task, "spec.txt", 5, sha256(bytes), 0, bytes, "alice", FETCHED_FROM);
+        }
+
+        final Map<Object, Object> listed = new java.util.HashMap<>();
+        for (final Object task : (List<?>) call(socket, "List", Map.of()).get("tasks")) {
+            final Map<?, ?> file =
+                    (Map<?, ?>) ((List<?>) ((Map<?, ?>) task).get("files")).getFirst();
+            listed.put(((Map<?, ?>) task).get("name"), file.containsKey("from"));
+        }
+        assertThat(listed).isEqualTo(Map.of(LEAD, true, CHILD, false));
+        for (final String task : List.of(LEAD, CHILD)) {
+            assertThat(Json.write(call(socket, "HandIns", Map.of("task", task))))
+                    .contains("spec.txt")
+                    .matches(said -> said.contains(FETCHED_FROM) == task.equals(LEAD), task);
+        }
     }
 }

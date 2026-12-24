@@ -305,6 +305,25 @@ the agent finds it in `/porelo/files`.
 An interface on another computer hands a file over the daemon's socket in parts, so the same works from wherever
 the socket reaches.
 
+**A task's own porelo-mcp hands in what it fetched**, such as a file somebody attached, through the call
+`HandInFetched`. Only the task's own socket has it, and only for that task; it is never a tool of the agent's.
+
+- **The address is written down and shown**: `porelo task files`, `porelo task status` and the event log name
+  it as "fetched from"; the daemon's `Review` and `ReviewPage` carry it as the `from` of a file's `origin`. It is what
+  porelo-mcp reported: nobody verified it, and Porelo never opens it. It is `https`,
+  at most 2048 characters, without a user, a query or a fragment. A secret in its path cannot be recognized: the
+  address is kept and shown as it is.
+- **`by` names the account the daemon runs as**, as for a file handed in by hand; only the address tells a fetched
+  file apart.
+- **A fetched file replaces only a fetched one.** A name that a person's or Porelo's file holds is refused, and so is
+  every fetched file while the task's record of hand-ins does not read. A person's file replaces a fetched one.
+- **One fetched file is on its way at a time** per task; one nobody continues is dropped after 10 minutes. A person's
+  hand-ins are not counted and do not wait for it.
+- **The line typed to an agent at rest counts fetched files and never names them**: their names come from outside, and
+  what is typed is a turn the agent acts on.
+- **Another task of the project is not told the address** in its list of tasks or in a child's record. A task that
+  reviews the work is, so that it does not take the file for one a person handed in.
+
 ## Being told what the build of a push did
 
 - The task listing takes review waiting from the gate's waiting list, using the task's recorded security

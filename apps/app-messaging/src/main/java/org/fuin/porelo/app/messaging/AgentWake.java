@@ -410,21 +410,30 @@ public final class AgentWake {
     static final String FILES_ANNOUNCED = "wake-files";
 
     /**
-     * Returns the line typed for files that arrived.
+     * Returns the line typed for files that arrived. A fetched one is counted and never named: its
+     * name comes from outside, and what is typed is a turn the agent acts on.
      *
-     * @param names Their names in {@code /porelo/files}, in the order they arrived.
+     * @param names The names in {@code /porelo/files} of those a person or Porelo handed in, in the
+     *     order they arrived.
+     * @param fetched How many the task's own porelo-mcp fetched.
      * @return One line.
      */
-    public static String filesLine(final List<String> names) {
+    public static String filesLine(final List<String> names, final int fetched) {
+        final String counted = fetched + (fetched == 1 ? " fetched file" : " fetched files");
+        final String read = "read " + TaskGuide.GUIDE + " if you do not know what ";
+        if (names.isEmpty()) {
+            return counted + " " + FILES + read + (fetched == 1 ? "it is for." : "they are for.");
+        }
         final String named =
                 String.join(", ", names.subList(0, Math.min(NAMED, names.size())))
                         + (names.size() > NAMED ? " and " + (names.size() - NAMED) + " more" : "");
-        return (names.size() == 1 ? "A file " : "Files ")
+        return (names.size() + fetched == 1 ? "A file " : "Files ")
                 + FILES
                 + named
-                + " - read "
-                + TaskGuide.GUIDE
-                + " if you do not know what it is for.";
+                + (fetched == 0 ? "" : " and " + counted)
+                + " - "
+                + read
+                + (fetched == 0 ? "it is for." : "they are for.");
     }
 
     /**
@@ -493,12 +502,14 @@ public final class AgentWake {
                                                                             + " "
                                                                             + file.sha256()))
                                             .toList();
+                            final List<String> named =
+                                    arrived.stream()
+                                            .filter(file -> file.from() == null)
+                                            .map(HandIns.HandedFile::name)
+                                            .toList();
                             if (arrived.isEmpty()
                                     || !waking.test(
-                                            filesLine(
-                                                    arrived.stream()
-                                                            .map(HandIns.HandedFile::name)
-                                                            .toList()))) {
+                                            filesLine(named, arrived.size() - named.size()))) {
                                 return false;
                             }
                             Files.writeString(

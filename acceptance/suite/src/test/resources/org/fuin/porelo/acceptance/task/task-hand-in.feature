@@ -61,3 +61,61 @@ Feature: A file handed to a running task
             ls -A /porelo/files | wc -l | sed 's/^/files after: /'
             """
         Then its output contains "files after: 0"
+
+    Scenario: a file the task's own porelo-mcp fetched comes in over the task's socket alone and names its address
+        Given the suite runs as an unprivileged user
+        And the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
+        And a vault of this scenario's own, unlocked with the passphrase "acceptance"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
+        And a project called "fetching" of class "guarded" whose project file also says:
+            """
+            mcp:
+              methods: ["List"]
+              agents:
+                stub:
+            """
+        And a daemon of this scenario's own
+        And the scenario's vault is open to its daemon
+        When a task called "plain" is started in "fetching" through the daemon for the stub agent and left running
+        And a script runs:
+            """
+            { daemon_python; cat <<'PY'; } | python3 - porelo-fetching_plain
+            import base64, glob, hashlib, subprocess, sys
+            runtime = os.environ.get("XDG_RUNTIME_DIR", "/run/user/%d" % os.getuid())
+            sockets = glob.glob(os.path.join(runtime, "**", sys.argv[1] + ".daemon.sock"), recursive=True)
+            print("sockets:", len(sockets))
+            if not sockets:
+                sys.exit(subprocess.run(["podman", "ps", "-a", "--filter", "name=" + sys.argv[1]]).returncode or 1)
+            whole = b"a fetched line\n" * 1000
+            def part(start, end, name="notes.txt", source="https://files.example/files/7/notes.txt", at=sockets[0]):
+                return daemon_ask("TaskFiles/HandInFetched", {
+                    "name": name, "bytes": len(whole), "sha256": hashlib.sha256(whole).hexdigest(),
+                    "offset": start, "part": base64.b64encode(whole[start:end]).decode(), "from": source}, at=at)
+            print("described to the person:", "/TaskFiles/HandInFetched" in daemon_paths())
+            print("asked by the person:", part(0, 7000, at=None).get("error"))
+            refused = part(0, len(whole), "user.txt", "https://user@files.example/files/7")
+            print("with a user:", refused.get("error"), json.dumps(refused.get("parameters")))
+            first = part(0, 7000)
+            print("first part:", first.get("received"), "file" in first)
+            last = part(7000, len(whole))
+            print("last part:", last.get("received"), last.get("file", {}).get("from"))
+            PY
+            porelo task files porelo-fetching_plain
+            podman exec --user agent porelo-fetching_plain sh -c '
+                ls -A /porelo/files | sed "s/^/in the task: /"
+                echo "lines read: $(grep -c "a fetched line" /porelo/files/notes.txt)"
+                echo more 2>/dev/null >> /porelo/files/notes.txt || echo "not the agent to change"
+                rm -f /porelo/files/notes.txt 2>/dev/null; test -e /porelo/files/notes.txt && echo "still there"'
+            """
+        Then its output contains "sockets: 1"
+        And its output contains "described to the person: False"
+        And its output contains "asked by the person: MethodNotFound"
+        And its output contains "with a user: InvalidParameter"
+        And its output contains "first part: 7000 False"
+        And its output contains "last part: 15000 https://files.example/files/7/notes.txt"
+        And its output contains "fetched from https://files.example/files/7/notes.txt"
+        And its output contains "in the task: notes.txt"
+        And its output does not contain "in the task: user.txt"
+        And its output contains "lines read: 1000"
+        And its output contains "not the agent to change"
+        And its output contains "still there"

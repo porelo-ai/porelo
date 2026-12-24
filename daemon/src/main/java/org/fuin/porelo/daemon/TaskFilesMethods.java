@@ -10,11 +10,14 @@ import org.fuin.porelo.app.messaging.AgentWake;
 import org.fuin.porelo.app.model.HandIns;
 import org.fuin.porelo.contracts.daemon.common.Failed;
 import org.fuin.porelo.contracts.daemon.common.FileNameRefused;
+import org.fuin.porelo.contracts.daemon.common.HandedFile;
 import org.fuin.porelo.contracts.daemon.common.NoSuchTask;
 import org.fuin.porelo.contracts.daemon.taskfiles.FileDiffers;
 import org.fuin.porelo.contracts.daemon.taskfiles.FileTooLarge;
 import org.fuin.porelo.contracts.daemon.taskfiles.HandIn;
 import org.fuin.porelo.contracts.daemon.taskfiles.HandInAnswer;
+import org.fuin.porelo.contracts.daemon.taskfiles.HandInFetchedAnswer;
+import org.fuin.porelo.contracts.daemon.taskfiles.HandInFetchedRequest;
 import org.fuin.porelo.contracts.daemon.taskfiles.HandInInProgress;
 import org.fuin.porelo.contracts.daemon.taskfiles.HandInRequest;
 import org.fuin.porelo.contracts.daemon.taskfiles.HandInsAnswer;
@@ -28,9 +31,12 @@ import org.fuin.porelo.contracts.daemon.taskfiles.TaskFilesRoutes;
 import org.fuin.porelo.contracts.daemon.taskfiles.TaskFilesServer;
 import org.fuin.porelo.contracts.http.Allowed;
 import org.fuin.porelo.contracts.http.Call;
+import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.contracts.http.InvalidParameter;
+import org.fuin.porelo.contracts.http.MethodNotFound;
 import org.fuin.porelo.runtime.ContainerName;
+import org.jspecify.annotations.Nullable;
 
 /** Serves the contract that hands work in to a task and takes it back. */
 final class TaskFilesMethods implements TaskFilesServer {
@@ -62,38 +68,85 @@ final class TaskFilesMethods implements TaskFilesServer {
         return switch (operation) {
             case HAND_IN, TAKE_BACK -> Allowed.OWNER;
             case HAND_INS -> Allowed.OWNER_OR_TASK;
+            case HAND_IN_FETCHED -> Allowed.TASK;
         };
     }
 
     @Override
     public HandInAnswer handIn(final Call<HandInRequest> call) {
         final HandInRequest request = call.request();
-        final byte[] part = bytes(request.part());
         // A file for a running task, in parts: a request is one message, so a large file
         // is several calls, and a client on another machine carries bytes, never a
         // path. It reaches the task only whole.
-        final String task = runningTask(context, request.task());
+        final HandIns.Progress progress =
+                taken(
+                        call,
+                        request.task(),
+                        request.part(),
+                        (handIns, task, part) ->
+                                handIns.part(
+                                        task,
+                                        request.name(),
+                                        request.bytes(),
+                                        request.sha256(),
+                                        request.offset(),
+                                        part,
+                                        account()));
+        return HandInAnswer.builder().received(progress.received()).file(placed(progress)).build();
+    }
+
+    @Override
+    public HandInFetchedAnswer handInFetched(final Call<HandInFetchedRequest> call) {
+        // The task is the socket's own: the request has no place to name one.
+        if (!(call.caller() instanceof Caller.Task caller)) {
+            throw MethodNotFound.of(Operation.HAND_IN_FETCHED);
+        }
+        final HandInFetchedRequest request = call.request();
+        final HandIns.Progress progress =
+                taken(
+                        call,
+                        caller.task(),
+                        request.part(),
+                        (handIns, task, part) ->
+                                handIns.fetchedPart(
+                                        task,
+                                        request.name(),
+                                        request.bytes(),
+                                        request.sha256(),
+                                        request.offset(),
+                                        part,
+                                        account(),
+                                        request.from()));
+        return HandInFetchedAnswer.builder()
+                .received(progress.received())
+                .file(placed(progress))
+                .build();
+    }
+
+    private static @Nullable HandedFile placed(final HandIns.Progress progress) {
+        final HandIns.HandedFile file = progress.file();
+        return file == null ? null : TaskAnswers.handedFile(file);
+    }
+
+    /** Takes a decoded part for a running task. */
+    @FunctionalInterface
+    private interface Taking {
+        HandIns.Progress take(HandIns handIns, String task, byte[] part) throws IOException;
+    }
+
+    /** What both ways in share: the part, the running task, the refusals and telling its agent. */
+    private HandIns.Progress taken(
+            final Call<?> call, final String named, final String base64, final Taking taking) {
+        final byte[] part = bytes(base64);
+        final String task = runningTask(context, named);
         try {
-            final HandIns.Progress progress =
-                    HandIns.of(context)
-                            .part(
-                                    task,
-                                    request.name(),
-                                    request.bytes(),
-                                    request.sha256(),
-                                    request.offset(),
-                                    part,
-                                    account());
-            final HandInAnswer.Builder answer =
-                    HandInAnswer.builder().received(progress.received());
-            final HandIns.HandedFile file = progress.file();
-            if (file != null) {
-                answer.file(TaskAnswers.handedFile(file));
+            final HandIns.Progress progress = taking.take(HandIns.of(context), task, part);
+            if (progress.file() != null) {
                 // Its agent, when it waits at its prompt; otherwise the next message
                 // pass tells it.
                 call.afterAnswer(() -> new AgentWake(context).announceFiles(task));
             }
-            return answer.build();
+            return progress;
         } catch (final HandIns.Refused refused) {
             throw refusal(refused);
         } catch (final IOException ex) {
@@ -142,11 +195,14 @@ final class TaskFilesMethods implements TaskFilesServer {
         if (!ContainerName.isTask(task)) {
             throw new NoSuchTask(task);
         }
+        // A parent reading its child's record is not told the addresses the child fetched from.
+        final boolean told =
+                !(call.caller() instanceof Caller.Task caller) || caller.task().equals(task);
         try {
             return HandInsAnswer.builder()
                     .record(
                             HandIns.of(context).record(task).stream()
-                                    .map(TaskFilesMethods::entry)
+                                    .map(entry -> entry(entry, told))
                                     .toList())
                     .build();
         } catch (final IOException ex) {
@@ -159,16 +215,18 @@ final class TaskFilesMethods implements TaskFilesServer {
         }
     }
 
-    private static HandIn entry(final HandIns.Entry entry) {
+    private static HandIn entry(final HandIns.Entry entry, final boolean told) {
+        final HandedFile file = TaskAnswers.handedFile(entry.file());
         return HandIn.builder()
                 .event(entry.event())
-                .file(TaskAnswers.handedFile(entry.file()))
+                .file(told ? file : file.toBuilder().from(null).build())
                 .build();
     }
 
     /** What the hand-ins refuse, as the contract's error of that name. */
     private static ContractException refusal(final HandIns.Refused refused) {
         return switch (refused.error()) {
+            case "InvalidParameter" -> new InvalidParameter(text(refused, "parameter"));
             case "FileNameRefused" ->
                     new FileNameRefused(text(refused, "name"), text(refused, "reason"));
             case "FileTooLarge" ->

@@ -193,6 +193,7 @@ final class TaskAnswerCuts {
                                 caller.project().equals(task.project())
                                         && isOf(identities, task.name(), caller.project()))
                 .map(task -> readsTheRun ? task : withoutWhatItSaid(task))
+                .map(task -> caller.task().equals(task.name()) ? task : withoutAddresses(task))
                 .toList();
     }
 
@@ -209,6 +210,16 @@ final class TaskAnswerCuts {
                 .ended(null)
                 .result(null)
                 .reports(0L)
+                .build();
+    }
+
+    /** Another task's files, without the addresses its porelo-mcp fetched them from. */
+    private static Task withoutAddresses(final Task task) {
+        return task.toBuilder()
+                .files(
+                        task.files().stream()
+                                .map(file -> file.toBuilder().from(null).build())
+                                .toList())
                 .build();
     }
 

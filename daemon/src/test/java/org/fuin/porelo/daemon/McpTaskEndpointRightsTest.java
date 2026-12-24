@@ -198,7 +198,9 @@ class McpTaskEndpointRightsTest {
                 Map.of("task", "porelo-uc-child"),
                 "MethodNotFound",
                 Map.of("method", DaemonClient.path("Stop")));
-        assertThat(offered(socket)).as("described as it answers").containsExactly("Info", "Report");
+        assertThat(offered(socket))
+                .as("described as it answers")
+                .containsExactly("HandInFetched", "Info", "Report");
     }
 
     @Test
@@ -217,7 +219,7 @@ class McpTaskEndpointRightsTest {
                     "MethodNotFound",
                     Map.of("method", DaemonClient.path(method)));
         }
-        assertThat(offered(socket)).containsExactly("Info");
+        assertThat(offered(socket)).containsExactly("HandInFetched", "Info");
     }
 
     @Test

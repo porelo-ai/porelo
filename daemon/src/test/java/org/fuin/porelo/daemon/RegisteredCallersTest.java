@@ -93,8 +93,8 @@ class RegisteredCallersTest {
     }
 
     private static Allowed expected(final String name, final Optional<String> marker) {
-        if (TaskMethodRights.SIGNED.contains(name)) {
-            // A task signs as itself: the person has no part in it.
+        if (TaskMethodRights.TASK_ONLY.contains(name)) {
+            // A task signs as itself and takes in what it fetched: the person has no part in it.
             return Allowed.TASK;
         }
         // Whoever holds a socket is told who answers there.

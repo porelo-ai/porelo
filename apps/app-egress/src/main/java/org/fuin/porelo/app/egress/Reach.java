@@ -430,6 +430,14 @@ public final class Reach {
                         Kind.CONTROL),
                 new Row(
                         Part.HOLD,
+                        "A file the task's own porelo-mcp fetched",
+                        "Comes in through `HandInFetched` on the task's own socket, for that task"
+                                + " alone, one at a time and within `limits.hand_in`. It never"
+                                + " replaces a file a person or Porelo handed in, and its record"
+                                + " names the address it came from, unverified",
+                        Kind.CONTROL),
+                new Row(
+                        Part.HOLD,
                         "The workspace's `.git/hooks` and `.git/config`",
                         "Stay inside the container, where no host-side `git` runs them",
                         Kind.CONTROL),

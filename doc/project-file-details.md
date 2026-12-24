@@ -284,7 +284,7 @@ with `AgentNotAllowed`, since the endpoint judges it before any file is read.
 
 `signed`, a top-level list of service names and empty unless the file says otherwise, names each service a task's
 porelo-mcp may have its requests signed for. It stands on its own: a file with `signed` and no `mcp` section is valid,
-and its task's socket carries `SignFor` and `ToolsGranted` alone, with no `List`, `Start` or other method; `mcp` is not needed for signing.
+and its task's socket carries `SignFor`, `ToolsGranted` and `HandInFetched` alone, with no `List`, `Start` or other method; `mcp` is not needed for signing.
 A service not listed gets no signature. A name is `[a-z][a-z0-9-]*`, at most 32 characters, and appears once; another
 shape or a repeat is refused when the file is read, naming the entry. With a service listed, the task's own socket
 carries `SignFor(service, bytes)`, which `porelod` answers with an SSH signature over the request porelo-mcp builds,
@@ -301,7 +301,9 @@ organization is refused as `SignatureRefused` with `projectNotListed`, and `Inva
 alone. It so knows which task of which project wrote; where the check cannot run it answers `CheckImpossible`, never a
 task.
 `SignFor` and `ToolsGranted` are marked `x-mcp: false`: they are porelo-mcp's own calls, never tools the agent sees, and
-`methods` cannot name them. Without a listed service the socket has neither and answers `MethodNotFound`, and a task without a
+`methods` cannot name them. So is `HandInFetched`, which every task's socket has without a key of the file: it only
+[brings a fetched file into the task](running-details.md#handing-a-file-to-a-running-task). Without a listed service the
+socket has neither `SignFor` nor `ToolsGranted` and answers `MethodNotFound`, and a task without a
 certificate is refused with `TaskUncertified`. A `signed` key inside the `mcp` section, or any former key of it that signed, is refused as an unknown
 key, naming it; `mcp.methods` and `mcp.agents` stay required, but only inside an `mcp` section.
 

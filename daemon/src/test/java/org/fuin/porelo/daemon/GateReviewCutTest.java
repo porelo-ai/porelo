@@ -435,19 +435,102 @@ class GateReviewCutTest {
         assertThat(String.valueOf(push.review(Map.of()).get("warnings"))).doesNotContain(named);
     }
 
+    /** Lets the file commands a hand-in runs in its container succeed without a podman. */
+    private static void placingFiles() {
+        System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, "true");
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void forgetTheStandIn() {
+        System.clearProperty(org.fuin.porelo.runtime.Podman.NAMED);
+    }
+
+    @Test
+    void aReviewingTaskIsToldThatAFileWasFetchedAndFromWhere() throws Exception {
+        // Harm: a review agent trusts a stranger's file as one the person handed in.
+        placingFiles();
+        final String from = "https://files.example/files/7";
+        final Push push = push("uc");
+        push.write("spec.txt", "fetched\n");
+        push.commit("work");
+        push.send();
+        final String author = "porelo-uc-t";
+        final String reader = "porelo-uc-review";
+        identity(push.context, author, "t", "a".repeat(64));
+        identity(push.context, reader, "review", "b".repeat(64));
+        final byte[] bytes = "fetched\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        org.fuin.porelo.app.model.HandIns.of(push.context)
+                .fetchedPart(
+                        author,
+                        "spec.txt",
+                        bytes.length,
+                        org.fuin.porelo.app.model.HandIns.sha256Of(push.work.resolve("spec.txt")),
+                        0,
+                        bytes,
+                        "alice",
+                        from);
+        new org.fuin.porelo.app.model.RunPlace(
+                        org.fuin.porelo.gate.review.TaskParts.anothersWork(
+                                java.util.Set.of(org.fuin.porelo.gate.review.Right.REPLY)),
+                        "app",
+                        "t",
+                        new org.fuin.porelo.app.model.RunPlace.Pin(
+                                push.gate.pendingWork("t").commit(),
+                                push.capturedBase(),
+                                null,
+                                "a".repeat(64)))
+                .writeTo(push.context.paths().tasks().containerState(reader));
+        try (McpTaskSockets sockets = new McpTaskSockets(push.context);
+                DaemonClient client = new DaemonClient(sockets.open(reader, "uc").orElseThrow())) {
+            final Map<String, Object> review =
+                    client.call(
+                            "Review",
+                            Map.of("project", "uc", "repository", "app", "name", "t"),
+                            java.time.Duration.ofMinutes(2));
+
+            assertThat((Map<?, ?>) files(review).getFirst().get("origin"))
+                    .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
+                    .containsEntry("from", from);
+        }
+    }
+
     // ------------------------------------------------------------------------------- fixture
+
+    private static void identity(
+            final PoreloContext context, final String container, final String task, final String id)
+            throws java.io.IOException {
+        final Path state =
+                Files.createDirectories(context.paths().tasks().containerState(container));
+        org.fuin.porelo.wire.Sidecar.recordId(state, id);
+        new org.fuin.porelo.wire.Sidecar(
+                        org.fuin.porelo.wire.Sidecar.VERSION,
+                        "uc",
+                        "guarded",
+                        "/rules",
+                        "/dns",
+                        "/porelo",
+                        state.toString(),
+                        task,
+                        null,
+                        null,
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                .writeTo(state.resolve("sidecar.json"));
+    }
 
     /** A repository with a gate, and work on its way to a pending push named {@code t}. */
     private final class Push {
 
         private final PoreloContext context;
 
+        private final String project;
+
         private final org.fuin.porelo.gate.GitGate gate;
 
         private final Path work;
 
-        Push(PoreloContext context, org.fuin.porelo.gate.GitGate gate, Path work) {
+        Push(PoreloContext context, String project, org.fuin.porelo.gate.GitGate gate, Path work) {
             this.context = context;
+            this.project = project;
             this.gate = gate;
             this.work = work;
         }
@@ -472,7 +555,7 @@ class GateReviewCutTest {
         String base() {
             return org.fuin.porelo.app.model.TaskBase.reviewAgainst(
                     context,
-                    org.fuin.porelo.app.model.GateSupport.byName(context, "default"),
+                    org.fuin.porelo.app.model.GateSupport.byName(context, project),
                     "t",
                     gate);
         }
@@ -559,6 +642,10 @@ class GateReviewCutTest {
     }
 
     private Push push() throws Exception {
+        return push("default");
+    }
+
+    private Push push(String named) throws Exception {
         final PoreloContext context = context();
         final Path checkout = Files.createDirectories(dir.resolve("app"));
         in(checkout, "init", "-q", "-b", "main");
@@ -567,15 +654,28 @@ class GateReviewCutTest {
         in(checkout, "commit", "-q", "-m", "start");
         new org.fuin.porelo.app.model.DefaultProject(context)
                 .add(checkout.toString(), "app", checkout.toString(), "");
+        if (!"default".equals(named)) {
+            // Its own file: the default project's is written anew at each reading.
+            final Path file = context.paths().projects().defaultProjectFile(named);
+            Files.createDirectories(file.getParent());
+            Files.writeString(
+                    file,
+                    Files.readString(
+                                            org.fuin.porelo.app.model.ProjectSource.require(
+                                                    context, "default"))
+                                    .replaceFirst(
+                                            "(?m)^( *name: *)\"?default\"?$", "$1\"" + named + "\"")
+                            + "\nmcp:\n  methods: [\"Review\"]\n  agents:\n    alpha:\n");
+        }
         final org.fuin.porelo.core.project.Project project =
-                org.fuin.porelo.app.model.GateSupport.byName(context, "default");
+                org.fuin.porelo.app.model.GateSupport.byName(context, named);
         final org.fuin.porelo.gate.GitGate gate =
                 org.fuin.porelo.app.model.GateSupport.gate(
                         context, project, project.repository("app"), null, null);
         gate.initialize();
         final Path work = dir.resolve("work");
         git.runOrFail(Command.of("git", "clone", "-q", gate.mirror().toString(), work.toString()));
-        return new Push(context, gate, work);
+        return new Push(context, named, gate, work);
     }
 
     private void in(Path where, String... arguments) {

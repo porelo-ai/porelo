@@ -90,6 +90,10 @@ public class TaskFilesCommand implements Callable<Integer>, PoreloFactory.Contex
                     file.bytes(),
                     file.sha256().substring(0, Math.min(16, file.sha256().length())),
                     file.name());
+            if (file.from() != null) {
+                // On a line of its own, which no file's name can imitate.
+                out.println("    fetched from " + file.from() + ", as porelo-mcp reported");
+            }
         }
         out.println();
         out.println(

@@ -125,6 +125,11 @@ class HandInsTest {
         final List<String> arguments = new ArrayList<>(List.of(task));
         arguments.addAll(command);
         ran.add(arguments);
+        final Runnable first = beforeNext;
+        beforeNext = null;
+        if (first != null) {
+            first.run();
+        }
         switch (command.get(0)) {
             case "dd" ->
                     Files.copy(
@@ -583,5 +588,349 @@ class HandInsTest {
                 Files.delete(path);
             }
         }
+    }
+
+    // ------------------------------------------------------------- what a task's porelo-mcp
+    // fetched
+
+    private static final String FROM = "https://files.example/files/7/spec.txt";
+
+    /** Runs before the container's next command, once. */
+    private @Nullable Runnable beforeNext;
+
+    private HandIns.Progress fetched(final String name, final byte[] content, final String from)
+            throws IOException {
+        return handIns.fetchedPart(
+                TASK, name, content.length, sha256(content), 0, content, "alice", from);
+    }
+
+    private HandIns.Progress fetchedHalf(final String name, final byte[] content)
+            throws IOException {
+        return handIns.fetchedPart(
+                TASK,
+                name,
+                content.length,
+                sha256(content),
+                0,
+                Arrays.copyOf(content, content.length / 2),
+                "alice",
+                FROM);
+    }
+
+    private static void refused(
+            final org.assertj.core.api.ThrowableAssert.ThrowingCallable call, final String error) {
+        assertThatThrownBy(call)
+                .isInstanceOfSatisfying(
+                        HandIns.Refused.class,
+                        refused -> assertThat(refused.error()).isEqualTo(error));
+    }
+
+    private static byte[] text(final String text) {
+        return text.getBytes(StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void anAddressThatIsNoPlainHttpsOneIsRefusedAndNothingIsKept() {
+        // Harm: a credential in an address is written down and shown, or a control character
+        // reaches a terminal.
+        for (final String from :
+                List.of(
+                        "",
+                        "http://files.example/a",
+                        "file:///etc/passwd",
+                        "https:///a",
+                        "https://user@files.example/a",
+                        "https://user:word@files.example/a",
+                        "https://@files.example/a",
+                        "https://files.example/a?token=x",
+                        "https://files.example/a?",
+                        "https://files.example/a#part",
+                        "https://files.example/a#",
+                        "https://files.example/\u001b[2J",
+                        "https://files.example/a b",
+                        "https://files.example/\u202e",
+                        "https://files.example/" + "a".repeat(2048))) {
+            assertThatThrownBy(() -> fetched("spec.txt", text("x"), from))
+                    .as("'%s'", from)
+                    .isInstanceOfSatisfying(
+                            HandIns.Refused.class,
+                            refused -> {
+                                assertThat(refused.error()).isEqualTo("InvalidParameter");
+                                assertThat(refused.parameters()).containsEntry("parameter", "from");
+                            });
+        }
+        assertThat(ran).as("nothing reached the task").isEmpty();
+        assertThat(paths.containerState(TASK).resolveSibling("hand-in")).doesNotExist();
+    }
+
+    @Test
+    void aFetchedNameThatShowsAsAnotherIsRefusedAndAPersonsStaysTheirs() throws IOException {
+        // Harm: a stranger's file reads as another one in a listing, or half a surrogate pair,
+        // which a command's argument turns into '?', takes the place of the person's '?.txt'.
+        for (final String name :
+                List.of("a\u202etxt.exe", "a\u200b.txt", "a\u2028b", "a\u2029b", "\ud800.txt")) {
+            assertThatThrownBy(() -> fetched(name, text("x"), FROM))
+                    .isInstanceOfSatisfying(
+                            HandIns.Refused.class,
+                            refused -> {
+                                assertThat(refused.error()).isEqualTo("InvalidParameter");
+                                assertThat(refused.parameters()).containsEntry("parameter", "name");
+                            });
+        }
+        refused(() -> fetched("../escape", text("x"), FROM), "FileNameRefused");
+        assertThat(ran).as("nothing reached the task").isEmpty();
+
+        final byte[] theirs = text("y");
+        assertThat(
+                        handIns.part(
+                                        TASK,
+                                        "a\u200b.txt",
+                                        theirs.length,
+                                        sha256(theirs),
+                                        0,
+                                        theirs,
+                                        "alice")
+                                .file())
+                .as("the rules for a person's names are as they were")
+                .isNotNull();
+    }
+
+    @Test
+    void aFetchedFileIsWrittenDownWithItsAddressAndAPersonsWithNone() throws IOException {
+        // Harm: a stranger's file is taken for the person's, or a person's for one from "null".
+        final HandIns.HandedFile file = fetched("spec.txt", text("one"), FROM).file();
+        handIns.give(TASK, "own.txt", Files.writeString(dir.resolve("own.txt"), "mine"), "alice");
+
+        assertThat(file.from()).isEqualTo(FROM);
+        assertThat(handIns.record(TASK))
+                .extracting(entry -> entry.file().from())
+                .containsExactly(FROM, null);
+        assertThat(handIns.delivered(TASK))
+                .extracting(delivered -> delivered.file().from())
+                .containsExactly(FROM, null);
+        assertThat(handIns.record(TASK).get(1).file().asMap()).doesNotContainKey("from");
+        assertThat(handIns.takeBack(TASK, "spec.txt", "alice").from())
+                .as("taken back, it is still the fetched one")
+                .isEqualTo(FROM);
+    }
+
+    @Test
+    void aFetchedFileReplacesOnlyAFetchedOne() throws IOException {
+        // Harm: a stranger's file takes the place of one the agent trusts.
+        final Path theirs = Files.writeString(dir.resolve("theirs"), "theirs");
+        handIns.give(TASK, "spec.txt", theirs, "alice");
+        handIns.give(TASK, "build-1.txt", theirs, HandIns.PORELO);
+        for (final String name : List.of("spec.txt", "build-1.txt")) {
+            refused(() -> fetched(name, text("strange"), FROM), "FileNameRefused");
+            refused(() -> fetchedHalf(name, text("strange")), "FileNameRefused");
+            assertThat(inside("/porelo/files/" + name)).hasContent("theirs");
+        }
+
+        fetched("notes.txt", text("first"), FROM);
+        fetched("notes.txt", text("second"), FROM);
+        assertThat(inside("/porelo/files/notes.txt")).hasContent("second");
+
+        handIns.takeBack(TASK, "spec.txt", "alice");
+        assertThat(fetched("spec.txt", text("strange"), FROM).file())
+                .as("the name is free once it was taken back")
+                .isNotNull();
+        handIns.give(TASK, "spec.txt", theirs, "alice");
+        assertThat(inside("/porelo/files/spec.txt"))
+                .as("a person's replaces a fetched one")
+                .hasContent("theirs");
+    }
+
+    @Test
+    void aFileAPersonHandsInWhileAFetchedOneIsOnItsWayKeepsTheName() throws IOException {
+        // Harm: asked at the first part alone, the last one replaces what came meanwhile.
+        final byte[] content = text("strange");
+        fetchedHalf("spec.txt", content);
+        final byte[] theirs = text("theirs");
+        assertThat(
+                        handIns.part(
+                                        TASK,
+                                        "spec.txt",
+                                        theirs.length,
+                                        sha256(theirs),
+                                        0,
+                                        theirs,
+                                        "alice")
+                                .file())
+                .as("a person's is held back by no fetched one")
+                .isNotNull();
+
+        final int half = content.length / 2;
+        refused(
+                () ->
+                        handIns.fetchedPart(
+                                TASK,
+                                "spec.txt",
+                                content.length,
+                                sha256(content),
+                                half,
+                                Arrays.copyOfRange(content, half, content.length),
+                                "alice",
+                                FROM),
+                "FileNameRefused");
+        assertThat(inside("/porelo/files/spec.txt")).hasContent("theirs");
+        assertThat(fetched("other.txt", text("x"), FROM).file())
+                .as("the refused one no longer waits")
+                .isNotNull();
+    }
+
+    @Test
+    void aRecordThatDoesNotReadLetsNoFetchedFileIn() throws IOException {
+        // Harm: the line that does not read is the person's, and their file is replaced.
+        fetched("spec.txt", text("one"), FROM);
+        final String sound = Files.readString(recordFile());
+        for (final String broken :
+                List.of(
+                        "{\"event\":\"giv\n",
+                        "[]\n",
+                        "{\"event\":\"given\",\"name\":\"spec.txt\"}\n")) {
+            Files.writeString(recordFile(), sound + broken);
+            refused(() -> fetched("spec.txt", text("two"), FROM), "FileNameRefused");
+        }
+        assertThat(inside("/porelo/files/spec.txt")).hasContent("one");
+        assertThat(
+                        handIns.give(
+                                TASK,
+                                "spec.txt",
+                                Files.writeString(dir.resolve("s"), "theirs"),
+                                "alice"))
+                .as("a person's hand-in is not held up by it")
+                .isNotNull();
+    }
+
+    @Test
+    void oneFetchedFileIsOnItsWayAtATimeAndAPersonsAreNotCounted() throws IOException {
+        // Harm: parts nobody finishes, each under a new name, fill the runtime directory.
+        fetchedHalf("one.txt", bytes(100));
+
+        for (final String name : List.of("two.txt", "one.txt")) {
+            assertThatThrownBy(() -> fetchedHalf(name, bytes(60)))
+                    .isInstanceOfSatisfying(
+                            HandIns.Refused.class,
+                            refused -> {
+                                assertThat(refused.error()).isEqualTo("HandInInProgress");
+                                assertThat(refused.parameters())
+                                        .containsEntry("name", "one.txt")
+                                        .containsEntry("received", 50L)
+                                        .containsEntry("bytes", 100L);
+                            });
+        }
+        final String sha = sha256(bytes(100));
+        refused(
+                () ->
+                        handIns.fetchedPart(
+                                TASK,
+                                "one.txt",
+                                100,
+                                sha,
+                                50,
+                                Arrays.copyOfRange(bytes(100), 50, 100),
+                                "alice",
+                                FROM + ".other"),
+                "HandInInProgress");
+        for (final String name : List.of("one.txt", "two.txt", "three.txt")) {
+            assertThat(
+                            handIns.part(
+                                            TASK,
+                                            name,
+                                            100,
+                                            sha,
+                                            0,
+                                            Arrays.copyOf(bytes(100), 50),
+                                            "alice")
+                                    .received())
+                    .as("a person's " + name + " starts at its own beginning")
+                    .isEqualTo(50);
+        }
+
+        now = Instant.now().plus(Duration.ofMinutes(11));
+        assertThat(fetched("two.txt", bytes(60), FROM).file())
+                .as("one nobody continues is dropped")
+                .isNotNull();
+    }
+
+    @Test
+    void halfOfAnUnfinishedFileACrashLeftHoldsNoLaterOneBack() throws IOException {
+        // Harm: a crash between two deletes ends a task's fetched files for good.
+        final Path slot =
+                paths.containerState(TASK)
+                        .resolveSibling("hand-in")
+                        .resolve(TASK)
+                        .resolve("fetched");
+        for (final String gone : List.of("fetched.part", "fetched.json")) {
+            fetchedHalf("old.txt", bytes(100));
+            Files.delete(slot.resolve(gone));
+
+            assertThat(fetched("next.txt", bytes(60), FROM).file())
+                    .as("without " + gone)
+                    .isNotNull();
+        }
+    }
+
+    @Test
+    void aFetchedFileOverTheTasksLimitIsRefused() throws IOException {
+        // Harm: a task fills the host's runtime directory through its own endpoint.
+        Files.writeString(paths.containerState(TASK).resolve(HandIns.LIMIT_FILE), "10");
+
+        refused(() -> fetched("big.bin", bytes(11), FROM), "FileTooLarge");
+        assertThat(paths.containerState(TASK).resolveSibling("hand-in")).doesNotExist();
+    }
+
+    @Test
+    void aFileGivenWhileAFetchedOneIsPlacedIsTheOneThatStays() throws Exception {
+        // Harm: given between the check and the placement, the person's file is replaced.
+        final Path theirs = Files.writeString(dir.resolve("theirs"), "theirs");
+        final java.util.concurrent.atomic.AtomicReference<Exception> failed =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        final Thread person =
+                new Thread(
+                        () -> {
+                            try {
+                                handIns().give(TASK, "spec.txt", theirs, "alice");
+                            } catch (final Exception ex) {
+                                failed.set(ex);
+                            }
+                        });
+        beforeNext =
+                () -> {
+                    person.start();
+                    // Either it waits for the lock, or, without one, it is through.
+                    while (person.getState() != Thread.State.WAITING && person.isAlive()) {
+                        Thread.onSpinWait();
+                    }
+                };
+
+        fetched("spec.txt", text("strange"), FROM);
+        person.join(Duration.ofSeconds(30));
+
+        assertThat(failed.get()).isNull();
+        assertThat(inside("/porelo/files/spec.txt")).hasContent("theirs");
+        assertThat(handIns.summary(TASK).files())
+                .singleElement()
+                .satisfies(file -> assertThat(file.from()).isNull());
+    }
+
+    @Test
+    void eachPlacementWritesUnderANameOfItsOwnAndAFailedOneLeavesNothing() throws IOException {
+        // Harm: two placements write into one file, and a mix of both is put in place.
+        fetched("spec.txt", text("one"), FROM);
+        fetched("spec.txt", text("two"), FROM);
+        assertThat(ran.stream().filter(command -> command.get(1).equals("dd")).toList())
+                .hasSize(2)
+                .doesNotHaveDuplicates();
+
+        beforeNext =
+                () -> {
+                    throw new IllegalStateException("the container is gone");
+                };
+        assertThatThrownBy(() -> fetched("spec.txt", text("three"), FROM))
+                .hasMessageContaining("is gone");
+        assertThat(container.resolve("porelo/.incoming")).isEmptyDirectory();
+        assertThat(ran.getLast()).contains("rm", "-f");
+        assertThat(inside("/porelo/files/spec.txt")).hasContent("two");
     }
 }

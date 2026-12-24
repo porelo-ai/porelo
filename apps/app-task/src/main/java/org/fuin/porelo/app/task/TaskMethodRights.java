@@ -2,6 +2,8 @@ package org.fuin.porelo.app.task;
 
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.fuin.porelo.core.project.McpEndpoint;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.jspecify.annotations.Nullable;
@@ -21,6 +23,14 @@ public final class TaskMethodRights {
      */
     public static final Set<String> SIGNED = Set.of(SIGN_FOR, "ToolsGranted");
 
+    /** The method that hands a file a task's porelo-mcp fetched into that task. */
+    public static final String HAND_IN_FETCHED = "HandInFetched";
+
+    /** The methods a task's own socket alone carries, porelo-mcp's own calls. */
+    public static final Set<String> TASK_ONLY =
+            Stream.concat(SIGNED.stream(), Stream.of(HAND_IN_FETCHED))
+                    .collect(Collectors.toUnmodifiableSet());
+
     /**
      * The methods a task's endpoint may carry beside the reading ones, each only where the task's
      * start recorded its right.
@@ -31,13 +41,17 @@ public final class TaskMethodRights {
 
     /**
      * Tells whether a project file's section allows a method: one a task's socket alone carries by
-     * its own key, every other by {@code mcp.methods}.
+     * its own key, every other by {@code mcp.methods}. Handing in a fetched file needs no key: a
+     * task has a socket only where its file gives an endpoint, and the call only brings bytes in.
      *
      * @param allowed The section as it reads now.
      * @param method The method, without the interface.
      * @return Whether it does.
      */
     public static boolean fileAllows(final McpEndpoint allowed, final String method) {
+        if (HAND_IN_FETCHED.equals(method)) {
+            return true;
+        }
         return SIGNED.contains(method)
                 ? !allowed.signed().isEmpty()
                 : allowed.methods().contains(method);

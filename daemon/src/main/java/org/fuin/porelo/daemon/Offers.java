@@ -11,6 +11,7 @@ import java.util.stream.Collectors;
 import org.fuin.porelo.app.MachineReadiness;
 import org.fuin.porelo.app.MachineReadiness.Footing;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.task.TaskMethodRights;
 import org.fuin.porelo.app.vault.Probe;
 import org.fuin.porelo.contracts.daemon.taskcontrol.DescribeAnswer;
 import org.fuin.porelo.contracts.http.ContractRoutes;
@@ -212,9 +213,7 @@ final class Offers {
 
     private static boolean whole(final List<String> calls, final Set<String> answered) {
         final List<String> counted =
-                calls.stream()
-                        .filter(call -> !PoreloDaemon.TASK_SOCKET_ONLY.contains(call))
-                        .toList();
+                calls.stream().filter(call -> !TaskMethodRights.TASK_ONLY.contains(call)).toList();
         return !counted.isEmpty() && answered.containsAll(counted);
     }
 
