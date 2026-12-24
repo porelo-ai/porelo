@@ -106,6 +106,27 @@ public final class TaskPartsSteps {
     }
 
     /**
+     * Starts a task through the daemon's {@code Start} with further members of its request, and
+     * leaves it running.
+     *
+     * @param task The task's name.
+     * @param project The project, which is also its repository.
+     * @param agent The agent the step names.
+     * @param members The further members, as one JSON object.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @When(
+            "a task called {string} is started in {string} through the daemon for the {word} agent"
+                    + " and left running, its request also saying:")
+    public void aDaemonStartAlsoSaying(String task, String project, String agent, String members)
+            throws IOException {
+        final Map<String, Object> request = startRequest(task, project, agent, null, null, null);
+        ((Map<?, ?>) java.util.Objects.requireNonNull(Json.parse(members)))
+                .forEach((key, value) -> request.put(String.valueOf(key), value));
+        daemonStart(task, request);
+    }
+
+    /**
      * Starts a task through the daemon's {@code Start} on the work another one landed, and leaves
      * it running.
      *
@@ -142,12 +163,12 @@ public final class TaskPartsSteps {
             @Nullable String landed,
             @Nullable String goesOnIn)
             throws IOException {
+        daemonStart(task, startRequest(task, project, agent, rights, landed, goesOnIn));
+    }
+
+    private void daemonStart(String task, Map<String, Object> request) throws IOException {
         final Ssh.Output output =
-                world.run(
-                        DaemonCalls.ask(
-                                START_SECONDS,
-                                "TaskControl/Start",
-                                startRequest(task, project, agent, rights, landed, goesOnIn)));
+                world.run(DaemonCalls.ask(START_SECONDS, "TaskControl/Start", request));
         world.output(output);
         final Map<?, ?> reply = lastReply(output.out());
         assertThat(reply.get("error"))

@@ -236,6 +236,38 @@ class FileRoundTripTest {
     }
 
     @Test
+    void whatAFileReleasesOfAServiceSurvivesBeingWrittenAndRead() {
+        final String text =
+                """
+                project:
+                  name: shop
+                  security_class: guarded
+                image:
+                  from: "ubuntu:24.04"
+                signed: [svc-a]
+                tools:
+                  svc-a:
+                    tools: [getStory]
+                    patterns: ["set.*"]
+                    access: write
+                    resources:
+                      names: ["stories/1"]
+                    prompts:
+                      patterns: [".*"]
+                    sampling: false
+                """;
+        final ProjectFile file =
+                ProjectFileReader.read(new java.io.StringReader(text), "project.yml");
+
+        assertThat(file.tools()).containsOnlyKeys("svc-a");
+        assertThat(
+                        ProjectFileReader.read(
+                                new java.io.StringReader(ProjectFileWriter.write(file)),
+                                "project.yml"))
+                .isEqualTo(file);
+    }
+
+    @Test
     void aListParameterAndCommitTrailersSurviveBeingWrittenAndRead() {
         final String text =
                 """

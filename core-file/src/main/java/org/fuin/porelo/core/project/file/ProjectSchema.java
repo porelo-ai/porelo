@@ -739,6 +739,63 @@ final class ProjectSchema {
                             false),
                     key(
                             "",
+                            "tools",
+                            "What of each service under 'signed' a task may be granted, by the service's name. A listed service without an entry releases nothing. It is judged at each call, so a pattern also covers what the service offers later.",
+                            "map",
+                            "",
+                            false),
+                    key(
+                            "tools.<service>",
+                            "tools",
+                            "The tools released by their exact names.",
+                            "list",
+                            "",
+                            false),
+                    key(
+                            "tools.<service>",
+                            "patterns",
+                            "Regular expressions for tools; each has to match the whole name.",
+                            "list",
+                            "",
+                            false),
+                    key(
+                            "tools.<service>",
+                            "access",
+                            "Releases every tool the service itself gives this access, read or write; write covers read. A start may grant a tool by name only where 'tools' or 'patterns' releases the name.",
+                            "string",
+                            "",
+                            false),
+                    key(
+                            "tools.<service>",
+                            "resources",
+                            "The service's resources, by their address.",
+                            "map",
+                            "",
+                            false),
+                    key("tools.<service>", "prompts", "The service's prompts.", "map", "", false),
+                    key(
+                            "tools.<service>",
+                            "sampling",
+                            "Whether the service may ask the task's model for an answer; without it, no.",
+                            "boolean",
+                            "",
+                            false),
+                    key(
+                            "tools.<service>.<kind>",
+                            "names",
+                            "The resources or prompts released by their exact names.",
+                            "list",
+                            "",
+                            false),
+                    key(
+                            "tools.<service>.<kind>",
+                            "patterns",
+                            "Regular expressions for them; each has to match the whole name.",
+                            "list",
+                            "",
+                            false),
+                    key(
+                            "",
                             "providers",
                             "The model a task runs on for each provider, by the name 'porelo"
                                     + " providers' lists, unless its start names another; without"
@@ -851,6 +908,8 @@ final class ProjectSchema {
             case "mail.peers.<name>" -> "mail.peers.<peer>";
             case "parameters.<name>" -> "parameters.<parameter>";
             case "providers.<name>" -> "providers.<provider>";
+            case Sections.TOOLS -> "tools.<service>";
+            case Sections.TOOL_NAMES -> "tools.<service>.<kind>";
             default -> section;
         };
     }

@@ -219,3 +219,63 @@ Feature: A project that lists a service under signed has its tasks' requests to 
         And its output contains "described: True"
         And its output contains "list asked: MethodNotFound"
         And its output contains "sign answered as missing: False"
+
+    # What a task may call of a listed service is what its start took of what the project file releases.
+    Scenario: a start takes one of the tools a file releases, and neither it nor a task it starts gets another
+        Given a project called "granting" of class "guarded" whose project file also says:
+            """
+            signed: [ledger, silent]
+            tools:
+              ledger:
+                tools: [getStory, listStories]
+                patterns: ["set.*"]
+                access: read
+            mcp:
+              methods: ["Start", "List"]
+              agents:
+                stub:
+            """
+        And a daemon of this scenario's own
+        And the scenario's vault is open to its daemon
+        When a script runs:
+            """
+            for asked in "--grant-tool ledger=deleteStory" "--grant-pattern ledger=.*" "--grant-access ledger=write" \
+                "--grant-tool silent=getStory" "--grant-tool other=getStory"; do
+                timeout 300 porelo task start refused --project granting -r granting --agent stub --detach --clearance deny $asked 2>&1 </dev/null
+                echo "exit of $asked: $?"
+            done
+            podman ps -a --format '{{.Names}}' | grep refused || echo "no container was made"
+            """
+        Then its output contains "StartRuleBroken: toolNotReleased (ledger tools deleteStory)"
+        And its output contains "StartRuleBroken: toolNotReleased (ledger patterns .*)"
+        And its output contains "StartRuleBroken: toolNotReleased (ledger access write)"
+        And its output contains "StartRuleBroken: toolNotReleased (silent tools getStory)"
+        And its output contains "StartRuleBroken: serverNotListed (other)"
+        And its output contains "no container was made"
+        # Its project offers an mcp endpoint, which a start on the command line cannot give.
+        When a task called "whole" is started in "granting" through the daemon for the stub agent with the rights "push" and left running
+        And a task called "narrow" is started in "granting" through the daemon for the stub agent and left running, its request also saying:
+            """
+            {"rights": ["push", "start"], "toolGrants": [{"service": "ledger", "tools": ["getPage"]}]}
+            """
+        And a script runs:
+            """
+            { daemon_python; cat <<'PY'; } | python3 -
+            import glob
+            def said(value):
+                return json.dumps(value, sort_keys=True).replace('"', "")
+            for row in daemon_ask("TaskControl/List", {})["tasks"]:
+                if row["project"] == "granting":
+                    print(row["task"], "may call", said(row["toolGrants"]))
+            runtime = os.environ.get("XDG_RUNTIME_DIR", "/run/user/%d" % os.getuid())
+            at = glob.glob(os.path.join(runtime, "**", "porelo-granting_narrow.daemon.sock"), recursive=True)[0]
+            wider = daemon_ask("TaskControl/Start", {
+                "task": "wider", "project": "granting", "repository": "granting", "agent": "stub", "prompt": "go",
+                "minutes": 5, "mode": "UNATTENDED", "rights": ["push"],
+                "toolGrants": [{"service": "ledger", "tools": ["listStories"]}]}, at=at)
+            print("wider:", wider.get("error"), said(wider.get("parameters")))
+            PY
+            """
+        Then its output contains "narrow may call [{service: ledger, tools: [getPage]}]"
+        And its output contains "whole may call [{access: read, patterns: [set.*], service: ledger, tools: [getPage, listPages]}]"
+        And its output contains "wider: StartRuleBroken {detail: toolGrants ledger tools listPages, rule: exceedsParent}"

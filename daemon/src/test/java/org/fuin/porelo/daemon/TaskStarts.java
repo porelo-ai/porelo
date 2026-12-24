@@ -106,6 +106,11 @@ final class TaskStarts {
             implements Call<R> {
 
         @Override
+        public org.fuin.porelo.contracts.http.@Nullable TraceContext trace() {
+            return null;
+        }
+
+        @Override
         @SuppressWarnings("unchecked") // the one call asked here is Start
         public R request() {
             return (R) (settled == null ? StartRequest.read(members).orThrow() : settled);

@@ -134,6 +134,11 @@ final class ContractCalls {
             implements Call<R> {
 
         @Override
+        public org.fuin.porelo.contracts.http.@Nullable TraceContext trace() {
+            return null;
+        }
+
+        @Override
         public @Nullable String text(final String member) {
             return request.toDocument().get(member) instanceof final String text ? text : null;
         }

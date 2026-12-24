@@ -39,6 +39,8 @@ import org.jspecify.annotations.Nullable;
  * @param signed The services a task of the project may have sign its requests ({@code signed}, at
  *     the top level, independent of {@code mcp}), each named {@code [a-z][a-z0-9-]*}, at most 32
  *     characters, once; {@code null} when the file does not say.
+ * @param tools What of each signed service a task may be granted, by the service's name, in the
+ *     order written ({@code tools}); a service without an entry releases nothing.
  */
 public record ProjectFile(
         @Nullable ProjectInfo project,
@@ -60,7 +62,8 @@ public record ProjectFile(
         @Nullable ServiceAt git,
         @Nullable ServiceAt reviews,
         @Nullable Commits commits,
-        @Nullable List<String> signed) {
+        @Nullable List<String> signed,
+        Map<String, ToolsEntry> tools) {
 
     /**
      * Constructor for a file that lists no service to sign for.
@@ -125,7 +128,8 @@ public record ProjectFile(
                 git,
                 reviews,
                 commits,
-                null);
+                null,
+                Map.of());
     }
 
     /**
@@ -220,6 +224,7 @@ public record ProjectFile(
                         : java.util.List.copyOf(toolRepositories);
         extensions = ordered(extensions);
         signed = signed == null ? null : List.copyOf(signed);
+        tools = ordered(tools);
     }
 
     /**

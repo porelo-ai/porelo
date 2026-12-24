@@ -192,6 +192,7 @@ final class TaskHistoryMethods implements TaskHistoryServer {
         final Map<String, Object> complete = new LinkedHashMap<>(record);
         complete.putIfAbsent("workspace", "");
         complete.putIfAbsent("rights", List.of());
+        complete.putIfAbsent("toolGrants", List.of());
         complete.putIfAbsent("readLanded", List.of());
         complete.putIfAbsent("projectServices", false);
         if (record.get("agentEnded") instanceof Map<?, ?> kept) {

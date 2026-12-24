@@ -107,7 +107,43 @@ final class FileBinder {
                 serviceAt(b, top.get("git"), "git"),
                 serviceAt(b, top.get("reviews"), "reviews"),
                 commits(b, top.get("commits")),
-                b.names(top.get("signed"), "signed"));
+                b.names(top.get("signed"), "signed"),
+                tools(b, top.get("tools")));
+    }
+
+    private static Map<String, ToolsEntry> tools(final Binding b, final @Nullable Node node) {
+        final Map<String, ToolsEntry> tools = new LinkedHashMap<>();
+        b.named(node, "tools")
+                .forEach(
+                        (service, each) -> {
+                            final String path = Binding.join("tools", service);
+                            final Map<String, Node> s = b.entry(each, path, Sections.TOOLS);
+                            if (s != null) {
+                                tools.put(
+                                        service,
+                                        new ToolsEntry(
+                                                b.names(s.get("tools"), path + ".tools"),
+                                                b.names(s.get("patterns"), path + ".patterns"),
+                                                b.word(s.get("access"), path + ".access"),
+                                                names(b, s.get("resources"), path + ".resources"),
+                                                names(b, s.get("prompts"), path + ".prompts"),
+                                                b.bool(s.get("sampling"), path + ".sampling")));
+                            }
+                        });
+        return tools;
+    }
+
+    private static ToolsEntry.@Nullable Names names(
+            final Binding b, final @Nullable Node node, final String path) {
+        if (node == null) {
+            return null;
+        }
+        final Map<String, Node> s = b.entry(node, path, Sections.TOOL_NAMES);
+        return s == null
+                ? null
+                : new ToolsEntry.Names(
+                        b.names(s.get("names"), path + ".names"),
+                        b.names(s.get("patterns"), path + ".patterns"));
     }
 
     private static @Nullable Commits commits(final Binding b, final @Nullable Node node) {

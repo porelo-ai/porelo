@@ -154,6 +154,196 @@ class RunPlacesTest {
         assertThat(none.parts().holds(Right.PUSH)).as("no push").isFalse();
     }
 
+    /** Lets the file sign for two services and release two tools of the first. */
+    private void releasing() throws IOException {
+        Files.writeString(
+                projectFile,
+                """
+                signed: [svc-a, svc-b]
+                tools:
+                  svc-a:
+                    tools: [a, b]
+                """,
+                java.nio.file.StandardOpenOption.APPEND);
+    }
+
+    private static Map<String, Object> grant(final String service, final String... tools) {
+        return Map.of("service", service, "tools", List.of(tools));
+    }
+
+    @Test
+    void aStartNamingNoGrantTakesAllTheFileReleasesAndOneNamingSomeTakesThose() throws IOException {
+        releasing();
+
+        assertThat(taken(Map.of()).parts().document().get("toolGrants"))
+                .as("named none")
+                .isEqualTo(List.of(grant("svc-a", "a", "b")));
+        assertThat(taken(Map.of("noGate", true)).parts().document().get("toolGrants"))
+                .as("named none, without a gate")
+                .isEqualTo(List.of(grant("svc-a", "a", "b")));
+        assertThat(
+                        taken(Map.of("toolGrants", List.of(grant("svc-a", "b"))))
+                                .parts()
+                                .document()
+                                .get("toolGrants"))
+                .as("named one")
+                .isEqualTo(List.of(grant("svc-a", "b")));
+        assertThat(taken(Map.of("toolGrants", List.of())).parts().document().get("toolGrants"))
+                .as("an empty list grants nothing")
+                .isEqualTo(List.of());
+    }
+
+    @Test
+    void aGrantTheFileDoesNotReleaseIsRefusedNamingIt() throws IOException {
+        releasing();
+        final Map<Map<String, Object>, Map<String, Object>> refusals =
+                Map.of(
+                        grant("other", "a"), Map.of("rule", "serverNotListed", "detail", "other"),
+                        grant("svc-a", "a", "c"),
+                                Map.of("rule", "toolNotReleased", "detail", "svc-a tools c"),
+                        grant("svc-b", "a"),
+                                Map.of("rule", "toolNotReleased", "detail", "svc-b tools a"));
+
+        refusals.forEach(
+                (named, parameters) -> {
+                    final ContractException refused = refused(Map.of("toolGrants", List.of(named)));
+                    assertThat(refused.error()).as("%s", named).isEqualTo("StartRuleBroken");
+                    assertThat(refused.parameters()).isEqualTo(parameters);
+                });
+        assertThat(
+                        refused(
+                                        Map.of(
+                                                "toolGrants",
+                                                List.of(grant("svc-a", "a"), grant("svc-a", "b"))))
+                                .parameters())
+                .as("one service named twice")
+                .containsEntry("parameter", "toolGrants");
+    }
+
+    @Test
+    void aResourceUnderAReleasedPatternIsRecordedAsNamed() throws IOException {
+        Files.writeString(
+                projectFile,
+                """
+                signed: [svc-a]
+                tools:
+                  svc-a:
+                    resources:
+                      patterns: ["stories/.*"]
+                """,
+                java.nio.file.StandardOpenOption.APPEND);
+        final Map<String, Object> story =
+                Map.of("service", "svc-a", "resources", Map.of("names", List.of("stories/1")));
+
+        assertThat(taken(Map.of("toolGrants", List.of(story))).parts().document().get("toolGrants"))
+                .as("recorded as named")
+                .isEqualTo(List.of(story));
+        assertThat(notReleased("resources", Map.of("names", List.of("people/1"))))
+                .isEqualTo("svc-a resources.names people/1");
+    }
+
+    // Harm: a start takes a service's prompts, or the task's model, which the person kept from it.
+    @Test
+    void aPromptTheFileDoesNotReleaseIsRefusedByItsKind() throws IOException {
+        releasing();
+
+        assertThat(notReleased("prompts", Map.of("names", List.of("a"))))
+                .as("a prompt of a released tool's name")
+                .isEqualTo("svc-a prompts.names a");
+    }
+
+    @Test
+    void samplingTheFileDoesNotReleaseIsRefusedByItsKind() throws IOException {
+        releasing();
+
+        assertThat(notReleased("sampling", true)).isEqualTo("svc-a sampling true");
+    }
+
+    /** What a start granting one member of the service is refused for. */
+    private Object notReleased(final String member, final Object granted) {
+        final ContractException refused =
+                refused(Map.of("toolGrants", List.of(Map.of("service", "svc-a", member, granted))));
+        assertThat(refused.error()).isEqualTo("StartRuleBroken");
+        assertThat(refused.parameters()).containsEntry("rule", "toolNotReleased");
+        return refused.parameters().get("detail");
+    }
+
+    @Test
+    void anOutsideServersToolsAreGrantedAsAServicesAreAndNeverByAccess() throws IOException {
+        Files.writeString(
+                projectFile,
+                """
+                mcp_servers: {my_search: brave, docs: vendor}
+                tools:
+                  my_search:
+                    tools: [a, b]
+                """,
+                java.nio.file.StandardOpenOption.APPEND);
+
+        assertThat(taken(Map.of()).parts().document().get("toolGrants"))
+                .as("named none")
+                .isEqualTo(List.of(grant("my_search", "a", "b")));
+        assertThat(
+                        taken(Map.of("toolGrants", List.of(grant("my_search", "b"))))
+                                .parts()
+                                .document()
+                                .get("toolGrants"))
+                .as("named one")
+                .isEqualTo(List.of(grant("my_search", "b")));
+        final Map<Map<String, Object>, Map<String, Object>> refusals =
+                Map.of(
+                        grant("other", "a"), Map.of("rule", "serverNotListed", "detail", "other"),
+                        grant("docs", "a"),
+                                Map.of("rule", "toolNotReleased", "detail", "docs tools a"),
+                        Map.of("service", "my_search", "access", "read"),
+                                Map.of(
+                                        "rule",
+                                        "toolNotReleased",
+                                        "detail",
+                                        "my_search access read"));
+        refusals.forEach(
+                (named, parameters) ->
+                        assertThat(refused(Map.of("toolGrants", List.of(named))).parameters())
+                                .as("%s", named)
+                                .isEqualTo(parameters));
+    }
+
+    @Test
+    void aGrantNamedOverAFileThatDoesNotReadIsNotSaidToBeUnlisted() throws IOException {
+        releasing();
+        Files.writeString(projectFile, "project: [unclosed\n");
+
+        final ContractException refused =
+                refused(Map.of("toolGrants", List.of(grant("svc-a", "a"))));
+
+        assertThat(refused.error()).isEqualTo("InvalidParameter");
+        assertThat(refused.parameters()).containsEntry("parameter", "toolGrants");
+    }
+
+    @Test
+    void anotherTasksWorkIsGrantedNothingAndRefusesAGrantNamedThere() throws IOException {
+        releasing();
+        final Map<String, Object> named = new HashMap<>(pullRequest());
+        named.put("toolGrants", List.of(grant("svc-a", "a")));
+
+        assertThat(refusedAt(named).parameters())
+                .isEqualTo(Map.of("rule", "foreignWorkLeadsOut", "detail", "toolGrants"));
+        named.put("toolGrants", List.of());
+        assertThat(takenAt(named).parts().grants()).as("an empty list is taken").isEmpty();
+        assertThat(takenAt(pullRequest()).parts().grants()).as("named none").isEmpty();
+        assertThat(
+                        taken(
+                                        Map.of(
+                                                "readLanded",
+                                                List.of("other"),
+                                                "toolGrants",
+                                                List.of(grant("svc-a", "a"))))
+                                .parts()
+                                .grants())
+                .as("a task at its own work that reads landed work keeps its grant")
+                .containsOnlyKeys("svc-a");
+    }
+
     @Test
     void aRightNoStartNamesOrAMemberOfAnotherShapeIsAnInvalidParameter() {
         for (final Map<String, Object> parameters :

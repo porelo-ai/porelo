@@ -55,6 +55,62 @@ class McpEndpointTest {
     }
 
     @Test
+    void whatAFileReleasesOfAServiceIsReadKindByKind() {
+        final McpEndpoint endpoint =
+                read("""
+                        signed: [svc-a, svc-b]
+                        tools:
+                          svc-a:
+                            tools: [getStory]
+                            patterns: ["set.*"]
+                            access: read
+                            resources:
+                              patterns: ["stories/.*"]
+                            sampling: true
+                        """)
+                        .orElseThrow();
+
+        assertThat(endpoint.releases())
+                .as("a listed service without an entry releases nothing")
+                .containsOnlyKeys("svc-a");
+        assertThat(endpoint.releases().get("svc-a"))
+                .isEqualTo(
+                        new ToolRelease(
+                                new ToolRelease.Entries(List.of("getStory"), List.of("set.*")),
+                                ToolRelease.Access.READ,
+                                new ToolRelease.Entries(List.of(), List.of("stories/.*")),
+                                ToolRelease.Entries.NONE,
+                                true));
+        assertThat(read("signed: [svc-a]\n").orElseThrow().releases()).isEmpty();
+    }
+
+    @Test
+    void aReleaseThatCannotHoldIsRefusedNamingItsKey() {
+        final Map<String, String> refused =
+                Map.ofEntries(
+                        Map.entry("svc-b:\n    access: read", "'tools.svc-b'"),
+                        Map.entry("svc-a:", "'tools.svc-a' releases nothing"),
+                        Map.entry("svc-a:\n    tools: []", "'tools.svc-a.tools' lists nothing"),
+                        Map.entry("svc-a:\n    tools: [a, a]", "names 'a' twice"),
+                        Map.entry("svc-a:\n    tools: [\" \"]", "has an empty entry"),
+                        Map.entry("svc-a:\n    patterns: [\"set(\"]", "no regular expression"),
+                        Map.entry("svc-a:\n    access: admin", "is read or write"),
+                        Map.entry("svc-a:\n    prompts: {}", "'tools.svc-a.prompts' releases"),
+                        Map.entry("svc-a:\n    resource: x", "'tools.svc-a.resource'"),
+                        Map.entry("svc-a:\n    sampling: often", "is true or false"));
+        refused.forEach(
+                (entry, message) ->
+                        assertThatThrownBy(() -> read("signed: [svc-a]\ntools:\n  " + entry + "\n"))
+                                .as(entry)
+                                .isInstanceOf(ProjectException.class)
+                                .hasMessageContaining(message));
+        assertThatThrownBy(() -> read("tools:\n  svc-a:\n    access: read\n"))
+                .as("no 'signed' at all")
+                .isInstanceOf(ProjectException.class)
+                .hasMessageContaining("'signed' does not list");
+    }
+
+    @Test
     void aFileWithSignedAndNoMcpSectionIsValidAndItsEndpointSignsForTheListedServiceAlone() {
         final McpEndpoint endpoint = read("signed: [svc-a]\n").orElseThrow();
 

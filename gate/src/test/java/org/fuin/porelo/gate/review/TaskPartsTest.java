@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.core.project.ToolRelease;
 import org.junit.jupiter.api.Test;
 
 class TaskPartsTest {
@@ -173,13 +174,63 @@ class TaskPartsTest {
     }
 
     @Test
+    void whatATaskMayCallIsRecordedAsTheContractWritesItAndReadBack() {
+        final TaskParts granted =
+                TaskParts.ownWork()
+                        .granted(
+                                Map.of(
+                                        "svc-a",
+                                        ToolRelease.of(
+                                                Map.of(
+                                                        "tools",
+                                                        List.of("get"),
+                                                        "access",
+                                                        "read"))));
+        final Map<String, Object> older = new LinkedHashMap<>(granted.document());
+        older.remove("toolGrants");
+
+        assertThat(granted.document().get("toolGrants"))
+                .isEqualTo(
+                        List.of(
+                                Map.of(
+                                        "service", "svc-a",
+                                        "tools", List.of("get"),
+                                        "access", "read")));
+        assertThat(TaskParts.of(granted.document())).isEqualTo(granted);
+        assertThat(TaskParts.of(older).grants())
+                .as("a record written before there were grants holds none")
+                .isEmpty();
+        for (final Object bad :
+                List.of(
+                        "all",
+                        List.of("svc-a"),
+                        List.of(Map.of("tools", List.of("get"))),
+                        List.of(Map.of("service", "svc-a", "tool", "get")),
+                        List.of(Map.of("service", "svc-a"), Map.of("service", "svc-a")))) {
+            assertThatThrownBy(() -> TaskParts.of(with(older, "toolGrants", bad)))
+                    .as("%s", bad)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
+    void aGrantAtAnotherTasksWorkLeadsOut() {
+        final TaskParts granted =
+                TaskParts.anothersWork(List.of(Right.REPLY))
+                        .granted(Map.of("svc-a", ToolRelease.NOTHING));
+
+        assertThat(granted.broken())
+                .contains(new TaskParts.Broken("foreignWorkLeadsOut", "toolGrants"));
+    }
+
+    @Test
     void aRecordThatIsNoPartsDocumentIsRefusedAndNeverReadAsADefault() {
         final Map<String, Object> whole = new LinkedHashMap<>(TaskParts.ownWork().document());
 
         for (final String member : Set.copyOf(whole.keySet())) {
             final Map<String, Object> lacking = new LinkedHashMap<>(whole);
             lacking.remove(member);
-            if (member.equals("noAgent")) {
+            if (member.equals("noAgent") || member.equals("toolGrants")) {
                 continue;
             }
             assertThatThrownBy(() -> TaskParts.of(lacking))

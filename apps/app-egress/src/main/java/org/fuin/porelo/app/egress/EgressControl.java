@@ -456,7 +456,8 @@ public final class EgressControl {
                 file.git(),
                 file.reviews(),
                 file.commits(),
-                file.signed());
+                file.signed(),
+                file.tools());
     }
 
     /** The egress section alone, which is what a person writes. */

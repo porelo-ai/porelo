@@ -338,6 +338,17 @@ extensions:
 # SignFor alone; a service not listed gets no signature, and no mcp section is needed. See "Signed services".
 # signed: [ledger]
 
+# Optional. What of each service under signed a task may be granted; a listed service without an entry here
+# grants nothing. See "What a task may call of a service".
+# tools:
+#   ledger:
+#     tools: [getEntry, listEntries]   # exact names
+#     patterns: ["find.*"]             # regular expressions, each held to the whole name
+#     access: read                     # read or write, by the class the service itself gives a tool
+#     resources:
+#       patterns: ["entries/.*"]       # names and patterns, as for prompts
+#     sampling: false                  # whether the service may ask the task's agent for text
+
 # Optional. Gives each task of this project an MCP endpoint, through which it starts, lists and
 # stops tasks within these limits; without it a task gets none. See "A task's MCP endpoint" below.
 # mcp:

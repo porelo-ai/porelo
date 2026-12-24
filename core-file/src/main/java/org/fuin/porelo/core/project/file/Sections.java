@@ -41,6 +41,15 @@ final class Sections {
      */
     private static final String SIGNED = "signed";
 
+    /** The top-level key releasing tools of the services: the file's alone. */
+    private static final String RELEASED = "tools";
+
+    /** One service under {@code tools}. */
+    static final String TOOLS = "tools.<name>";
+
+    /** The resources or the prompts of one service under {@code tools}. */
+    static final String TOOL_NAMES = "tools.<name>.<kind>";
+
     /** Keys of the image a file written before this model used, each with the one it became. */
     private static final Map<String, String> RENAMED =
             Map.of("base_image", "from", "snippet", "run", "snippet_file", "run_file");
@@ -58,10 +67,13 @@ final class Sections {
                                 key ->
                                         !"repositories".equals(key)
                                                 && !MCP.equals(key)
-                                                && !SIGNED.equals(key))
+                                                && !SIGNED.equals(key)
+                                                && !RELEASED.equals(key))
                         .toList());
         keys.remove("repositories.<name>");
         keys.remove(MCP);
+        keys.remove(TOOLS);
+        keys.remove(TOOL_NAMES);
     }
 
     private Sections(final boolean repositoryFile) {
@@ -91,6 +103,7 @@ final class Sections {
                         "base_branch",
                         MCP,
                         SIGNED,
+                        RELEASED,
                         "providers",
                         "tool_repositories",
                         "extensions"));
@@ -144,6 +157,8 @@ final class Sections {
         keys.put("branch", List.of("template", "pattern"));
         keys.put("commits", List.of("trailers"));
         keys.put(MCP, List.of("methods", "agents", "tasks", "minutes"));
+        keys.put(TOOLS, List.of("tools", "patterns", "access", "resources", "prompts", "sampling"));
+        keys.put(TOOL_NAMES, List.of("names", "patterns"));
         keys.put("providers.<name>", List.of("model", "label"));
         keys.put(TOOL_REPOSITORY, List.of("ecosystem", "name", "url", "credential"));
     }
@@ -209,6 +224,12 @@ final class Sections {
                     + where
                     + "' cannot be set here; which services a task's requests are signed for is"
                     + " the project file's alone";
+        }
+        if (TOP.equals(section) && RELEASED.equals(key)) {
+            return "'"
+                    + where
+                    + "' cannot be set here; which tools of a service a task may be granted is the"
+                    + " project file's alone";
         }
         if (TOP.equals(section) && MCP.equals(key)) {
             return "'"

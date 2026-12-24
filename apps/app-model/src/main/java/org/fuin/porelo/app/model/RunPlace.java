@@ -167,6 +167,16 @@ public record RunPlace(
     }
 
     /**
+     * Returns this place with other parts.
+     *
+     * @param other The parts.
+     * @return A copy.
+     */
+    public RunPlace with(final TaskParts other) {
+        return new RunPlace(other, repository, name, pinned, pullRequest, pullRequestNumber);
+    }
+
+    /**
      * Returns these parts and place with the number of its pull request.
      *
      * @param number The number, or {@code null} when none was given, which keeps the one it has.

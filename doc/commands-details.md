@@ -359,6 +359,17 @@ takes another task's waiting push only while its head is that full commit (40 or
 refused as `PlaceUnreadable: MovedSinceReview` (exit 69, nothing made) once it has moved: what is started is what
 was reviewed.
 
+#### What a task may call of a service
+
+`--grant-tool SERVICE=NAME`, `--grant-pattern SERVICE=REGEX` and `--grant-access SERVICE=read|write`, each repeatable:
+what the task may call of a service the project file lists under `signed`, within what its `tools` section releases
+([Project file](project-file-details.md#what-a-task-may-call-of-a-service)). A start naming none of them takes all the
+file releases; one naming any takes only what it names, and nothing of a service it leaves out. A grant for a service
+the file does not list is refused as `StartRuleBroken: serverNotListed (SERVICE)`, one the file does not release as
+`StartRuleBroken: toolNotReleased (SERVICE ENTRY)`, such as `ledger tools setEntry`, exit 64 and nothing made. A task
+that reads another task's unreviewed work is granted nothing, and naming a grant there is refused as
+`foreignWorkLeadsOut`. Resources, prompts and sampling are named through the daemon's `Start` alone.
+
 #### A caller's key
 
 `--caller-key KEY`, like `Start`'s `callerKey`: a key of the starting program's own, kept with the task and given back

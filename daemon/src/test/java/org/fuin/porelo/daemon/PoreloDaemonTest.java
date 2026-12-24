@@ -26,6 +26,8 @@ import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.testing.GitCalls;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Tests for {@link PoreloDaemon}.
@@ -6058,6 +6060,92 @@ class PoreloDaemonTest {
                 });
         assertThat(runner.lines()).noneMatch(line -> line.contains(" create "));
         assertThat(context.paths().tasks().containerState("porelo-uc_analysis")).doesNotExist();
+    }
+
+    /** What a start naming one tool of a service asks, with no repository named. */
+    private static Map<String, Object> granting(final String service, final String tool) {
+        return Map.of(
+                "project",
+                PROJECT,
+                "toolGrants",
+                List.of(Map.of("service", service, "tools", List.of(tool))));
+    }
+
+    /** Two repositories to choose from, and an agent that needs a key no vault holds, or none. */
+    private PoreloContext releasing(final Path dir, final boolean keyed) throws IOException {
+        final PoreloContext context = hooked(dir);
+        installedExample(context);
+        if (keyed) {
+            Files.writeString(
+                    context.paths().xdg().data().resolve("adapters/example.yaml"),
+                    "  token_env: { _default: EXAMPLE_KEY }\n",
+                    java.nio.file.StandardOpenOption.APPEND);
+        }
+        Files.writeString(
+                projectFile(dir),
+                """
+                repositories:
+                  web:
+                    upstream: "https://forge.example.org/uc/web.git"
+                  shop:
+                    upstream: "https://forge.example.org/uc/shop.git"
+                signed: [ledger]
+                tools:
+                  ledger:
+                    tools: [getStory]
+                """,
+                java.nio.file.StandardOpenOption.APPEND);
+        return context;
+    }
+
+    // Harm: a person stores a credential and chooses a repository for a start refused all the same.
+    @Test
+    void canStartRefusesAGrantTheFileDoesNotReleaseBeforeItNamesWhatIsMissing(@TempDir Path dir)
+            throws Exception {
+        servingContext(
+                releasing(dir, true),
+                dir,
+                socket -> {
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        assertThat(startRule(client, granting("ledger", "deleteStory")))
+                                .isEqualTo(
+                                        Map.of(
+                                                "rule",
+                                                "toolNotReleased",
+                                                "detail",
+                                                "ledger tools deleteStory"));
+                        assertThat(startRule(client, granting("other", "getStory")))
+                                .isEqualTo(Map.of("rule", "serverNotListed", "detail", "other"));
+                    }
+                });
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true, CREDENTIAL_MISSING", "false, NO_REPOSITORY_CHOSEN"})
+    void canStartAskedWithAReleasedGrantStillAnswersWhatIsMissing(
+            final boolean keyed, final String outcome, @TempDir Path dir) throws Exception {
+        servingContext(
+                releasing(dir, keyed),
+                dir,
+                socket -> {
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        assertThat(client.call("CanStart", granting("ledger", "getStory")))
+                                .containsEntry("ready", false)
+                                .containsEntry("outcome", outcome)
+                                .as("as without a grant")
+                                .isEqualTo(client.call("CanStart", Map.of("project", PROJECT)));
+                    }
+                });
+    }
+
+    private static Map<String, Object> startRule(
+            final DaemonClient client, final Map<String, Object> asked) {
+        final ContractException refused =
+                org.assertj.core.api.Assertions.catchThrowableOfType(
+                        ContractException.class, () -> client.call("CanStart", asked));
+        assertThat(refused).as("refused: %s", asked).isNotNull();
+        assertThat(refused.error()).isEqualTo("StartRuleBroken");
+        return refused.parameters();
     }
 
     @Test

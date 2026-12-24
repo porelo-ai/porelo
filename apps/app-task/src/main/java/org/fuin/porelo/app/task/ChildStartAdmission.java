@@ -3,6 +3,8 @@ package org.fuin.porelo.app.task;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -10,10 +12,12 @@ import java.util.TreeSet;
 import org.fuin.porelo.app.model.StartParts;
 import org.fuin.porelo.app.model.StartRules;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.contracts.daemon.common.ToolGrant;
 import org.fuin.porelo.contracts.daemon.taskcontrol.Mode;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
 import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.core.project.McpEndpoint;
+import org.fuin.porelo.core.project.ToolRelease;
 import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.runtime.ContainerName;
@@ -41,6 +45,7 @@ public final class ChildStartAdmission {
     public static final Set<String> PARAMETERS =
             Set.of(
                     "rights",
+                    "toolGrants",
                     "readLanded",
                     "projectServices",
                     "task",
@@ -280,7 +285,7 @@ public final class ChildStartAdmission {
         }
         // Before any other task's name is looked up: a start asking more is refused alike whether
         // or not a task of that name exists.
-        final StartParts taken = launch.taken(asked);
+        final StartParts taken = withParentsGrant(launch.taken(asked), parent, endpoint);
         refuseBeyond(taken.parts(), parent);
         refuseProjectModeAndPrompt(project, asked);
         refuseMinutes(asked, start, endpoint);
@@ -302,6 +307,46 @@ public final class ChildStartAdmission {
                 throw new Denied(new ChildStartRefusal.ParameterNotAllowed(parameter));
             }
         }
+    }
+
+    /**
+     * A start that names no grant takes its parent's rather than all the file releases, so a task
+     * need not know its own; another task's work takes none. What the file has stopped releasing
+     * since the parent's start is left out, or every such child would be refused.
+     */
+    private static StartParts withParentsGrant(
+            final StartParts taken, final TaskParts parent, final McpEndpoint endpoint) {
+        if (taken.asked().grants() != null || taken.parts().readsAnothersWork()) {
+            return taken;
+        }
+        final Map<String, ToolRelease> grants = new LinkedHashMap<>();
+        parent.grants()
+                .forEach(
+                        (service, grant) -> {
+                            final ToolRelease still =
+                                    grant.within(
+                                            endpoint.releases()
+                                                    .getOrDefault(service, ToolRelease.NOTHING));
+                            if (!ToolRelease.NOTHING.equals(still)) {
+                                grants.put(service, still);
+                            }
+                        });
+        return taken.granted(grants);
+    }
+
+    /**
+     * The grants as a start names them, so the launch takes these and not all the file releases.
+     */
+    private static List<ToolGrant> named(final Map<String, ToolRelease> grants) {
+        return grants.entrySet().stream()
+                .map(
+                        each -> {
+                            final Map<String, Object> members =
+                                    new LinkedHashMap<>(each.getValue().document());
+                            members.put("service", each.getKey());
+                            return ToolGrant.read(members).orThrow();
+                        })
+                .toList();
     }
 
     /** Refuses a child's parts that exceed its parent's or break one of Porelo's start rules. */
@@ -500,6 +545,9 @@ public final class ChildStartAdmission {
                             runs, asks == null ? "" : asks, endpoint.allowed()));
         }
         final StartRequest.Builder settled = named.toBuilder().agent(runs);
+        if (existing == null && asked.toolGrants() == null && !taken.parts().readsAnothersWork()) {
+            settled.toolGrants(named(taken.parts().grants()));
+        }
         return asks == null ? settled.build() : settled.model(asks).build();
     }
 

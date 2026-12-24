@@ -1,0 +1,2 @@
+title: A project file says under tools what a task may call of each service it signs for, and a start grants a task all of it or less, with --grant-tool, --grant-pattern and --grant-access or the daemon's toolGrants; a listed service without an entry grants nothing
+type: added

@@ -164,6 +164,8 @@ class TaskPartsAskedTest {
                                 "projectServices",
                                 Boolean.FALSE,
                                 "rights",
+                                List.of(),
+                                "toolGrants",
                                 List.of()));
     }
 

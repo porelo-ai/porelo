@@ -82,7 +82,8 @@ class StartInputsTest {
                     "endWithAgent",
                     "callerKey",
                     "noGate",
-                    "rights");
+                    "rights",
+                    "toolGrants");
 
     @SuppressWarnings("unchecked")
     private static StartInputs.Marks marks(final String document) {

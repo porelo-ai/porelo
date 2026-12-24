@@ -236,6 +236,7 @@ public final class ProjectFileCheck {
             mcp(file.mcp());
         }
         signed(file.signed());
+        tools(file.tools(), file.signed());
         providers(file.providers());
         toolRepositories(file, label, securityClass);
         extensions(file.extensions());
@@ -566,6 +567,98 @@ public final class ProjectFileCheck {
                                 + "'");
             } else if (!seen.add(service)) {
                 fault("signed", "'signed' names '" + service + "' twice");
+            }
+        }
+    }
+
+    /** Checks what the file releases of each service. */
+    private void tools(final Map<String, ToolsEntry> tools, final @Nullable List<String> signed) {
+        tools.forEach(
+                (service, entry) -> {
+                    final String path = Binding.join("tools", service);
+                    if (signed == null || !signed.contains(service)) {
+                        fault(
+                                path,
+                                "'"
+                                        + path
+                                        + "' releases tools of a service that 'signed' does not"
+                                        + " list");
+                    }
+                    if (entry.tools() == null
+                            && entry.patterns() == null
+                            && entry.access() == null
+                            && entry.resources() == null
+                            && entry.prompts() == null
+                            && entry.sampling() == null) {
+                        fault(
+                                path,
+                                "'"
+                                        + path
+                                        + "' releases nothing; name what it releases or leave"
+                                        + " it out");
+                    }
+                    released(entry.tools(), path + ".tools");
+                    patterns(entry.patterns(), path + ".patterns");
+                    if (entry.access() != null
+                            && org.fuin.porelo.core.project.ToolRelease.Access.named(entry.access())
+                                    .isEmpty()) {
+                        fault(
+                                path + ".access",
+                                "'"
+                                        + path
+                                        + ".access' is read or write, not '"
+                                        + shown(entry.access())
+                                        + "'");
+                    }
+                    named(entry.resources(), path + ".resources");
+                    named(entry.prompts(), path + ".prompts");
+                });
+    }
+
+    private void named(final ToolsEntry.@Nullable Names names, final String path) {
+        if (names == null) {
+            return;
+        }
+        if (names.names() == null && names.patterns() == null) {
+            fault(path, "'" + path + "' releases nothing; name what it releases or leave it out");
+        }
+        released(names.names(), path + ".names");
+        patterns(names.patterns(), path + ".patterns");
+    }
+
+    private void patterns(final @Nullable List<String> patterns, final String path) {
+        released(patterns, path);
+        if (patterns == null) {
+            return;
+        }
+        for (final String pattern : patterns) {
+            try {
+                java.util.regex.Pattern.compile(pattern);
+            } catch (final java.util.regex.PatternSyntaxException ex) {
+                fault(
+                        path,
+                        "'"
+                                + path
+                                + "' has an entry that is no regular expression: '"
+                                + shown(pattern)
+                                + "'");
+            }
+        }
+    }
+
+    private void released(final @Nullable List<String> entries, final String path) {
+        if (entries == null) {
+            return;
+        }
+        if (entries.isEmpty()) {
+            fault(path, "'" + path + "' lists nothing; name an entry or leave it out");
+        }
+        final java.util.Set<String> seen = new java.util.HashSet<>();
+        for (final String entry : entries) {
+            if (entry.isBlank()) {
+                fault(path, "'" + path + "' has an empty entry");
+            } else if (!seen.add(entry)) {
+                fault(path, "'" + path + "' names '" + shown(entry) + "' twice");
             }
         }
     }

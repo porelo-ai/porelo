@@ -13,9 +13,11 @@ import java.util.stream.Stream;
 import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.contracts.daemon.common.ParameterValue;
 import org.fuin.porelo.contracts.daemon.common.Place;
+import org.fuin.porelo.contracts.daemon.common.ToolGrant;
 import org.fuin.porelo.contracts.daemon.taskcontrol.CanStartRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
 import org.fuin.porelo.core.project.Parameters;
+import org.fuin.porelo.core.project.ToolRelease;
 import org.fuin.porelo.gate.review.PullRequestRef;
 import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.TaskParts;
@@ -42,6 +44,7 @@ import org.jspecify.annotations.Nullable;
  * @param branchAsked The branch, or {@code null} when none or an empty one was sent.
  * @param projectServices Whether the task reaches the project's services, or {@code null}.
  * @param rights The task's rights, or {@code null}.
+ * @param toolGrants What the task may call of each service, or {@code null}.
  * @param readLanded The landed work the task reads, not judged, or {@code null}.
  * @param fromLanded The landed work the task starts on, not judged, or {@code null}.
  * @param goesOnIn The pull request the task goes on in, not judged, or {@code null}.
@@ -63,6 +66,7 @@ public record StartAsks(
         @Nullable String branchAsked,
         @Nullable Boolean projectServices,
         @Nullable Set<Right> rights,
+        @Nullable Map<String, ToolRelease> toolGrants,
         @Nullable List<String> readLanded,
         @Nullable LandedBase fromLanded,
         @Nullable String goesOnIn,
@@ -114,6 +118,7 @@ public record StartAsks(
                 StartNames.orNull(asked.branch()),
                 asked.projectServices(),
                 rights(asked.rights()),
+                grants(asked.toolGrants()),
                 asked.readLanded(),
                 landed(asked.fromLanded()),
                 asked.goesOnIn(),
@@ -144,6 +149,7 @@ public record StartAsks(
                 StartNames.orNull(asked.branch()),
                 asked.projectServices(),
                 rights(asked.rights()),
+                grants(asked.toolGrants()),
                 asked.readLanded(),
                 landed(asked.fromLanded()),
                 asked.goesOnIn(),
@@ -180,6 +186,26 @@ public record StartAsks(
             rights.add(Right.named(right.text()).orElseThrow(() -> new BadRequest("rights")));
         }
         return rights;
+    }
+
+    private static @Nullable Map<String, ToolRelease> grants(final @Nullable List<ToolGrant> sent) {
+        if (sent == null) {
+            return null;
+        }
+        final Map<String, ToolRelease> grants = new LinkedHashMap<>();
+        for (final ToolGrant grant : sent) {
+            final Map<String, Object> members = new LinkedHashMap<>(grant.toDocument());
+            members.remove("service");
+            try {
+                if (grants.put(grant.service(), ToolRelease.of(members)) != null) {
+                    throw new BadRequest("toolGrants");
+                }
+            } catch (IllegalArgumentException ex) {
+                // A pattern that is no expression.
+                throw new BadRequest("toolGrants");
+            }
+        }
+        return grants;
     }
 
     private static @Nullable LandedBase landed(
@@ -243,7 +269,8 @@ public record StartAsks(
                 noGate,
                 readOnly,
                 everyRepository,
-                noAgent);
+                noAgent,
+                toolGrants);
     }
 
     private @Nullable List<String> readLandedAsked() {

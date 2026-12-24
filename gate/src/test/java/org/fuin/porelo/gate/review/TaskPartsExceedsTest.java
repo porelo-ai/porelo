@@ -3,8 +3,10 @@ package org.fuin.porelo.gate.review;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.fuin.porelo.core.project.ToolRelease;
 import org.junit.jupiter.api.Test;
 
 /** A task started by another gets at most what that task holds, part by part. */
@@ -44,6 +46,34 @@ class TaskPartsExceedsTest {
                 .as("one repository read only")
                 .isEmpty();
         assertThat(TaskParts.withoutGate(false, false).exceeds(lead)).as("no workspace").isEmpty();
+    }
+
+    @Test
+    void aGrantBeyondTheParentsIsNamedWithItsServiceAndEntry() {
+        final TaskParts parent =
+                TaskParts.ownWork().granted(Map.of("svc-a", ToolRelease.of(tools("a", "b"))));
+
+        assertThat(
+                        TaskParts.ownWork()
+                                .granted(Map.of("svc-a", ToolRelease.of(tools("a"))))
+                                .exceeds(parent))
+                .isEmpty();
+        assertThat(
+                        detail(
+                                TaskParts.ownWork()
+                                        .granted(Map.of("svc-a", ToolRelease.of(tools("a", "c")))),
+                                parent))
+                .contains("toolGrants svc-a tools c");
+        assertThat(
+                        detail(
+                                TaskParts.ownWork()
+                                        .granted(Map.of("svc-b", ToolRelease.of(tools("a")))),
+                                parent))
+                .contains("toolGrants svc-b tools a");
+    }
+
+    private static Map<String, Object> tools(final String... names) {
+        return Map.of("tools", List.of(names));
     }
 
     @Test

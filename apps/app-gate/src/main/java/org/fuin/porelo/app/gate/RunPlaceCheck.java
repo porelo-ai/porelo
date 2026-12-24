@@ -17,8 +17,11 @@ import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartParts;
 import org.fuin.porelo.app.model.StartRules;
 import org.fuin.porelo.build.api.ReviewAddress;
+import org.fuin.porelo.core.project.McpEndpoint;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.core.project.ToolRelease;
+import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.review.ForgeInstance;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
 import org.fuin.porelo.gate.review.PullRequestRef;
@@ -353,6 +356,8 @@ public final class RunPlaceCheck {
             final @Nullable Place place,
             final Supplier<@Nullable String> branch,
             final Supplier<@Nullable TaskParts> recorded) {
+        // Before the parts, the place and what the launch looks for, so none of them hides it.
+        final Map<String, ToolRelease> released = released(projectFile, asked.grants());
         final boolean gated = asked.gated();
         if (place instanceof Place.PullRequest(String url)) {
             final PullRequestRef ref = pullRequest(url, gated);
@@ -360,7 +365,10 @@ public final class RunPlaceCheck {
             final Project project = readProject(projectFile);
             ofTheProject(project, ref);
             final boolean anothers = !ownPullRequestIs(project, repository, ref, branch, recorded);
-            final TaskParts parts = anothers ? anothersWork(asked, recorded) : asked.atOwnWork();
+            final TaskParts parts =
+                    anothers
+                            ? anothersWork(asked, recorded)
+                            : granted(asked, asked.atOwnWork(), released);
             keeps(parts, addedCredentials, clearance);
             final RunPlace at = RunPlace.atPullRequest(parts, task, url);
             final ForgeInstance instance = forge(ref.url(), ref.forge(), project.reviews());
@@ -392,7 +400,8 @@ public final class RunPlaceCheck {
                                         + " the task's own"));
             }
         }
-        final TaskParts parts = gated ? asked.atOwnWork() : asked.withoutGate();
+        final TaskParts parts =
+                granted(asked, gated ? asked.atOwnWork() : asked.withoutGate(), released);
         keeps(parts, addedCredentials, clearance);
         if (place == null) {
             return new StartParts(asked, parts, null);
@@ -422,6 +431,59 @@ public final class RunPlaceCheck {
             throw new Refused(refused);
         }
         return new StartParts(asked, parts, gated ? own : null);
+    }
+
+    /** A start that names no grant takes everything the file releases now, recorded as taken. */
+    private static TaskParts granted(
+            final TaskParts.Asked asked,
+            final TaskParts parts,
+            final Map<String, ToolRelease> released) {
+        return asked.grants() == null ? parts.granted(released) : parts;
+    }
+
+    /**
+     * Returns what the project's file releases of each service, once every grant the start names is
+     * found within it.
+     */
+    private static Map<String, ToolRelease> released(
+            final Path projectFile, final @Nullable Map<String, ToolRelease> named) {
+        final Optional<McpEndpoint> endpoint;
+        try {
+            endpoint = ProjectReader.endpoint(projectFile);
+        } catch (RuntimeException ex) {
+            // A file that does not read is refused by the launch, in its own words. A named grant
+            // is refused here, since nothing says whether the file lists its service.
+            if (named == null || named.isEmpty()) {
+                return Map.of();
+            }
+            throw new Refused(
+                    Refusal.invalid(
+                            "toolGrants",
+                            "the project file cannot be read, so nothing says what it releases"));
+        }
+        return within(endpoint.orElse(null), named == null ? Map.of() : named);
+    }
+
+    private static Map<String, ToolRelease> within(
+            final @Nullable McpEndpoint endpoint, final Map<String, ToolRelease> named) {
+        final Map<String, ToolRelease> released = endpoint == null ? Map.of() : endpoint.releases();
+        named.forEach(
+                (service, grant) -> {
+                    if (endpoint == null || !endpoint.signsFor(service)) {
+                        throw new Refused(broken(new TaskParts.Broken("serverNotListed", service)));
+                    }
+                    released.getOrDefault(service, ToolRelease.NOTHING)
+                            .beyond(grant)
+                            .ifPresent(
+                                    entry -> {
+                                        throw new Refused(
+                                                broken(
+                                                        new TaskParts.Broken(
+                                                                "toolNotReleased",
+                                                                service + " " + entry)));
+                                    });
+                });
+        return released;
     }
 
     /**

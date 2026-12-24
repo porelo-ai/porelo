@@ -34,7 +34,7 @@ class RightsPageTest {
     private static final Pattern ROW = Pattern.compile("^\\| `([A-Za-z]+)` \\|");
 
     /** Where the contract's description of {@code StartRuleBroken} names the rules. */
-    private static final Pattern RULE_COMMENT = Pattern.compile("(?s)'rule' is(.*?); 'detail'");
+    private static final Pattern RULE_COMMENT = Pattern.compile("(?s)'rule' is(.*?)[;.] 'detail'");
 
     /** A rule's word: lower camel case, as the contract and the page write it. */
     private static final Pattern RULE = Pattern.compile("\\b[a-z]+(?:[A-Z][a-z]*)+\\b");
@@ -104,6 +104,8 @@ class RightsPageTest {
         return RULE.matcher(described.getFirst())
                 .results()
                 .map(MatchResult::group)
+                // The start's parameter, which two of the rules are about.
+                .filter(word -> !word.equals("toolGrants"))
                 .distinct()
                 .toList();
     }
@@ -166,7 +168,6 @@ class RightsPageTest {
 
     @Test
     void keepsTheHeadingsOtherPagesLinkTo() throws IOException {
-        assertThat(lines())
-                .contains("## The four parts of a start", "## The rules Porelo keeps itself");
+        assertThat(lines()).contains("## The parts of a start", "## The rules Porelo keeps itself");
     }
 }

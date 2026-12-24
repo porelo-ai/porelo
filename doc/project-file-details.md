@@ -304,6 +304,39 @@ name it. Without a listed service the socket has no `SignFor` and answers `Metho
 certificate is refused with `TaskUncertified`. A `signed` key inside the `mcp` section, or any former key of it that signed, is refused as an unknown
 key, naming it; `mcp.methods` and `mcp.agents` stay required, but only inside an `mcp` section.
 
+## What a task may call of a service
+
+`tools`, a top-level map, says for each service under `signed` what a task may be granted of it. A listed service
+without an entry grants nothing, and an entry for a service that `signed` does not list is refused when the file is
+read, naming it.
+
+| Key | What it releases |
+|---|---|
+| `tools` | Tools by their exact names. |
+| `patterns` | Tools whose whole name matches a regular expression: `set.*` releases `setTitle`, never `resetTitle`. |
+| `access` | `read`: every tool the service itself says only reads. `write`: every tool it gives a class. |
+| `resources` | Resources, by `names` and `patterns`. |
+| `prompts` | Prompts, by `names` and `patterns`. |
+| `sampling` | `true` lets the service ask the task's agent for text; `false` when it is left out. |
+
+- **A start takes all of it or names less.** `porelo task start` narrows it with `--grant-tool`, `--grant-pattern` and
+  `--grant-access`, the daemon's `Start` with `toolGrants`
+  ([Commands](commands-details.md#what-a-task-may-call-of-a-service)). What a start took is recorded, and a file that
+  releases more later never widens a task.
+- **Porelo does not know a service's tools.** Nothing here is compared with a list of them, so a pattern also covers a
+  tool the service adds later, and a misspelled name is found only when a call is refused.
+- **A grant by name needs that name in the file**, listed or matched by a pattern: under `access: read` alone, a start
+  can ask for `--grant-access ledger=read` and not for a single tool, since Porelo cannot tell which class it has. To
+  release single writing tools, list them by name beside `access: read`.
+- **A pattern in a start must be one of the file's own**, letter for letter; whether one expression lies within another
+  is not decided.
+- A name longer than 2,048 characters is granted by nothing, and a pattern that takes too many steps on a name does not
+  match it.
+- The service still decides which of its tools a task may reach at all; the file can only take from that.
+
+An empty entry, an empty list, a name given twice, an unknown key and a pattern that is no regular expression are
+refused when the file is read, naming the key.
+
 ## A task's MCP endpoint
 
 The `mcp` section lets a task of the project reach Porelo itself, through an MCP endpoint `porelod` serves it: the
@@ -373,12 +406,14 @@ start counts toward `tasks` until it returns.
 
 A task started through the endpoint gets at most the workspace, equipment and rights of the task that starts it,
 with every default resolved first: a workspace that shows no more than the parent's, the project's services only
-where the parent has them, and rights and landed work read each a part of the parent's.
+where the parent has them, and rights, landed work read and what it may call of a service each a part of the
+parent's. A start that names no `toolGrants` takes the parent's, not all the file releases, without what the file has
+stopped releasing since.
 
 A
 start asking more is refused with `StartRuleBroken`, the rule `exceedsParent`, naming the part that exceeds, such as
-`rights push` or `workspace own`; a task that reads another task's work therefore starts no task at its own work. A
-start bringing a task back is held to the parts that task recorded, which must still be within its parent's, and
+`rights push`, `workspace own` or `toolGrants ledger tools setEntry`; a task that reads another task's work therefore
+starts no task at its own work. A start bringing a task back is held to the parts that task recorded, which must still be within its parent's, and
 one naming other parts is refused with `RightsChanged`.
 
 Porelo's own start rules hold for the started task as for

@@ -247,7 +247,7 @@ Use `--right`, `--read-landed`, and `--place` as [Commands](commands.md) describ
 
 For example, `--place push:NAME` starts at a waiting push. `porelo task records --project PROJECT --since TIME --json` shows the recorded rights and place.
 Use your project name and an ISO-8601 time for `TIME`. See [parts, defaults, and refusals](running-details.md#the-parts-and-place-of-a-tasks-run)
-and [What a task may do](rights.md#the-four-parts-of-a-start).
+and [What a task may do](rights.md#the-parts-of-a-start).
 
 ## Values a task is started with
 

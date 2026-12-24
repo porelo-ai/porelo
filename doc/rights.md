@@ -2,9 +2,9 @@
 
 A task's start fixes what it sees and what it may do, and Porelo keeps its own rules whatever a start asks.
 
-## The four parts of a start
+## The parts of a start
 
-A start records four parts: workspace, landed work, equipment, and rights.
+A start records five parts: workspace, landed work, equipment, rights, and what the task may call of a service.
 
 - **Fixed for the task's life:** a task brought back keeps the parts it recorded; a start naming a different part is refused as `RightsChanged`.
 - **Container shape:** the workspace, the landed work it reads, and the project's services shape the container at start.
@@ -26,6 +26,9 @@ A start records four parts: workspace, landed work, equipment, and rights.
 - **`readLanded`:** lists other tasks whose landed work this task also reads, read only. The task a start names in
   `fromLanded` is among them ([Starting on landed work](how-it-works-details.md#starting-on-landed-work)).
 - **`projectServices`:** one switch granting the project's credentials, package repositories, host services, and egress.
+- **`toolGrants`:** what the task may call of each service the project file lists under `signed`: tools, resources and
+  prompts by name or pattern, tools by access, and sampling, all within what the file releases
+  ([Project file](project-file-details.md#what-a-task-may-call-of-a-service)). A start naming none takes all of it.
 
 A task writes at every pull request as the forge instance's account, whoever opened the pull request; no start names
 another account.
@@ -54,12 +57,14 @@ Each start rule is checked before anything is made and refused as `StartRuleBrok
 | Rule | Named by |
 |---|---|
 | Own project only: a task's place is a push or pull request of a repository of its own project, and it starts tasks of its own project. | `PlaceUnreadable` (`NotInProject`, or `NoSuchPush` for a name nothing of its project waits under) and `ProjectNotItsOwn`, not `StartRuleBroken` |
-| A task reading another task's work gets nothing that leads out: no project services, no `push`, no added credentials, no clearance of `allow` or `off`. The one exception is a start with no agent and no right ([trying waiting work](commands-details.md#trying-waiting-work-without-an-agent)), which gets the project's services, still with no credential. | `foreignWorkLeadsOut` |
+| A task reading another task's work gets nothing that leads out: no project services, nothing of a signed service, no `push`, no added credentials, no clearance of `allow` or `off`. The one exception is a start with no agent and no right ([trying waiting work](commands-details.md#trying-waiting-work-without-an-agent)), which gets the project's services, still with no credential. | `foreignWorkLeadsOut` |
 | Another task's work has no default rights: a start there names them. | `foreignWorkNamesNoRights` |
 | A judgment only at another task's work: never over its own, nor in a workspace with no waiting push to discard (`readOnly`, `allRepositories`, `none`). | `rejectOverOwnWork` |
+| Only a service the project file lists under `signed` can be granted. | `serverNotListed` |
+| A grant lies within what the file releases of the service. | `toolNotReleased` |
 | No judgment beside `push`. | `rejectWithPush` |
 | `push` only from its own work. | `pushWithoutOwnWork` |
-| A task started through a task's endpoint holds at most what the task that starts it holds: its workspace, services, account, rights and landed work. | `exceedsParent` |
+| A task started through a task's endpoint holds at most what the task that starts it holds: its workspace, services, account, rights, landed work and what it may call of a service. | `exceedsParent` |
 
 ### Message dispatch rule
 

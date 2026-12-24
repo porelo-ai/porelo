@@ -9,12 +9,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.fuin.porelo.core.project.ToolRelease;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The four parts a task's start recorded, fixed for the task's life: its workspace, its equipment,
- * its actions and its judgments. The one class that reads a part's value: every other part of
- * Porelo asks a question here and names no kind, account or right.
+ * The parts a task's start recorded, fixed for the task's life: its workspace, its equipment, its
+ * actions, its judgments and what it may call of the project's services. The one class that reads a
+ * part's value: every other part of Porelo asks a question here and names no kind, account or
+ * right.
  *
  * @param workspace What the task sees and where it works.
  * @param readLanded The tasks whose landed work it also reads.
@@ -22,13 +24,34 @@ import org.jspecify.annotations.Nullable;
  *     services and egress, with credentials excluded without an agent.
  * @param rights What it may do at its place and through its endpoint, and its judgments.
  * @param noAgent Whether the task can never start an agent or receive an MCP endpoint.
+ * @param grants What the task may call of each service, by the service's name, as its start took it
+ *     from the project's file; one not named grants nothing.
  */
 public record TaskParts(
         Workspace workspace,
         List<String> readLanded,
         boolean projectServices,
         Set<Right> rights,
-        boolean noAgent) {
+        boolean noAgent,
+        Map<String, ToolRelease> grants) {
+
+    /**
+     * Parts that grant nothing of a service.
+     *
+     * @param workspace What the task sees and where it works.
+     * @param readLanded The tasks whose landed work it also reads.
+     * @param projectServices Whether it gets the project's services.
+     * @param rights Its rights.
+     * @param noAgent Whether it can never start an agent.
+     */
+    public TaskParts(
+            final Workspace workspace,
+            final List<String> readLanded,
+            final boolean projectServices,
+            final Set<Right> rights,
+            final boolean noAgent) {
+        this(workspace, readLanded, projectServices, rights, noAgent, Map.of());
+    }
 
     /** What a task sees and where it works. */
     public enum Workspace {
@@ -54,6 +77,7 @@ public record TaskParts(
     public TaskParts {
         Objects.requireNonNull(workspace, "workspace");
         readLanded = List.copyOf(readLanded);
+        grants = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(grants));
         rights =
                 rights.isEmpty()
                         ? Set.of()
@@ -115,7 +139,17 @@ public record TaskParts(
      * @return A copy.
      */
     public TaskParts readingLanded(final List<String> tasks) {
-        return new TaskParts(workspace, tasks, projectServices, rights, noAgent);
+        return new TaskParts(workspace, tasks, projectServices, rights, noAgent, grants);
+    }
+
+    /**
+     * Returns these parts with other grants.
+     *
+     * @param taken What the task may call of each service.
+     * @return A copy.
+     */
+    public TaskParts granted(final Map<String, ToolRelease> taken) {
+        return new TaskParts(workspace, readLanded, projectServices, rights, noAgent, taken);
     }
 
     /**
@@ -131,6 +165,8 @@ public record TaskParts(
      * @param readOnly Whether it asks to read its one repository.
      * @param allRepositories Whether it asks to read every repository of its project.
      * @param noAgent Whether the task starts without an agent and can never run one.
+     * @param grants What it asks to call of each service, or {@code null} when it names none; an
+     *     empty one asks for nothing.
      */
     public record Asked(
             @Nullable Set<Right> rights,
@@ -139,7 +175,38 @@ public record TaskParts(
             boolean noGate,
             boolean readOnly,
             boolean allRepositories,
-            boolean noAgent) {
+            boolean noAgent,
+            @Nullable Map<String, ToolRelease> grants) {
+
+        /**
+         * A start that names no grant.
+         *
+         * @param rights The rights named, or {@code null}.
+         * @param readLanded The tasks whose landed work it reads, or {@code null}.
+         * @param projectServices Whether it asks for the project's services, or {@code null}.
+         * @param noGate Whether it asks for no workspace.
+         * @param readOnly Whether it asks to read its one repository.
+         * @param allRepositories Whether it asks to read every repository of its project.
+         * @param noAgent Whether the task starts without an agent.
+         */
+        public Asked(
+                final @Nullable Set<Right> rights,
+                final @Nullable List<String> readLanded,
+                final @Nullable Boolean projectServices,
+                final boolean noGate,
+                final boolean readOnly,
+                final boolean allRepositories,
+                final boolean noAgent) {
+            this(
+                    rights,
+                    readLanded,
+                    projectServices,
+                    noGate,
+                    readOnly,
+                    allRepositories,
+                    noAgent,
+                    null);
+        }
 
         /** Copies the lists. */
         public Asked {
@@ -153,6 +220,10 @@ public record TaskParts(
                     readLanded == null
                             ? null
                             : List.copyOf(new java.util.LinkedHashSet<>(readLanded));
+            grants =
+                    grants == null
+                            ? null
+                            : java.util.Collections.unmodifiableMap(new LinkedHashMap<>(grants));
         }
 
         /**
@@ -175,12 +246,16 @@ public record TaskParts(
         }
 
         /**
-         * Whether the start names any of the four parts.
+         * Whether the start names any of the parts.
          *
          * @return False for a start that names none.
          */
         public boolean namesAny() {
-            return rights != null || readLanded != null || projectServices != null || noAgent;
+            return rights != null
+                    || readLanded != null
+                    || projectServices != null
+                    || noAgent
+                    || grants != null;
         }
 
         /**
@@ -247,7 +322,8 @@ public record TaskParts(
                     || readLanded != null && !readLanded.equals(recorded.readLanded)
                     || projectServices != null
                             && projectServices.booleanValue() != recorded.projectServices
-                    || noAgent && !recorded.noAgent;
+                    || noAgent && !recorded.noAgent
+                    || grants != null && !grants.equals(recorded.grants);
         }
 
         private TaskParts parts(
@@ -259,7 +335,8 @@ public record TaskParts(
                     readLanded == null ? List.of() : readLanded,
                     projectServices == null ? servicesByDefault : projectServices.booleanValue(),
                     rights == null ? byDefault : rights,
-                    noAgent);
+                    noAgent,
+                    grants == null ? Map.of() : grants);
         }
     }
 
@@ -317,6 +394,9 @@ public record TaskParts(
         if (readsAnothersWork() && holds(Right.PUSH)) {
             return Optional.of(new Broken("foreignWorkLeadsOut", Right.PUSH.word()));
         }
+        if (readsAnothersWork() && !grants.isEmpty()) {
+            return Optional.of(new Broken("foreignWorkLeadsOut", GRANTS));
+        }
         // Another task's waiting push is a reject's only place: own work, landed work, all
         // repositories and no workspace have none it could discard.
         if (holds(Right.REJECT) && !readsAnothersWork()) {
@@ -355,6 +435,15 @@ public record TaskParts(
         document.put("projectServices", Boolean.valueOf(projectServices));
         document.put("noAgent", Boolean.valueOf(noAgent));
         document.put("rights", rights.stream().map(Right::word).toList());
+        final List<Map<String, Object>> granted = new ArrayList<>();
+        grants.forEach(
+                (service, grant) -> {
+                    final Map<String, Object> each = new LinkedHashMap<>();
+                    each.put(SERVICE, service);
+                    each.putAll(grant.document());
+                    granted.add(each);
+                });
+        document.put(GRANTS, granted);
         return document;
     }
 
@@ -362,8 +451,9 @@ public record TaskParts(
      * Reads the parts a task's record keeps.
      *
      * @param kept What the record holds under its parts.
-     * @return The parts; an older record without {@code noAgent} reads it as false, and a member
-     *     {@code writeAs} an older record keeps is ignored.
+     * @return The parts; an older record without {@code noAgent} reads it as false and one without
+     *     {@code toolGrants} as granting nothing, and a member {@code writeAs} an older record
+     *     keeps is ignored.
      * @throws IllegalArgumentException When it is no parts' document: a member is missing, of
      *     another shape, or a word no start records. Never read as any default.
      */
@@ -396,7 +486,35 @@ public record TaskParts(
                 tasks,
                 services.booleanValue(),
                 rights,
-                Boolean.TRUE.equals(document.get("noAgent")));
+                Boolean.TRUE.equals(document.get("noAgent")),
+                grants(document));
+    }
+
+    /** The member that holds the grants, as the contract names it. */
+    private static final String GRANTS = "toolGrants";
+
+    private static final String SERVICE = "service";
+
+    private static Map<String, ToolRelease> grants(final Map<?, ?> document) {
+        if (!document.containsKey(GRANTS)) {
+            return Map.of();
+        }
+        if (!(document.get(GRANTS) instanceof List<?> kept)) {
+            throw new IllegalArgumentException("no list of grants in a task's parts");
+        }
+        final Map<String, ToolRelease> grants = new LinkedHashMap<>();
+        for (final Object each : kept) {
+            if (!(each instanceof Map<?, ?> grant)
+                    || !(grant.get(SERVICE) instanceof String service)) {
+                throw new IllegalArgumentException("a grant names no service");
+            }
+            final Map<Object, Object> members = new LinkedHashMap<>(grant);
+            members.remove(SERVICE);
+            if (grants.put(service, ToolRelease.of(members)) != null) {
+                throw new IllegalArgumentException("two grants for one service");
+            }
+        }
+        return grants;
     }
 
     private static Workspace workspace(final String word) {
@@ -418,8 +536,8 @@ public record TaskParts(
      * <p>Its workspace is its parent's, none, or, under a parent at its own work or one that reads
      * every repository, one that reads one repository; never another task's work under a parent
      * that does not read it, and never every repository under a parent that does not. The project's
-     * services only where the parent has them; its rights and the landed work it reads each a part
-     * of the parent's.
+     * services only where the parent has them; its rights, the landed work it reads and what it may
+     * call of each service each a part of the parent's.
      *
      * @param parent The parts of the task that starts it.
      * @return {@link #EXCEEDS_PARENT} with the part and its value, or empty when these parts are
@@ -440,6 +558,17 @@ public record TaskParts(
         for (final String task : readLanded) {
             if (!parent.readLanded.contains(task)) {
                 return Optional.of(new Broken(EXCEEDS_PARENT, "readLanded " + task));
+            }
+        }
+        for (final Map.Entry<String, ToolRelease> grant : grants.entrySet()) {
+            final Optional<String> more =
+                    parent.grants
+                            .getOrDefault(grant.getKey(), ToolRelease.NOTHING)
+                            .beyond(grant.getValue());
+            if (more.isPresent()) {
+                return Optional.of(
+                        new Broken(
+                                EXCEEDS_PARENT, "toolGrants " + grant.getKey() + " " + more.get()));
             }
         }
         return Optional.empty();

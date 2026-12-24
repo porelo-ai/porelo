@@ -19,13 +19,16 @@ import org.jspecify.annotations.Nullable;
  * @param minutes The longest run a task started through it may be given, in minutes.
  * @param signed The services a task of the project may have sign its requests, by name; none when
  *     the file does not say.
+ * @param releases What of each of those services a task may be granted, by the service's name; one
+ *     without an entry releases nothing.
  */
 public record McpEndpoint(
         List<String> methods,
         Map<String, List<String>> agents,
         int tasks,
         int minutes,
-        List<String> signed) {
+        List<String> signed,
+        Map<String, ToolRelease> releases) {
 
     /** What a service's name looks like under the top-level {@code signed}. */
     public static final java.util.regex.Pattern SERVICE =
@@ -45,13 +48,33 @@ public record McpEndpoint(
      * @param tasks The most tasks at once.
      * @param minutes The longest run.
      * @param signed The services it signs for.
+     * @param releases What of each of them may be granted.
      */
     public McpEndpoint {
+        releases = Collections.unmodifiableMap(new LinkedHashMap<>(releases));
         methods = List.copyOf(methods);
         signed = List.copyOf(signed);
         final Map<String, List<String>> copied = new LinkedHashMap<>();
         agents.forEach((agent, models) -> copied.put(agent, List.copyOf(models)));
         agents = Collections.unmodifiableMap(copied);
+    }
+
+    /**
+     * Constructor for a project that releases nothing of the services it signs for.
+     *
+     * @param methods The methods.
+     * @param agents The agents to their models.
+     * @param tasks The most tasks at once.
+     * @param minutes The longest run.
+     * @param signed The services it signs for.
+     */
+    public McpEndpoint(
+            final List<String> methods,
+            final Map<String, List<String>> agents,
+            final int tasks,
+            final int minutes,
+            final List<String> signed) {
+        this(methods, agents, tasks, minutes, signed, Map.of());
     }
 
     /**

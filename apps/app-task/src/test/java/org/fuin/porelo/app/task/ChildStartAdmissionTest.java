@@ -22,6 +22,7 @@ import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
 import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.core.project.McpEndpoint;
+import org.fuin.porelo.core.project.ToolRelease;
 import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.junit.jupiter.api.Test;
@@ -277,6 +278,65 @@ class ChildStartAdmissionTest {
 
         assertThat(refused(call, ONE))
                 .isEqualTo(new ChildStartRefusal.RuleBroken("exceedsParent", "rights openThreads"));
+    }
+
+    /** A file that releases two tools of one service, and one tool of another. */
+    private static McpEndpoint releasing(final String... tools) {
+        return new McpEndpoint(
+                List.of("Start"),
+                ONE.agents(),
+                1,
+                60,
+                List.of("svc-a", "svc-b"),
+                Map.of("svc-a", tools(tools), "svc-b", tools("x")));
+    }
+
+    private static ToolRelease tools(final String... names) {
+        return new ToolRelease(
+                new ToolRelease.Entries(List.of(names), List.of()),
+                null,
+                ToolRelease.Entries.NONE,
+                ToolRelease.Entries.NONE,
+                false);
+    }
+
+    @Test
+    void aChildNamingNoGrantIsStartedWithItsParentsAndNotWithAllTheFileReleases() throws Exception {
+        records.parts.put(LEAD, LEAD_PARTS.granted(Map.of("svc-a", tools("a", "b"))));
+
+        final ChildStartAdmission.Admitted first =
+                admitted(start("child", "alpha"), releasing("a", "b", "c"));
+        final StartRequest made = first.request();
+        first.reservation().release();
+        final StartRequest fewer = admitted(start("other", "alpha"), releasing("a", "c")).request();
+
+        assertThat(StartAsks.of(made).toolGrants())
+                .as("the request the launch takes the parts from")
+                .isEqualTo(Map.of("svc-a", tools("a", "b")));
+        assertThat(StartAsks.of(fewer).toolGrants())
+                .as("without what the file no longer releases")
+                .isEqualTo(Map.of("svc-a", tools("a")));
+    }
+
+    @Test
+    void aChildOfAParentWithoutGrantsGetsNoneAndSaysSo() throws Exception {
+        assertThat(
+                        StartAsks.of(admitted(start("child", "alpha"), releasing("a")).request())
+                                .toolGrants())
+                .as("named as nothing, which the launch does not fill")
+                .isEqualTo(Map.of());
+    }
+
+    @Test
+    void aChildAskingForAToolItsParentMayNotCallBreaksTheRule() throws Exception {
+        records.parts.put(LEAD, LEAD_PARTS.granted(Map.of("svc-a", tools("a"))));
+        final Map<String, Object> call = start("child", "alpha");
+        call.put("toolGrants", List.of(Map.of("service", "svc-a", "tools", List.of("a", "b"))));
+
+        assertThat(refused(call, releasing("a", "b")))
+                .isEqualTo(
+                        new ChildStartRefusal.RuleBroken(
+                                "exceedsParent", "toolGrants svc-a tools b"));
     }
 
     @Test

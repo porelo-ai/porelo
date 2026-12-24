@@ -28,6 +28,7 @@ import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.core.project.ServiceInstance;
 import org.fuin.porelo.core.project.SnippetFiles;
+import org.fuin.porelo.core.project.ToolRelease;
 import org.fuin.porelo.core.project.ToolRepository;
 import org.jspecify.annotations.Nullable;
 
@@ -163,7 +164,8 @@ public final class ProjectReader {
                             Map.of(),
                             McpEndpoint.DEFAULT_TASKS,
                             McpEndpoint.DEFAULT_MINUTES,
-                            signed);
+                            signed,
+                            releases(file));
         }
         final Map<String, List<String>> agents = new LinkedHashMap<>();
         Objects.requireNonNull(mcp.agents(), "checked: mcp.agents")
@@ -175,7 +177,37 @@ public final class ProjectReader {
                 agents,
                 tasks == null ? McpEndpoint.DEFAULT_TASKS : tasks,
                 minutes == null ? McpEndpoint.DEFAULT_MINUTES : minutes,
-                signed);
+                signed,
+                releases(file));
+    }
+
+    private static Map<String, ToolRelease> releases(final ProjectFile file) {
+        final Map<String, ToolRelease> releases = new LinkedHashMap<>();
+        file.tools()
+                .forEach(
+                        (service, entry) ->
+                                releases.put(
+                                        service,
+                                        new ToolRelease(
+                                                entries(entry.tools(), entry.patterns()),
+                                                entry.access() == null
+                                                        ? null
+                                                        : ToolRelease.Access.named(entry.access())
+                                                                .orElseThrow(),
+                                                entries(entry.resources()),
+                                                entries(entry.prompts()),
+                                                Boolean.TRUE.equals(entry.sampling()))));
+        return releases;
+    }
+
+    private static ToolRelease.Entries entries(final ToolsEntry.@Nullable Names names) {
+        return names == null ? ToolRelease.Entries.NONE : entries(names.names(), names.patterns());
+    }
+
+    private static ToolRelease.Entries entries(
+            final @Nullable List<String> names, final @Nullable List<String> patterns) {
+        return new ToolRelease.Entries(
+                names == null ? List.of() : names, patterns == null ? List.of() : patterns);
     }
 
     /**

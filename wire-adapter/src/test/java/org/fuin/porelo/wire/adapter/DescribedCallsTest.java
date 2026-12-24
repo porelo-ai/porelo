@@ -173,6 +173,11 @@ class DescribedCallsTest {
     private static final class NoCall implements Call<WireRecord> {
 
         @Override
+        public org.fuin.porelo.contracts.http.TraceContext trace() {
+            return null;
+        }
+
+        @Override
         public Caller caller() {
             throw new AssertionError("not asked");
         }

@@ -438,20 +438,21 @@ window, hands it over as the definition says; without one nothing is passed and 
 
 ## The parts and place of a task's run
 
-The ideas behind the four parts, and the rules Porelo keeps itself, are on [What a task may do](rights.md#the-four-parts-of-a-start).
+The ideas behind the parts, and the rules Porelo keeps itself, are on [What a task may do](rights.md#the-parts-of-a-start).
 
 ### Parts and defaults
 
-A task records three parts besides its workspace at its first start:
+A task records four parts besides its workspace at its first start:
 
 | Part | Meaning |
 |---|---|
 | `rights` | What it may do: `push`, `reply`, `openThreads`, `resolveThreads`, `start`, `stop`, `done`, `report`, `reject`. |
 | `readLanded` | The tasks of its project whose landed work it reads. |
 | `projectServices` | Whether it gets the project's credentials, package repositories, and hosts. |
+| `toolGrants` | What it may call of each service the project file lists under `signed`. |
 
 The daemon's `Start` and `CanStart` take them as members of their own, as `porelo task
-start` takes `--right` (repeatable) and `--read-landed`; `projectServices` is a member of the
+start` takes `--right` (repeatable), `--read-landed` and the `--grant-` options; `projectServices` is a member of the
 contract alone.
 
 A task with a gate works at a place: a gate push, named by its task's name and, for a repository
@@ -464,12 +465,13 @@ the default set. Which defaults apply is decided by the workspace, which Porelo 
 what the start claims:
 
 - **Its own work**: its own gate push, or the pull request open from its branch. Absent rights are `push` and
-  `reply`, and the services are on.
+  `reply`, the services are on, and absent `toolGrants` are all the project file releases.
 - **Another task's work**: another task's push that waits at the gate of the project, or a pull request of the
   project that is not the task's own, the one its forge names as open from the task's branch being another, or the
   task being new or having recorded another task's work. It has no default rights, and a start there naming none
-  is refused; its services are always off.
-- **No gate** (`--read-only`, `--all-repositories`, `--no-gate`): absent rights are none, and the services are on.
+  is refused; its services are always off, and it may call nothing of a signed service.
+- **No gate** (`--read-only`, `--all-repositories`, `--no-gate`): absent rights are none, the services are on, and absent
+  `toolGrants` are all the project file releases.
 
 ### Start validation
 
@@ -480,7 +482,8 @@ and the member ignored.
 
 A start is refused before anything is made, whether the task runs or not. Porelo's own start rules refuse it as
 `StartRuleBroken` with the rule and the part that breaks it: `foreignWorkNamesNoRights` (another task's work with no
-rights named), `foreignWorkLeadsOut` (`push`, the project's services or another way out at another task's work),
+rights named), `foreignWorkLeadsOut` (`push`, the project's services, a grant or another way out at another
+task's work), `serverNotListed` and `toolNotReleased` (a grant the project file does not release),
 `rejectWithPush`, `rejectOverOwnWork` (`reject` anywhere but at another task's work) and `pushWithoutOwnWork` (`push` for a task
 without a gate).
 
@@ -525,7 +528,7 @@ naming different ones is refused as `RightsChanged`. An act its rights lack is r
 push, which git shows the task only as a refused request.
 
 Its row in `List` and `Watch` and its record in `porelo task records --json` carry `workspace`
-(`own`, `foreign`, `readOnly`, `allRepositories` or `none`), the four parts, each written out, `place` and `held`,
+(`own`, `foreign`, `readOnly`, `allRepositories` or `none`), the five parts, each written out, `place` and `held`,
 the number of review items held back from the run, which only a pull request holds: every item at a `guarded`
 project's, and a submission no certified key signed at an `online` project's.
 

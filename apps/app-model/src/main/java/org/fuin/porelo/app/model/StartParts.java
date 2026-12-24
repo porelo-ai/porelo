@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.model;
 
 import java.util.Objects;
+import org.fuin.porelo.core.project.ToolRelease;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.jspecify.annotations.Nullable;
 
@@ -35,6 +36,17 @@ public record StartParts(
     public StartParts {
         Objects.requireNonNull(asked, "asked");
         Objects.requireNonNull(parts, "parts");
+    }
+
+    /**
+     * Returns these with other grants, in the parts and in the place that carries them.
+     *
+     * @param grants What the task may call of each service.
+     * @return A copy.
+     */
+    public StartParts granted(final java.util.Map<String, ToolRelease> grants) {
+        final TaskParts with = parts.granted(grants);
+        return new StartParts(asked, with, place == null ? null : place.with(with), commit);
     }
 
     /**

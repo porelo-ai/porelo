@@ -138,6 +138,20 @@ final class FileYaml {
             top.put("mcp", section);
         }
         put(top, "signed", file.signed());
+        final Map<String, Object> tools = new LinkedHashMap<>();
+        file.tools()
+                .forEach(
+                        (service, entry) -> {
+                            final Map<String, Object> each = new LinkedHashMap<>();
+                            put(each, "tools", entry.tools());
+                            put(each, "patterns", entry.patterns());
+                            put(each, "access", entry.access());
+                            put(each, "resources", names(entry.resources()));
+                            put(each, "prompts", names(entry.prompts()));
+                            put(each, "sampling", entry.sampling());
+                            tools.put(service, each);
+                        });
+        put(top, "tools", tools);
         final Map<String, Object> providers = new LinkedHashMap<>();
         file.providers()
                 .forEach(
@@ -162,6 +176,15 @@ final class FileYaml {
         file.extensions().forEach((adapter, block) -> extensions.put(adapter, plain(block)));
         put(top, "extensions", extensions);
         return top;
+    }
+
+    private static Map<String, Object> names(final ToolsEntry.@Nullable Names names) {
+        final Map<String, Object> each = new LinkedHashMap<>();
+        if (names != null) {
+            put(each, "names", names.names());
+            put(each, "patterns", names.patterns());
+        }
+        return each;
     }
 
     static Map<String, Object> repository(final RepositoryFile file) {

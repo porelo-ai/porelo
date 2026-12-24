@@ -478,6 +478,8 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                             + " names its rights.")
     private java.util.@Nullable List<String> rights;
 
+    @picocli.CommandLine.Mixin private final GrantOptions grantOptions = new GrantOptions();
+
     @Option(
             names = "--no-agent",
             description =
@@ -2898,7 +2900,14 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             named = java.util.EnumSet.noneOf(org.fuin.porelo.gate.review.Right.class);
         }
         return new org.fuin.porelo.gate.review.TaskParts.Asked(
-                named, readLanded, null, noGate, readOnly, allRepositories, noAgent);
+                named,
+                readLanded,
+                null,
+                noGate,
+                readOnly,
+                allRepositories,
+                noAgent,
+                grantOptions.grants());
     }
 
     /**
@@ -2932,6 +2941,9 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     "--minutes",
                     "--read-landed",
                     "--right",
+                    "--grant-tool",
+                    "--grant-pattern",
+                    "--grant-access",
                     "--no-agent",
                     "--caller-key",
                     "--conversation",
