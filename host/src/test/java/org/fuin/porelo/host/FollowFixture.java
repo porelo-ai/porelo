@@ -68,6 +68,12 @@ final class FollowFixture {
      */
     boolean managersStayActive;
 
+    /** Whether sshd runs; started by its socket, it may not. */
+    boolean sshRunning = true;
+
+    /** What the follow's file for sshd held when sshd was last reloaded, or null for no file. */
+    @org.jspecify.annotations.Nullable String sshReads;
+
     @FunctionalInterface
     interface BeforeCommand {
         void accept(List<String> arguments) throws IOException;
@@ -161,7 +167,7 @@ final class FollowFixture {
         write("/etc/login.defs", "UID_MIN 1000\n");
         write("/etc/subuid", "");
         write("/etc/subgid", "");
-        write("/etc/porelo-host/forge.conf", "host=build-host\naccount=\n");
+        write("/etc/porelo-host/forge.conf", "host=build-host\naccount=\npeople=9\n");
         Files.delete(project.files.at(ORG + "applied.json"));
         write(ORG + "pin", "alice " + key(1) + "\n");
         write(ORG + "read/organization.added", "added\n");
@@ -476,7 +482,7 @@ final class FollowFixture {
         sessionBuses.add(path("/run/user/" + accounts.get("forge") + "/bus"));
         write(
                 "/etc/porelo-host/forge.conf",
-                "host=build-host\naccount=forge\nadapter=forgejo\nname=forge.example.org\ngit_port=3000\n");
+                "host=build-host\naccount=forge\nadapter=forgejo\nname=forge.example.org\ngit_port=3000\npeople=9\n");
         write("/etc/porelo-host/forge/central-ca.conf", "/etc/ssl/certs/ca-certificates.crt\n");
     }
 
@@ -764,6 +770,24 @@ final class FollowFixture {
         }
         if (name.equals("userdel")) {
             accounts.remove(argv.getLast());
+            return new HostPrograms.Result(0, "");
+        }
+        if (name.equals("sshd")) {
+            // As the real one does without its directory, which goes when its unit stops.
+            return Files.isDirectory(path("/run/sshd"))
+                    ? new HostPrograms.Result(0, "")
+                    : new HostPrograms.Result(
+                            255, "", "Missing privilege separation directory: /run/sshd\n");
+        }
+        if (name.equals("systemctl") && argv.getLast().equals("ssh.service")) {
+            if (argv.contains("is-active")) {
+                return sshRunning
+                        ? new HostPrograms.Result(0, "active\n")
+                        : new HostPrograms.Result(3, "inactive\n");
+            }
+            assertThat(argv).as("sshd is only ever reloaded").contains("reload");
+            final Path file = path("/etc/ssh/sshd_config.d/20-porelo-host-waiting.conf");
+            sshReads = Files.exists(file) ? Files.readString(file) : null;
             return new HostPrograms.Result(0, "");
         }
         if (name.equals("systemctl") && argv.contains("is-active")) {

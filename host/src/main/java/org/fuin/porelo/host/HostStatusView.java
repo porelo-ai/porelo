@@ -56,7 +56,7 @@ final class HostStatusView {
                                 "role",
                                 membership.get("role")));
             }
-            persons.add(
+            final Map<String, @Nullable Object> shown =
                     fields(
                             "login",
                             person.get("login"),
@@ -65,7 +65,11 @@ final class HostStatusView {
                             "host_admin",
                             person.get("host_admin"),
                             "projects",
-                            projects));
+                            projects);
+            if (person.get("why") != null) {
+                shown.put("why", person.get("why"));
+            }
+            persons.add(shown);
         }
         final List<Map<String, @Nullable Object>> projects = new ArrayList<>();
         for (Object value : array(status.get("projects"))) {
@@ -162,6 +166,23 @@ final class HostStatusView {
     }
 
     /**
+     * Who waits for a place on the host, a line each, which root's text and the public view share.
+     *
+     * @param status Root's status or the public view.
+     * @return Each login with the reason and what to do about it; empty while nobody waits.
+     */
+    static List<String> waiting(Map<String, @Nullable Object> status) {
+        return array(status.get("persons")).stream()
+                .map(HostJson::object)
+                .filter(person -> person.get("why") != null)
+                .map(
+                        person ->
+                                FollowContext.printable(
+                                        person.get("login") + ": " + person.get("why")))
+                .toList();
+    }
+
+    /**
      * Prints the view for a caller without root: the file the last follow wrote, and its age. It
      * writes nothing and starts no child.
      *
@@ -219,6 +240,7 @@ final class HostStatusView {
                                         + ", "
                                         + age(age)
                                         + " ago"));
+                waiting(view).forEach(out::println);
             }
             return 0;
         } catch (HostRefusal ex) {

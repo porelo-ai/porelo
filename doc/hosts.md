@@ -124,6 +124,45 @@ A refusal names the
 field, never a key, and a field the shape does not know by where it is, never by its name. Only the person's own socket reaches these methods, never a task's. `porelo vault put` and `porelo vault remove`, and the daemon's methods for an entry or a carried credential, refuse
 the name, `Credentials` never lists it, and `porelo vault clear` names each of its keys as left at the central forge.
 
+## How many people a host is for
+
+`/etc/porelo-host/forge.conf` names it in exactly one line `people=<n>`, a whole number above 0, which `up` writes.
+Before the follow makes an account, it compares that number with the people who have one.
+
+- **Who counts:** everybody with a person record and an account, whether active, locked or pending. A locked person
+  counts until they are purged, since their account comes back by itself when the lock ends. Root and the forge's, the
+  runner's and the homeserver's accounts do not count.
+- **On a full host** the follow makes nothing for a further person, no account, group, key or directory, goes on with
+  everybody else and ends 0. Everybody with an account keeps it, also where there are more than the number, and a lock
+  that ends, a new key or a new membership is never refused for it.
+- **Who comes first:** the host admins, then the others, each by login. Nobody loses an account for a host admin.
+- **Without one valid line** nobody new gets an account, and the reason names the line.
+- **Without `forge.conf`**, which goes with a removed forge until the next `up`, the follow ends 69 naming the file and
+  changes nobody: no account is made, whoever has one still logs in, and whoever waits still reads the line below.
+- **Afterwards:** the next follow with a free place makes the account, after the number was raised in the host's
+  inventory and `up` has run, or after a purge.
+
+`porelo-host org status` gives a person who waits the state `no-place`, and `why` says how many people the host is for,
+how many it holds and what to raise. The follow prints the same reason once a pass into its journal.
+
+### What the person reads when they log in
+
+Somebody without an account would read only `Permission denied`. While anybody waits, the follow therefore keeps
+`/etc/ssh/sshd_config.d/20-porelo-host-waiting.conf`, a `Match User` block with exactly the waiting logins. It has sshd
+show them `/etc/porelo-host/waiting-banner`: "This Porelo host is full and has no account for you yet. Ask a host admin
+to raise the number of people it is for." The line names nobody and no number.
+
+**Anybody who reaches the SSH port can learn by this line which login waits for a place**, since sshd shows it before
+anybody has proved who they are.
+
+- The file is written only when the list changes, and goes with the last person who waits.
+- `sshd -t` reads the whole configuration before `ssh.service` is reloaded, after a removal too. When sshd refuses it,
+  the file sshd runs with is put back and nothing is reloaded; a file nobody knows sshd has loaded is removed instead.
+- `/etc/porelo-host/organization/waiting.loaded` records what sshd has loaded, only after a reload that worked. Until
+  it matches, every follow checks and reloads again. An `ssh.service` that does not run needs no reload, since it reads
+  the file when it starts.
+- A refused configuration or a failed reload keeps nobody from an account: the follow finishes, says why and ends 69.
+
 ## Root's person maintenance
 
 | Command | Purpose |
@@ -295,7 +334,7 @@ text reaches standard error, the journal or a refusal.
 | Caller | Reads | Holds |
 |---|---|---|
 | root, logged in or from root's units, never through sudo | the organization as root applied it, read at once | everything, the admin pin's fingerprint (`pinned`) and the last refusal included |
-| a person marked `host_admin` for this host, logged in as themselves | `/run/porelo-host/status.json`, as the last follow wrote it | the host, the organization's state, the commit it follows, the persons with their state, host admin mark and project roles, the projects with their state, reason, time and repositories, and when that follow ran |
+| a person marked `host_admin` for this host, logged in as themselves | `/run/porelo-host/status.json`, as the last follow wrote it | the host, the organization's state, the commit it follows, the persons with their state, host admin mark and project roles, and why one waits for a place, the projects with their state, reason, time and repositories, and when that follow ran |
 | anyone else | nothing | |
 
 Each follow writes the second view whole, by rename, mode 0640, owned by root and the group `porelo-host-admins`. It is built from root's status by naming the fields it may hold, so a field root's status gains later stays out of
@@ -314,7 +353,7 @@ longer marked keeps reading it until their open sessions end.
 - A non-root caller may read only `org status` or `org status --json`, without sudo, and never writes.
 - Another verb, option or call through sudo is refused with 77; no write is allowed.
 
-The answer is root's line, or root's JSON, with the view's age: `followed <time>, <n> minutes ago`, or
+The answer is root's line, and a line for each person who waits for a place, or root's JSON, with the view's age: `followed <time>, <n> minutes ago`, or
 `age_seconds` in JSON. A follow that cannot keep the group leaves the last view in place and exits 69, so the view's
 time is what tells a stale one. A host no follow has written the view on yet answers `not followed yet` (`{"followed":null}` in JSON),
 exit 0.

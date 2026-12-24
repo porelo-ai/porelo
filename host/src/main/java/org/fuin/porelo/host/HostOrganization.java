@@ -60,6 +60,13 @@ final class HostOrganization {
         for (String login : records.purged()) {
             persons.putIfAbsent(login, named(login, "purged"));
         }
+        FollowPlaces.waiting(files)
+                .forEach(
+                        (login, why) -> {
+                            final var row = named(login, "no-place");
+                            row.put("why", why);
+                            persons.putIfAbsent(login, row);
+                        });
         if (applied != null) {
             for (Object value : array(applied.get("persons"))) {
                 final String login = string(object(value).get("login"));

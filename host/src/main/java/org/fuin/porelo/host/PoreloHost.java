@@ -835,6 +835,7 @@ public final class PoreloHost implements Callable<Integer> {
                 spec.commandLine().getOut().println(HostJson.write(status));
             } else {
                 spec.commandLine().getOut().println(HostStatusView.summary(status));
+                HostStatusView.waiting(status).forEach(spec.commandLine().getOut()::println);
             }
             return 0;
         }

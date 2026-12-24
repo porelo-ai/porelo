@@ -361,8 +361,18 @@ final class FollowPeople {
             listed.add(login);
         }
         final var records = records();
-        final Set<String> names = new TreeSet<>(records.keySet());
+        // Host admins first: one of them can raise the number of a full host.
+        final Set<String> names =
+                new TreeSet<>(
+                        Comparator.comparing(
+                                        (String login) ->
+                                                !memberships
+                                                        .getOrDefault(login, List.of())
+                                                        .contains("host-admin"))
+                                .thenComparing(Comparator.naturalOrder()));
+        names.addAll(records.keySet());
         names.addAll(persons.keySet());
+        final Map<String, @Nullable Object> waiting = new TreeMap<>();
         final List<String> errors = new ArrayList<>();
         final Set<String> purged = new HashSet<>(new HostRecords(c.host).purged());
         for (String login : names) {
@@ -405,21 +415,50 @@ final class FollowPeople {
                         purge(login);
                     }
                 } else {
-                    admit(
-                            login,
-                            record,
-                            desired,
-                            java.util.Objects.requireNonNull(
-                                    person, "Permitted membership has a verified person"));
+                    final String full =
+                            admit(
+                                    login,
+                                    record,
+                                    desired,
+                                    java.util.Objects.requireNonNull(
+                                            person, "Permitted membership has a verified person"));
+                    if (full != null) {
+                        waiting.put(login, full);
+                    }
                 }
             } catch (HostRefusal ex) {
                 errors.add(login + ": " + ex.getMessage());
             }
         }
+        waits(waiting);
         groups();
         if (!errors.isEmpty()) {
             throw new HostRefusal(69, String.join("; ", errors));
         }
+    }
+
+    private void waits(Map<String, @Nullable Object> waiting) throws IOException {
+        c.json(FollowPlaces.RECORD, waiting);
+        final Map<String, List<String>> reasons = new TreeMap<>();
+        waiting.forEach(
+                (login, why) ->
+                        reasons.computeIfAbsent(string(why), key -> new ArrayList<>()).add(login));
+        reasons.forEach(
+                (why, logins) ->
+                        c.err.println("porelo-host: " + String.join(", ", logins) + ": " + why));
+    }
+
+    /** Who waits for a place and has no account, by the last record a follow could write. */
+    Set<String> waiting() throws IOException {
+        final Set<String> logins = new TreeSet<>(FollowPlaces.waiting(c.host).keySet());
+        logins.removeAll(records().keySet());
+        return logins;
+    }
+
+    /** Everybody with an account counts, a locked person too, whose lock can end by itself. */
+    private long held() throws IOException {
+        final Set<String> accounts = accounts().keySet();
+        return records().keySet().stream().filter(accounts::contains).count();
     }
 
     private void authorized(String login, String key, @Nullable Object expiry) throws IOException {
@@ -512,7 +551,12 @@ final class FollowPeople {
         return start + "-" + (start + 65535);
     }
 
-    private void admit(
+    /**
+     * Admits a person, or says why the host has no place for one without an account.
+     *
+     * @return The reason, or {@code null} for a person who does not wait for a place.
+     */
+    private @Nullable String admit(
             String login,
             ProjectRecords.@Nullable Person record,
             List<String> desired,
@@ -522,7 +566,13 @@ final class FollowPeople {
             throw new HostRefusal(69, "a lock is unfinished, so the person is not admitted again");
         }
         if (record != null && record.locked() && c.runtime.find(login) == null) {
-            return;
+            return null;
+        }
+        if (record == null) {
+            final String full = FollowPlaces.refusal(c.host, held());
+            if (full != null) {
+                return full;
+            }
         }
         final String key = string(person.get("ssh"));
         final Object expiry = person.get("expires");
@@ -599,7 +649,7 @@ final class FollowPeople {
                                 + " removes it");
             }
             daemon(login);
-            return;
+            return null;
         }
         if (!record.locked()
                 && record.members()
@@ -615,7 +665,7 @@ final class FollowPeople {
                 && key.equals(FollowState.keyOf(record))
                 && java.util.Objects.equals(
                         expiry == null ? "" : expiry, field(record, "expires"))) {
-            return;
+            return null;
         }
         if (record.locked()) {
             // Lingering starts the manager: the person's starts are held until the record says
@@ -648,6 +698,7 @@ final class FollowPeople {
             c.command(List.of("usermod", "--comment", GECOS, login));
             daemon(login);
         }
+        return null;
     }
 
     boolean runtime(String login) throws IOException {

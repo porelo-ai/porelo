@@ -90,7 +90,9 @@ Root's read of the last applied organization, persons, projects, repositories,
 and their last measured central state. Refused when SUDO_USER is set.
 Takes a shared flock on /etc/porelo-host/forge.conf and contacts no network.
 With \-\-json, prints one complete JSON object in the host protocol's field order.
-Otherwise prints the host, organization state, person count, and project count.
+Otherwise prints the host, organization state, person count, and project count,
+then a line for each person who waits for a place on a full host, with the reason.
+In JSON such a person has the state no\-place and the reason in why.
 Without root, and without sudo, it prints instead the public view the last follow
 wrote to /run/porelo\-host/status.json, as root's prints, with the view's age:
 "followed <time>, <n> minutes ago", or age_seconds with \-\-json. It writes
@@ -523,12 +525,20 @@ root repairs its cause and successfully runs porelo-host org follow.
 The public view of root's status, which each follow writes whole, by rename:
 root's, mode 0640, group porelo\-host\-admins. It holds the host, the organization
 state, the commit, the follow's time, the persons with their state, host admin mark
-and project roles, and the projects with their state, reason, time and repositories;
+and project roles, and why a person waits for a place, and the projects with their
+state, reason, time and repositories;
 never a token, key, pin or fingerprint. The follow keeps the group, which it creates
 when missing, to exactly the admitted persons marked host admin for this host.
 .TP
 .B /etc/porelo-host/
 Root's forge.conf, people records and organization state, pin and project progress.
+The line people=<n> in forge.conf is the number of people the host is for: org follow
+makes no account beyond it, or without exactly one such line. waiting\-banner is the
+line sshd shows a person who waits for a place.
+.TP
+.I /etc/ssh/sshd_config.d/20\-porelo\-host\-waiting.conf
+Written by org follow while people wait for a place, naming exactly their logins, checked
+with sshd \-t before ssh.service is reloaded, and removed with the last of them.
 .TP
 .B /var/lib/porelo-host/tasks/<login>/<project>/<task>.json
 Root's private, durable task certificate records, one per project's task; the

@@ -529,6 +529,39 @@ class HostOrgStatusTest {
                 .isEqualTo(new Answer(0, expected, ""));
     }
 
+    // Harm: a person kept out by a full host is named by nobody, or one with an account is said to
+    // have none.
+    @Test
+    void statusNamesWhoWaitsForAPlaceAndWhyButNobodyWithAnAccount() throws Exception {
+        final String why = "this host is for 1 people and holds 1";
+        fixture.person("alice", "member=host-admin\n", "");
+        fixture.put(ORG + "waiting.json", "{\"alice\":\"" + why + "\",\"dave\":\"" + why + "\"}\n");
+        applied("[{\"login\":\"dave\"},{\"login\":\"alice\"}]", "[]", "");
+
+        final var persons =
+                HostJson.array(HostJson.object(HostJson.parse(status().out())).get("persons"));
+
+        assertThat(persons)
+                .as("a record of an earlier follow never hides an account")
+                .extracting(row -> HostJson.object(row).get("state"))
+                .containsExactly("active", "no-place");
+        assertThat(HostJson.object(persons.get(1))).containsEntry("why", why);
+        assertThat(fixture.run(Map.of(), "org", "status").out())
+                .as("root reads it without JSON too")
+                .contains("dave", why);
+
+        view(
+                VIEW.replace(
+                                "\"projects\":[]}],",
+                                "\"projects\":[]},{\"login\":\"dave\",\"state\":\"no-place\",\"host_admin\":false,\"projects\":[],\"why\":\""
+                                        + why
+                                        + "\"}],")
+                        + "\n");
+        assertThat(asPerson(PERSON_LOGIN, "org", "status").out())
+                .as("a host admin reads it without JSON too")
+                .contains("dave", why);
+    }
+
     @Test
     void aPinWithoutTheReadKeyMarkerWaitsForTheToken() throws Exception {
         fixture.put(ORG + "pin", "alice " + KEY + "\n");

@@ -381,6 +381,7 @@ final class HostFollow {
         final List<String> errors = new ArrayList<>();
         attempt(errors, () -> people.cards(applied, previous));
         attempt(errors, () -> people.memberships(applied));
+        attempt(errors, () -> new FollowLoginLine(c).show(people.waiting()));
         measurements.prepare(
                 array(applied.get("projects")).stream()
                         .map(value -> string(object(value).get("project")))
