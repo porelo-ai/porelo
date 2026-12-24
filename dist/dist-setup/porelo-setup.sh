@@ -551,9 +551,21 @@ if [ "$FILTER_WANTED" = no ]; then
     else
         INSTALL="$INSTALL --setopt=install_weak_deps=False"
     fi
-    RECOMMENDED=porelo-ecosystem-maven
-    # Only the deb recommends the host collection, which is built as no rpm; apt refuses the whole
-    # install over a name the channel does not have.
+    # Each only when the channel offers it: a name it does not have refuses the whole install.
+    # --show never refreshed the channel's lists, so it names every ecosystem adapter unasked.
+    if [ "$SHOW" = yes ]; then
+        note "a real run names each ecosystem adapter only if the channel offers it"
+    fi
+    RECOMMENDED=
+    for adapter in porelo-ecosystem-maven porelo-ecosystem-gradle porelo-ecosystem-npm \
+        porelo-ecosystem-pip porelo-ecosystem-flutter; do
+        if [ "$SHOW" = yes ] || offered "$adapter"; then
+            RECOMMENDED="$RECOMMENDED $adapter"
+        else
+            note "$adapter is not offered here, so it is left out"
+        fi
+    done
+    # Only the deb recommends the host collection, which is built as no rpm.
     if [ "$FAMILY" = apt ] && offered porelo-host-collection; then
         RECOMMENDED="$RECOMMENDED porelo-host-collection"
     fi

@@ -10,6 +10,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -262,16 +263,18 @@ class SetupScriptChannelTest {
             delimiter = '|',
             value = {
                 "ubuntu|apt-get install -y -qq --no-install-recommends porelo porelo-ecosystem-maven"
-                        + " porelo-host-collection",
+                        + " porelo-ecosystem-gradle porelo-ecosystem-npm porelo-ecosystem-pip"
+                        + " porelo-ecosystem-flutter porelo-host-collection",
                 "fedora|dnf install -y -q --setopt=install_weak_deps=False porelo"
-                        + " porelo-ecosystem-maven"
+                        + " porelo-ecosystem-maven porelo-ecosystem-gradle porelo-ecosystem-npm"
+                        + " porelo-ecosystem-pip porelo-ecosystem-flutter"
             })
     void aConfirmedFilterLeftOutKeepsItOutOfPorelosRecommendationsAlone(String id, String install)
             throws Exception {
         final String said = prepared(id, false, false, "--without", "filter", "--unsafe-confirmed");
 
         assertThat(said.lines().map(String::strip))
-                .as("porelo without its recommendations, the other one it recommends named")
+                .as("porelo without its recommendations, the others it recommends named")
                 .contains("$ " + install);
         assertThat(said).doesNotContain("porelo-message-filter\n");
         assertThat(standardOutput.strip().lines().toList().getLast()).doesNotContain("filter");
@@ -279,7 +282,7 @@ class SetupScriptChannelTest {
 
     @Test
     void aChannelWithoutTheHostCollectionLeavesItOutAndGoesOn() throws Exception {
-        collectionOffered = false;
+        lacking = List.of("porelo-host-collection");
 
         final String said =
                 prepared("ubuntu", false, false, "--without", "filter", "--unsafe-confirmed");
@@ -288,8 +291,68 @@ class SetupScriptChannelTest {
                 .as("apt refuses a whole install that names a package the channel lacks")
                 .contains(
                         "$ apt-get install -y -qq --no-install-recommends porelo"
-                                + " porelo-ecosystem-maven");
+                                + " porelo-ecosystem-maven porelo-ecosystem-gradle"
+                                + " porelo-ecosystem-npm porelo-ecosystem-pip"
+                                + " porelo-ecosystem-flutter");
         assertThat(said).doesNotContain("porelo-host-collection");
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "ubuntu|apt-get install -y -qq --no-install-recommends porelo"
+                        + " porelo-ecosystem-gradle porelo-ecosystem-npm porelo-ecosystem-flutter"
+                        + " porelo-host-collection",
+                "fedora|dnf install -y -q --setopt=install_weak_deps=False porelo"
+                        + " porelo-ecosystem-gradle porelo-ecosystem-npm porelo-ecosystem-flutter"
+            })
+    void aChannelWithoutAnEcosystemAdapterLeavesItOutAndGoesOn(String id, String install)
+            throws Exception {
+        // A real run on a machine that lacks Porelo alone: only a real run asks the channel.
+        show = false;
+        comesWithPorelo = true;
+        lacking = List.of("porelo-ecosystem-maven", "porelo-ecosystem-pip");
+
+        final String said = prepared(id, true, false, "--without", "filter", "--unsafe-confirmed");
+
+        assertThat(said.lines().map(String::strip))
+                .as("one name the channel lacks would refuse the whole install of porelo")
+                .contains("$ " + install)
+                .contains("porelo-ecosystem-pip is not offered here, so it is left out");
+        assertThat(standardOutput.strip().lines().toList().getLast())
+                .as("the script went on to its end")
+                .isEqualTo("changed: porelo");
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "ubuntu|false|apt-get install -y -qq --no-install-recommends porelo",
+                "ubuntu|true|apt-get install -y -qq --no-install-recommends porelo",
+                "fedora|false|dnf install -y -q --setopt=install_weak_deps=False porelo",
+                "fedora|true|dnf install -y -q --setopt=install_weak_deps=False porelo"
+            })
+    void aShownRunNamesEveryEcosystemAdapterARealRunWouldAskFor(
+            String id, boolean there, String install) throws Exception {
+        final String adapters =
+                " porelo-ecosystem-maven porelo-ecosystem-gradle porelo-ecosystem-npm"
+                        + " porelo-ecosystem-pip porelo-ecosystem-flutter";
+        repositoryThere = there;
+        // Package lists nobody refreshed know none of them.
+        lacking = new ArrayList<>(List.of(adapters.strip().split(" ")));
+        lacking.add("porelo-host-collection");
+
+        final String said = prepared(id, false, false, "--without", "filter", "--unsafe-confirmed");
+
+        assertThat(said.lines().map(String::strip))
+                .as("whoever reads what would run is told of every ecosystem adapter it may bring")
+                .contains("$ " + install + adapters)
+                .contains("a real run names each ecosystem adapter only if the channel offers it");
+        assertThat(said)
+                .as("a shown run cannot say what the channel offers")
+                .doesNotContain("is not offered here");
     }
 
     @Test
@@ -327,7 +390,11 @@ class SetupScriptChannelTest {
 
     private boolean systemDnsmasq = true;
 
-    private boolean collectionOffered = true;
+    /** Whether the repository is set up on a machine not prepared otherwise. */
+    private boolean repositoryThere;
+
+    /** The packages the channel does not offer. */
+    private List<String> lacking = List.of();
 
     private int expectedExit;
 
@@ -359,7 +426,7 @@ class SetupScriptChannelTest {
         Files.deleteIfExists(repo);
         Files.deleteIfExists(subuid);
         Files.deleteIfExists(subgid);
-        if (ready) {
+        if (ready || repositoryThere) {
             Files.writeString(keyring, "");
             Files.writeString(
                     list,
@@ -371,6 +438,8 @@ class SetupScriptChannelTest {
                     repo,
                     "[porelo]\nname=Porelo\nbaseurl=https://fuinorg.jfrog.io/artifactory/"
                             + "porelo-dist-rpm/releases\nenabled=1\ngpgcheck=0\n");
+        }
+        if (ready) {
             Files.writeString(subuid, "x:100000:65536\n");
             Files.writeString(subgid, "x:100000:65536\n");
         }
@@ -429,17 +498,31 @@ class SetupScriptChannelTest {
                         + "*showpkg*message-filter*) printf 'Package: x\\nReverse Provides: \\na-message-filter 1.0\\n' ;;\n"
                         + "*showpkg*) printf 'Package: x\\nReverse Provides: \\n' ;;\n"
                         + "*message-filter*) echo '  Candidate: (none)' ;;\n"
-                        + (collectionOffered
-                                ? ""
-                                : "*host-collection*) echo '  Candidate: (none)' ;;\n")
+                        + answers(lacking, "echo '  Candidate: (none)'")
                         + "*) echo 'porelo-dist-deb'; echo '  Candidate: "
                         + (older ? "2.0" : "1.0")
                         + "' ;; esac\n");
         standIn(stand.resolve("dpkg"), older ? "exit 0\n" : "exit 1\n");
-        standIn(stand.resolve("rpm"), ready ? "printf '1.0'\n" : "exit 1\n");
+        standIn(
+                stand.resolve("rpm"),
+                ready
+                        ? (comesWithPorelo
+                                        ? "case \"$*\" in *porelo*) [ -e '"
+                                                + installed
+                                                + "' ] || exit 1 ;; esac\n"
+                                        : "")
+                                + "printf '1.0'\n"
+                        : "exit 1\n");
         standIn(
                 stand.resolve("dnf"),
-                "echo porelo-message-filter-provider\nexit " + dnfExit + "\n");
+                "case \"$*\" in\n"
+                        + answers(lacking, "exit 0")
+                        + "*podman*) echo 5.0; exit 0 ;;\n"
+                        + "install*) : > '"
+                        + installed
+                        + "' ;;\nesac\necho porelo-message-filter-provider\nexit "
+                        + dnfExit
+                        + "\n");
 
         final List<String> command = new ArrayList<>();
         command.add("sh");
@@ -501,6 +584,13 @@ class SetupScriptChannelTest {
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).as("the script ended").isTrue();
         assertThat(process.exitValue()).as("the script's exit, after:%n%s", out).isZero();
         return out;
+    }
+
+    /** The branches of a stand-in's {@code case} that answer so for each of the packages. */
+    private static String answers(final List<String> packages, final String answer) {
+        return packages.stream()
+                .map(name -> "*" + name + "*) " + answer + " ;;\n")
+                .collect(Collectors.joining());
     }
 
     private static void standIn(final Path file, final String body) throws IOException {

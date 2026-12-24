@@ -18,7 +18,7 @@ Breaks: porelo-adapter-forgejo (<= [[porelo.adapters.without.facts]]), porelo-ad
 # Recommended, not required: they depend on porelo, so requiring them would be a cycle. apt installs
 # a recommendation by default, which is what a machine without the setup script needs - without the
 # filter nothing leaves a task, and without the collection a window's Installation has no entry to run.
-Recommends: porelo-message-filter, porelo-ecosystem-maven, porelo-host-collection
+Recommends: porelo-message-filter, porelo-ecosystem-maven, porelo-ecosystem-gradle, porelo-ecosystem-npm, porelo-ecosystem-pip, porelo-ecosystem-flutter, porelo-host-collection
 Description: [[description]]
  Sandboxes an AI agent task in a hardened, rootless podman container: egress is
  default-deny, credentials stay on the host behind a broker, and the agent hands

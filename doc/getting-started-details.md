@@ -81,16 +81,29 @@ runtime, so a new agent needs no new release of Porelo.
 - **Dearmor the key.** `apt` wants the binary form at `/usr/share/keyrings/porelo.gpg`. The armored `.asc` fails
   with a verification error that never mentions the format.
 
-- **What Porelo recommends comes along**: the message filter, the Maven adapter `porelo-ecosystem-maven`, and
-  `porelo-host-collection`, the program a window's Installation runs to add or take out a feature such as KVM.
-  The package itself sets up no feature. `--no-install-recommends` leaves all three out.
+- **What Porelo recommends comes along**: the message filter, the ecosystem adapters
+  `porelo-ecosystem-maven`, `porelo-ecosystem-gradle`, `porelo-ecosystem-npm`, `porelo-ecosystem-pip` and
+  `porelo-ecosystem-flutter`, and `porelo-host-collection`, the program a window's Installation runs to add or take
+  out a feature such as KVM. The package itself sets up no feature. `--no-install-recommends` leaves all of them out.
+  The ecosystem adapters and `porelo-host-collection` are in the snapshots repository only.
+
+- **To take only some**, leave the recommendations out and name what you want beside `porelo`. This brings the
+  message filter, the host collection and the Gradle adapter alone; without the filter nothing a task sends is
+  screened, and Porelo exchanges no message. It needs the [snapshots repository](getting-started.md#snapshots);
+  with releases alone `apt` refuses the whole install:
+
+      sudo apt install --no-install-recommends porelo porelo-message-filter porelo-host-collection porelo-ecosystem-gradle
 
 ### Fedora and RHEL 10
 
-- **What Porelo recommends comes along**, as with `apt`: the message filter, and the Maven adapter,
-  `porelo-ecosystem-maven`, which is in the snapshots repository only. `porelo-host-collection` is not among them,
-  since it is built as no rpm.
+- **What Porelo recommends comes along**, as with `apt`: the message filter and the same five ecosystem adapters,
+  which are in the snapshots repository only. `porelo-host-collection` is not among them, since it is built as no rpm.
   `--setopt=install_weak_deps=False` leaves them out.
+
+- **To take only some**, name them beside `porelo` here too. This also needs the
+  [snapshots repository](getting-started.md#snapshots); with releases alone `dnf` refuses the whole install:
+
+      sudo dnf install --setopt=install_weak_deps=False porelo porelo-message-filter porelo-ecosystem-gradle
 
 - **`gpgcheck=0` disables RPM signature checks.** The repository metadata is signed; the RPMs
   are not, so `dnf` would refuse them with `gpgcheck=1`. Enabling checks also needs a `gpgkey=` line.

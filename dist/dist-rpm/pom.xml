@@ -125,6 +125,10 @@ Where SELinux is enforcing, a task container cannot reach porelo's sockets until
                             <recommends>
                                 <recommend>porelo-message-filter</recommend>
                                 <recommend>porelo-ecosystem-maven</recommend>
+                                <recommend>porelo-ecosystem-gradle</recommend>
+                                <recommend>porelo-ecosystem-npm</recommend>
+                                <recommend>porelo-ecosystem-pip</recommend>
+                                <recommend>porelo-ecosystem-flutter</recommend>
                             </recommends>
                             <!-- On an upgrade only, and only where the module is loaded: a loaded module stays as it was
                                  when its package is replaced, and the one before 1.1 let no sshd domain connect, so every
