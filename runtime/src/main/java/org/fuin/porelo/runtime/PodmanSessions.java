@@ -681,7 +681,10 @@ public final class PodmanSessions implements TaskSessions {
             // NOT here: the report carries the gate URL and what the container may reach, and
             // scrolling back to it is the only way to read it once the agent owns the screen.
             script.append("printf '\\033[H\\033[2J'; ");
+            // Git pages through less where it is there, and an agent has nobody to press a key.
+            script.append("[ -n \"${GIT_PAGER+set}\" ] || export GIT_PAGER=cat PORELO_PAGER=1; ");
             script.append(command).append("; ");
+            script.append("[ -z \"${PORELO_PAGER-}\" ] || unset GIT_PAGER PORELO_PAGER; ");
             // The agent draws a full-screen interface, and what it leaves behind is inherited by
             // the shell that follows. Four things have to be undone, and only the first two were:
             //

@@ -52,13 +52,14 @@ Feature: A repository says what its tasks are built in
         And the terminal shows "porelo/imaged_tooled"
         When a script runs:
             """
-            podman exec --user agent porelo-imaged_shaped sh -c 'cat /etc/porelo-repository-image; echo "env: $REPOSITORY_IMAGE"'
+            podman exec --user agent porelo-imaged_shaped sh -c 'cat /etc/porelo-repository-image; echo "env: $REPOSITORY_IMAGE"; less --version | head -1'
             porelo task remove porelo-imaged_shaped --force > /dev/null
             podman rmi porelo/imaged_tooled > /dev/null 2>&1 || true
             """
         Then it exits zero
         And its output contains "from-the-repository"
         And its output contains "env: said by the repository"
+        And its output contains "less "
 
     Scenario: a repository's image copies from an image pinned by its digest
         When a script runs:

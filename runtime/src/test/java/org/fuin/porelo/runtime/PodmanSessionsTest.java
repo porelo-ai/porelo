@@ -2,6 +2,9 @@ package org.fuin.porelo.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -11,7 +14,9 @@ import org.fuin.porelo.runtime.container.TaskSessions;
 import org.fuin.porelo.runtime.container.TaskSessionsContract;
 import org.fuin.porelo.runtime.container.Terminal;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Runs the {@link TaskSessions} contract against podman, over a fake command runner. */
 class PodmanSessionsTest extends TaskSessionsContract {
@@ -181,6 +186,47 @@ class PodmanSessionsTest extends TaskSessionsContract {
                 .as("the prompt whole, in the window's script")
                 .isEqualTo(PodmanSessions.attachScript("/bin/bash", command, "p/t"))
                 .contains("'" + prompt.replace("'", "'\\''") + "'");
+    }
+
+    // Harm: an agent whose git waits in less for a key nobody presses stands still.
+    @Test
+    void theAgentsGitPagesThroughCatAndThePersonsShellAsItDid(@TempDir final Path directory)
+            throws Exception {
+        assertThat(pagers(directory, null)).containsExactly("agent cat", "shell unset");
+        assertThat(pagers(directory, "delta"))
+                .as("a pager the project sets stays")
+                .containsExactly("agent delta", "shell delta");
+    }
+
+    /** What git's pager is in the window's command and in the shell after it. */
+    private static List<String> pagers(final Path directory, final @Nullable String set)
+            throws Exception {
+        final Path shell =
+                Files.writeString(
+                        directory.resolve("shell"),
+                        "#!/bin/sh\necho \"shell ${GIT_PAGER-unset}\"\n");
+        shell.toFile().setExecutable(true);
+        final String script =
+                PodmanSessions.attachScript(
+                                shell.toString(),
+                                "sh -c 'echo; echo \"agent ${GIT_PAGER-unset}\"'",
+                                null)
+                        .replace(
+                                Containerfile.SESSION_ENDED, directory.resolve("ended").toString());
+        final ProcessBuilder builder =
+                new ProcessBuilder("/bin/sh", "-c", script).redirectErrorStream(true);
+        builder.environment().remove("GIT_PAGER");
+        if (set != null) {
+            builder.environment().put("GIT_PAGER", set);
+        }
+        final Process process = builder.start();
+        final String output =
+                new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertThat(process.waitFor()).as(output).isZero();
+        return output.lines()
+                .map(line -> line.replaceAll("\\x1b\\[[?0-9]*[a-zA-Z]", ""))
+                .filter(line -> line.startsWith("agent ") || line.startsWith("shell "))
+                .toList();
     }
 
     @Test

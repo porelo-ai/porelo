@@ -84,7 +84,8 @@ class ImageSettingsTest {
                         "openssh-client",
                         "tmux",
                         "util-linux",
-                        "python3");
+                        "python3",
+                        "less");
     }
 
     @Test

@@ -142,7 +142,8 @@ public final class Containerfile {
                     "openssh-client",
                     "tmux",
                     "util-linux",
-                    "python3");
+                    "python3",
+                    "less");
 
     /** Where the sources step's per-source commands go, replaced once the lines are listed. */
     private static final String POINTING = "\u0000pointing";
@@ -624,17 +625,21 @@ public final class Containerfile {
                                         + "' >&2; exit 1; \\",
                                 "    fi",
                                 "",
-                                "# Python 3 for the agents that evaluate it, added where the image has a package manager. Not one of",
-                                "# the tools above that a task needs: an image without it, and without a way to add it, still builds.",
+                                "# Python 3 for the agents that evaluate it and less for the programs that page through it, each added",
+                                "# where it is missing and the image has a package manager. Neither is one of the tools above that a",
+                                "# task needs: an image without them, and without a way to add them, still builds.",
                                 aptRun(project),
-                                "    if command -v python3 >/dev/null 2>&1; then :; \\",
+                                "    missing=; \\",
+                                "    command -v python3 >/dev/null 2>&1 || missing=\"$missing python3\"; \\",
+                                "    command -v less >/dev/null 2>&1 || missing=\"$missing less\"; \\",
+                                "    if [ -z \"$missing\" ]; then :; \\",
                                 "    elif command -v apt-get >/dev/null 2>&1; then \\",
-                                UPDATE + "python3",
-                                "        apt-get install -y --no-install-recommends python3 \\",
+                                UPDATE + "$missing",
+                                "        apt-get install -y --no-install-recommends $missing \\",
                                 "        && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin; \\",
-                                "    elif command -v apk >/dev/null 2>&1; then apk add --no-cache python3; \\",
-                                "    elif command -v dnf >/dev/null 2>&1; then dnf install -y python3 && dnf clean all; \\",
-                                "    else echo 'no python3 in "
+                                "    elif command -v apk >/dev/null 2>&1; then apk add --no-cache $missing; \\",
+                                "    elif command -v dnf >/dev/null 2>&1; then dnf install -y $missing && dnf clean all; \\",
+                                "    else echo \"no$missing\"' in "
                                         + project.baseImage()
                                         + " and no package manager to add it' >&2; \\",
                                 "    fi; rm -f " + STALLED,

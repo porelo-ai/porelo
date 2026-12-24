@@ -103,10 +103,14 @@ RUN --mount=type=cache,id=porelo-apt-ubuntu-24.04,target=/var/cache/apt/archives
     else echo 'no curl/git/ssh/tmux/setpriv/dig and no known package manager in ubuntu:24.04' >&2; exit 1; \
     fi
 
-# Python 3 for the agents that evaluate it, added where the image has a package manager. Not one of
-# the tools above that a task needs: an image without it, and without a way to add it, still builds.
+# Python 3 for the agents that evaluate it and less for the programs that page through it, each added
+# where it is missing and the image has a package manager. Neither is one of the tools above that a
+# task needs: an image without them, and without a way to add them, still builds.
 RUN --mount=type=cache,id=porelo-apt-ubuntu-24.04,target=/var/cache/apt/archives,sharing=locked set -eux; \
-    if command -v python3 >/dev/null 2>&1; then :; \
+    missing=; \
+    command -v python3 >/dev/null 2>&1 || missing="$missing python3"; \
+    command -v less >/dev/null 2>&1 || missing="$missing less"; \
+    if [ -z "$missing" ]; then :; \
     elif command -v apt-get >/dev/null 2>&1; then \
         porelo_bound=180; porelo_log=/var/tmp/porelo-apt-log; mkdir -p /var/tmp; \
         porelo_plain() { sed -E '/^URIs:/s#/+[[:space:]]*$##' | cksum; }; \
@@ -130,7 +134,7 @@ RUN --mount=type=cache,id=porelo-apt-ubuntu-24.04,target=/var/cache/apt/archives
                 [ -d /var/tmp/porelo-apt-warned ] || { mkdir -p /var/tmp/porelo-apt-warned; \
                     cp /etc/apt/sources.list.d/*.sources /var/tmp/porelo-apt-warned/ 2>/dev/null || :; }; \
                 porelo_failed 'apt-get update'; return 1; fi; \
-            porelo_run apt-get install -y --no-install-recommends --download-only python3; \
+            porelo_run apt-get install -y --no-install-recommends --download-only $missing; \
             [ "$code" = 0 ] || { porelo_failed 'the package download'; return 1; }; }; \
         porelo_warned() { [ -d /var/tmp/porelo-apt-warned ] \
             || { echo "porelo: $why; no mirror is left" >&2; echo 'porelo: apt-get update failed on every mirror' >&2; return 1; }; \
@@ -147,11 +151,11 @@ RUN --mount=type=cache,id=porelo-apt-ubuntu-24.04,target=/var/cache/apt/archives
         porelo_fetch \
             ; \
         rm -rf /var/tmp/porelo-apt-warned "$porelo_log"; \
-        apt-get install -y --no-install-recommends python3 \
+        apt-get install -y --no-install-recommends $missing \
         && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin; \
-    elif command -v apk >/dev/null 2>&1; then apk add --no-cache python3; \
-    elif command -v dnf >/dev/null 2>&1; then dnf install -y python3 && dnf clean all; \
-    else echo 'no python3 in ubuntu:24.04 and no package manager to add it' >&2; \
+    elif command -v apk >/dev/null 2>&1; then apk add --no-cache $missing; \
+    elif command -v dnf >/dev/null 2>&1; then dnf install -y $missing && dnf clean all; \
+    else echo "no$missing"' in ubuntu:24.04 and no package manager to add it' >&2; \
     fi; rm -f /var/tmp/porelo-apt-stalled
 
 
@@ -278,6 +282,6 @@ ENV PATH=/usr/local/bin:/usr/bin:/bin:/home/agent/.local/bin
 ENV LANG=C.UTF-8
 
 LABEL org.fuin.porelo.project="uc"
-LABEL org.fuin.porelo.recipe="6b8901e7b059715e"
+LABEL org.fuin.porelo.recipe="fc3e644c6cc9b550"
 LABEL org.fuin.porelo.security-class="guarded"
 LABEL org.fuin.porelo.settings=""

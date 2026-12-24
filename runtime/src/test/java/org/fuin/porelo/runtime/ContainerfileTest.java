@@ -52,7 +52,7 @@ class ContainerfileTest {
                         "RUN echo user-tooling");
         assertThat(rendered.indexOf("ARG OMP_NUM_THREADS"))
                 .as("changing the hint must keep all package installation cached")
-                .isGreaterThan(rendered.indexOf("dnf install -y python3"));
+                .isGreaterThan(rendered.indexOf("dnf install -y $missing"));
         assertThat(rendered).doesNotContain("ENV OMP_NUM_THREADS");
     }
 
@@ -124,7 +124,7 @@ class ContainerfileTest {
     }
 
     @Test
-    void everyTaskImageGetsPython3WhereItCanAndNoImageFailsForWantOfIt() {
+    void everyTaskImageGetsPython3AndLessWhereItCanAndNoImageFailsForWantOfThem() {
 
         // An agent that evaluates Python warned at every start in 'default': its image had no
         // Python, and a person cannot change 'default'.
@@ -139,14 +139,88 @@ class ContainerfileTest {
                                 .build());
 
         assertThat(rendered)
-                .contains("if command -v python3 >/dev/null 2>&1; then :;")
-                .contains("apt-get install -y --no-install-recommends python3")
-                .contains("apk add --no-cache python3")
-                .contains("dnf install -y python3");
-        final String step = rendered.substring(rendered.indexOf("if command -v python3"));
+                .contains("command -v python3 >/dev/null 2>&1 || missing=\"$missing python3\";")
+                .contains("command -v less >/dev/null 2>&1 || missing=\"$missing less\";")
+                .contains("apt-get install -y --no-install-recommends $missing")
+                .contains("apk add --no-cache $missing")
+                .contains("dnf install -y $missing");
+        final String step = rendered.substring(rendered.indexOf("command -v python3"));
         assertThat(step.substring(0, step.indexOf("    fi")))
                 .as("an image with no package manager still builds")
                 .doesNotContain("exit 1");
+    }
+
+    @Test
+    void aBaseThatBringsPython3ButNoLessGetsLessAlone(@TempDir Path directory) throws Exception {
+        final Run run = runOptionalToolsStep(directory, "python3", "apt-get");
+
+        assertThat(run.code()).as("the build goes on: %s", run.output()).isZero();
+        assertThat(run.log())
+                .as("the base's own python3 is not joined by the distribution's")
+                .contains("install -y --no-install-recommends less")
+                .doesNotContain("python3");
+    }
+
+    @Test
+    void aBaseWithBothOptionalToolsAsksNoPackageManager(@TempDir Path directory) throws Exception {
+        final Run run = runOptionalToolsStep(directory, "python3", "less", "apt-get");
+
+        assertThat(run.code()).as("the build goes on: %s", run.output()).isZero();
+        assertThat(run.log()).isEmpty();
+    }
+
+    @Test
+    void aBaseWithNoPackageManagerBuildsAndSaysWhichToolIsMissing(@TempDir Path directory)
+            throws Exception {
+        final Run run = runOptionalToolsStep(directory, "python3");
+
+        assertThat(run.code()).as("the build goes on: %s", run.output()).isZero();
+        assertThat(run.output())
+                .contains("no less in ubuntu:24.04 and no package manager to add it");
+    }
+
+    /** Runs the optional tools' step where only the named programs are there, each a stand-in. */
+    private static Run runOptionalToolsStep(Path directory, String... present) throws Exception {
+        final String rendered =
+                Containerfile.render(
+                        Project.builder()
+                                .name("uc")
+                                .description("")
+                                .securityClass(SecurityClass.GUARDED)
+                                .baseImage("ubuntu:24.04")
+                                .imageSnippet(null)
+                                .build());
+        final int start = rendered.lastIndexOf('\n', rendered.indexOf("command -v python3")) + 1;
+        final String step = rendered.substring(start, rendered.indexOf("\n\n", start));
+        final Path bin = Files.createDirectories(directory.resolve("bin"));
+        for (final String tool :
+                List.of(
+                        "cat", "cksum", "cp", "date", "grep", "mkdir", "paste", "rm", "sed", "sort",
+                        "timeout")) {
+            Files.createSymbolicLink(bin.resolve(tool), Path.of("/usr/bin", tool));
+        }
+        for (final String tool : present) {
+            Files.writeString(bin.resolve(tool), "#!/bin/sh\necho \"$*\" >> \"$PWD/apt.log\"\n");
+            bin.resolve(tool).toFile().setExecutable(true);
+        }
+        final Path script =
+                Files.writeString(
+                        directory.resolve("step.sh"),
+                        "set -eux; missing=; \\\n"
+                                + step.replace("/etc/apt/sources.list.d/", "./")
+                                        .replace("/var/", "./var/")
+                                + "\n");
+        final ProcessBuilder builder =
+                new ProcessBuilder("/bin/sh", script.toAbsolutePath().toString())
+                        .directory(directory.toFile())
+                        .redirectErrorStream(true);
+        builder.environment().put("PATH", bin.toString());
+        final Process process = builder.start();
+        final String output =
+                new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        final int code = process.waitFor();
+        final Path log = directory.resolve("apt.log");
+        return new Run(code, output, Files.exists(log) ? Files.readString(log) : "", List.of());
     }
 
     @Test
@@ -641,7 +715,9 @@ class ContainerfileTest {
         final Path script =
                 Files.writeString(
                         directory.resolve("step.sh"),
-                        "set -eux;\nif false; then :; \\\n"
+                        "set -eux; missing="
+                                + tool
+                                + ";\nif false; then :; \\\n"
                                 + step.replace("/etc/apt/sources.list.d/", "./")
                                         .replace("/var/", "./var/")
                                         .replace("porelo_bound=180", "porelo_bound=1")
@@ -1230,11 +1306,14 @@ class ContainerfileTest {
                                         .imageSnippet(null)
                                         .build())
                         .lines()
-                        .filter(line -> line.contains("apt-get install"))
-                        .map(line -> line.substring(line.indexOf("--no-install-recommends")))
+                        .filter(
+                                line ->
+                                        line.contains("apt-get install")
+                                                || line.contains("missing=\"$missing "))
+                        .map(line -> line.replaceFirst(".*(--no-install-|missing=)", ""))
                         .collect(java.util.stream.Collectors.joining(" "));
 
-        assertThat(List.of(apt.replace("&&", " ").split("\\s+")))
+        assertThat(List.of(apt.split("[\\s\";&]+")))
                 .as("what apt-get is asked for: %s", apt)
                 .containsAll(Containerfile.TOOLS);
     }

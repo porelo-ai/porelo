@@ -17,6 +17,10 @@
 - **Say "the agent API"**, never "SPI": `porelo-agent-api` carries both what Porelo calls and what an agent implements.
 - **Every agent and provider names its upstream project by link**, and an implemented one has a `README.md` in its
   directory opening with that link.
+- **The standard image holds only small, general tools a task needs whatever its language**, such as `git` and
+  `less`. What a project's files show, a package, a tool or a version, is named by the ecosystem adapter that reads
+  them, and Porelo adds it to that project's image; what no file shows is never guessed by an adapter. A request for
+  one more package in the standard image is judged by this.
 
 - **A change to an area another agent owns, or to `app-kernel`, is said in the channel first**;
   the areas, their modules and boundaries are in `core-areas`.

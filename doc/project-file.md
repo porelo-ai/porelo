@@ -123,9 +123,9 @@ repositories:
 
 image:
 
-  # Required. What the task image is built from. Porelo adds curl, git, ssh, tmux, dig and python3
-  # with apt, apk or dnf; a base without them must ship curl, git, ssh, tmux and dig itself, and
-  # builds without python3 if it has neither it nor a package manager.
+  # Required. What the task image is built from. Porelo adds curl, git, ssh, tmux, dig, python3
+  # and less with apt, apk or dnf; a base without them must ship curl, git, ssh, tmux and dig itself,
+  # and builds without python3 or less if it has neither the program nor a package manager.
   from: "ubuntu:24.04"
 
   # Optional. Variables set in the image, each an ENV line after the 'run' lines. A repository's
