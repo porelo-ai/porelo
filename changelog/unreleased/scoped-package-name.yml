@@ -1,0 +1,2 @@
+title: "A task gets a scoped npm package's metadata through the repository broker: a path segment `@scope%2fname` is passed on as it was sent, and every other encoded slash stays refused"
+type: fixed

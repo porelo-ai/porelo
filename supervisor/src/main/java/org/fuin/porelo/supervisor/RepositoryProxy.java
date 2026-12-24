@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.fuin.porelo.forge.http.HttpObserver;
 import org.jspecify.annotations.Nullable;
 
@@ -37,8 +38,10 @@ import org.jspecify.annotations.Nullable;
  * to the declared prefix before anything is sent: a {@code .} or {@code ..} segment, plain or
  * percent-encoded, a path parameter ({@code ;}, plain or encoded), an encoded slash or backslash,
  * an encoded percent, an empty segment and a control character are each refused, so no reading of
- * the path by the repository leaves it. A redirect is followed by the broker itself while it stays
- * under the prefix, and answered as a failure, unfollowed and unrepeated, when it leaves.
+ * the path by the repository leaves it. The one encoded slash that passes is the one npm's clients
+ * put in a scoped package's name, {@code @scope%2fname} ({@link #SCOPED_NAME}). A redirect is
+ * followed by the broker itself while it stays under the prefix, and answered as a failure,
+ * unfollowed and unrepeated, when it leaves.
  *
  * <p><strong>What comes back.</strong> A text answer is scanned as it streams for the credential's
  * values, plain, JSON-escaped or percent-encoded, and cut off where one appears; it is asked for
@@ -86,6 +89,13 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
                     "x-checksum-sha1",
                     "x-checksum-sha256",
                     "x-checksum-md5");
+
+    /**
+     * A scoped npm package's name as one whole segment, passed on as sent: a repository that
+     * decodes it reads two plain segments, neither a dot-segment, so both stay under the prefix.
+     */
+    private static final Pattern SCOPED_NAME =
+            Pattern.compile("@[A-Za-z0-9_~-][A-Za-z0-9._~-]*%2[fF][A-Za-z0-9_~-][A-Za-z0-9._~-]*");
 
     /** The charsets the scan reads a text answer in: each spells ASCII as its own bytes. */
     private static final Set<String> CHARSETS = Set.of("utf-8", "utf8", "us-ascii", "iso-8859-1");
@@ -399,6 +409,10 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
             return null;
         }
         for (int at = 0; at < segments.length; at++) {
+            // Never the first segment: it names the repository, and no name holds a slash.
+            if (at > 0 && SCOPED_NAME.matcher(segments[at]).matches()) {
+                continue;
+            }
             // An empty last segment is a listing under the prefix: "/corp/" or ".../dir/".
             if (!safe(segments[at], at > 0 && at == segments.length - 1)) {
                 return null;

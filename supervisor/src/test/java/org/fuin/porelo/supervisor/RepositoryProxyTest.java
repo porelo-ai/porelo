@@ -74,6 +74,13 @@ class RepositoryProxyTest {
                     switch (path) {
                         case "/repository/maven/org/demo/demo.jar" ->
                                 answer(exchange, 200, "application/java-archive", JAR);
+                        case "/repository/maven/@corp%2fhello", "/repository/maven/@corp%2Fhello" ->
+                                answer(
+                                        exchange,
+                                        200,
+                                        "application/json",
+                                        "{\"name\":\"@corp/hello\"}"
+                                                .getBytes(StandardCharsets.UTF_8));
                         case "/repository/maven/moved.jar" -> {
                             exchange.getResponseHeaders()
                                     .set("Location", "/repository/maven/org/demo/demo.jar");
@@ -268,6 +275,31 @@ class RepositoryProxyTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"@corp%2fhello", "@corp%2Fhello"})
+    void aScopedPackagesNameReachesTheRepositoryAsItWasSent(String name, @TempDir Path dir)
+            throws IOException {
+        final Path socket = dir.resolve("repository.sock");
+        final byte[] answer;
+        try (RepositoryProxy proxy = proxy(socket)) {
+            answer = send(socket, "GET /corp/" + name + " HTTP/1.1\r\n\r\n");
+        }
+
+        assertThat(text(answer)).startsWith("HTTP/1.1 200");
+        assertThat(text(body(answer))).isEqualTo("{\"name\":\"@corp/hello\"}");
+        assertThat(reached)
+                .singleElement()
+                .satisfies(
+                        request -> {
+                            assertThat(request.get(":target"))
+                                    .as("neither decoded nor encoded again")
+                                    .isEqualTo("/repository/maven/" + name);
+                            assertThat(request.get("authorization"))
+                                    .as("the vault's credential")
+                                    .isEqualTo("Basic " + BASIC);
+                        });
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"PUT", "POST", "DELETE", "PATCH", "MKCOL", "OPTIONS"})
     void everyOtherMethodIsRefusedAndNeverReachesTheRepository(String method, @TempDir Path dir)
             throws IOException {
@@ -308,6 +340,18 @@ class RepositoryProxyTest {
                 "/corp/org;jsessionid=1/demo/demo.jar",
                 "/corp/..%3bx=1/admin",
                 "/corp/..%3Bx=1/admin",
+                "/corp/..%2fx",
+                "/corp/@a%2f..%2fb",
+                "/corp/@a%2f.b",
+                "/corp/@a%2fb%2fc",
+                "/corp/@a%252fb",
+                "/corp/@%2fb",
+                "/corp/@a%2f",
+                "/corp/@.a%2fb",
+                "/corp/a%2fb",
+                "/corp/@a%2fb/../../x",
+                "/corp/@a%2fb/%2e%2e/x",
+                "/@corp%2fhello/org/demo/demo.jar",
                 "/corp",
                 "/other/org/demo/demo.jar",
                 "http://127.0.0.1/corp/org/demo/demo.jar",

@@ -393,8 +393,11 @@ public final class Reach {
                                 + " only, under the prefix `tool_repositories` declares: a path"
                                 + " with a `.` or `..` segment, plain or encoded, a path"
                                 + " parameter, an encoded slash, backslash or percent, or an empty"
-                                + " segment is refused before the repository; a range is never"
-                                + " asked for; a redirect is followed while it stays"
+                                + " segment is refused before the repository, except the one"
+                                + " encoded slash in a scoped npm package's name, a whole segment"
+                                + " `@scope%2fname` whose two parts hold only ASCII letters,"
+                                + " digits, `-`, `_`, `.` and `~` and do not begin with a dot; a"
+                                + " range is never asked for; a redirect is followed while it stays"
                                 + " under the prefix, at most "
                                 + RepositoryProxy.REDIRECTS
                                 + " times, and answered `502` otherwise; every request is logged"
