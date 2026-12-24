@@ -381,8 +381,9 @@ final class Offers {
             return Set.copyOf(held);
         }
 
+        /** Whether it still reads; its thread may outlive its answer by a moment. */
         boolean alive() {
-            return thread.isAlive();
+            return done.getCount() > 0;
         }
     }
 
