@@ -53,3 +53,47 @@ Feature: One trace of a command, of porelod and of the programs both ran
             ! printf '%s\n' "$said" | grep -i telemetry
             """
         Then it exits zero
+
+    @long
+    Scenario: a listener on the collector's port inside a task hears nothing from Porelo
+        Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
+        And a vault of this scenario's own, unlocked with the passphrase "acceptance"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
+        And a project called "unheard" of class "guarded" with a file in it
+        When a task called "listening" is started in "unheard" for the "stub" agent and left running
+        And the task's container runs:
+            """
+            cat > /tmp/hear.py <<'PY'
+            import socket
+            server = socket.create_server(("127.0.0.1", 4318))
+            open("/tmp/heard", "w").close()
+            while True:
+                server.accept()[0].close()
+                with open("/tmp/heard", "a") as heard:
+                    heard.write("once\n")
+            PY
+            setsid nohup python3 /tmp/hear.py >/dev/null 2>&1 < /dev/null &
+            for i in $(seq 20); do [ -e /tmp/heard ] && break; sleep 0.5; done
+            [ -e /tmp/heard ] && echo "it listens"
+            """
+        Then its output contains "it listens"
+        # The helpers in the task's network: those of its start run for longer than a collector is looked for again, and
+        # the relay to a port is started beside the listener. The agent's own call goes through them.
+        When a script runs about the task:
+            """
+            unset OTEL_EXPORTER_OTLP_ENDPOINT OTEL_SDK_DISABLED
+            setsid nohup porelo task port {task} 8080 --local 18081 >/dev/null 2>&1 < /dev/null &
+            podman exec --user agent {task} porelo-stub-cli >/dev/null 2>&1
+            sleep 75
+            pgrep -u "$(id -u)" -f '[p]orelo task port-relay' >/dev/null && echo "a relay runs in its network"
+            echo "heard: $(podman exec {task} sh -c 'wc -l < /tmp/heard')"
+            # The same port hears a command of Porelo that is made to look for its collector there.
+            nsenter -t "$(podman inspect --format '{{.State.Pid}}' {task})" -U --preserve-credentials -n \
+                porelo task list >/dev/null 2>&1
+            [ "$(podman exec {task} sh -c 'wc -l < /tmp/heard')" -gt 0 ] && echo "it hears who asks"
+            porelo task port {task} 8080 --stop >/dev/null 2>&1
+            true
+            """
+        Then its output contains "a relay runs in its network"
+        And its output contains "heard: 0"
+        And its output contains "it hears who asks"

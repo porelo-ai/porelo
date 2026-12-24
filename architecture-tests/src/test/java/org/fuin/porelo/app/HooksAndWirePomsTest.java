@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,10 +18,10 @@ import org.xml.sax.InputSource;
  * Keeps the statically linked hooks on porelo-wire and porelo-contracts-base alone of Porelo's
  * artifacts, porelo-wire on porelo-contracts-base alone and porelo-wire-adapter on porelo-wire and
  * the contracts alone outside tests, profiles included, and the stub agent on what an agent may
- * build against, and telemetry out of the published adapter modules; a group named through a
- * property counts as Porelo's, since the project's own group is the usual one. Harm: the hooks take
- * a module that may use the Foreign Function API, or porelo-wire takes a dependency every agent
- * then resolves.
+ * build against, telemetry out of the published adapter modules and the contracts, and the program
+ * out of the telemetry library; a group named through a property counts as Porelo's, since the
+ * project's own group is the usual one. Harm: the hooks take a module that may use the Foreign
+ * Function API, or porelo-wire takes a dependency every agent then resolves.
  */
 class HooksAndWirePomsTest {
 
@@ -50,6 +51,32 @@ class HooksAndWirePomsTest {
         for (final String module : List.of("builds/api", "ecosystems/api", "agents/api")) {
             assertNoTelemetry(project(module + "/pom.xml"));
         }
+    }
+
+    @Test
+    void theContractsNameNoTelemetryLibraryAndTheTelemetryLibraryNoPartOfTheProgram()
+            throws Exception {
+        // Harm: whoever builds against a contract resolves OpenTelemetry, or the library needs
+        // the program it serves. Read from the jars this build takes, as they were published.
+        for (final String contract : List.of("base", "http", "adapter", "daemon", "messaging")) {
+            assertNoTelemetry(published("porelo-contracts-" + contract));
+        }
+        assertNoPartOfTheProgram(published("porelo-telemetry"));
+    }
+
+    @Test
+    void aPoreloArtifactInTheTelemetryLibrarysPomFails() throws Exception {
+        final Element planted =
+                parse(
+                        "<project><dependencies>"
+                                + dependency("io.opentelemetry", "opentelemetry-sdk", "")
+                                + dependency("org.fuin.porelo", "porelo-wire", "")
+                                + dependency("${project.groupId}", "porelo-core", "")
+                                + "</dependencies></project>");
+        assertThatThrownBy(() -> assertNoPartOfTheProgram(planted))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("porelo-wire")
+                .hasMessageContaining("porelo-core");
     }
 
     @Test
@@ -187,6 +214,16 @@ class HooksAndWirePomsTest {
                 .isEmpty();
     }
 
+    /** Of Porelo's artifacts the telemetry library names the two other libraries it rests on. */
+    private static void assertNoPartOfTheProgram(final Element project) {
+        assertThat(outsideTests(project))
+                .as("dependencies %s names outside tests", text(project, "artifactId", "the pom"))
+                .filteredOn(id -> id.startsWith("org.fuin.porelo:") || id.startsWith("${"))
+                .containsExactlyInAnyOrder(
+                        "org.fuin.porelo:porelo-contracts-http",
+                        "org.fuin.porelo:porelo-forge-http");
+    }
+
     private static void assertWire(final Element project) {
         assertThat(outsideTests(project))
                 .as("dependencies wire names outside tests")
@@ -219,6 +256,15 @@ class HooksAndWirePomsTest {
 
     private static Element project(final String path) throws Exception {
         return parse(Files.readString(RepositoryFiles.root().resolve(path)));
+    }
+
+    /** The pom a Porelo artifact on the class path carries in its jar. */
+    private static Element published(final String artifact) throws Exception {
+        final String path = "META-INF/maven/org.fuin.porelo/" + artifact + "/pom.xml";
+        try (var in = HooksAndWirePomsTest.class.getClassLoader().getResourceAsStream(path)) {
+            assertThat(in).as("%s on the class path", path).isNotNull();
+            return parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
     }
 
     private static Element parse(final String xml) throws Exception {
