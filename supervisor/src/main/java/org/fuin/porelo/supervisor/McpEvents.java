@@ -44,6 +44,9 @@ final class McpEvents extends InputStream {
 
         /** Hears that everything judged so far was handed on: its reader asks for more. */
         void given();
+
+        /** Hears that the stream ended by itself and all of it was handed on. */
+        void ended();
     }
 
     private static final byte[] BOM = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
@@ -109,6 +112,7 @@ final class McpEvents extends InputStream {
         while (at == ready.length) {
             reader.given();
             if (ended) {
+                reader.ended();
                 return -1;
             }
             final int read = in.read(chunk);

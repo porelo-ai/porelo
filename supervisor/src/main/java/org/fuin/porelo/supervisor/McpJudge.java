@@ -78,6 +78,16 @@ public interface McpJudge {
     Decision fromTask(McpMessage message);
 
     /**
+     * Tells whether what the judge goes by holds a tool by its exact name, not by a pattern.
+     *
+     * @param tool The tool's name.
+     * @return Whether it does.
+     */
+    default boolean names(final String tool) {
+        return false;
+    }
+
+    /**
      * Decides about a message the server sends.
      *
      * @param message The message.

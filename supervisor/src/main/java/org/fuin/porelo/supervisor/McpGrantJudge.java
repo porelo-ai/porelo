@@ -199,6 +199,11 @@ public final class McpGrantJudge implements McpJudge {
     }
 
     @Override
+    public boolean names(final String tool) {
+        return grant.tools().names().contains(tool);
+    }
+
+    @Override
     public Decision fromTask(final McpMessage message) {
         if (!spelled(message.json(), ENVELOPE)) {
             return new Refuse(INVALID_REQUEST, "the message spells a member in another way");

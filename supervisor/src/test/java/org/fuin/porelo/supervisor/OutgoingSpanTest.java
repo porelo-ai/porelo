@@ -179,7 +179,8 @@ class OutgoingSpanTest {
                         null,
                         LimitFactors.DEFAULT,
                         null,
-                        telemetry.observer());
+                        telemetry.observer(),
+                        McpSpans.NONE);
         Thread.ofPlatform().daemon().start(proxy);
         return proxy;
     }

@@ -136,6 +136,8 @@ final class McpExchange implements AutoCloseable {
 
     private final @Nullable String deleted;
 
+    private final McpSpans.Calls calls;
+
     /** The errors for messages that did not go on, each with the id it answers. */
     private final List<byte[]> refusals = new ArrayList<>();
 
@@ -164,7 +166,9 @@ final class McpExchange implements AutoCloseable {
             final List<String> key,
             final McpMessage.Body read,
             final byte[] body,
-            final @Nullable String deleted) {
+            final @Nullable String deleted,
+            final McpSpans.Calls calls) {
+        this.calls = calls;
         this.route = route;
         this.memory = memory;
         this.journal = journal;
@@ -188,6 +192,7 @@ final class McpExchange implements AutoCloseable {
      * @param key The server's key, or {@code null} for one that takes none.
      * @param head The request's head.
      * @param in Its body.
+     * @param calls The spans of its calls.
      * @return The exchange, whose {@link #body} goes on.
      * @throws Refused If the request may not go on.
      * @throws IOException If the task's connection fails.
@@ -200,7 +205,8 @@ final class McpExchange implements AutoCloseable {
             final String token,
             final @Nullable String key,
             final HttpHead head,
-            final InputStream in)
+            final InputStream in,
+            final McpSpans.Calls calls)
             throws IOException {
         if (!head.target().equals("/")) {
             // The key would travel to an address nobody declared.
@@ -243,7 +249,8 @@ final class McpExchange implements AutoCloseable {
                     forms,
                     new McpMessage.Body(false, List.of()),
                     body,
-                    head.method().equals("DELETE") ? session : null);
+                    head.method().equals("DELETE") ? session : null,
+                    calls);
         }
         final String type = once(head, "Content-Type");
         if (!isJson(type)) {
@@ -255,6 +262,7 @@ final class McpExchange implements AutoCloseable {
         } catch (final McpMessage.Unreadable ex) {
             throw new Refused(400, PARSE_ERROR, "the message cannot be read: " + ex.getMessage());
         }
+        calls.read(read.messages());
         named(head, read.batch() ? null : read.messages().getFirst());
         final Set<Object> ids = new java.util.HashSet<>();
         for (final McpMessage each : read.messages()) {
@@ -262,7 +270,8 @@ final class McpExchange implements AutoCloseable {
                 throw new Refused(400, INVALID_REQUEST, "two requests of the batch have one id");
             }
         }
-        return new McpExchange(route, memory, journal, log, secrets, forms, read, body, null);
+        return new McpExchange(
+                route, memory, journal, log, secrets, forms, read, body, null, calls);
     }
 
     /**
@@ -270,17 +279,19 @@ final class McpExchange implements AutoCloseable {
      *
      * @param route The endpoint's route.
      * @param body The request's body, or what was held of it.
+     * @param calls The spans of its calls.
      * @return The exchange, without messages when the body holds none that can be read.
      */
-    static McpExchange own(final Route route, final byte[] body) {
+    static McpExchange own(final Route route, final byte[] body, final McpSpans.Calls calls) {
         McpMessage.Body read;
         try {
             read = McpMessage.read(body);
         } catch (final McpMessage.Unreadable ex) {
             read = new McpMessage.Body(false, List.of());
         }
+        calls.read(read.messages());
         return new McpExchange(
-                route, null, null, line -> {}, Set.of(), List.of(), read, body, null);
+                route, null, null, line -> {}, Set.of(), List.of(), read, body, null, calls);
     }
 
     private static @Nullable String once(final HttpHead head, final String name) throws Refused {
@@ -393,6 +404,7 @@ final class McpExchange implements AutoCloseable {
                     refusals.add(error(each.id(), refuse.code(), refuse.message()));
                 }
                 refused(each, refuse.code());
+                calls.refused(each, refuse.code());
             }
         }
         if (passed.size() == messages.size()) {
@@ -448,6 +460,7 @@ final class McpExchange implements AutoCloseable {
      */
     HttpResponse<InputStream> answer(
             final HttpResponse<InputStream> response, final McpBack answering) throws Refused {
+        calls.status(response.statusCode());
         if (memory == null) {
             return response;
         }
@@ -578,6 +591,7 @@ final class McpExchange implements AutoCloseable {
             } else {
                 seen(each, asked);
             }
+            lines.add(() -> calls.answered(asked, each, decision));
             switch (decision) {
                 case McpJudge.Pass pass -> passed.add(each.raw());
                 case McpJudge.Replace replace -> {
@@ -724,17 +738,26 @@ final class McpExchange implements AutoCloseable {
         return secrets.stream().anyMatch(name::contains) ? "(withheld)" : McpMemory.kept(name);
     }
 
+    /** Ends the calls still open as failed: their answer did not reach the task whole. */
+    void brokenOff() {
+        calls.brokenOff();
+    }
+
     /** Journals the calls that got no answer in this exchange. */
     @Override
     public void close() {
         pending.values().forEach(each -> call(each, "no answer", status));
         pending.clear();
+        calls.close();
     }
 
     /** Reads the events of an answer. */
     private final class EventReader implements McpEvents.Reader {
 
         private final McpMemory kept;
+
+        /** Whether the task can ask for the rest of the stream by the last event's id. */
+        private boolean resumable;
 
         EventReader(final McpMemory kept) {
             this.kept = kept;
@@ -748,6 +771,14 @@ final class McpExchange implements AutoCloseable {
         @Override
         public void id(final String id) {
             kept.event(id);
+            resumable = kept.hasEvent(id);
+        }
+
+        @Override
+        public void ended() {
+            if (resumable) {
+                calls.resumable();
+            }
         }
 
         @Override

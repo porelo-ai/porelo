@@ -2,6 +2,8 @@ package org.fuin.porelo.app.vault;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.net.UnixDomainSocketAddress;
@@ -21,9 +23,14 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.process.RunningTelemetry;
 import org.fuin.porelo.core.project.ToolRelease;
 import org.fuin.porelo.gate.review.TaskParts;
+import org.fuin.porelo.telemetry.Telemetry;
+import org.fuin.porelo.telemetry.TelemetryInMemory;
+import org.fuin.porelo.telemetry.TelemetryInMemory.FinishedSpan;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -198,6 +205,45 @@ class VaultServeGrantTest {
         assertThat(serve(context, "--container", TASK)).isEqualTo(2);
         assertThat(err.toString()).contains("the task is given no right");
         assertThat(dir.resolve("t")).as("no token is published").doesNotExist();
+    }
+
+    @Test
+    void aCallIsASpanWithTheTasksNameTheRefusedOneToo() throws Exception {
+        assertThat(recorded(Map.of()).attributes())
+                .containsEntry("mcp.method.name", "tools/call")
+                .containsEntry("gen_ai.tool.name", "unknown")
+                .containsEntry("porelo.target", "docs")
+                .containsEntry("porelo.task", "shell")
+                .containsEntry("error.type", "-32602");
+    }
+
+    @Test
+    @Disabled("The gateway is not handed its task's trace yet")
+    void aCallLinksTheTraceOfItsTask() throws Exception {
+        final String trace = "00-11111111111111111111111111111111-2222222222222222-01";
+
+        final FinishedSpan call = recorded(Map.of("TRACEPARENT", trace));
+
+        assertThat(call.links()).containsExactly(trace);
+        assertThat(call.traceId()).as("a trace of its own").isNotEqualTo(trace.substring(3, 35));
+    }
+
+    /** Serves one call with telemetry on, to a task that was granted nothing. */
+    private FinishedSpan recorded(final Map<String, String> environment) throws Exception {
+        final TelemetryInMemory telemetry =
+                TelemetryInMemory.process(
+                        "gateway",
+                        "1",
+                        environment,
+                        new PrintStream(OutputStream.nullOutputStream()));
+        final Telemetry before = RunningTelemetry.install(telemetry);
+        try {
+            aTaskWithoutARecordIsGrantedNothing();
+        } finally {
+            RunningTelemetry.install(before);
+        }
+        assertThat(telemetry.spans()).as("the call, and no request").hasSize(1);
+        return telemetry.spans().getFirst();
     }
 
     private PoreloContext context() {

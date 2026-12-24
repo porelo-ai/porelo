@@ -69,13 +69,12 @@
             <artifactId>porelo-agent-api</artifactId>
         </dependency>
 
-        <!-- test -->
-
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-telemetry</artifactId>
-            <scope>test</scope>
         </dependency>
+
+        <!-- test -->
 
     </dependencies>
 

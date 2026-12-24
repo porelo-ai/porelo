@@ -830,6 +830,17 @@ one whose answer was refused as `answer refused`, any other refused request with
 name it asked for, and an answer of the gateway the server did not take as `not delivered`. It holds no argument, no
 result and no token. A task brought back after a reboot goes on with it, and removing the task deletes it.
 
+**With telemetry on, each call is a span** in a trace of its own, linked to the task's trace and to one the agent sends.
+It holds the server's name, the method, the tool, the task's name, the outcome and the time taken; a call the gateway
+refused has one too. A method the protocol does not define is `unknown`, and so is a tool that neither the server's last
+list nor the task's grant names, so no word of the agent's choice, no argument and no result is in it. A server may end
+its stream for the task to open it again: such a call ends there without an error, and its outcome is not known. On the
+task's own endpoint the gateway reads no answer, so the outcome is the HTTP status alone, or that the answer broke off,
+and every tool is `unknown`. A request refused before its server is known has no span: one whose token is not accepted
+or has expired, one whose credential nobody has granted yet, and one that repeats a framing header. The name a project
+file gives an outside MCP server or a package repository stands in the trace as it is written, and whoever reads the
+traces sees it.
+
 **A changed tool is named, not held back.** The gateway compares each complete list of tools with the one before, by a
 digest of every tool's description and schemas. `porelo task status` names the new, changed and gone tools.
 

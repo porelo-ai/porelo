@@ -985,7 +985,8 @@ class McpGrantJudgeTest {
                                 home.resolve(task).resolve(McpJournal.FILE),
                                 Clock.systemUTC(),
                                 log::add),
-                        observer);
+                        observer,
+                        McpSpans.NONE);
         proxies.add(proxy);
         Thread.ofPlatform().daemon().start(proxy);
         return socket;

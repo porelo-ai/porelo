@@ -49,6 +49,9 @@ final class McpMemory {
     /** Each tool's digest in the last whole list; {@code null} until it is asked for. */
     private @Nullable Map<String, String> known;
 
+    /** The tools of the last whole list before this gateway was started, once asked for. */
+    private @Nullable Set<String> earlier;
+
     private final int limit;
 
     /**
@@ -104,6 +107,22 @@ final class McpMemory {
         boolean none() {
             return added.isEmpty() && changed.isEmpty() && gone.isEmpty();
         }
+    }
+
+    /**
+     * Tells whether the last whole list the server gave this task holds a tool.
+     *
+     * @param tool The tool's name.
+     * @return Whether it does.
+     */
+    synchronized boolean lists(final String tool) {
+        if (known != null) {
+            return known.containsKey(tool);
+        }
+        if (earlier == null) {
+            earlier = Set.copyOf(before.get().keySet());
+        }
+        return earlier.contains(tool);
     }
 
     synchronized void session(final String id) {

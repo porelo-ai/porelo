@@ -793,6 +793,7 @@ class ModuleRelationsTest {
                                     "supervisor",
                                     "porelo-supervisor",
                                     "porelo-contracts-base",
+                                    "porelo-telemetry",
                                     "porelo-forge-http",
                                     "porelo-core",
                                     "porelo-core-process",

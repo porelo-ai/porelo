@@ -30,7 +30,8 @@ class ProxyRequestTest {
                 Duration.ofMinutes(10),
                 log::add,
                 null,
-                Map.of());
+                Map.of(),
+                McpSpans.NONE);
     }
 
     private ProxyRequest.Prepared prepared(String query) throws Exception {
@@ -115,7 +116,8 @@ class ProxyRequestTest {
                         Duration.ofMinutes(10),
                         line -> {},
                         null,
-                        Map.of());
+                        Map.of(),
+                        McpSpans.NONE);
         final var out = new ByteArrayOutputStream();
 
         assertThat(request.prepare(head, in, out)).isNull();

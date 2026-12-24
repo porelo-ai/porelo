@@ -51,6 +51,7 @@ final class ProxyRequest {
 
     private final @Nullable McpJournal journal;
     private final Map<String, McpMemory> memories;
+    private final McpSpans spans;
 
     ProxyRequest(
             String upstream,
@@ -64,7 +65,9 @@ final class ProxyRequest {
             Duration upstreamLimit,
             java.util.function.Consumer<String> log,
             @Nullable McpJournal journal,
-            Map<String, McpMemory> memories) {
+            Map<String, McpMemory> memories,
+            McpSpans spans) {
+        this.spans = spans;
         this.upstream = upstream;
         this.exchange = exchange;
         this.authHeader = authHeader;
@@ -112,12 +115,7 @@ final class ProxyRequest {
         }
         // Refused, never forwarded unread: a body this cannot read is one it cannot say carries
         // no grant.
-        final int status =
-                switch (reading) {
-                    case TOO_LARGE -> 413;
-                    case UNSUPPORTED -> 415;
-                    default -> 400;
-                };
+        final int status = status(reading);
         final String why =
                 switch (reading) {
                     case TOO_LARGE ->
@@ -146,6 +144,16 @@ final class ProxyRequest {
                                 : status == 415 ? "Unsupported Media Type" : "Bad Request",
                         error("invalid_request_error", "porelo: " + why)));
         out.flush();
+    }
+
+    /** The HTTP status a body is refused with. */
+    private static int status(final Reading reading) {
+        return switch (reading) {
+            case MINTS -> 403;
+            case TOO_LARGE -> 413;
+            case UNSUPPORTED -> 415;
+            default -> 400;
+        };
     }
 
     /**
@@ -503,7 +511,10 @@ final class ProxyRequest {
         if (route.kind() == Route.Kind.MCP) {
             return mcp(head, in, out, granted, route);
         }
+        final McpSpans.Calls calls =
+                route.kind() == Route.Kind.OWN_MCP ? spans.calls(route, head, tool -> false) : null;
         if (real == null) {
+            refused(calls, 503);
             // Only an MCP server is reached without a key; here one is missing.
             log.accept(head.method() + " -> 503 no credential for this destination");
             out.write(
@@ -520,6 +531,7 @@ final class ProxyRequest {
                         ? assess(head.target(), body, head.value("content-encoding"))
                         : assess(head.target(), length, head.value("content-encoding"));
         if (reading != Reading.CLEAN) {
+            refused(calls, status(reading));
             refuse(out, head, reading);
             return null;
         }
@@ -538,6 +550,7 @@ final class ProxyRequest {
                 // even the credential's header, goes on.
                 arriving.prefetch();
             } catch (final ScannedBody.Refused refused) {
+                refused(calls, status(refused.reading()));
                 refuse(out, head, refused.reading());
                 return null;
             }
@@ -569,14 +582,22 @@ final class ProxyRequest {
                             route,
                             request.rewritten());
         } catch (final IllegalArgumentException ex) {
+            refused(calls, 400);
             unsendable(head, out);
             return null;
         }
         final McpExchange own =
-                route.kind() == Route.Kind.OWN_MCP
-                        ? McpExchange.own(route, streamed == null ? sent : new byte[0])
-                        : null;
+                calls == null
+                        ? null
+                        : McpExchange.own(route, streamed == null ? sent : new byte[0], calls);
         return new Prepared(granted, real, route, request, outbound, streamed, length, own);
+    }
+
+    /** Ends the calls of a request to the task's own endpoint that does not go on. */
+    private static void refused(final McpSpans.@Nullable Calls calls, final int status) {
+        if (calls != null) {
+            calls.refused(status);
+        }
     }
 
     /**
@@ -604,20 +625,25 @@ final class ProxyRequest {
             Route route)
             throws IOException {
         final String real = granted.credential();
+        final McpMemory memory =
+                java.util.Objects.requireNonNull(
+                        memories.get(route.name()), "made with the routes");
+        final McpSpans.Calls calls = spans.calls(route, head, memory::lists);
         final McpExchange exchange;
         try {
             exchange =
                     McpExchange.open(
                             route,
-                            java.util.Objects.requireNonNull(
-                                    memories.get(route.name()), "made with the routes"),
+                            memory,
                             java.util.Objects.requireNonNull(journal, "checked with the routes"),
                             log,
                             presented(head),
                             real,
                             head,
-                            in);
+                            in,
+                            calls);
         } catch (McpExchange.Refused refused) {
+            calls.refused(refused.status());
             log.accept(head.method() + " -> " + refused.status() + " mcp: " + refused.getMessage());
             java.util.Objects.requireNonNull(journal, "checked with the routes")
                     .refused(
@@ -630,7 +656,7 @@ final class ProxyRequest {
         }
         Prepared prepared = null;
         try {
-            prepared = mcp(head, out, granted, route, exchange);
+            prepared = mcp(head, out, granted, route, exchange, calls);
             return prepared;
         } finally {
             if (prepared == null) {
@@ -645,11 +671,13 @@ final class ProxyRequest {
             final OutputStream out,
             final TokenExchange.Granted granted,
             final Route route,
-            final McpExchange exchange)
+            final McpExchange exchange,
+            final McpSpans.Calls calls)
             throws IOException {
         final String real = granted.credential();
         final Reading reading = assess(head.target(), exchange.body(), null);
         if (reading != Reading.CLEAN) {
+            calls.refused(403);
             refuse(out, head, reading);
             return null;
         }
@@ -673,6 +701,7 @@ final class ProxyRequest {
                             route,
                             false);
         } catch (final IllegalArgumentException ex) {
+            calls.refused(400);
             unsendable(head, out);
             return null;
         }

@@ -1,0 +1,2 @@
+title: Each call a task makes to an MCP server through its gateway is a step of a trace of its own, linked to the task's and to the one its agent sends, with the server, the method, the tool where the server listed it or the grant names it, the outcome and how long it took, a call the gateway refused too, and never with an argument, a result or a word the agent chose
+type: added

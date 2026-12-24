@@ -457,6 +457,44 @@ class PassedOnTest {
                 .isEqualTo("corp");
     }
 
+    /** Harm: a task that no longer reads keeps the broker's thread, and the request stays open. */
+    @Test
+    void closingTheRepositoryBrokerEndsTheRequestOfATaskThatNoLongerReads(@TempDir Path dir)
+            throws Exception {
+        final java.util.concurrent.atomic.AtomicLong events =
+                new java.util.concurrent.atomic.AtomicLong();
+        try (Destination repository =
+                        Destination.tcp(
+                                out -> {
+                                    startEvents(out);
+                                    while (true) {
+                                        event(out);
+                                        events.incrementAndGet();
+                                    }
+                                });
+                RepositoryProxy proxy = repositories(dir, repository.address());
+                SocketChannel task = asking(proxy.socket(), READ)) {
+            readUntil(Channels.newInputStream(task), "data: ");
+            // Every buffer between the two is full once nothing more goes out.
+            for (long before = -1; before != events.get(); Thread.sleep(500)) {
+                before = events.get();
+            }
+
+            proxy.close();
+
+            assertThat(recorded.requests())
+                    .as("ended by the time the broker is closed")
+                    .singleElement()
+                    .satisfies(
+                            request -> {
+                                assertThat(request.closed()).as("closed").isTrue();
+                                assertThat(request.told())
+                                        .as("as failed: %s", request)
+                                        .anyMatch(told -> told.startsWith("failed "));
+                            });
+        }
+    }
+
     private void endedAsFailed(String error) throws InterruptedException {
         awaited("closed", () -> recorded.requests().getFirst().closed());
         assertThat(recorded.requests().getFirst().told())
@@ -589,7 +627,8 @@ class PassedOnTest {
                         null,
                         LimitFactors.DEFAULT,
                         null,
-                        told);
+                        told,
+                        McpSpans.NONE);
         Thread.ofPlatform().daemon().start(proxy);
         return proxy;
     }

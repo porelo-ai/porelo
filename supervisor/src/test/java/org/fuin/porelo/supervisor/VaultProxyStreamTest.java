@@ -539,7 +539,8 @@ class VaultProxyStreamTest {
                         org.fuin.porelo.wire.LimitFactors.DEFAULT,
                         // Observed: counting a body must not hold it.
                         null,
-                        observer);
+                        observer,
+                        McpSpans.NONE);
         Thread.ofPlatform().daemon().start(proxy);
         return proxy;
     }

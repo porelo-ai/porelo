@@ -946,7 +946,16 @@ class VaultProxyMcpTest {
                 McpExchange.own(
                         new Route("unix:/x", "Authorization", "", null).ownMcp("own"),
                         request(1, "tools/call", "\"name\":\"List\"")
-                                .getBytes(StandardCharsets.UTF_8));
+                                .getBytes(StandardCharsets.UTF_8),
+                        McpSpans.NONE.calls(
+                                new Route("unix:/x", "Authorization", "", null).ownMcp("own"),
+                                java.util.Objects.requireNonNull(
+                                        HttpHead.read(
+                                                new java.io.ByteArrayInputStream(
+                                                        "POST / HTTP/1.1\r\n\r\n"
+                                                                .getBytes(
+                                                                        StandardCharsets.UTF_8)))),
+                                tool -> false));
         assertThat(own.messages())
                 .singleElement()
                 .satisfies(
@@ -1077,7 +1086,8 @@ class VaultProxyMcpTest {
                 null,
                 org.fuin.porelo.wire.LimitFactors.DEFAULT,
                 journal,
-                observed);
+                observed,
+                McpSpans.NONE);
     }
 
     private static String post(final Path socket, final String token, final String message) {

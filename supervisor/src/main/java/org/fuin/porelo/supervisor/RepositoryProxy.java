@@ -130,6 +130,9 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
 
     private final HttpObserver observer;
 
+    /** The requests not answered to their end yet. */
+    private final Set<PassedOn> passing = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     private volatile boolean running = true;
 
     /**
@@ -275,68 +278,86 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
             refuse(out, 404, "Not Found", method, shown, "no repository of that name");
             return;
         }
-        URI next = URI.create(repository.prefix() + target.rest() + target.query());
-        for (int hop = 0; ; hop++) {
+        @Nullable URI next = URI.create(repository.prefix() + target.rest() + target.query());
+        for (int hop = 0; next != null; hop++) {
             final PassedOn passed = new PassedOn(observer, destination(repository), method);
-            final HttpResponse<InputStream> response;
-            try {
-                response = passed.send(http, request(head, method, next, repository));
-            } catch (IllegalArgumentException ex) {
-                // Never the exception's words: they may quote the request.
-                refuse(out, 400, "Bad Request", method, shown, "a header the client cannot send");
-                return;
-            } catch (IOException | InterruptedException ex) {
-                if (ex instanceof InterruptedException) {
-                    Thread.currentThread().interrupt();
-                }
-                refuse(
-                        out,
-                        502,
-                        "Bad Gateway",
-                        method,
-                        shown,
-                        "the repository could not be reached");
-                return;
+            passing.add(passed);
+            if (!running) {
+                // Asked after it was added: a broker that closes meanwhile may have missed it.
+                passed.brokenOff("Closed");
+                passed.close();
             }
-            final int status = response.statusCode();
-            if (!redirect(status)) {
-                try {
-                    if (!answer(out, response, method, shown, repository)) {
-                        passed.brokenOff("CutOff");
-                    }
-                } catch (IOException | RuntimeException ex) {
-                    passed.brokenOff(ex.getClass().getSimpleName());
-                    throw ex;
-                } finally {
-                    passed.close();
-                }
-                return;
+            try (passed) {
+                next = sent(passed, hop, next, head, method, shown, repository, out);
+            } finally {
+                passing.remove(passed);
             }
-            passed.close();
-            final URI moved = moved(response, next, repository);
-            if (moved == null) {
-                // Where it pointed is neither followed nor repeated: a signed URL is a credential.
-                refuse(
-                        out,
-                        502,
-                        "Bad Gateway",
-                        method,
-                        shown,
-                        "the repository's redirect leaves its prefix");
-                return;
-            }
-            if (hop + 1 >= REDIRECTS) {
-                refuse(
-                        out,
-                        502,
-                        "Bad Gateway",
-                        method,
-                        shown,
-                        "the repository redirects more than " + REDIRECTS + " times");
-                return;
-            }
-            next = moved;
         }
+    }
+
+    /** Sends one request, and returns where the repository redirects it to, if it may go there. */
+    private @Nullable URI sent(
+            PassedOn passed,
+            int hop,
+            URI next,
+            HttpHead head,
+            String method,
+            String shown,
+            Repository repository,
+            OutputStream out)
+            throws IOException {
+        final HttpResponse<InputStream> response;
+        try {
+            response = passed.send(http, request(head, method, next, repository));
+        } catch (IllegalArgumentException ex) {
+            // Never the exception's words: they may quote the request.
+            refuse(out, 400, "Bad Request", method, shown, "a header the client cannot send");
+            return null;
+        } catch (IOException | InterruptedException ex) {
+            if (ex instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            refuse(out, 502, "Bad Gateway", method, shown, "the repository could not be reached");
+            return null;
+        }
+        final int status = response.statusCode();
+        if (!redirect(status)) {
+            try {
+                if (!answer(out, response, method, shown, repository)) {
+                    passed.brokenOff("CutOff");
+                }
+            } catch (IOException | RuntimeException ex) {
+                passed.brokenOff(ex.getClass().getSimpleName());
+                throw ex;
+            } finally {
+                passed.close();
+            }
+            return null;
+        }
+        passed.close();
+        final URI moved = moved(response, next, repository);
+        if (moved == null) {
+            // Where it pointed is neither followed nor repeated: a signed URL is a credential.
+            refuse(
+                    out,
+                    502,
+                    "Bad Gateway",
+                    method,
+                    shown,
+                    "the repository's redirect leaves its prefix");
+            return null;
+        }
+        if (hop + 1 >= REDIRECTS) {
+            refuse(
+                    out,
+                    502,
+                    "Bad Gateway",
+                    method,
+                    shown,
+                    "the repository redirects more than " + REDIRECTS + " times");
+            return null;
+        }
+        return moved;
     }
 
     /** The name a repository has in the trace: the one its project gives it, never an address. */
@@ -805,6 +826,10 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
             // Nothing useful to do while shutting down.
         }
         http.shutdownNow();
+        for (final PassedOn each : List.copyOf(passing)) {
+            each.brokenOff("Closed");
+            each.close();
+        }
         http.close();
         try {
             Files.deleteIfExists(socket);

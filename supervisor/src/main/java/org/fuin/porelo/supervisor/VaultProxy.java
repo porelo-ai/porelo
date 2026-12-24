@@ -186,8 +186,13 @@ public class VaultProxy implements AutoCloseable, Runnable {
 
     private final HttpObserver observer;
 
+    private final McpSpans spans;
+
     /** The requests not answered to their end yet. */
     private final Set<PassedOn> passing = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** What is open of the MCP calls, whose spans end with the requests below them. */
+    private final Set<McpExchange> calling = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private final ServerSocketChannel server;
 
@@ -590,7 +595,8 @@ public class VaultProxy implements AutoCloseable, Runnable {
                 usage,
                 org.fuin.porelo.wire.LimitFactors.DEFAULT,
                 null,
-                HttpObserver.NONE);
+                HttpObserver.NONE,
+                McpSpans.NONE);
     }
 
     /** How long a connect to an upstream may take. */
@@ -708,7 +714,8 @@ public class VaultProxy implements AutoCloseable, Runnable {
                 usage,
                 limits,
                 journal,
-                HttpObserver.NONE);
+                HttpObserver.NONE,
+                McpSpans.NONE);
     }
 
     /**
@@ -729,6 +736,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
      * @param limits The factors.
      * @param journal The task's journal of MCP calls, or {@code null}, as above.
      * @param observer What is told of every request.
+     * @param spans Records the calls to MCP servers, by the same telemetry as the observer.
      */
     public VaultProxy(
             Path socket,
@@ -744,8 +752,10 @@ public class VaultProxy implements AutoCloseable, Runnable {
             @Nullable Usage usage,
             org.fuin.porelo.wire.LimitFactors limits,
             @Nullable McpJournal journal,
-            HttpObserver observer) {
+            HttpObserver observer,
+            McpSpans spans) {
         this.observer = observer;
+        this.spans = spans;
         this.journal = journal;
         final Map<String, McpMemory> remembered = new java.util.HashMap<>();
         routes.values().stream()
@@ -895,7 +905,8 @@ public class VaultProxy implements AutoCloseable, Runnable {
                         upstreamLimit,
                         log,
                         journal,
-                        memories);
+                        memories,
+                        spans);
         final ProxyRequest.Prepared prepared = requests.prepare(head, in, out);
         if (prepared == null) {
             return;
@@ -903,22 +914,35 @@ public class VaultProxy implements AutoCloseable, Runnable {
         // Closed whatever became of the request, so a call without an answer is journaled too.
         final PassedOn passed =
                 new PassedOn(observer, destination(prepared.route()), head.method());
+        final McpExchange called = prepared.mcp();
         passing.add(passed);
+        if (called != null) {
+            calling.add(called);
+        }
         if (!running) {
             // Asked after it was added: a broker that closes meanwhile may have missed it.
             passed.brokenOff("Closed");
             passed.close();
+            if (called != null) {
+                called.brokenOff();
+            }
         }
         try (passed;
-                McpExchange mcp = prepared.mcp()) {
+                McpExchange mcp = called) {
             try {
                 pass(requests, prepared, mcp, passed, head, out);
             } catch (IOException | RuntimeException ex) {
                 passed.brokenOff(ex.getClass().getSimpleName());
+                if (mcp != null) {
+                    mcp.brokenOff();
+                }
                 throw ex;
             }
         } finally {
             passing.remove(passed);
+            if (called != null) {
+                calling.remove(called);
+            }
         }
     }
 
@@ -1074,6 +1098,9 @@ public class VaultProxy implements AutoCloseable, Runnable {
         } catch (McpExchange.Refused refused) {
             log.accept("mcp answer withheld: " + refused.getMessage());
             passed.close();
+            if (mcp != null) {
+                mcp.brokenOff();
+            }
             if (observation != null) {
                 observation.withheld();
                 observation.finish(false);
@@ -1182,6 +1209,8 @@ public class VaultProxy implements AutoCloseable, Runnable {
             each.brokenOff("Closed");
             each.close();
         }
+        // Here and not by their own threads: one may hang in a write to a task that reads no more.
+        List.copyOf(calling).forEach(McpExchange::brokenOff);
         final long deadline = System.nanoTime() + closingLimit.toNanos();
         final List<UsageObservation> finishing = List.copyOf(observations);
         finishing.forEach(observation -> observation.finish(false));
