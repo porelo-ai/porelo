@@ -12,7 +12,7 @@ Feature: A task reaches an MCP server outside of Porelo through the gateway alon
         And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a daemon of this scenario's own
         # Each request is made in the task by curl, from nothing but the agent's own settings file:
-        # <task> <revision> <server> <method> <params> [<path> | twice | open | in=<session>]
+        # <task> <revision> <server> <method> <params> [<path> | twice | open | in=<session> | named=<tool in Mcp-Name>]
         And a script runs:
             """
             cat > "$HOME/acceptance-mcp-ask.py" <<'PY'
@@ -44,7 +44,7 @@ Feature: A task reaches an MCP server outside of Porelo through the gateway alon
             else:
                 more = {"Mcp-Method": method}
                 if "name" in asked:
-                    more["Mcp-Name"] = asked["name"]
+                    more["Mcp-Name"] = how[6:] if how.startswith("named=") else asked["name"]
                 asked["_meta"] = {"io.modelcontextprotocol/protocolVersion": revision,
                                   "io.modelcontextprotocol/clientInfo": {"name": "a", "version": "1"},
                                   "io.modelcontextprotocol/clientCapabilities": {}}
@@ -87,6 +87,12 @@ Feature: A task reaches an MCP server outside of Porelo through the gateway alon
             ask search tools/list '{}' '/../admin' | cut -c1-10 | sed 's/^/past: /'
             ask search tools/list '{}' '/?all=1' | cut -c1-10 | sed 's/^/query: /'
             ask search tools/call '{"name": "read_b", "arguments": {}}' twice | cut -c1-10 | sed 's/^/twice: /'
+            # Past the gateway: the server's own port, on the task's loopback and on this machine's as the task sees it.
+            port=$(sed 's#^https://[^:]*:\([0-9]*\)/.*#\1#' "$HOME/porelo-stub-mcp-server/servers/search.url")
+            for host in 127.0.0.1 169.254.1.2; do
+                podman exec --user agent {task} curl -sk --max-time 5 -o /dev/null \
+                    -w "straight to $host at port ${port:-none}: %{http_code}\n" "https://$host:$port/search/mcp"
+            done
             podman exec --user agent {task} env | grep -cF "$(cat "$HOME/porelo-stub-mcp-server/servers/search.key")" | sed 's/^/key in the task: /'
             """
         Then its output has a line matching "search 200 .*read_a.*read_b.*"
@@ -94,6 +100,8 @@ Feature: A task reaches an MCP server outside of Porelo through the gateway alon
         And its output contains "past: search 404"
         And its output contains "query: search 404"
         And its output contains "twice: search 400"
+        And its output has a line matching "straight to 127\.0\.0\.1 at port \d+: 000"
+        And its output has a line matching "straight to 169\.254\.1\.2 at port \d+: 000"
         And its output contains "key in the task: 0"
         And the stand-in MCP server "search" received "tools/list" 1 time
         And the stand-in MCP server "search" received "tools/call read_a" 1 time
@@ -177,6 +185,8 @@ Feature: A task reaches an MCP server outside of Porelo through the gateway alon
             ask first search tools/call '{"name": "read_a", "arguments": {}}'
             ask first search tools/call '{"name": "write_a", "arguments": {}}'
             ask first search tasks/list '{}'
+            ask first search tools/call '{"name": "read_a", "arguments": {}}' named=write_a | cut -c1-17 | sed 's/^/header: /'
+            ask first search tools/call '{"name": "write_a", "arguments": {}}' named=read_a | cut -c1-17 | sed 's/^/message: /'
             ask first docs tools/list '{}'
             ask first docs tools/call '{"name": "look_up", "arguments": {}}'
             ask second search tools/list '{}'
@@ -186,6 +196,8 @@ Feature: A task reaches an MCP server outside of Porelo through the gateway alon
         And its output has a line matching "first: search 200 .*stub-mcp-server ran read_a.*"
         And its output has a line matching "first: search 200 (?=.*-32602).*write_a.*not granted.*"
         And its output has a line matching "first: search 200 (?=.*-32601).*tasks/list.*"
+        And its output contains "header: first: search 400"
+        And its output contains "message: first: search 400"
         And its output has a line matching "first: docs 200 .*.tools.: ?\[\].*"
         And its output has a line matching "first: docs 200 (?=.*-32602).*look_up.*not granted.*"
         And its output has a line matching "second: search 200 (?!.*(read_a|write_a)).*.name.: ?.read_b.*"
@@ -312,6 +324,23 @@ Feature: A task reaches an MCP server outside of Porelo through the gateway alon
             check 'mcp_servers: {docs: acceptance-plain}' | sed 's/^/credential as server: /'
             check 'mcp_servers: {docs: acceptance-docs}' | sed 's/^/fits: /'
             check 'mcp_servers: {docs: acceptance-docs}' 'tools: {docs: {access: read}}' | sed 's/^/access: /'
+            # An MCP server started as a program would leave its mark: named as the server, and as a destination's address.
+            printf '%s\n' '#!/bin/sh' 'echo marker > "$0.started"' > "$HOME/acceptance-mcp-program"
+            chmod +x "$HOME/acceptance-mcp-program"
+            printf '%s\n' 'name: acceptance-program' 'kind: mcp' "upstream: $HOME/acceptance-mcp-program" > "$at/acceptance-program.yaml"
+            file="$HOME/refusing/project.yml"
+            cp "$file" "$HOME/acceptance-mcp-file" || exit 1
+            for server in "$HOME/acceptance-mcp-program" acceptance-program; do
+                { cat "$HOME/acceptance-mcp-file"; printf '%s\n' "mcp_servers: {docs: \"$server\"}"; } > "$file"
+                porelo task start program --project refusing --repository refusing --agent stub --detach --clearance deny 2>&1 </dev/null
+                echo "program exit $?"
+            done
+            cp "$HOME/acceptance-mcp-file" "$file"
+            sleep 2
+            [ -e "$HOME/acceptance-mcp-program.started" ] && echo "a server was started" || echo "no server was started"
+            "$HOME/acceptance-mcp-program"; [ -e "$HOME/acceptance-mcp-program.started" ] && echo "the mark shows a start"
+            rm -f "$HOME/acceptance-mcp-program" "$HOME/acceptance-mcp-program.started" "$HOME/acceptance-mcp-file" "$at/acceptance-program.yaml"
+            podman ps -a --format '{{.Names}}' | grep -c 'porelo-refusing_program' | sed 's/^/program containers: /'
             porelo task start misplaced --project refusing --repository refusing --agent stub --prompt 'x' \
                 --clearance deny --credential extra=acceptance-docs; echo "exit $?"
             podman ps -a --format '{{.Names}}' | grep -c 'porelo-refusing_misplaced' | sed 's/^/containers: /'
@@ -327,3 +356,9 @@ Feature: A task reaches an MCP server outside of Porelo through the gateway alon
         And its output contains "which is an MCP server; the project file names it under 'mcp_servers'"
         And its output contains "exit 69"
         And its output contains "containers: 0"
+        And its output contains "no server was started"
+        And its output contains "the mark shows a start"
+        And its output has a line matching ".*'mcp_servers.docs' takes the name of a destination of kind mcp.*Porelo starts no MCP server.*"
+        And its output has a line matching ".*MCP server 'docs' for 'acceptance-program', and no destination.* is declared here.*"
+        And its output does not contain "program exit 0"
+        And its output contains "program containers: 0"
