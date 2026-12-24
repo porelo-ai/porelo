@@ -82,6 +82,9 @@ public final class PodmanArguments {
         // orphans stays a zombie holding a PID until the container dies.
         arguments.add("--init");
 
+        // When the person's bound is hit a task goes before porelod, whatever started it.
+        arguments.add("--oom-score-adj=" + Podman.TASK_OOM_SCORE);
+
         final String memory = description.memory();
         if (memory != null) {
             arguments.add("--memory");

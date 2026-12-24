@@ -443,6 +443,107 @@ class TaskBringBackTest {
                 .containsExactly("porelo: starts are held since the machine restarted");
     }
 
+    // Harm: a task brought back over the person's bound, and the kernel ends another one's agent.
+    @Test
+    void aStoppedTaskThatDoesNotFitThePersonsMemoryIsRefusedAfterTheHoldAndBeforeItsCredentials(
+            @TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        shortOfMemory(context);
+        Files.createDirectories(context.paths().tasks().containerState(CONTAINER));
+        final Ports ports = new Ports();
+        ports.credentials = StartRefusal.VAULT_LOCKED;
+        runner.answering("ps", STOPPED);
+
+        assertThat(bring(context, request(dir).build(), ports, false))
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.MEMORY_SHORT, null));
+        assertThat(notices.lines).singleElement().asString().contains("100 MiB are free");
+        assertThat(runner.lines()).noneMatch(line -> line.contains(" start "));
+
+        ports.held = "starts are held since the machine restarted";
+        ports.unattended = true;
+        assertThat(bring(context, request(dir).prompt("go on").build(), ports, false))
+                .as("a hold is asked first")
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.STARTS_HELD, null));
+    }
+
+    // Harm: a person stops a task to make room for one that can never come back.
+    @Test
+    void aStoppedTaskThatCanNeverComeBackAnswersThatThoughMemoryIsShort(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        shortOfMemory(context);
+        final Ports ports = new Ports();
+        runner.answering("ps", STOPPED);
+        final BringBackOutcome predates =
+                new BringBackOutcome.PredatesRestart(
+                        CONTAINER, "p", 69, StartRefusal.TASK_PREDATES_RESTART);
+
+        assertThat(bring(context, request(dir).build(), ports, false))
+                .as("a restart took its state and nothing was saved")
+                .isEqualTo(predates);
+
+        final Path saved = Files.createDirectories(context.paths().tasks().taskRecord(CONTAINER));
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "gate",
+                                        List.of("porelo", "gate", "serve"),
+                                        Map.of(),
+                                        TaskHelpers.AFTER)))
+                .writeTo(saved);
+        assertThat(bring(context, request(dir).build(), ports, false))
+                .as("its tokens were never kept")
+                .isEqualTo(predates);
+        assertThat(String.join("\n", notices.lines)).doesNotContain("stop a task");
+    }
+
+    // Harm: as above; its word to run ended, which no free memory brings back.
+    @Test
+    void aStoppedTaskWhoseCertificateEndedAnswersThatThoughMemoryIsShort(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        shortOfMemory(context);
+        final Ports ports = new Ports();
+        runner.answering("ps", STOPPED);
+        org.fuin.porelo.app.model.TaskState.certifiedUntil(
+                Files.createDirectories(context.paths().tasks().containerState(CONTAINER)),
+                java.time.Instant.parse("2026-01-02T03:04:05Z"));
+        ports.unattended = true;
+        assertThat(bring(context, request(dir).prompt("go on").build(), ports, false))
+                .as("its certificate ended")
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.CERTIFICATION_REFUSED, null));
+        assertThat(String.join("\n", notices.lines)).doesNotContain("stop a task");
+    }
+
+    @Test
+    void aResumeRefusedForMemoryIsAnsweredAsAStartIs() {
+        assertThat(TaskBringBack.resumeRefusal(TaskControl.Outcome.MEMORY_SHORT))
+                .isEqualTo(StartRefusal.MEMORY_SHORT);
+    }
+
+    /** Gives the person a bound of 8 GiB with 100 MiB of it free. */
+    private static void shortOfMemory(final PoreloContext context) throws IOException {
+        final Path slice =
+                Files.createDirectories(
+                        context.paths()
+                                .xdg()
+                                .data()
+                                .resolve(
+                                        "host/sys/fs/cgroup/user.slice/user-"
+                                                + XdgPaths.uid()
+                                                + ".slice"));
+        final long mib = 1024L * 1024;
+        Files.writeString(slice.resolve("memory.max"), 8192 * mib + "\n");
+        Files.writeString(slice.resolve("memory.current"), 8092 * mib + "\n");
+        Files.writeString(slice.resolve("memory.stat"), "file 0\nshmem 0\nslab_reclaimable 0\n");
+    }
+
     @Test
     void aHoldSetWhileAStoppedTaskIsBroughtBackKeepsItsContainerFromStarting(
             @TempDir final Path dir) throws Exception {

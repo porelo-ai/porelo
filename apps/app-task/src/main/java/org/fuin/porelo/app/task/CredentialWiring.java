@@ -1246,4 +1246,9 @@ public final class CredentialWiring {
         }
         return null;
     }
+
+    /** Whether this account has a vault at all, open or shut; it is not opened. */
+    static boolean hasVault(final PoreloContext context) {
+        return context.vault().exists();
+    }
 }

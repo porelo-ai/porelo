@@ -224,6 +224,10 @@ public final class StartCheck {
         }
         final NewCheckout checkout =
                 java.util.Objects.requireNonNull(request.checkout(), "sources come with one");
+        final Result first = firstRules(context, request);
+        if (first != null) {
+            return first;
+        }
         final org.fuin.porelo.core.project.Project project;
         try {
             project =
@@ -369,31 +373,10 @@ public final class StartCheck {
         final Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters =
                 request.parameters();
         final @Nullable String branch = request.branch();
-        final @Nullable String shortName = request.shortName();
 
-        final java.util.Optional<String> badShort =
-                org.fuin.porelo.core.project.ShortName.refusal(shortName);
-        if (badShort.isPresent())
-            return refused(Outcome.BAD_TASK_NAME, "short: " + badShort.orElseThrow());
-
-        if (shortName != null
-                && projectFile != null
-                && Files.isRegularFile(projectFile)
-                && taskName != null) {
-            org.fuin.porelo.core.project.Project project = null;
-            try {
-                project = context.projectReader().read(projectFile);
-            } catch (org.fuin.porelo.core.project.ProjectException ex) {
-                // The file's own check below reports why it cannot be read.
-            }
-            if (project != null) {
-                final java.util.Optional<String> immutable =
-                        TaskIdentities.shortNameRefusal(
-                                new TaskIdentities(context).lookup(taskName, project.name()),
-                                shortName);
-                if (immutable.isPresent())
-                    return refused(Outcome.BAD_TASK_NAME, immutable.orElseThrow());
-            }
+        final Result first = firstRules(context, request);
+        if (first != null) {
+            return first;
         }
 
         // One repository for its agent, as Start settles it.
@@ -402,27 +385,19 @@ public final class StartCheck {
                         context.projectReader(), projectFile, repository, needsRepository);
         final Result checked =
                 checkEverythingElse(
-                        context,
-                        projectFile,
-                        taskName,
-                        agentName,
-                        providerName,
-                        credentialType,
-                        settled);
-        final Result valued =
-                withParameters(context.projectReader(), checked, projectFile, parameters);
+                        context, projectFile, agentName, providerName, credentialType, settled);
         final Result rest =
                 needsRepository
                         ? withBranch(
                                 context,
-                                valued,
+                                checked,
                                 projectFile,
                                 repository,
                                 taskName,
                                 parameters,
                                 branch,
                                 request.goesOnIn() != null)
-                        : valued;
+                        : checked;
         final Result chosen =
                 withSettings(
                         context,
@@ -446,7 +421,7 @@ public final class StartCheck {
         try {
             onHost = new HostPerson(context).present();
         } catch (HostPerson.Refused ex) {
-            // As Start refuses every start on such a machine, whatever else it would answer.
+            // Readable at the first rules and no longer: refused as they refuse it.
             return refused(Outcome.HOST_UNREAD, String.valueOf(ex.getMessage()));
         }
         final Result built =
@@ -459,6 +434,105 @@ public final class StartCheck {
                         OrganizationProjects.of(context),
                         settled);
         return needsRepository ? withSources(context, built, request) : built;
+    }
+
+    /**
+     * What is asked before anything else, in Start's order: first what refuses the start whatever
+     * the memory, then whether the task fits the person's memory on this host. Everything after it
+     * may be reached only by a start that fits, so no other obstacle hides a short memory.
+     *
+     * @param context The machine.
+     * @param request The choices.
+     * @return The refusal, or {@code null} to go on.
+     */
+    private static @Nullable Result firstRules(
+            final PoreloContext context, final StartCheckRequest request) {
+        final @Nullable Path projectFile = request.projectFile();
+        final @Nullable String taskName = request.taskName();
+        final @Nullable String shortName = request.shortName();
+        final java.util.Optional<String> badShort =
+                org.fuin.porelo.core.project.ShortName.refusal(shortName);
+        if (badShort.isPresent()) {
+            return refused(Outcome.BAD_TASK_NAME, "short: " + badShort.orElseThrow());
+        }
+        final org.fuin.porelo.core.project.Project project = readable(context, projectFile);
+        final TaskIdentities identities = new TaskIdentities(context);
+        if (shortName != null && project != null && taskName != null) {
+            final java.util.Optional<String> immutable =
+                    TaskIdentities.shortNameRefusal(
+                            identities.lookup(taskName, project.name()), shortName);
+            if (immutable.isPresent()) {
+                return refused(Outcome.BAD_TASK_NAME, immutable.orElseThrow());
+            }
+        }
+        try {
+            new HostPerson(context).present();
+        } catch (HostPerson.Refused ex) {
+            // As Start refuses every start on such a machine, whatever else it would answer.
+            return refused(Outcome.HOST_UNREAD, String.valueOf(ex.getMessage()));
+        }
+        if (projectFile != null && !Files.isRegularFile(projectFile)) {
+            return refused(Outcome.NO_PROJECT_FILE, "no project file at " + projectFile);
+        }
+        if (taskName != null) {
+            // The rule Start refuses by, from the same method. The project's name is only needed
+            // for the length; a file that cannot be read is Start's to report, not this check's.
+            // A container name is taken as the task its identity names, as Start takes it.
+            final String projectName = project == null ? "" : project.name();
+            final java.util.Optional<String> badName =
+                    identities.newTaskRefusal(
+                            projectName,
+                            project == null ? taskName : identities.taskOf(taskName, projectName));
+            if (badName.isPresent()) {
+                return refused(Outcome.BAD_TASK_NAME, badName.get());
+            }
+        }
+        if (project == null) {
+            // Start refuses it for its file, which no free memory changes.
+            return null;
+        }
+        try {
+            project.parameters().resolve(request.parameters());
+        } catch (org.fuin.porelo.core.project.ProjectException ex) {
+            return refused(Outcome.PARAMETER_REFUSED, String.valueOf(ex.getMessage()));
+        }
+        final String memoryShort = StartMemory.refusal(context, project.limits());
+        return memoryShort == null || taskName != null && isUp(context, taskName, project.name())
+                ? null
+                : refused(Outcome.MEMORY_SHORT, memoryShort);
+    }
+
+    /** Reads the project, or answers {@code null} where there is none or it does not read. */
+    private static org.fuin.porelo.core.project.@Nullable Project readable(
+            final PoreloContext context, final @Nullable Path projectFile) {
+        if (projectFile == null || !Files.isRegularFile(projectFile)) {
+            return null;
+        }
+        try {
+            return context.projectReader().read(projectFile);
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    /**
+     * Whether the task's container is up already: it holds its memory, and Start weighs none for
+     * it.
+     */
+    private static boolean isUp(
+            final PoreloContext context, final String taskName, final String project) {
+        try {
+            return new TaskIdentities(context).lookup(taskName, project)
+                            instanceof TaskIdentities.Found found
+                    && context.containers().poreloTasks().stream()
+                            .anyMatch(
+                                    task ->
+                                            task.name().equals(found.identity().container())
+                                                    && task.running());
+        } catch (org.fuin.porelo.core.process.CommandException ex) {
+            // Not known to be up, so it is weighed as a task that starts.
+            return false;
+        }
     }
 
     /**
@@ -783,7 +857,14 @@ public final class StartCheck {
         HOST_UNREAD,
 
         /** The new checkout cannot be made where the start says. */
-        CHECKOUT_REFUSED
+        CHECKOUT_REFUSED,
+
+        /**
+         * The person's memory bound on this host leaves too little free for a task with its agent
+         * at rest, or how much it leaves cannot be read. {@code detail} names the bound, what is in
+         * use and what is free, as Start does; a later start can succeed.
+         */
+        MEMORY_SHORT
     }
 
     /**
@@ -1364,46 +1445,6 @@ public final class StartCheck {
         return "the project's host services ("
                 + String.join(", ", hostServices)
                 + ") are reached at the gate's address, and this task would have no gate";
-    }
-
-    /**
-     * Returns the answer with the start's values settled against the project's declarations: in
-     * every mode, since a value nothing allows must never reach a task.
-     *
-     * @param projectReader The reader, including the caller's placement.
-     * @param rest What everything else answered.
-     * @param projectFile The project file, or {@code null}.
-     * @param parameters The values handed in.
-     * @return The answer.
-     */
-    static Result withParameters(
-            final ProjectReader projectReader,
-            Result rest,
-            @Nullable Path projectFile,
-            Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters) {
-        if (rest.outcome() == Outcome.NO_PROJECT_FILE
-                || rest.outcome() == Outcome.BAD_TASK_NAME
-                || projectFile == null) {
-            return rest;
-        }
-        final org.fuin.porelo.core.project.Parameters declared;
-        try {
-            declared = projectReader.read(projectFile).parameters();
-        } catch (RuntimeException ex) {
-            // A file that cannot be read is the other checks' to say, not a refused value.
-            return rest;
-        }
-        try {
-            declared.resolve(parameters);
-        } catch (org.fuin.porelo.core.project.ProjectException ex) {
-            return new Result(
-                    Outcome.PARAMETER_REFUSED,
-                    rest.agent(),
-                    rest.provider(),
-                    rest.credential(),
-                    String.valueOf(ex.getMessage()));
-        }
-        return rest;
     }
 
     /**
@@ -2264,11 +2305,10 @@ public final class StartCheck {
     }
 
     /**
-     * Everything a start needs except which repository it is for.
+     * Everything a start needs except which repository it is for and the {@link #firstRules}.
      *
      * @param context The machine.
      * @param projectFile The project file, or {@code null}.
-     * @param taskName The task name, or {@code null}.
      * @param agentName Agent to run, or {@code null}.
      * @param providerName Provider to route through, or {@code null}.
      * @param credentialType Credential kind override, or {@code null}.
@@ -2279,38 +2319,10 @@ public final class StartCheck {
     private static Result checkEverythingElse(
             PoreloContext context,
             @Nullable Path projectFile,
-            @Nullable String taskName,
             @Nullable String agentName,
             @Nullable String providerName,
             @Nullable String credentialType,
             org.fuin.porelo.core.project.@Nullable Repository repository) {
-
-        if (projectFile != null && !Files.isRegularFile(projectFile)) {
-            return refused(Outcome.NO_PROJECT_FILE, "no project file at " + projectFile);
-        }
-
-        if (taskName != null) {
-            // The rule Start refuses by, from the same method. The project's name is only needed
-            // for the length; a file that cannot be read is Start's to report, not this check's.
-            String projectName = "";
-            if (projectFile != null) {
-                try {
-                    projectName = context.projectReader().read(projectFile).name();
-                } catch (RuntimeException ex) {
-                    projectName = "";
-                }
-            }
-            // A container name is taken as the task its identity names, as Start takes it.
-            final String task =
-                    projectName.isEmpty()
-                            ? taskName
-                            : new TaskIdentities(context).taskOf(taskName, projectName);
-            final java.util.Optional<String> badName =
-                    new TaskIdentities(context).newTaskRefusal(projectName, task);
-            if (badName.isPresent()) {
-                return refused(Outcome.BAD_TASK_NAME, badName.get());
-            }
-        }
 
         try (InstalledAgents agents = context.agents()) {
 

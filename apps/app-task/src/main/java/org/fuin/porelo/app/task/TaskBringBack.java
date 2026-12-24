@@ -289,18 +289,6 @@ final class TaskBringBack {
             return refused(
                     reporter, container, project.name(), StartRefusal.STARTS_HELD, null, heldBack);
         }
-        // Its container starts again: not while a part of the installation it needs is being
-        // taken out.
-        final Optional<StartResult.Refused> takenOut = StartFeatures.refusal(parts);
-        if (takenOut.isPresent()) {
-            return refused(
-                    reporter,
-                    container,
-                    project.name(),
-                    takenOut.orElseThrow().reason(),
-                    null,
-                    takenOut.orElseThrow().detail().toArray(String[]::new));
-        }
         // Where a stopped unattended task resumes its certificate is read first: one that ended
         // does not come back to run on its word.
         final @Nullable String certificateEnded =
@@ -313,6 +301,38 @@ final class TaskBringBack {
                     StartRefusal.CERTIFICATION_REFUSED,
                     null,
                     "its certificate ended at " + certificateEnded);
+        }
+        // Asked here alone, so the resume below does not weigh again and answer another way.
+        final String memoryShort =
+                hostRead() ? StartMemory.refusal(context, project.limits()) : null;
+        if (memoryShort != null) {
+            final TaskControl.Resumed never = new TaskResumer(context).neverComesBack(container);
+            if (never != null) {
+                return resumeAnswer(
+                        container,
+                        project.name(),
+                        ResumeLines.render(never, container, out, ports.reporting(err), null),
+                        never.outcome());
+            }
+            return refused(
+                    reporter,
+                    container,
+                    project.name(),
+                    StartRefusal.MEMORY_SHORT,
+                    null,
+                    memoryShort);
+        }
+        // Its container starts again: not while a part of the installation it needs is being
+        // taken out.
+        final Optional<StartResult.Refused> takenOut = StartFeatures.refusal(parts);
+        if (takenOut.isPresent()) {
+            return refused(
+                    reporter,
+                    container,
+                    project.name(),
+                    takenOut.orElseThrow().reason(),
+                    null,
+                    takenOut.orElseThrow().detail().toArray(String[]::new));
         }
         final TaskProfile profile = ports.keptProfile(container);
         final Path runtime = context.paths().tasks().containerState(container);
@@ -361,6 +381,16 @@ final class TaskBringBack {
                     container, project.name(), StartRefusal.MACHINE_UNSUPPORTED, null);
         }
         return resumed(reporter, out, err, container, project, recorded, unattended);
+    }
+
+    /** Whether this machine's kind can be read; where it cannot, the next check refuses for it. */
+    private boolean hostRead() {
+        try {
+            parts.hostForge().getAsBoolean();
+            return true;
+        } catch (final org.fuin.porelo.app.messaging.HostPerson.Refused ex) {
+            return false;
+        }
     }
 
     /** What a running task is answered: gone into, run again, or refused for running. */
@@ -603,7 +633,8 @@ final class TaskBringBack {
                                         return heldNow.get() != null
                                                 ? Optional.<TaskControl.Resumed>empty()
                                                 : Optional.of(
-                                                        new TaskControl(context).resume(container));
+                                                        new TaskResumer(context)
+                                                                .resumeWeighed(container));
                                     });
             if (started.isEmpty()) {
                 final String held = java.util.Objects.requireNonNullElse(heldNow.get(), "");
@@ -689,6 +720,7 @@ final class TaskBringBack {
             case FILTER_BEING_TAKEN_OUT -> StartRefusal.FILTER_BEING_TAKEN_OUT;
             case FORGE_BEING_TAKEN_OUT -> StartRefusal.FORGE_BEING_TAKEN_OUT;
             case FEATURES_UNCHECKED -> StartRefusal.START_FAILED;
+            case MEMORY_SHORT -> StartRefusal.MEMORY_SHORT;
             case NOT_A_TASK -> StartRefusal.WRONG_USE;
             case NO_CONTAINER -> StartRefusal.CONTAINER_GONE;
             case RUNTIME_UNREACHABLE -> StartRefusal.RECORD_UNREADABLE;

@@ -159,6 +159,7 @@ class TaskRunnerVolumesTest {
                         "--user",
                         "root",
                         "--init",
+                        "--oom-score-adj=300",
                         "--memory",
                         "8g",
                         "--cpus",

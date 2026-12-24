@@ -229,6 +229,18 @@ public final class TaskLaunch {
     /** How the caller has this launch start, settled before it was made. */
     private final LaunchOptions options;
 
+    /** Notices of a step that is asked ahead and says them when the launch takes it. */
+    private static final StartNotices UNSAID =
+            new StartNotices() {
+                /** {@inheritDoc} */
+                @Override
+                public void notice(final Notice notice) {}
+
+                /** {@inheritDoc} */
+                @Override
+                public void ended(final StartResult result) {}
+            };
+
     /** What an early step of the start answers when the launch goes on: no end yet. */
     private static final java.util.Optional<StartResult> CARRY_ON = java.util.Optional.empty();
 
@@ -2641,6 +2653,7 @@ public final class TaskLaunch {
                         this::readProject,
                         this::refusedWithoutHost,
                         this::refusedWithoutProcesses,
+                        this::refusedForMemory,
                         this::makeCheckout,
                         this::readPullRequest,
                         this::settleRepository,
@@ -2786,6 +2799,65 @@ public final class TaskLaunch {
             return CARRY_ON;
         }
         return ended(outcome);
+    }
+
+    /**
+     * Refuses a start that no longer fits the person's memory on this host, before anything of it
+     * is made. The values come first, as {@link StartCheck} asks them: a start they refuse never
+     * succeeds, so it is not told to wait for memory.
+     */
+    private java.util.Optional<StartResult> refusedForMemory(final LaunchReporter reporter) {
+        final Project project = underway.project();
+        try {
+            project.parameters().resolve(request.parameters());
+        } catch (ProjectException ex) {
+            return java.util.Optional.of(
+                    reporter.refuse(StartRefusal.WRONG_USE, true, String.valueOf(ex.getMessage())));
+        }
+        final String refused =
+                request.dryRun() ? null : StartMemory.refusal(context, project.limits());
+        return refused == null
+                ? CARRY_ON
+                : java.util.Optional.of(reporter.refuse(StartRefusal.MEMORY_SHORT, true, refused));
+    }
+
+    /**
+     * Refuses a new start that does not fit the person's memory, for the daemon, which asks host
+     * keys and credentials before it launches: they come after the memory in every start.
+     *
+     * @return The refusal; empty when the task fits, and when the launch refuses the start for what
+     *     comes before the memory.
+     */
+    public java.util.Optional<StartResult.Refused> memoryRefusal() {
+        // Room for any task: the request and the project are not read a second time.
+        if (request.dryRun() || StartMemory.fitsAny(context)) {
+            return java.util.Optional.empty();
+        }
+        try {
+            onHost();
+            final boolean another =
+                    (request.fromLanded() != null || request.goesOnIn() != null)
+                            && options.startParts().parts().readsAnothersWork();
+            // Judged as the launch judges and reads it, whose own notices say it once.
+            if (another
+                    || !(new RequestCheck(launchParts()).run(new Requested(request), UNSAID)
+                            instanceof StepOutcome.GoOn<?>)
+                    || !(new ProjectReading(launchParts()).run(new Requested(request), UNSAID)
+                            instanceof StepOutcome.GoOn<ProjectRead> goOn)) {
+                return java.util.Optional.empty();
+            }
+            final Project project = goOn.value().project();
+            project.parameters().resolve(request.parameters());
+            return java.util.Optional.ofNullable(StartMemory.refusal(context, project.limits()))
+                    .map(
+                            refused ->
+                                    new StartResult.Refused(
+                                            StartRefusal.MEMORY_SHORT,
+                                            java.util.List.of(refused),
+                                            true));
+        } catch (HostPerson.Refused | ProjectException ex) {
+            return java.util.Optional.empty();
+        }
     }
 
     /** Makes the checkout the start names its repositories for, or goes on without one. */

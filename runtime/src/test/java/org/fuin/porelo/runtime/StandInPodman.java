@@ -65,9 +65,18 @@ final class StandInPodman {
                         "  esac",
                         "  exec cp -R -- " + quoted(files.toString()) + "\"$source\" \"$3\"",
                         "fi",
-                        "found=no; word=",
+                        "found=no; word=; i=0; wrapped=no",
                         "for a in \"$@\"; do",
-                        "  if [ \"$found\" = yes ]; then word=$a; break; fi",
+                        "  if [ \"$found\" = yes ]; then",
+                        "    i=$((i + 1))",
+                        "    if [ $i = 1 ]; then word=$a; fi",
+                        // The word behind the shell an agent's start goes through first.
+                        "    if [ $i = 3 ] && [ \"$a\" = "
+                                + quoted(Podman.FIRST_TO_GO)
+                                + " ]; then wrapped=yes; fi",
+                        "    if [ $i = 5 ] && [ $wrapped = yes ]; then word=$a; fi",
+                        "    continue",
+                        "  fi",
                         "  if [ \"$a\" = '" + target + "' ]; then found=yes; fi",
                         "done",
                         "case \"$word\" in",

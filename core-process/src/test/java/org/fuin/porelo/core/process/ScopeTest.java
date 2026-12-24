@@ -145,6 +145,17 @@ class ScopeTest {
                 .containsExactly(Long.toString(helper.pid()), Long.toString(helper.pid()));
     }
 
+    // Harm: a gate or a broker that keeps porelod's own score is spared, and porelod is ended.
+    @Test
+    void aHelperIsStartedThroughWhatPutsItsScoreBackInItsOwnSession() {
+        assertThat(
+                        Scope.helper(
+                                List.of("porelo", "gate"),
+                                command -> OomScore.putBack(command, "100", path -> true)))
+                .containsExactly(
+                        Scope.SETSID, "/usr/bin/choom", "-n", "200", "--", "porelo", "gate");
+    }
+
     @Test
     void aScopeCarriesTheLimitsItIsGivenSoWhatItStartsIsHeldByThemToo() {
         // A task's gate and every git it starts ran with no limit of their own, taking from porelod

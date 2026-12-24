@@ -123,6 +123,11 @@ The unit restarts the daemon when it fails. It deliberately leaves out three thi
 - **No `porelod.socket`, so no socket activation.** The first connection does not start the daemon by
   itself. Start it with `systemctl --user start porelod`, over ssh if need be.
 
+It sets `OOMScoreAdjust=100`, the lowest value an account's own manager may give. What the daemon starts as a helper is
+put back to the account's 200 with `choom` where that is installed. A task's container, an agent's run, a session and
+what they start have 300, so when memory runs out, the kernel ends one of these first and the daemon last. Porelo's own
+short questions into a container keep the daemon's value.
+
 ### After an update
 
 **Nothing to do.** The package starts nothing when it installs, so the daemon restarts itself: within a few

@@ -421,6 +421,76 @@ class TaskResumerTest {
                 .noneMatch(line -> line.contains("podman start"));
     }
 
+    // Harm: 'task resume' and 'task attach' start a task over the person's bound, and the kernel
+    // ends another one's agent for it.
+    @Test
+    void aStoppedTaskThatDoesNotFitThePersonsMemoryIsNotStarted() throws Exception {
+        final PoreloContext context = task("Exited (0)");
+        MemorySlice.free(context, 100);
+        final int asked = runner.lines().size();
+        final java.io.StringWriter err = new java.io.StringWriter();
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+        final int code =
+                TaskResumeCommand.resume(
+                        context,
+                        CONTAINER,
+                        new java.io.PrintWriter(new java.io.StringWriter()),
+                        new java.io.PrintWriter(err, true),
+                        null);
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.MEMORY_SHORT);
+        assertThat(code).as("may be asked again").isEqualTo(75);
+        assertThat(err.toString()).contains("100 MiB are free", "stop a task", "it is as it was");
+        assertThat(runner.lines().subList(asked, runner.lines().size()))
+                .as("no container start")
+                .noneMatch(line -> line.contains("podman start"));
+    }
+
+    // Harm: a person stops a task to make room for one that can never come back.
+    @Test
+    void aTaskThatCanNeverComeBackSaysSoThoughMemoryIsShort() throws Exception {
+        final PoreloContext context = task("Exited (0)");
+        MemorySlice.free(context, 100);
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+
+        helper("watcher", List.of("unused", "--pid", "11")).writeTo(state);
+        final TaskControl.Resumed incomplete = new TaskResumer(context).resume(CONTAINER);
+        assertThat(incomplete.outcome()).isEqualTo(TaskControl.Outcome.HELPERS_INCOMPLETE);
+        assertThat(incomplete.problems()).anyMatch(problem -> problem.contains("fresh start"));
+
+        TaskRecordArchive.deleteTree(state);
+        assertThat(new TaskResumer(context).resume(CONTAINER).outcome())
+                .as("a restart took its state and nothing was saved")
+                .isEqualTo(TaskControl.Outcome.PREDATES_RESTART);
+
+        final Path saved = context.paths().tasks().taskRecord(CONTAINER);
+        helper("watcher", List.of("unused", "--pid", "11")).writeTo(saved);
+        assertThat(new TaskResumer(context).resume(CONTAINER).outcome())
+                .as("saved without a start instant")
+                .isEqualTo(TaskControl.Outcome.HELPERS_INCOMPLETE);
+
+        helper("gate", List.of("porelo", "gate", "serve")).writeTo(saved);
+        assertThat(new TaskResumer(context).resume(CONTAINER).outcome())
+                .as("its tokens were never kept: there is no vault")
+                .isEqualTo(TaskControl.Outcome.TOKENS_NOT_KEPT);
+        assertThat(state).as("nothing was put back").doesNotExist();
+    }
+
+    private static TaskHelpers helper(final String name, final List<String> command) {
+        return new TaskHelpers(
+                List.of(new TaskHelpers.Helper(name, command, Map.of(), TaskHelpers.AFTER)));
+    }
+
+    @Test
+    void aTaskThatIsUpIsNotWeighed() throws Exception {
+        final PoreloContext context = task("Up 4 minutes");
+        MemorySlice.free(context, 100);
+
+        assertThat(new TaskResumer(context).resume(CONTAINER).outcome())
+                .isEqualTo(TaskControl.Outcome.ALREADY_RUNNING);
+    }
+
     @Test
     void aStoppedTaskIsNotStartedWhileTheFilterOrTheHostsForgeIsBeingTakenOut(
             @org.junit.jupiter.api.io.TempDir final Path features) throws Exception {

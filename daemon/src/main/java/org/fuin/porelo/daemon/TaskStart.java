@@ -427,7 +427,8 @@ final class TaskStart {
      * Options that cannot go together are refused by the launch, first, as at the command line: no
      * host is looked up and no credential checked for a start that was never going to be made.
      *
-     * @return Whether the start was answered, because its credentials were not ready.
+     * @return Whether the start was answered, because it does not fit the person's memory or its
+     *     credentials were not ready.
      */
     private boolean refusedBeforeAnythingIsMade(
             final org.fuin.porelo.app.task.TaskStarting starting,
@@ -443,6 +444,13 @@ final class TaskStart {
                 || asked.checkoutRefusal() != null
                 || asked.sessionEndRefusal() != null) {
             return false;
+        }
+        // Before the hosts and the credentials, as CanStart answers it: a start told of a shut
+        // vault first would be refused for the memory once the vault is open.
+        final java.util.Optional<StartResult.Refused> memory = launch.memoryRefusal();
+        if (memory.isPresent()) {
+            nothingMade(memory.orElseThrow(), memory.orElseThrow().exitCode());
+            return true;
         }
         // Refused as itself before anything is launched, the credentials too: a destination
         // nobody declared is a typed answer an interface can show, not a launch line among

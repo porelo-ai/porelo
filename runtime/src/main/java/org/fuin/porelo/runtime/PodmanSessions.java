@@ -393,14 +393,16 @@ public final class PodmanSessions implements TaskSessions {
         arguments.addAll(Podman.NO_START_FILES);
         arguments.add(settings.target(container));
         arguments.addAll(
-                entering(
-                        settings.taskProfile(),
-                        List.of(
-                                "sh",
-                                "-c",
-                                sessionStart("-d -A"),
-                                "porelo-session",
-                                attachScript(shell, command, label))));
+                Podman.firstToGo(
+                        List.of(),
+                        entering(
+                                settings.taskProfile(),
+                                List.of(
+                                        "sh",
+                                        "-c",
+                                        sessionStart("-d -A"),
+                                        "porelo-session",
+                                        attachScript(shell, command, label)))));
         return settings.runner().run(podman(arguments)).exitCode();
     }
 
@@ -648,7 +650,14 @@ public final class PodmanSessions implements TaskSessions {
         arguments.addAll(environment);
         arguments.addAll(Podman.NO_START_FILES);
         arguments.add(settings.target(container));
-        arguments.addAll(entering(settings.taskProfile(), command));
+        arguments.addAll(
+                Podman.firstToGo(
+                        // Each variable's NAME=value, the options between them no variables.
+                        environment.stream()
+                                .filter(word -> !"--env".equals(word))
+                                .map(word -> word.split("=", 2)[0])
+                                .toList(),
+                        entering(settings.taskProfile(), command)));
         return List.copyOf(arguments);
     }
 

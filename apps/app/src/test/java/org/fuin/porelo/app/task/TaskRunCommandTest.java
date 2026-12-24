@@ -10348,7 +10348,8 @@ public class TaskRunCommandTest {
         assertThat(taskLog(context))
                 .as("no effort is passed, and the agent runs on its own")
                 .doesNotContain("model_reasoning_effort")
-                .doesNotContain(" -c ");
+                // Among the agent's own words: the shell it is started through has a -c.
+                .doesNotContainPattern("/preview.* -c ");
         assertThat(recorded(context).effort()).as("none recorded").isNull();
     }
 
@@ -12892,7 +12893,8 @@ public class TaskRunCommandTest {
                         "BASH_ENV=",
                         "--env",
                         "ENV=",
-                        containerName(),
+                        containerName())
+                .containsSequence(
                         "sh",
                         "-c",
                         org.fuin.porelo.runtime.PodmanSessions.SESSION_START,

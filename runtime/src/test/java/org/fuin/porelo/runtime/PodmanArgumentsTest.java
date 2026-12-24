@@ -245,6 +245,12 @@ class PodmanArgumentsTest {
         assertThat(arguments()).contains("--init");
     }
 
+    // Harm: with every process of the person alike, the kernel may end porelod for a full task.
+    @Test
+    void everythingInATaskGoesBeforePorelodWhenMemoryIsOut() {
+        assertThat(arguments()).containsOnlyOnce("--oom-score-adj=300");
+    }
+
     @Test
     void limitsMemoryAndProcessesWithoutBeingAsked() {
         assertThat(arguments())

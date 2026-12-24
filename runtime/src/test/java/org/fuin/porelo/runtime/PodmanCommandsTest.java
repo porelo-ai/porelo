@@ -77,9 +77,13 @@ class PodmanCommandsTest extends TaskCommandsContract {
             throw new IllegalStateException("not an exec naming its user: " + arguments);
         }
         final int target = arguments.indexOf(ID);
+        final List<String> started = arguments.subList(target + 1, arguments.size());
+        final List<String> shell = Podman.firstToGo(List.of(), List.of());
+        final boolean wrapped =
+                started.size() > shell.size() && started.subList(0, shell.size()).equals(shell);
         return new Ran(
                 arguments.get(2),
-                List.copyOf(arguments.subList(target + 1, arguments.size())),
+                List.copyOf(wrapped ? started.subList(shell.size(), started.size()) : started),
                 input,
                 arguments.subList(3, target).contains("--detach"));
     }

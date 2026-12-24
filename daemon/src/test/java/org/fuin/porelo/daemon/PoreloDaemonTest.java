@@ -1349,6 +1349,59 @@ class PoreloDaemonTest {
                 .noneMatch(line -> line.contains("ssh-keyscan") || line.contains("podman ps"));
     }
 
+    // Harm: whoever starts tasks by itself is told of a host never met or a shut vault, and tries
+    // again and again while the person's memory is short.
+    @Test
+    void aShortMemoryIsNamedByCanStartAndStartBeforeAHostNeverMet(@TempDir Path dir)
+            throws Exception {
+        final PoreloContext context = hooked(dir);
+        projectFile(dir);
+        runner.answering("ps", "");
+        final Path slice =
+                Files.createDirectories(
+                        context.paths()
+                                .xdg()
+                                .data()
+                                .resolve(
+                                        "host/sys/fs/cgroup/user.slice/user-"
+                                                + org.fuin.porelo.core.config.XdgPaths.uid()
+                                                + ".slice"));
+        Files.writeString(slice.resolve("memory.max"), "8589934592\n");
+        Files.writeString(slice.resolve("memory.current"), "8485076992\n");
+        Files.writeString(slice.resolve("memory.stat"), "file 0\nshmem 0\nslab_reclaimable 0\n");
+
+        servingContext(
+                context,
+                dir,
+                socket -> {
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        assertThat(
+                                        client.call(
+                                                "CanStart",
+                                                Map.of("project", PROJECT, "task", "shell")))
+                                .containsEntry(
+                                        "outcome",
+                                        org.fuin.porelo.contracts.daemon.taskcontrol.StartOutcome
+                                                .MEMORY_SHORT);
+                        final Map<String, Object> reply =
+                                client.call(
+                                        "Start",
+                                        Map.of(
+                                                "project",
+                                                PROJECT,
+                                                "task",
+                                                "shell",
+                                                "upstream",
+                                                "ssh://git@forge.example/acme.git"));
+                        assertThat(reply).containsEntry("reason", "memory_short");
+                        assertThat(((Number) reply.get("exitCode")).intValue()).isEqualTo(75);
+                        assertThat(String.valueOf(reply.get("output")))
+                                .contains("100 MiB are free", "stop a task");
+                    }
+                });
+        assertThat(runner.lines()).noneMatch(line -> line.contains(" create "));
+    }
+
     @Test
     void aValueTheProjectDoesNotAllowIsRefusedByCanStartAndStartAlike(@TempDir Path dir)
             throws Exception {

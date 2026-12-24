@@ -374,6 +374,8 @@ class TaskAttachCommandTest {
                                 0,
                                 attached.indexOf(
                                         org.fuin.porelo.runtime.PodmanSessions.SESSION_START)))
+                // Porelo's own shell line that sets the memory score and hands on what follows it.
+                .filteredOn(argument -> !argument.endsWith("; exec \"$@\""))
                 .noneMatch(argument -> argument.contains(" "));
         assertThat(attached).contains(org.fuin.porelo.runtime.PodmanSessions.SESSION_START);
     }

@@ -452,7 +452,9 @@ same as without `--json`; an organization's refusal keeps its own code), `detail
 `porelo: ` prefix; with none of its own, the last block of `porelo:` lines said since the last blank line, at
 most 50) and, for `AGENT_REFUSED` of a start that named `--provider`, `provider`; for `COMMAND_FAILED`, an agent's
 run that ended otherwise than well while its task stands, `task` names that task. Besides the names a
-refusal prints, `TASK_NOT_CHOSEN` (75, a checkout with tasks and none chosen), `HOST_UNREACHABLE` (69),
+refusal prints, `MEMORY_SHORT` (75) names a start that no longer fits the person's memory on the host
+([hosts](hosts.md#a-start-that-no-longer-fits-a-persons-memory)), and
+`TASK_NOT_CHOSEN` (75, a checkout with tasks and none chosen), `HOST_UNREACHABLE` (69),
 `HOST_NOT_CERTIFIED` (65), `HOST_KEY_MISMATCH` (77) and `HOST_ANSWER_UNREADABLE` (69) name a start on a host
 refused here. On a host (`--host LOGIN@HOST --detach --json`) the host's one object is passed on unchanged with
 the host's exit code when the two agree: a started object with exit 0, a refusal object with a non-zero exit equal

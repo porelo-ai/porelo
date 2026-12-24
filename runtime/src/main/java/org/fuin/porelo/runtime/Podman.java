@@ -2,8 +2,10 @@ package org.fuin.porelo.runtime;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
@@ -48,6 +50,23 @@ public class Podman
     public static final List<String> NO_START_FILES =
             List.of("--env", "BASH_ENV=", "--env", "ENV=");
 
+    /**
+     * The out-of-memory score of everything in a task: above porelod's 100 and the 200 of what it
+     * starts, so the kernel ends a task's process first when the person's memory bound is hit.
+     */
+    static final String TASK_OOM_SCORE = "300";
+
+    /**
+     * Takes the score, then becomes the command. A process started by {@code podman exec} has its
+     * caller's score, never the container's. Standard error is put away first, so a kernel that
+     * refuses the score adds no line to the command's output.
+     */
+    static final String FIRST_TO_GO =
+            "echo " + TASK_OOM_SCORE + " 2>/dev/null >/proc/self/oom_score_adj; exec \"$@\"";
+
+    /** A name the shell hands on to what it starts; it drops a variable of any other name. */
+    static final Pattern SHELL_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
+
     /** The agent's user in a task's container: what every exec runs as unless it is Porelo's. */
     public static final String AGENT_USER = "agent";
 
@@ -69,6 +88,25 @@ public class Podman
         final List<String> arguments = new ArrayList<>(List.of("exec", "--user", user));
         arguments.addAll(List.of(rest));
         return arguments;
+    }
+
+    /**
+     * Returns an agent's or a session's command as it is started in the container, so that it and
+     * all it starts have {@link #TASK_OOM_SCORE}.
+     *
+     * @param environment Names of the variables the exec is given; with one the shell would drop,
+     *     the command starts without it and keeps its caller's score.
+     * @param command Program and arguments, handed on byte for byte.
+     * @return The command, through a shell that becomes it.
+     */
+    static List<String> firstToGo(
+            final Collection<String> environment, final List<String> command) {
+        if (!environment.stream().allMatch(SHELL_NAME.asMatchPredicate())) {
+            return List.copyOf(command);
+        }
+        final List<String> wrapped = new ArrayList<>(List.of("sh", "-c", FIRST_TO_GO, "sh"));
+        wrapped.addAll(command);
+        return List.copyOf(wrapped);
     }
 
     /**

@@ -266,6 +266,28 @@ every change of a person's hold within `porelo-host` takes.
   changed nobody's, so a second run is silent. Standard error names each person it failed for, one line each, and the
   command ends 1; the others are held or released all the same.
 
+## A start that no longer fits a person's memory
+
+A host may give each person's slice a fixed memory bound (`memory.max` of `user-<uid>.slice`). Under one, Porelo weighs
+the person's memory before it starts a task, brings a stopped one back or resumes one. A machine without the bound, as
+a person's own computer, weighs nothing.
+
+- What is in use is the slice's memory without the file cache and the kernel memory it gives back by itself. Shared
+  memory counts as in use.
+- A task needs 512 MiB free, what one with its agent at rest takes, or its own `limits.memory` where that is less. Its
+  `limits.memory` itself is not held against the bound: tasks may together be allowed more than the person has.
+- Below that the start is refused with 75 (`memory_short`, `MEMORY_SHORT` from `CanStart`), naming the bound, what is in
+  use and what is free, before anything is made. Stop a task, then start it again. A bound that is there but cannot be
+  read refuses the same way and names the file.
+- What can never succeed is said first: options that do not go together, a project that is not there, a refused name or
+  value. Everything else, a shut vault among it, is asked only of a start that fits. A dry run is not weighed, nor is a
+  new run in a task that is up.
+- A task a restart of the host ended waits while memory is short and comes back by itself once enough is free.
+
+The start is weighed once and alone, so tasks that grow later, or start at the same moment, can still reach the bound
+together. Then the kernel ends a process of a task
+before the daemon (see [Unit choices](running-details.md#unit-choices)).
+
 ## A host's identity carried to the next rental
 
 A host's identity is its organization read key, the read key of each repository it carries and its SSH host keys.

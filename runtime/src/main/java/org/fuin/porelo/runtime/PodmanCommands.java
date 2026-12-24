@@ -147,7 +147,7 @@ final class PodmanCommands implements TaskCommands {
         arguments.addAll(PodmanArguments.passedThrough(environment.keySet()));
         arguments.addAll(Podman.NO_START_FILES);
         arguments.add(settings.target(container));
-        arguments.addAll(podman.entering(command));
+        arguments.addAll(Podman.firstToGo(environment.keySet(), podman.entering(command)));
         return List.copyOf(arguments);
     }
 
@@ -159,10 +159,6 @@ final class PodmanCommands implements TaskCommands {
             "\"$@\"; code=$?;"
                     + " { printf '%s\\n' \"$code\" >\"$0.new\" && mv -f \"$0.new\" \"$0\"; } 2>/dev/null;"
                     + " exit \"$code\"";
-
-    /** A name the shell hands on to what it starts; it drops a variable of any other name. */
-    private static final java.util.regex.Pattern SHELL_NAME =
-            java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 
     /**
      * Returns what starts a run's client: in a scope of its own, so that its starter's end does not
@@ -181,7 +177,7 @@ final class PodmanCommands implements TaskCommands {
             final RunClient client,
             final List<String> arguments) {
         final List<String> kept = new ArrayList<>();
-        if (environment.keySet().stream().allMatch(SHELL_NAME.asMatchPredicate())) {
+        if (environment.keySet().stream().allMatch(Podman.SHELL_NAME.asMatchPredicate())) {
             kept.addAll(List.of("/bin/sh", "-c", KEEPING_EXIT, client.exit().toString()));
         }
         kept.addAll(arguments);

@@ -475,6 +475,10 @@ class PodmanTest {
                         "--env",
                         "ENV=",
                         "porelo-uc-shell-1",
+                        "sh",
+                        "-c",
+                        Podman.FIRST_TO_GO,
+                        "sh",
                         "/bin/bash");
         assertThat(runner.invocations()).isEmpty();
     }
@@ -674,6 +678,10 @@ class PodmanTest {
                         "--env",
                         "ENV=",
                         "box",
+                        "sh",
+                        "-c",
+                        Podman.FIRST_TO_GO,
+                        "sh",
                         "/bin/bash");
     }
 
@@ -1218,7 +1226,72 @@ class PodmanTest {
                                 "box", Map.of("PROVIDER_A_API_KEY", "x"), List.of("agent-a", "-p"));
 
         assertThat(arguments.subList(arguments.indexOf("box") + 1, arguments.size()))
-                .isEqualTo(entering(List.of("agent-a", "-p")));
+                .isEqualTo(Podman.firstToGo(List.of(), entering(List.of("agent-a", "-p"))));
+    }
+
+    // Harm: an agent keeps porelod's own low score, and the kernel ends porelod in its place.
+    @Test
+    void everyAgentAndSessionStartsThroughTheShellThatMakesItFirstToGo() {
+        final List<List<String>> starts =
+                List.of(
+                        commands(podman).executeArguments("box", Map.of(), List.of("agent-a")),
+                        sessions.sessionArguments("box", "agent-cli", List.of()),
+                        sessions.attachArguments("box", List.of("/bin/bash"), List.of()),
+                        sessions.attachArguments(
+                                "box", "/bin/bash", "agent-cli", "p/t", List.of()));
+
+        for (final List<String> start : starts) {
+            assertThat(start.subList(start.indexOf("box") + 1, start.indexOf("box") + 5))
+                    .as(String.join(" ", start))
+                    .containsExactly("sh", "-c", Podman.FIRST_TO_GO, "sh");
+        }
+
+        sessions.start("box", "/bin/bash", "agent-cli", "p/t");
+        assertThat(runner.invocations().getLast().arguments())
+                .as("a session started for nobody at a terminal")
+                .containsSubsequence("box", "sh", "-c", Podman.FIRST_TO_GO, "sh");
+    }
+
+    // Harm: an agent whose definition names such a variable starts without its token or address.
+    @Test
+    void aVariableTheShellWouldDropStartsTheCommandWithoutIt() {
+        assertThat(commands(podman).executeArguments("box", Map.of("A.B", "x"), List.of("agent-a")))
+                .endsWith("ENV=", "box", "agent-a");
+        assertThat(
+                        sessions.attachArguments(
+                                "box",
+                                List.of("/bin/bash"),
+                                List.of("--env", "TERM=xterm", "--env", "A.B=x")))
+                .endsWith("ENV=", "box", "/bin/bash");
+        assertThat(
+                        sessions.attachArguments(
+                                "box", List.of("/bin/bash"), List.of("--env", "TERM=a.b=c")))
+                .as("a value is no name")
+                .contains(Podman.FIRST_TO_GO);
+    }
+
+    @Test
+    void theShellRaisesTheScoreAndBecomesTheCommandAsItWasGiven() throws Exception {
+        final Process process =
+                new ProcessBuilder(
+                                Podman.firstToGo(
+                                        List.of(),
+                                        List.of(
+                                                "sh",
+                                                "-c",
+                                                "echo $$; cat /proc/self/oom_score_adj;"
+                                                        + " printf '<%s>' \"$@\"; exit 7",
+                                                "name",
+                                                "a b",
+                                                "",
+                                                "$HOME *\n'\"")))
+                        .redirectErrorStream(true)
+                        .start();
+
+        assertThat(new String(process.getInputStream().readAllBytes(), UTF_8))
+                .as("its own process, its score, and each argument byte for byte")
+                .isEqualTo(process.pid() + "\n300\n<a b><><$HOME *\n'\">");
+        assertThat(process.waitFor()).as("its exit code").isEqualTo(7);
     }
 
     @Test
@@ -1280,7 +1353,7 @@ class PodmanTest {
                                         "box", "/bin/bash", "agent-cli", "p/t", List.of()));
 
         for (final List<String> start : starts) {
-            assertThat(start.subList(start.indexOf("box") + 1, start.indexOf("box") + 5))
+            assertThat(start.subList(start.indexOf("box") + 5, start.indexOf("box") + 9))
                     .as(String.join(" ", start))
                     .containsExactly("sh", "-c", PodmanSessions.ENTER, "porelo-task");
         }

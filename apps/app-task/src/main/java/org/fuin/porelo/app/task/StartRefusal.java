@@ -94,6 +94,13 @@ public enum StartRefusal {
      */
     STARTS_HELD(75),
 
+    /**
+     * The person's memory bound on this host leaves too little free for a task with its agent at
+     * rest, or how much it leaves cannot be read; nothing was made, and the start may be made again
+     * once a task was stopped.
+     */
+    MEMORY_SHORT(75),
+
     /** The machine restarted since the task ran, and it cannot come back whole. */
     TASK_PREDATES_RESTART(69),
 

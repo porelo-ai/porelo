@@ -86,6 +86,12 @@ public final class TaskControl {
          */
         FEATURES_UNCHECKED,
 
+        /**
+         * Not started: the person's memory bound on this host leaves too little free for it; the
+         * task is as it was, and comes back once enough is free.
+         */
+        MEMORY_SHORT,
+
         /** Already up, so there was nothing to resume. */
         ALREADY_RUNNING,
 

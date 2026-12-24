@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -111,10 +112,17 @@ public final class Scope {
      */
     public static List<String> helper(
             String description, List<String> command, List<String> limits) {
+        return helper(around(description, command, limits), OomScore::putBack);
+    }
+
+    /** As {@link #helper(String, List, List)}, with what puts the memory score back given. */
+    static List<String> helper(
+            final List<String> around, final UnaryOperator<List<String>> putBack) {
         final List<String> wrapped = new ArrayList<>();
         // A process that leads no group, as one Java starts does not, is replaced in place.
         wrapped.add(SETSID);
-        wrapped.addAll(around(description, command, limits));
+        // porelod's low score is its own: a helper that took it would outlive porelod.
+        wrapped.addAll(putBack.apply(around));
         return List.copyOf(wrapped);
     }
 

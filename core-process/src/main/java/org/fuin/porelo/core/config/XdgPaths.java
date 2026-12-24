@@ -94,7 +94,12 @@ public record XdgPaths(Path config, Path data, Path state, Path runtime, Path ho
                 .resolve(APPLICATION);
     }
 
-    private static long uid() {
+    /**
+     * Returns the id of the user this process runs as.
+     *
+     * @return The real user id.
+     */
+    public static long uid() {
         // Read from /proc rather than through com.sun.security.auth.module.UnixSystem, which needs
         // reflection metadata in a native image, or through FFM, which this package has no other
         // reason to touch. Only used when XDG_RUNTIME_DIR is unset.

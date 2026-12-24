@@ -59,6 +59,10 @@ final class RestartPasses {
 
     private static final String HELD = "another hold keeps the account's unattended starts back";
 
+    private static final String MEMORY =
+            "too little of your memory on this machine is free; it comes back once a task was"
+                    + " stopped";
+
     private final PoreloContext context;
 
     private final Start start;
@@ -233,6 +237,9 @@ final class RestartPasses {
         }
         if ("starts_held".equals(last.reason())) {
             return RestartReturns.Outcome.later(HELD);
+        }
+        if ("memory_short".equals(last.reason())) {
+            return RestartReturns.Outcome.later(MEMORY);
         }
         return new RestartReturns.Outcome(false, why(last));
     }

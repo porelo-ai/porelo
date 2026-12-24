@@ -162,7 +162,10 @@ final class ResumeLines {
                 err.flush();
                 return 70;
             }
-            case FILTER_BEING_TAKEN_OUT, FORGE_BEING_TAKEN_OUT, FEATURES_UNCHECKED -> {
+            case MEMORY_SHORT,
+                    FILTER_BEING_TAKEN_OUT,
+                    FORGE_BEING_TAKEN_OUT,
+                    FEATURES_UNCHECKED -> {
                 for (final String problem : result.problems()) {
                     err.println("porelo: " + problem);
                 }

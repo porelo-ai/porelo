@@ -105,6 +105,19 @@ class RestartPassesTest {
                                                         .build())))
                 .as("the same, answered as a value")
                 .matches(RestartReturns.Outcome::later);
+        // Harm: a task a restart ended stays down for good, though a stopped one made room for it.
+        assertThat(
+                        outcomeOf(
+                                context,
+                                (parameters, replies, begun) ->
+                                        replies.last(
+                                                StartAnswer.builder()
+                                                        .exitCode(75L)
+                                                        .reason("memory_short")
+                                                        .output(List.of())
+                                                        .build())))
+                .as("memory that is short may be free once a task was stopped")
+                .matches(RestartReturns.Outcome::later);
         final RestartReturns.Outcome refused =
                 outcomeOf(
                         context,

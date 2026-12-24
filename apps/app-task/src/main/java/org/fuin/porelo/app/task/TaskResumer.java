@@ -108,6 +108,54 @@ final class TaskResumer {
      * @return What happened.
      */
     Resumed resume(String container) {
+        return resume(container, false);
+    }
+
+    /**
+     * As {@link #resume(String)}, for a caller that weighed the person's memory for this task
+     * itself, so it is not weighed a second time with another answer.
+     *
+     * @param container Container name.
+     * @return What happened.
+     */
+    Resumed resumeWeighed(final String container) {
+        return resume(container, true);
+    }
+
+    /**
+     * Says why a stopped task can never come back, whatever memory is free, so nobody stops another
+     * task for it. Reads the task's own files and changes nothing: a vault that is there is not
+     * opened, so tokens it does not hold are found by the resume itself.
+     *
+     * @param container Container name.
+     * @return What a resume would answer, or {@code null} when none of these holds.
+     */
+    @Nullable Resumed neverComesBack(final String container) {
+        final Path state = context.paths().tasks().containerState(container);
+        final boolean here = Files.isDirectory(state);
+        if (!here && !new TaskState(context).saved(container)) {
+            return new Resumed(Outcome.PREDATES_RESTART, 0, 0, null, null, List.of());
+        }
+        final TaskHelpers kept =
+                TaskHelpers.readFrom(here ? state : context.paths().tasks().taskRecord(container));
+        final int helpers = kept.helpers().size();
+        if (lacksStartInstant(kept)) {
+            return new Resumed(
+                    Outcome.HELPERS_INCOMPLETE,
+                    0,
+                    helpers,
+                    null,
+                    here ? state : null,
+                    List.of(NO_PROCESS_START));
+        }
+        return !here
+                        && !CredentialWiring.hasVault(context)
+                        && tokensLost(kept, new TaskSecrets.Tokens(null, null))
+                ? new Resumed(Outcome.TOKENS_NOT_KEPT, 0, helpers, null, null, List.of())
+                : null;
+    }
+
+    private Resumed resume(final String container, final boolean weighed) {
 
         if (!ContainerName.isTask(container)) {
             return new Resumed(Outcome.NOT_A_TASK, 0, 0, null, null, List.of());
@@ -144,7 +192,7 @@ final class TaskResumer {
         }
         try (var reservation = reserved.orElse(null);
                 HelperStarts starts = HelperStarts.armed(context)) {
-            return FileLocks.holding(lock, () -> resumeHeld(container, starts));
+            return FileLocks.holding(lock, () -> resumeHeld(container, starts, weighed));
         } catch (final java.io.IOException ex) {
             throw new java.io.UncheckedIOException(ex);
         }
@@ -169,7 +217,8 @@ final class TaskResumer {
                 List.of(java.util.Objects.requireNonNullElse(said, "runtime did not answer")));
     }
 
-    private Resumed resumeHeld(String container, HelperStarts starts) {
+    private Resumed resumeHeld(
+            final String container, final HelperStarts starts, final boolean weighed) {
         final TaskIdentities.Result identity;
         final boolean matches;
         try {
@@ -275,6 +324,28 @@ final class TaskResumer {
                     null,
                     logs,
                     List.of(missing.get()));
+        }
+
+        final String memoryShort =
+                weighed
+                        ? null
+                        : StartMemory.refusal(
+                                context,
+                                identity instanceof TaskIdentities.Found found
+                                        ? found.identity().project()
+                                        : null);
+        if (memoryShort != null) {
+            final Resumed never = neverComesBack(container);
+            if (never != null) {
+                return never;
+            }
+            return new Resumed(
+                    Outcome.MEMORY_SHORT,
+                    0,
+                    recorded.helpers().size(),
+                    null,
+                    logs,
+                    List.of(memoryShort));
         }
 
         // Before anything is put back or started, as at a first start: a part of the installation
