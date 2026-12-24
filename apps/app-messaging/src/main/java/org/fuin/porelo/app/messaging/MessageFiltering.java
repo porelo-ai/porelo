@@ -1,9 +1,7 @@
 package org.fuin.porelo.app.messaging;
 
 import java.nio.file.Path;
-import org.fuin.porelo.app.kernel.HelperEnvironment;
 import org.fuin.porelo.app.mailbox.Mailbox;
-import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.wire.LimitFactors;
@@ -94,7 +92,7 @@ public final class MessageFiltering {
             // whose answer is missing is held, so a receipt switched off must never be what holds
             // them all.
             command.addAll(java.util.List.of("--receiptOnApproval", "true"));
-            result = runner.run(HelperEnvironment.chosen(Command.of(command)));
+            result = runner.run(InboundFilterRun.traced(filter, command));
         } catch (final RuntimeException e) {
             return new Outcome(false, -1, "the message filter could not be run: " + e.getMessage());
         }

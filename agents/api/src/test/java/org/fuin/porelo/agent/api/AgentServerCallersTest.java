@@ -15,7 +15,11 @@ class AgentServerCallersTest {
     @Test
     void everyCallIsTheOwners(@TempDir final Path dir) {
         final List<ContractRoutes> served =
-                AgentServer.settings(TestAgent.of(null), dir.resolve("a.sock")).routes();
+                AgentServer.settings(
+                                TestAgent.of(null),
+                                dir.resolve("a.sock"),
+                                java.util.function.UnaryOperator.identity())
+                        .routes();
 
         assertThat(served)
                 .extracting(routes -> routes.contract().contract())

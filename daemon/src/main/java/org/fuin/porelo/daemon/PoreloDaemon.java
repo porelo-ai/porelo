@@ -948,6 +948,12 @@ public final class PoreloDaemon {
         } catch (RuntimeException ex) {
             exitWith(70, ex);
         }
+        // Here and nowhere else in porelod: everything it does and starts belongs to this one.
+        org.fuin.porelo.core.process.RunningTelemetry.install(
+                org.fuin.porelo.telemetry.Telemetry.service(
+                        "porelod",
+                        org.fuin.porelo.app.cli.PoreloVersion.version(),
+                        System.getenv()));
         // Started here and not in serving(): this is the one thing the daemon does that reaches the
         // network on its own, and nothing in a test should do that by existing.
         final java.time.Duration every =
@@ -1086,10 +1092,19 @@ public final class PoreloDaemon {
                                     try {
                                         taskSockets.close();
                                     } finally {
-                                        server.close();
+                                        closed(server);
                                     }
                                 },
                                 "porelod-shutdown"));
+    }
+
+    /** Closes the server, then sends what is still recorded, within the library's bound. */
+    private static void closed(final DaemonSocket server) {
+        try {
+            server.close();
+        } finally {
+            org.fuin.porelo.core.process.RunningTelemetry.current().close();
+        }
     }
 
     /**

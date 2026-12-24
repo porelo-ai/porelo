@@ -77,9 +77,9 @@ public class CardMakeHostCommand implements Callable<Integer>, PoreloFactory.Con
             paramLabel = "NAME=PORT:OPENS",
             description =
                     "A service the host offers: its name, the local port a person's machine"
-                            + " forwards to it and what that port opens (browser, git or"
-                            + " messaging), such as chat=8448:messaging. Repeat it for each"
-                            + " service; none given is a host that offers none.")
+                            + " forwards to it and what that port opens (browser, git,"
+                            + " messaging or telemetry), such as chat=8448:messaging. Repeat it"
+                            + " for each service; none given is a host that offers none.")
     private java.util.List<String> services = new java.util.ArrayList<>();
 
     @Option(

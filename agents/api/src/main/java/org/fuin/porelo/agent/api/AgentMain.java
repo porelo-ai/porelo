@@ -1,6 +1,8 @@
 package org.fuin.porelo.agent.api;
 
 import java.nio.file.Path;
+import java.util.function.Function;
+import org.fuin.porelo.wire.adapter.AdapterTelemetry;
 
 /**
  * The {@code main} every agent binary shares.
@@ -37,6 +39,21 @@ public final class AgentMain {
     }
 
     /**
+     * Runs an agent binary that records what it does.
+     *
+     * @param telemetry What opens its telemetry, for {@code serve} alone, and ends it.
+     * @param makes Makes the agent from the telemetry, once.
+     * @param arguments Command line arguments.
+     * @param <T> The agent's telemetry.
+     */
+    public static <T> void run(
+            AdapterTelemetry<T> telemetry,
+            Function<? super T, ? extends Agent> makes,
+            String[] arguments) {
+        System.exit(execute(telemetry, makes, arguments, System.out, System.err));
+    }
+
+    /**
      * Runs an agent binary and returns the exit code.
      *
      * @param given The agent this binary serves, before it is given its time factors.
@@ -47,6 +64,26 @@ public final class AgentMain {
      */
     public static int execute(
             Agent given, String[] arguments, java.io.PrintStream out, java.io.PrintStream err) {
+        return execute(AdapterTelemetry.none(), none -> given, arguments, out, err);
+    }
+
+    /**
+     * Runs an agent binary that records what it does and returns the exit code.
+     *
+     * @param telemetry What opens its telemetry, for {@code serve} alone, and ends it.
+     * @param makes Makes the agent from the telemetry, once, before it is given its time factors.
+     * @param arguments Command line arguments.
+     * @param out Standard output.
+     * @param err Standard error.
+     * @param <T> The agent's telemetry.
+     * @return Exit code.
+     */
+    public static <T> int execute(
+            AdapterTelemetry<T> telemetry,
+            Function<? super T, ? extends Agent> makes,
+            String[] arguments,
+            java.io.PrintStream out,
+            java.io.PrintStream err) {
 
         // Porelo names the time factors before the mode: <agent> --limits <line> serve <socket>.
         final org.fuin.porelo.wire.LimitFactors.Leading leading;
@@ -58,6 +95,10 @@ public final class AgentMain {
         }
         final int first = leading.next();
         final org.fuin.porelo.wire.LimitFactors limits = leading.factors();
+        final String mode = arguments.length > first ? arguments[first] : "describe";
+        final boolean serves = mode.equals("serve") && arguments.length >= first + 2;
+        final T opened = serves ? telemetry.opens().get() : telemetry.off();
+        final Agent given = makes.apply(opened);
         final Agent agent;
         try {
             agent =
@@ -67,7 +108,6 @@ public final class AgentMain {
             err.println(given.name() + ": " + ex.getMessage());
             return 70;
         }
-        final String mode = arguments.length > first ? arguments[first] : "describe";
 
         try {
             switch (mode) {
@@ -84,7 +124,7 @@ public final class AgentMain {
                     return 0;
                 }
                 case "serve" -> {
-                    if (arguments.length < first + 2) {
+                    if (!serves) {
                         err.println(
                                 "usage: "
                                         + agent.name()
@@ -94,12 +134,15 @@ public final class AgentMain {
                         return 2;
                     }
                     try (AgentServer server =
-                            new AgentServer(agent, Path.of(arguments[first + 1]))) {
+                            new AgentServer(
+                                    agent,
+                                    Path.of(arguments[first + 1]),
+                                    routes -> telemetry.served().apply(opened, routes))) {
                         // Printed so a caller waiting for readiness has something to wait for other
                         // than a sleep.
                         out.println("ready " + server.socketPath());
                         out.flush();
-                        server.serve();
+                        telemetry.serving(opened, server::close, server::serve);
                     }
                     return 0;
                 }

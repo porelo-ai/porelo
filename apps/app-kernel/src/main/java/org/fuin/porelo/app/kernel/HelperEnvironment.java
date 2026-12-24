@@ -1,6 +1,9 @@
 package org.fuin.porelo.app.kernel;
 
+import java.util.HashMap;
+import java.util.Map;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.RunningTelemetry;
 import org.fuin.porelo.wire.ChosenEnvironment;
 
 /**
@@ -15,6 +18,12 @@ import org.fuin.porelo.wire.ChosenEnvironment;
  */
 public final class HelperEnvironment {
 
+    /** The name a started program records itself under. */
+    static final String SERVICE = "OTEL_SERVICE_NAME";
+
+    /** The trace a started program belongs to, which Porelo alone sets. */
+    static final String TRACE = "TRACEPARENT";
+
     private HelperEnvironment() {}
 
     /**
@@ -25,5 +34,41 @@ public final class HelperEnvironment {
      */
     public static Command chosen(Command command) {
         return command.withChosenEnvironment(ChosenEnvironment.base(System.getenv()));
+    }
+
+    /**
+     * Returns the command of a program that answers no calls, such as a transport or the filter,
+     * starting from the chosen environment with the current trace, which no call can hand it.
+     *
+     * @param command What runs the program, with what Porelo hands it.
+     * @param service The name it records itself under.
+     * @return The same, with nothing else of the caller's.
+     */
+    public static Command traced(Command command, String service) {
+        final Map<String, String> base = new HashMap<>(ChosenEnvironment.base(System.getenv()));
+        trace(base, service);
+        return command.withChosenEnvironment(base);
+    }
+
+    /**
+     * Puts the service's name and the current trace into the environment of a program to start, and
+     * takes the collector's header settings out of it: one may hold a key.
+     *
+     * @param environment The environment, such as this process's whole one, changed in place.
+     * @param service The name it records itself under.
+     */
+    public static void trace(Map<String, String> environment, String service) {
+        environment
+                .keySet()
+                .removeIf(
+                        name -> name.startsWith("OTEL_EXPORTER_OTLP_") && name.endsWith("HEADERS"));
+        environment.put(SERVICE, service);
+        final String trace = RunningTelemetry.trace();
+        if (trace == null) {
+            // One left from whoever started this process is not the trace of this work.
+            environment.remove(TRACE);
+        } else {
+            environment.put(TRACE, trace);
+        }
     }
 }

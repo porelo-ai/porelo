@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.kernel.HelperEnvironment;
 import org.fuin.porelo.app.mailbox.Mailbox;
+import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.wire.LimitFactors;
 
@@ -44,7 +45,20 @@ final class InboundFilterRun {
                                 "--stabilityDelayMillis",
                                 "0"));
         arguments.addAll(List.of(extra));
-        return HelperEnvironment.chosen(Command.of(arguments));
+        return traced(filter, arguments);
+    }
+
+    /**
+     * Returns the filter's command with the current trace, recorded under {@code porelo-} and the
+     * name of the adapter it is installed as.
+     *
+     * @param filter The filter's executable.
+     * @param arguments The whole command.
+     * @return The command.
+     */
+    static Command traced(final Path filter, final List<String> arguments) {
+        return HelperEnvironment.traced(
+                Command.of(arguments), "porelo-" + TransportDirectory.name(filter));
     }
 
     /**

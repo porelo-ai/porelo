@@ -30,9 +30,12 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.fuin.porelo.build.api.FakeLedgerAdapter.Members;
 import org.fuin.porelo.build.api.FakeLedgerAdapter.Operation;
+import org.fuin.porelo.contracts.http.ClientCall;
+import org.fuin.porelo.contracts.http.ClientTracer;
 import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.contracts.http.HttpClient;
 import org.fuin.porelo.contracts.http.Limits;
+import org.fuin.porelo.contracts.http.TraceContext;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
@@ -117,6 +120,10 @@ class InstalledServiceTest {
                 final Path socket,
                 final LimitFactors limits) {
             super("ledger", implementation, catalog, socket, limits);
+        }
+
+        Ledger(final AdapterDirectory catalog, final Path socket, final ClientTracer tracer) {
+            super("ledger", null, catalog, socket, LimitFactors.DEFAULT, tracer);
         }
 
         private static Map<String, Object> parameters(
@@ -320,6 +327,48 @@ class InstalledServiceTest {
                     replies.add(last.value().members());
                     return replies;
                 });
+    }
+
+    @Test
+    void aTracedCallAndTheAdaptersExtraServiceItAsksAreOneTrace() throws Exception {
+        final String trace = "00-" + "a".repeat(32) + "-" + "b".repeat(16) + "-01";
+        final Path journal = directory.resolve("journal");
+        final Path home = Files.createDirectories(directory.resolve("adapters").resolve("traced"));
+        Launcher.write(
+                home.resolve(AdapterDirectory.EXECUTABLE),
+                Map.of(
+                        FakeLedgerAdapter.NAME,
+                        "traced",
+                        FakeLedgerAdapter.KINDS,
+                        "",
+                        FakeLedgerAdapter.VERSION,
+                        "1",
+                        TracedLedgerAdapter.JOURNAL,
+                        journal.toString()),
+                TracedLedgerAdapter.class);
+        final List<String> asked = new CopyOnWriteArrayList<>();
+        final ClientTracer tracer =
+                operation -> {
+                    asked.add(operation.call());
+                    return new ClientCall() {
+                        @Override
+                        public TraceContext trace() {
+                            return new TraceContext(trace, null);
+                        }
+
+                        @Override
+                        public void ended(final @Nullable String error) {}
+                    };
+                };
+
+        try (Ledger ledger = new Ledger(catalog(), directory.resolve("s.sock"), tracer)) {
+            ledger.tally(null);
+        }
+
+        assertThat(Files.readAllLines(journal))
+                .as("opened before the adapter is made, once each, and ended when it is stopped")
+                .containsExactly("opened", "made", "Tally " + trace, "ended on");
+        assertThat(asked).containsExactly("Describe", "Tally");
     }
 
     @Test

@@ -109,6 +109,8 @@
         <porelo.cpu.images></porelo.cpu.images>
         <!-- The interfaces Porelo defines, with the JSON reader and the HTTP library their generated code stands on. -->
         <porelo.contracts.version>0.1.0-SNAPSHOT</porelo.contracts.version>
+        <!-- What records the traces of the daemon and the command line; only these programs open it. -->
+        <porelo.telemetry.version>0.1.0-SNAPSHOT</porelo.telemetry.version>
         <picocli.version>4.7.7</picocli.version>
         <!-- picocli injects these fields, so NullAway takes them as initialised; added to porelo-parent's NullAway. -->
         <nullaway.args>-XepOpt:NullAway:ExcludedFieldAnnotations=picocli.CommandLine.Option,picocli.CommandLine.Parameters,picocli.CommandLine.Spec,picocli.CommandLine.ParentCommand,picocli.CommandLine.Mixin</nullaway.args>
@@ -322,6 +324,12 @@
                 <groupId>org.fuin.porelo</groupId>
                 <artifactId>porelo-contracts-messaging</artifactId>
                 <version>${porelo.contracts.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-telemetry</artifactId>
+                <version>${porelo.telemetry.version}</version>
             </dependency>
 
             <dependency>

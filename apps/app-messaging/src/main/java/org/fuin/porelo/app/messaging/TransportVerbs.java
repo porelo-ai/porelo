@@ -203,8 +203,7 @@ final class TransportVerbs implements CommandRunner {
     }
 
     private Command command(final Command command) {
-        final Command chosen =
-                handed(command.inheritsEnvironment() ? HelperEnvironment.chosen(command) : command);
+        final Command chosen = handed(command.inheritsEnvironment() ? traced(command) : command);
         // Setup's unfenced network is accepted: its first local endpoint is chosen inside the verb.
         // An offline project's setup is fenced as its other verbs are.
         if (!offline
@@ -212,6 +211,12 @@ final class TransportVerbs implements CommandRunner {
                 && "setup".equals(command.arguments().get(1))) return chosen;
         return new TransportFence(runner, reaches, offline, programs, resolver, resolvConf)
                 .command(chosen);
+    }
+
+    /** Recorded under {@code porelo-transport-} and the name of the adapter it is installed as. */
+    private static Command traced(final Command command) {
+        return HelperEnvironment.traced(
+                command, "porelo-transport-" + TransportDirectory.name(Path.of(command.program())));
     }
 
     /** The transport, the limits line, then the verb and the rest, everything else kept. */

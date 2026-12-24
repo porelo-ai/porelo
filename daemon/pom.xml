@@ -149,6 +149,11 @@
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-telemetry</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-wire</artifactId>
         </dependency>
         <dependency>

@@ -84,6 +84,9 @@ class KernelDependenciesTest {
                     "org.fuin.porelo.core.net.TrustedCertificates",
                     // Command describes arguments, input and environment; it never runs them.
                     "org.fuin.porelo.core.process.Command",
+                    // The trace a started program belongs to, read; opening one is an entry
+                    // point's.
+                    "org.fuin.porelo.core.process.RunningTelemetry",
                     // Project and repository values, address parsing and a refusal.
                     "org.fuin.porelo.core.project.AddressForm",
                     "org.fuin.porelo.core.project.Project",

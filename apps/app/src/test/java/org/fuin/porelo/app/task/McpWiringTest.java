@@ -11,6 +11,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.fuin.porelo.app.RecordedHere;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.AccountConfig;
 import org.fuin.porelo.app.kernel.PoreloPaths;
@@ -18,6 +19,7 @@ import org.fuin.porelo.app.messaging.TaskGuideText;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.taskstate.TaskLifecycle;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.telemetry.Span;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -253,6 +255,44 @@ class McpWiringTest {
                                                 PosixFilePermissions.toString(
                                                         Files.getPosixFilePermissions(made)))
                                         .isEqualTo("rwx------"));
+    }
+
+    @Test
+    void aNewAndAResumedTasksEndpointIsToldItsNameAndTheTraceOfItsStart() throws Exception {
+        stand(RUNS);
+        final PoreloContext context = context();
+        final McpWiring.Endpoint endpoint =
+                McpWiring.open(
+                                context,
+                                TASK,
+                                PROJECT,
+                                org.fuin.porelo.gate.review.TaskParts.ownWork())
+                        .orElseThrow();
+
+        try (RecordedHere recorded = new RecordedHere()) {
+            try (Span span = recorded.span()) {
+                McpWiring.start(context, endpoint);
+
+                assertThat(Files.readAllLines(dir.resolve("env")))
+                        .as("a new task's")
+                        .contains("OTEL_SERVICE_NAME=porelo-mcp", "TRACEPARENT=" + span.trace());
+            }
+            McpWiring.stop(context, TASK);
+            try (Span span = recorded.span()) {
+                assertThat(
+                                McpWiring.resume(
+                                        context,
+                                        TASK,
+                                        PROJECT,
+                                        () -> Optional.of(endpoint.token())))
+                        .as("it runs again")
+                        .isNull();
+
+                assertThat(Files.readAllLines(dir.resolve("env")))
+                        .as("a resumed task's")
+                        .contains("OTEL_SERVICE_NAME=porelo-mcp", "TRACEPARENT=" + span.trace());
+            }
+        }
     }
 
     @Test

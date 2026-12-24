@@ -73,7 +73,11 @@ class AdapterProcessLogTest {
 
         try (var process =
                 new AdapterProcess(
-                        adapter, directory.resolve("a.sock"), LimitFactors.DEFAULT, client -> {})) {
+                        adapter,
+                        directory.resolve("a.sock"),
+                        LimitFactors.DEFAULT,
+                        null,
+                        client -> {})) {
             final String measured = "porelo-adapter-measuring: " + MEASURED;
             final List<String> logged =
                     awaitLines(

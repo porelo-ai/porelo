@@ -3,6 +3,8 @@ package org.fuin.porelo.build.api;
 import java.io.PrintStream;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
+import org.fuin.porelo.wire.adapter.AdapterTelemetry;
 
 /**
  * The whole main method of a build reader: {@code describe} prints what it is, {@code serve
@@ -34,6 +36,21 @@ public final class BuildMain {
     public static void run(
             final BuildReader reader, final String[] arguments, final List<ExtraService> extra) {
         System.exit(execute(reader, arguments, System.out, System.err, extra));
+    }
+
+    /**
+     * Runs an adapter that records what it does and exits with its code.
+     *
+     * @param telemetry What opens its telemetry, for {@code serve} alone, and ends it.
+     * @param makes Makes the reader and its extra services, once.
+     * @param arguments Command line arguments.
+     * @param <T> The adapter's telemetry.
+     */
+    public static <T> void run(
+            final AdapterTelemetry<T> telemetry,
+            final BuildAdapter.Maker<? super T> makes,
+            final String[] arguments) {
+        System.exit(execute(telemetry, makes, arguments, System.out, System.err));
     }
 
     /**
@@ -70,6 +87,42 @@ public final class BuildMain {
             final PrintStream out,
             final PrintStream err,
             final List<ExtraService> extra) {
+        return execute(
+                AdapterTelemetry.none(),
+                (none, limits) -> new BuildAdapter(following(given, limits), extra),
+                arguments,
+                out,
+                err);
+    }
+
+    private static BuildReader following(
+            final BuildReader given, final org.fuin.porelo.wire.LimitFactors limits) {
+        try {
+            return Objects.requireNonNull(
+                    given.withLimits(limits), "withLimits returns what to serve");
+        } catch (RuntimeException ex) {
+            throw new IllegalStateException(
+                    given.describe().adapter() + ": " + ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * Runs an adapter that records what it does and returns the exit code.
+     *
+     * @param telemetry What opens its telemetry, for {@code serve} alone, and ends it.
+     * @param makes Makes the reader and its extra services, once.
+     * @param arguments Command line arguments.
+     * @param out Standard output.
+     * @param err Standard error.
+     * @param <T> The adapter's telemetry.
+     * @return 0, 2 for a wrong command line, 70 when it failed.
+     */
+    public static <T> int execute(
+            final AdapterTelemetry<T> telemetry,
+            final BuildAdapter.Maker<? super T> makes,
+            final String[] arguments,
+            final PrintStream out,
+            final PrintStream err) {
 
         // Porelo names the time factors before the mode: <program> --limits <line> serve <socket>.
         final org.fuin.porelo.wire.LimitFactors.Leading leading;
@@ -80,27 +133,27 @@ public final class BuildMain {
             return 64;
         }
         final int first = leading.next();
-        final BuildReader reader;
+        final String mode = arguments.length > first ? arguments[first] : "describe";
+        final boolean serves = mode.equals("serve") && arguments.length >= first + 2;
+        final T opened = serves ? telemetry.opens().get() : telemetry.off();
+        final BuildAdapter adapter;
         try {
-            reader =
-                    java.util.Objects.requireNonNull(
-                            given.withLimits(leading.factors()),
-                            "withLimits returns what to serve");
+            adapter = makes.make(opened, leading.factors());
         } catch (RuntimeException ex) {
-            err.println(given.describe().adapter() + ": " + ex.getMessage());
+            err.println(ex.getMessage());
             return 70;
         }
-        final String mode = arguments.length > first ? arguments[first] : "describe";
+        final BuildReader reader = adapter.reader();
         try {
             switch (mode) {
                 case "describe" -> {
                     out.println(
                             org.fuin.porelo.contracts.base.Json.write(
-                                    BuildServer.described(reader, extra).asMap()));
+                                    BuildServer.described(reader, adapter.extra()).asMap()));
                     return 0;
                 }
                 case "serve" -> {
-                    if (arguments.length < first + 2) {
+                    if (!serves) {
                         err.println(
                                 "usage: "
                                         + reader.describe().adapter()
@@ -108,12 +161,16 @@ public final class BuildMain {
                         return 2;
                     }
                     try (BuildServer server =
-                            new BuildServer(reader, Path.of(arguments[first + 1]), extra)) {
+                            new BuildServer(
+                                    reader,
+                                    Path.of(arguments[first + 1]),
+                                    adapter.extra(),
+                                    routes -> telemetry.served().apply(opened, routes))) {
                         // What Porelo waits for: the socket file appears before bind() returns, so
                         // waiting for the file could connect to a socket nobody listens on.
                         out.println("ready " + server.socketPath());
                         out.flush();
-                        server.serve();
+                        telemetry.serving(opened, server::close, server::serve);
                     }
                     return 0;
                 }

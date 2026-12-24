@@ -25,10 +25,14 @@ import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.contracts.adapter.ecosystem.Operation;
 import org.fuin.porelo.contracts.base.Contract;
 import org.fuin.porelo.contracts.base.Function;
+import org.fuin.porelo.contracts.http.ClientCall;
+import org.fuin.porelo.contracts.http.ClientTracer;
+import org.fuin.porelo.contracts.http.TraceContext;
 import org.fuin.porelo.contracts.http.standin.Script;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -191,6 +195,48 @@ class InstalledEcosystemTest {
                             new File(".fake/corp", "http://127.0.0.1:1/corp/", false),
                             new File(".fake/private", "http://127.0.0.1:1/p/", true));
         }
+    }
+
+    @Test
+    void aTracedPluginOpensItsTelemetryOnceContinuesEachCallsTraceAndEndsItWhenStopped()
+            throws IOException {
+        final String trace = "00-" + "a".repeat(32) + "-" + "b".repeat(16) + "-01";
+        final Path journal = directory.resolve("journal");
+        final Path executable = named("fake", TracedEcosystem.class, journal.toString());
+        final List<String> ended = new java.util.ArrayList<>();
+        final ClientTracer tracer =
+                operation ->
+                        new ClientCall() {
+                            @Override
+                            public TraceContext trace() {
+                                return new TraceContext(trace, null);
+                            }
+
+                            @Override
+                            public void ended(final @Nullable String error) {
+                                ended.add(operation.call() + " " + error);
+                            }
+                        };
+
+        try (InstalledEcosystem plugin =
+                new InstalledEcosystem(
+                        executable,
+                        run(),
+                        LimitFactors.DEFAULT,
+                        Map.of(
+                                "OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:9",
+                                "OTEL_EXPORTER_OTLP_HEADERS", "authorization=marker"),
+                        tracer)) {
+            plugin.detect(directory, HOME);
+        }
+
+        assertThat(Files.readAllLines(journal))
+                .containsExactly(
+                        "opened for http://127.0.0.1:9, 0 header settings",
+                        "made with on",
+                        "Detect " + trace,
+                        "ended on");
+        assertThat(ended).containsExactly("Describe null", "Detect null");
     }
 
     @Test

@@ -17,6 +17,7 @@ import java.util.Optional;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.base.Destination;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.kernel.HelperEnvironment;
 import org.fuin.porelo.app.messaging.TaskGuideText;
 import org.fuin.porelo.app.model.NoAgent;
 import org.fuin.porelo.app.model.ProjectSource;
@@ -404,17 +405,17 @@ public final class McpWiring {
             // A socket a previous run left behind: porelo-mcp refuses a path that exists.
             Files.deleteIfExists(endpoint.socket());
             Files.deleteIfExists(state.resolve(OUT));
-            process =
-                    starter.start(
-                            new ProcessBuilder(
-                                            org.fuin.porelo.core.process.Scope.helper(
-                                                    "porelo " + endpoint.container() + " " + HELPER,
-                                                    command,
-                                                    GateWiring.LIMITS))
-                                    .redirectOutput(state.resolve(OUT).toFile())
-                                    .redirectError(
-                                            ProcessBuilder.Redirect.appendTo(
-                                                    state.resolve(LOG).toFile())));
+            final ProcessBuilder builder =
+                    new ProcessBuilder(
+                                    org.fuin.porelo.core.process.Scope.helper(
+                                            "porelo " + endpoint.container() + " " + HELPER,
+                                            command,
+                                            GateWiring.LIMITS))
+                            .redirectOutput(state.resolve(OUT).toFile())
+                            .redirectError(
+                                    ProcessBuilder.Redirect.appendTo(state.resolve(LOG).toFile()));
+            HelperEnvironment.trace(builder.environment(), BINARY);
+            process = starter.start(builder);
         } catch (IOException ex) {
             write(state, endpoint.socket(), "failed", -1);
             throw new Refused(

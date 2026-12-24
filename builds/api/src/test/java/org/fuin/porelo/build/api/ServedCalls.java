@@ -50,6 +50,11 @@ final class ServedCalls {
      * @return The routes.
      */
     static List<ContractRoutes> routes(final BuildReader reader, final List<ExtraService> extra) {
-        return BuildServer.settings(reader, java.nio.file.Path.of("unused.sock"), extra).routes();
+        return BuildServer.settings(
+                        reader,
+                        java.nio.file.Path.of("unused.sock"),
+                        extra,
+                        java.util.function.UnaryOperator.identity())
+                .routes();
     }
 }

@@ -36,6 +36,31 @@ class EcosystemMainTest {
     }
 
     @Test
+    void describeMakesThePluginOnceWithTheTelemetryThatIsOff() {
+        final java.util.List<String> made = new java.util.ArrayList<>();
+
+        final int code =
+                EcosystemMain.execute(
+                        new org.fuin.porelo.wire.adapter.AdapterTelemetry<>(
+                                "off",
+                                () -> {
+                                    throw new AssertionError("describe asks no collector");
+                                },
+                                (opened, routes) -> routes,
+                                opened -> {}),
+                        opened -> {
+                            made.add(opened);
+                            return new FakeEcosystem();
+                        },
+                        new String[] {"describe"},
+                        new PrintStream(out, true, StandardCharsets.UTF_8),
+                        new PrintStream(err, true, StandardCharsets.UTF_8));
+
+        assertThat(code).isZero();
+        assertThat(made).containsExactly("off");
+    }
+
+    @Test
     void describesItselfAsJson() {
         assertThat(run("describe")).isZero();
 

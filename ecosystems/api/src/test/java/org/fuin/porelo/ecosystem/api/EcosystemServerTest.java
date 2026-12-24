@@ -35,7 +35,10 @@ class EcosystemServerTest {
                         EcosystemProtocol.OFFERED_CREDENTIALS,
                         EcosystemProtocol.OFFERED_SECRET);
         assertThat(
-                        EcosystemServer.settings(new FakeEcosystem(), directory.resolve("p.sock"))
+                        EcosystemServer.settings(
+                                        new FakeEcosystem(),
+                                        directory.resolve("p.sock"),
+                                        java.util.function.UnaryOperator.identity())
                                 .routes()
                                 .stream()
                                 .filter(

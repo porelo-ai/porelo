@@ -64,6 +64,7 @@ class ModuleRelationsTest {
                     "porelo-core-process",
                     "porelo-contracts-base",
                     "porelo-contracts-http",
+                    "porelo-telemetry",
                     "porelo-wire");
 
     private static final String TEST_SUPPORT = PREFIX + ".app.testsupport..";
@@ -92,6 +93,8 @@ class ModuleRelationsTest {
                     "porelo-contracts-daemon", PREFIX + ".contracts.daemon..",
                     "porelo-contracts-adapter", PREFIX + ".contracts.adapter..",
                     "porelo-contracts-messaging", PREFIX + ".contracts.messaging..",
+                    "porelo-telemetry", PREFIX + ".telemetry..",
+                    "porelo-forge-http", PREFIX + ".forge.http..",
                     "porelo-machines", PREFIX + ".machines..",
                     "porelo-json", PREFIX + ".json..",
                     "porelo-pinned-rule", PREFIX + ".pinned..");
@@ -208,6 +211,7 @@ class ModuleRelationsTest {
                                     "porelo-contracts-base",
                                     "porelo-contracts-http",
                                     "porelo-contracts-daemon",
+                                    "porelo-telemetry",
                                     "porelo-organization-git-tree",
                                     "porelo-app-kernel",
                                     "porelo-app-task-state",
@@ -633,6 +637,7 @@ class ModuleRelationsTest {
                                     "porelo-contracts-base",
                                     "porelo-contracts-http",
                                     "porelo-contracts-daemon",
+                                    "porelo-telemetry",
                                     "porelo-app",
                                     "porelo-agent-api",
                                     "porelo-app-agents",

@@ -12,6 +12,7 @@ import org.fuin.porelo.contracts.adapter.adapter.DescribeRequest;
 import org.fuin.porelo.contracts.adapter.adapter.Operation;
 import org.fuin.porelo.contracts.http.Allowed;
 import org.fuin.porelo.contracts.http.CallFailedException;
+import org.fuin.porelo.contracts.http.ClientTracer;
 import org.fuin.porelo.contracts.http.ContractRoutes;
 import org.fuin.porelo.contracts.http.Guard;
 import org.fuin.porelo.contracts.http.HttpClient;
@@ -42,7 +43,19 @@ public final class AdapterHttp {
      * @return The client.
      */
     public static HttpClient client(final Path socket, final Duration connectWithin) {
-        return HttpClient.of(new HttpClient.Settings(socket, connectWithin, null));
+        return client(new HttpClient.Settings(socket, connectWithin, null), null);
+    }
+
+    /**
+     * Returns a client of an adapter whose every call is traced, which connects at its first call.
+     *
+     * @param settings How it connects.
+     * @param tracer Asked at each call; {@code null} for none.
+     * @return The client.
+     */
+    public static HttpClient client(
+            final HttpClient.Settings settings, final @Nullable ClientTracer tracer) {
+        return tracer == null ? HttpClient.of(settings) : HttpClient.of(settings, tracer);
     }
 
     /**

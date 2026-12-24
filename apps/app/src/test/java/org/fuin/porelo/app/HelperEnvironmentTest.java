@@ -2,10 +2,12 @@ package org.fuin.porelo.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.HashMap;
 import java.util.Map;
 import org.fuin.porelo.app.kernel.HelperEnvironment;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
+import org.fuin.porelo.telemetry.Span;
 import org.fuin.porelo.wire.ChosenEnvironment;
 import org.junit.jupiter.api.Test;
 
@@ -84,5 +86,42 @@ class HelperEnvironmentTest {
                                                 line.startsWith("HOME=")
                                                         || line.startsWith("USER=")))
                 .isEmpty();
+    }
+
+    @Test
+    void aProgramThatAnswersNoCallsFindsItsNameAndTheCurrentTraceInItsEnvironment() {
+        try (RecordedHere recorded = new RecordedHere();
+                Span span = recorded.span()) {
+            final String printed =
+                    new ProcessCommandRunner(java.time.Duration.ofSeconds(10))
+                            .runOrFail(HelperEnvironment.traced(Command.of("env"), "porelo-probe"))
+                            .standardOutput();
+
+            assertThat(printed.lines())
+                    .as("what the started program reads")
+                    .contains("OTEL_SERVICE_NAME=porelo-probe", "TRACEPARENT=" + span.trace());
+        }
+    }
+
+    @Test
+    void aProgramWithTheWholeEnvironmentKeepsTheCollectorsAddressAndLosesItsHeaders() {
+        final Map<String, String> environment =
+                new HashMap<>(
+                        Map.of(
+                                "PATH", "/usr/bin",
+                                "OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:9",
+                                "OTEL_EXPORTER_OTLP_HEADERS", "marker-value",
+                                "OTEL_EXPORTER_OTLP_TRACES_HEADERS", "marker-value",
+                                "OTEL_SERVICE_NAME", "porelod",
+                                "TRACEPARENT", "left-by-a-caller"));
+
+        HelperEnvironment.trace(environment, "porelo-probe");
+
+        assertThat(environment)
+                .as("a header may hold a key, and an old trace is not this work's")
+                .containsOnly(
+                        Map.entry("PATH", "/usr/bin"),
+                        Map.entry("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:9"),
+                        Map.entry("OTEL_SERVICE_NAME", "porelo-probe"));
     }
 }

@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -27,9 +28,11 @@ import org.fuin.porelo.contracts.adapter.ecosystem.OfferedSecretRequest;
 import org.fuin.porelo.contracts.adapter.ecosystem.ResolveRequest;
 import org.fuin.porelo.contracts.base.Contract;
 import org.fuin.porelo.contracts.http.CallFailedException;
+import org.fuin.porelo.contracts.http.ClientTracer;
 import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.contracts.http.HttpClient;
 import org.fuin.porelo.contracts.http.Limits;
+import org.fuin.porelo.wire.ChosenEnvironment;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterHttp;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
@@ -136,6 +139,8 @@ public final class InstalledEcosystem implements AutoCloseable {
 
     private final Map<String, String> environment;
 
+    private final @Nullable ClientTracer tracer;
+
     private final List<Contract> known;
 
     private Running running;
@@ -185,7 +190,32 @@ public final class InstalledEcosystem implements AutoCloseable {
             final Path executable,
             final Path directory,
             final org.fuin.porelo.wire.LimitFactors limits) {
-        this(executable, directory, Map.of(), limits);
+        this(executable, directory, ChosenEnvironment.telemetry(System.getenv()), limits, null);
+    }
+
+    /**
+     * Starts a plugin and completes its handshake, every call to it traced.
+     *
+     * @param executable The plugin; its file's name is the ecosystem it must call itself.
+     * @param directory A directory of the caller's, as for {@link #InstalledEcosystem(Path, Path)}.
+     * @param limits The factors its time limits follow.
+     * @param telemetry The telemetry settings it gets; only {@link ChosenEnvironment#TELEMETRY} are
+     *     taken.
+     * @param tracer Asked at each call, and gives the trace the plugin's spans continue.
+     * @throws EcosystemException As {@link #InstalledEcosystem(Path, Path)}.
+     */
+    public InstalledEcosystem(
+            final Path executable,
+            final Path directory,
+            final org.fuin.porelo.wire.LimitFactors limits,
+            final Map<String, String> telemetry,
+            final ClientTracer tracer) {
+        this(
+                executable,
+                directory,
+                ChosenEnvironment.telemetry(telemetry),
+                limits,
+                Objects.requireNonNull(tracer, "tracer"));
     }
 
     /**
@@ -221,22 +251,59 @@ public final class InstalledEcosystem implements AutoCloseable {
             final Path directory,
             final Map<String, String> proxies,
             final org.fuin.porelo.wire.LimitFactors limits) {
-        final Map<String, String> taken = new LinkedHashMap<>();
+        return new InstalledEcosystem(
+                executable, directory, resolving(proxies, System.getenv()), limits, null);
+    }
+
+    /**
+     * Starts a plugin for {@link #resolve} alone, as {@link #forResolve(Path, Path, Map)} does,
+     * every call to it traced.
+     *
+     * @param executable The plugin.
+     * @param directory A directory of the caller's.
+     * @param proxies The caller's values.
+     * @param limits The factors its time limits follow.
+     * @param telemetry The telemetry settings it gets; only {@link ChosenEnvironment#TELEMETRY} are
+     *     taken.
+     * @param tracer Asked at each call, and gives the trace the plugin's spans continue.
+     * @return The started plugin.
+     * @throws EcosystemException As {@link #InstalledEcosystem(Path, Path)}.
+     */
+    public static InstalledEcosystem forResolve(
+            final Path executable,
+            final Path directory,
+            final Map<String, String> proxies,
+            final org.fuin.porelo.wire.LimitFactors limits,
+            final Map<String, String> telemetry,
+            final ClientTracer tracer) {
+        return new InstalledEcosystem(
+                executable,
+                directory,
+                resolving(proxies, telemetry),
+                limits,
+                Objects.requireNonNull(tracer, "tracer"));
+    }
+
+    private static Map<String, String> resolving(
+            final Map<String, String> proxies, final Map<String, String> telemetry) {
+        final Map<String, String> taken =
+                new LinkedHashMap<>(ChosenEnvironment.telemetry(telemetry));
         for (final String name : EcosystemProtocol.PROXY_VARIABLES) {
             final String value = proxies.get(name);
             if (value != null && !value.isBlank()) {
                 taken.put(name, value);
             }
         }
-        return new InstalledEcosystem(executable, directory, taken, limits);
+        return taken;
     }
 
     private InstalledEcosystem(
             final Path executable,
             final Path directory,
             final Map<String, String> environment,
-            final org.fuin.porelo.wire.LimitFactors limits) {
-        this(executable, directory, environment, limits, EcosystemContracts.KNOWN);
+            final org.fuin.porelo.wire.LimitFactors limits,
+            final @Nullable ClientTracer tracer) {
+        this(executable, directory, environment, limits, EcosystemContracts.KNOWN, tracer);
     }
 
     /** Starts with the contracts held by the caller, including a later minor in contract tests. */
@@ -245,7 +312,7 @@ public final class InstalledEcosystem implements AutoCloseable {
             final Path directory,
             final org.fuin.porelo.wire.LimitFactors limits,
             final List<Contract> known) {
-        this(executable, directory, Map.of(), limits, known);
+        this(executable, directory, Map.of(), limits, known, null);
     }
 
     private InstalledEcosystem(
@@ -253,7 +320,9 @@ public final class InstalledEcosystem implements AutoCloseable {
             final Path directory,
             final Map<String, String> environment,
             final org.fuin.porelo.wire.LimitFactors limits,
-            final List<Contract> known) {
+            final List<Contract> known,
+            final @Nullable ClientTracer tracer) {
+        this.tracer = tracer;
         this.limits = limits;
         this.readyLimit = readyLimit(limits);
         this.callLimit = callLimit(limits);
@@ -499,7 +568,9 @@ public final class InstalledEcosystem implements AutoCloseable {
                     new ProcessBuilder(command(executable, socket, limits))
                             .redirectErrorStream(true);
             // Nothing of Porelo's, whose environment may hold a secret. A native executable needs
-            // none of it, a non-ASCII path included. A plugin for Resolve gets the proxy settings.
+            // none of it, a non-ASCII path included. A plugin for Resolve gets the proxy settings,
+            // and
+            // each where the collector is.
             builder.environment().clear();
             builder.environment().putAll(environment);
             process = builder.start();
@@ -508,7 +579,8 @@ public final class InstalledEcosystem implements AutoCloseable {
         }
         // It connects at the describe, inside its limit: a plugin that says it is ready and accepts
         // nobody blocks a connect.
-        final HttpClient client = AdapterHttp.client(socket, readyLimit);
+        final HttpClient client =
+                AdapterHttp.client(new HttpClient.Settings(socket, readyLimit, null), tracer);
         try {
             awaitReady(process);
             this.description = checked(executable, described(process, client), known);

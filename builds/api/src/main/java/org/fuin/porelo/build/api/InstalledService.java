@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 import org.fuin.porelo.contracts.base.Contract;
 import org.fuin.porelo.contracts.http.CallFailedException;
+import org.fuin.porelo.contracts.http.ClientTracer;
 import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.contracts.http.ContractOperation;
 import org.fuin.porelo.contracts.http.HttpClient;
@@ -123,7 +124,46 @@ public abstract class InstalledService implements AutoCloseable {
             final AdapterDirectory catalog,
             final Path socket,
             final LimitFactors limits) {
-        this(service, implementation, catalog, socket, limits, null, ForgeContracts.HELD, null);
+        this(
+                service,
+                implementation,
+                catalog,
+                socket,
+                limits,
+                null,
+                ForgeContracts.HELD,
+                null,
+                null);
+    }
+
+    /**
+     * Finds, starts and checks the adapter in the given catalog, every call to it traced.
+     *
+     * @param service The service's name.
+     * @param implementation The adapter's name, or {@code null}.
+     * @param catalog Where the installed adapters are found.
+     * @param socket Where the adapter creates its socket; in an owner-only directory.
+     * @param limits The factors the start, call and end limits follow.
+     * @param tracer Asked at each call, and gives the trace the adapter's spans continue.
+     * @throws BuildReaderException As without a tracer.
+     */
+    protected InstalledService(
+            final String service,
+            final @Nullable String implementation,
+            final AdapterDirectory catalog,
+            final Path socket,
+            final LimitFactors limits,
+            final ClientTracer tracer) {
+        this(
+                service,
+                implementation,
+                catalog,
+                socket,
+                limits,
+                null,
+                ForgeContracts.HELD,
+                null,
+                Objects.requireNonNull(tracer, "tracer"));
     }
 
     /**
@@ -141,7 +181,16 @@ public abstract class InstalledService implements AutoCloseable {
             final LimitFactors limits,
             final List<Contract> known,
             final @Nullable Lending lending) {
-        this(service, implementation, catalog, socket, limits, null, List.copyOf(known), lending);
+        this(
+                service,
+                implementation,
+                catalog,
+                socket,
+                limits,
+                null,
+                List.copyOf(known),
+                lending,
+                null);
     }
 
     /** As {@link #InstalledService(String, String, LimitFactors)}, with what holds each address. */
@@ -156,7 +205,8 @@ public abstract class InstalledService implements AutoCloseable {
                 AdapterDirectory.account(),
                 limits,
                 privateDirectory(),
-                lending);
+                lending,
+                null);
     }
 
     /**
@@ -173,7 +223,39 @@ public abstract class InstalledService implements AutoCloseable {
             final String service,
             final @Nullable String implementation,
             final LimitFactors limits) {
-        this(service, implementation, AdapterDirectory.account(), limits, privateDirectory(), null);
+        this(
+                service,
+                implementation,
+                AdapterDirectory.account(),
+                limits,
+                privateDirectory(),
+                null,
+                null);
+    }
+
+    /**
+     * Finds, starts and checks the adapter in the running account's catalog, every call to it
+     * traced.
+     *
+     * @param service The service's name.
+     * @param implementation The adapter's name, or {@code null}.
+     * @param limits The factors its limits follow.
+     * @param tracer Asked at each call, and gives the trace the adapter's spans continue.
+     * @throws BuildReaderException As the full constructor.
+     */
+    protected InstalledService(
+            final String service,
+            final @Nullable String implementation,
+            final LimitFactors limits,
+            final ClientTracer tracer) {
+        this(
+                service,
+                implementation,
+                AdapterDirectory.account(),
+                limits,
+                privateDirectory(),
+                null,
+                Objects.requireNonNull(tracer, "tracer"));
     }
 
     private InstalledService(
@@ -182,7 +264,8 @@ public abstract class InstalledService implements AutoCloseable {
             final AdapterDirectory catalog,
             final LimitFactors limits,
             final Path directory,
-            final @Nullable Lending lending) {
+            final @Nullable Lending lending,
+            final @Nullable ClientTracer tracer) {
         this(
                 service,
                 implementation,
@@ -191,7 +274,8 @@ public abstract class InstalledService implements AutoCloseable {
                 limits,
                 directory,
                 ForgeContracts.HELD,
-                lending);
+                lending,
+                tracer);
     }
 
     private InstalledService(
@@ -202,7 +286,8 @@ public abstract class InstalledService implements AutoCloseable {
             final LimitFactors limits,
             final @Nullable Path ownDirectory,
             final List<Contract> known,
-            final @Nullable Lending lending) {
+            final @Nullable Lending lending,
+            final @Nullable ClientTracer tracer) {
         this.lending = lending;
         this.service = Objects.requireNonNull(service, "service");
         this.ownDirectory = ownDirectory;
@@ -223,6 +308,7 @@ public abstract class InstalledService implements AutoCloseable {
                             taken.executable(),
                             socket,
                             limits,
+                            tracer,
                             client ->
                                     this.description =
                                             AdapterHandshake.named(

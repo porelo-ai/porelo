@@ -31,6 +31,7 @@ import org.fuin.porelo.contracts.base.Contract;
 import org.fuin.porelo.contracts.base.Fault;
 import org.fuin.porelo.contracts.base.Reading;
 import org.fuin.porelo.contracts.http.CallFailedException;
+import org.fuin.porelo.contracts.http.ClientTracer;
 import org.fuin.porelo.contracts.http.HttpClient;
 import org.fuin.porelo.contracts.http.Limits;
 import org.fuin.porelo.contracts.http.MethodNotFound;
@@ -134,6 +135,8 @@ public class InstalledAgent implements AutoCloseable {
     /** The error of a call an agent built against an older minor of the contract does not have. */
     private static final String METHOD_NOT_FOUND = new MethodNotFound("").error();
 
+    private final @Nullable ClientTracer tracer;
+
     private final java.time.Duration callDeadline;
 
     private final AgentClient client;
@@ -230,7 +233,29 @@ public class InstalledAgent implements AutoCloseable {
      */
     public InstalledAgent(
             Path executable, Path socketDirectory, org.fuin.porelo.wire.LimitFactors limits) {
-        this(executable, socketDirectory, limits, AgentContracts.KNOWN);
+        this(executable, socketDirectory, limits, AgentContracts.KNOWN, null);
+    }
+
+    /**
+     * Starts an agent binary and completes its handshake, every call to it traced.
+     *
+     * @param executable The agent binary.
+     * @param socketDirectory Directory to create the socket in.
+     * @param limits The factors its time limits follow.
+     * @param tracer Asked at each call, and gives the trace the agent's spans continue.
+     * @throws AgentException As without a tracer.
+     */
+    public InstalledAgent(
+            Path executable,
+            Path socketDirectory,
+            org.fuin.porelo.wire.LimitFactors limits,
+            ClientTracer tracer) {
+        this(
+                executable,
+                socketDirectory,
+                limits,
+                AgentContracts.KNOWN,
+                java.util.Objects.requireNonNull(tracer, "tracer"));
     }
 
     /** Starts with the contracts held by the caller, including a later minor in contract tests. */
@@ -239,6 +264,16 @@ public class InstalledAgent implements AutoCloseable {
             Path socketDirectory,
             org.fuin.porelo.wire.LimitFactors limits,
             List<Contract> known) {
+        this(executable, socketDirectory, limits, known, null);
+    }
+
+    private InstalledAgent(
+            Path executable,
+            Path socketDirectory,
+            org.fuin.porelo.wire.LimitFactors limits,
+            List<Contract> known,
+            @Nullable ClientTracer tracer) {
+        this.tracer = tracer;
         this.callDeadline = limits.call();
         this.readyDeadline = readyDeadline(limits);
         this.slowDeadline = slowDeadline(limits);
@@ -247,17 +282,18 @@ public class InstalledAgent implements AutoCloseable {
         this.socket = socketFor(executable, socketDirectory);
         this.usageCaller =
                 new UsageCaller(
-                        () -> connected(executable, socket, callDeadline),
+                        () -> connected(executable, socket, callDeadline, tracer),
                         executable,
                         this.slowDeadline);
 
         try {
             Directories.create(socketDirectory);
             Files.deleteIfExists(socket);
-            this.process =
+            final ProcessBuilder builder =
                     new ProcessBuilder(command(executable, socket, limits))
-                            .redirectErrorStream(true)
-                            .start();
+                            .redirectErrorStream(true);
+            dropCollectorHeaders(builder.environment());
+            this.process = builder.start();
         } catch (IOException ex) {
             throw new AgentException("Cannot start " + executable, ex);
         }
@@ -265,7 +301,7 @@ public class InstalledAgent implements AutoCloseable {
         HttpClient opened = null;
         try {
             awaitReady();
-            opened = connected(executable, socket, callDeadline);
+            opened = connected(executable, socket, callDeadline, tracer);
             this.client = new AgentClient(opened);
             final HttpClient describing = opened;
             this.description =
@@ -498,10 +534,28 @@ public class InstalledAgent implements AutoCloseable {
                 + ")";
     }
 
+    private static HttpClient client(
+            final Path socket,
+            final java.time.Duration within,
+            final @Nullable ClientTracer tracer) {
+        return AdapterHttp.client(new HttpClient.Settings(socket, within, null), tracer);
+    }
+
+    /** Takes the collector's header settings out of an agent's environment: one may hold a key. */
+    static void dropCollectorHeaders(final Map<String, String> environment) {
+        environment
+                .keySet()
+                .removeIf(
+                        name -> name.startsWith("OTEL_EXPORTER_OTLP_") && name.endsWith("HEADERS"));
+    }
+
     /** Opens a connection to an agent. */
     private static HttpClient connected(
-            final Path executable, final Path socket, final java.time.Duration within) {
-        final HttpClient opened = AdapterHttp.client(socket, within);
+            final Path executable,
+            final Path socket,
+            final java.time.Duration within,
+            final @Nullable ClientTracer tracer) {
+        final HttpClient opened = client(socket, within, tracer);
         try {
             return AgentCalls.asked(executable, "a connection", within, opened::connect);
         } catch (RuntimeException ex) {
@@ -696,7 +750,7 @@ public class InstalledAgent implements AutoCloseable {
     }
 
     private List<Finding> found(final Path configDirectory) {
-        final HttpClient own = AdapterHttp.client(socket, readyDeadline);
+        final HttpClient own = client(socket, readyDeadline, tracer);
         try {
             final AgentClient finding = new AgentClient(own);
             final FindRequest request = new FindRequest(configDirectory.toString());
@@ -807,7 +861,7 @@ public class InstalledAgent implements AutoCloseable {
                 () -> {
                     // A stream may rightly be quiet for longer than a call answered once, and it
                     // holds its connection to its end, so it has one of its own.
-                    final HttpClient own = AdapterHttp.client(socket, callDeadline);
+                    final HttpClient own = client(socket, callDeadline, tracer);
                     try {
                         asked(
                                         "FormatLog",

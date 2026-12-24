@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.UnaryOperator;
 import org.fuin.porelo.contracts.adapter.adapter.AdapterContract;
 import org.fuin.porelo.contracts.adapter.admin.AdminContract;
 import org.fuin.porelo.contracts.adapter.admin.AdminRoutes;
@@ -88,7 +89,24 @@ public class BuildServer implements AutoCloseable {
      */
     public BuildServer(
             final BuildReader reader, final Path socket, final List<ExtraService> extra) {
-        final HttpServer.Settings settings = settings(reader, socket, extra);
+        this(reader, socket, extra, UnaryOperator.identity());
+    }
+
+    /**
+     * As {@link #BuildServer(BuildReader, Path, List)}, with something around each call of every
+     * service, the extra ones among them.
+     *
+     * @param reader The adapter.
+     * @param socket Where to create the socket.
+     * @param extra The services served beyond Porelo's own; empty for none.
+     * @param around Gives a service's routes with what stands around each call, such as a span.
+     */
+    public BuildServer(
+            final BuildReader reader,
+            final Path socket,
+            final List<ExtraService> extra,
+            final UnaryOperator<ContractRoutes> around) {
+        final HttpServer.Settings settings = settings(reader, socket, extra, around);
         try {
             this.server = HttpServer.bind(settings);
         } catch (IOException ex) {
@@ -150,13 +168,20 @@ public class BuildServer implements AutoCloseable {
      * @param reader The adapter.
      * @param socket Where to create the socket.
      * @param extra The extra services.
+     * @param around Gives a service's routes with what stands around each call.
      * @return The server's settings, each call held to the functions the describe names.
      */
     static HttpServer.Settings settings(
-            final BuildReader reader, final Path socket, final List<ExtraService> extra) {
+            final BuildReader reader,
+            final Path socket,
+            final List<ExtraService> extra,
+            final UnaryOperator<ContractRoutes> around) {
         final Map<Contract, ExtraService> extras = byContract(extra);
         final AdapterDescription description = described(reader, extras);
-        return AdapterHttp.serving(socket, description, routes(reader, description, extras));
+        return AdapterHttp.serving(
+                socket,
+                description,
+                routes(reader, description, extras).stream().map(around).toList());
     }
 
     /** Returns the routes of each service the describe names. */

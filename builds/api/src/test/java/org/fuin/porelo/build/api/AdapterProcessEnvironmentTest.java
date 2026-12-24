@@ -62,6 +62,7 @@ class AdapterProcessEnvironmentTest {
                             Path.of(args[0]),
                             Path.of(args[1]),
                             LimitFactors.DEFAULT,
+                            null,
                             client -> {})) {
                 throw new AssertionError("the probe exits without becoming ready");
             } catch (BuildReaderException expected) {

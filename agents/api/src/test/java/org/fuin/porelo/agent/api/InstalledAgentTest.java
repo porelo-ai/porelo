@@ -12,6 +12,9 @@ import java.util.Map;
 import org.fuin.porelo.contracts.adapter.agent.AgentClient;
 import org.fuin.porelo.contracts.base.Contract;
 import org.fuin.porelo.contracts.base.Function;
+import org.fuin.porelo.contracts.http.ClientCall;
+import org.fuin.porelo.contracts.http.ClientTracer;
+import org.fuin.porelo.contracts.http.TraceContext;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterHttp;
@@ -85,6 +88,59 @@ class InstalledAgentTest {
         assertThat(Files.readAllLines(directory.resolve("example.calls")))
                 .as("the fake received the handshake and BuildCommand, no ExtractCredential")
                 .containsExactly("Describe", "Definition", "BuildCommand");
+    }
+
+    @Test
+    void aTracedAgentGetsTheTraceOfEachCall() throws Exception {
+        final String trace = "00-" + "a".repeat(32) + "-" + "b".repeat(16) + "-01";
+        final List<String> ended = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final Path executable =
+                speaking(
+                        directory,
+                        "example",
+                        agentAtMinor(0),
+                        definition(),
+                        Map.of("BuildCommand", Map.of("command", List.of("echo", "marker"))));
+        final ClientTracer tracer =
+                operation ->
+                        new ClientCall() {
+                            @Override
+                            public TraceContext trace() {
+                                return new TraceContext(trace, null);
+                            }
+
+                            @Override
+                            public void ended(final String error) {
+                                ended.add(operation.call() + " " + error);
+                            }
+                        };
+
+        try (var agent =
+                new InstalledAgent(
+                        executable, directory.resolve("run"), LimitFactors.DEFAULT, tracer)) {
+            agent.buildCommand(RunRequest.of("show a marker"));
+        }
+
+        assertThat(Files.readAllLines(directory.resolve("example.traces")))
+                .as("the header each call arrived with")
+                .containsExactly(
+                        "Describe " + trace, "Definition " + trace, "BuildCommand " + trace);
+        assertThat(ended).containsExactly("Describe null", "Definition null", "BuildCommand null");
+    }
+
+    @Test
+    void aCollectorsHeaderSettingsNeverReachAnAgent() {
+        final Map<String, String> environment =
+                new java.util.HashMap<>(
+                        Map.of(
+                                "OTEL_EXPORTER_OTLP_HEADERS", "marker",
+                                "OTEL_EXPORTER_OTLP_TRACES_HEADERS", "marker",
+                                "OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:9",
+                                "PATH", "/usr/bin"));
+
+        InstalledAgent.dropCollectorHeaders(environment);
+
+        assertThat(environment).containsOnlyKeys("OTEL_EXPORTER_OTLP_ENDPOINT", "PATH");
     }
 
     @Test
@@ -429,6 +485,8 @@ class InstalledAgentTest {
                         m = self.path.rsplit("/", 1)[1]
                         with open("%s", "a") as calls:
                             calls.write(m + "\\n")
+                        with open("%s", "a") as traces:
+                            traces.write(m + " " + str(self.headers.get("traceparent")) + "\\n")
                         status, answer = 200, answers.get(m)
                         if answer is None:
                             status, answer = 404, {"error": "MethodNotFound", "parameters": {"method": m}}
@@ -452,7 +510,10 @@ class InstalledAgentTest {
                 print("ready now", flush=True)
                 server.serve_forever()
                 """
-                        .formatted(answers, dir.resolve(name + ".calls")));
+                        .formatted(
+                                answers,
+                                dir.resolve(name + ".calls"),
+                                dir.resolve(name + ".traces")));
         java.nio.file.Files.setPosixFilePermissions(
                 file, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         return file;

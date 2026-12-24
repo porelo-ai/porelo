@@ -5,9 +5,11 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 import org.fuin.porelo.contracts.adapter.ecosystem.EcosystemRoutes;
 import org.fuin.porelo.contracts.adapter.ecosystem.NotSupported;
 import org.fuin.porelo.contracts.http.Allowed;
+import org.fuin.porelo.contracts.http.ContractRoutes;
 import org.fuin.porelo.contracts.http.HttpServer;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterHttp;
@@ -32,7 +34,23 @@ public class EcosystemServer implements AutoCloseable {
      * @throws UncheckedIOException When the socket cannot be created.
      */
     public EcosystemServer(final Ecosystem ecosystem, final Path socket) {
-        final HttpServer.Settings settings = settings(ecosystem, socket);
+        this(ecosystem, socket, UnaryOperator.identity());
+    }
+
+    /**
+     * Checks the describe, binds the socket and serves both, with something around each call.
+     *
+     * @param ecosystem The plugin to serve.
+     * @param socket Where to create the socket.
+     * @param around Gives the routes with what stands around each call, such as a span.
+     * @throws AdapterRefused When the plugin's own describe is not one Porelo would accept.
+     * @throws UncheckedIOException When the socket cannot be created.
+     */
+    public EcosystemServer(
+            final Ecosystem ecosystem,
+            final Path socket,
+            final UnaryOperator<ContractRoutes> around) {
+        final HttpServer.Settings settings = settings(ecosystem, socket, around);
         try {
             this.server = HttpServer.bind(settings);
         } catch (IOException ex) {
@@ -46,22 +64,27 @@ public class EcosystemServer implements AutoCloseable {
      *
      * @param ecosystem The plugin.
      * @param socket Where to create the socket.
+     * @param around Gives the routes with what stands around each call.
      * @return The server's settings, each call held to the functions the describe names.
      */
-    static HttpServer.Settings settings(final Ecosystem ecosystem, final Path socket) {
+    static HttpServer.Settings settings(
+            final Ecosystem ecosystem,
+            final Path socket,
+            final UnaryOperator<ContractRoutes> around) {
         final AdapterDescription description =
                 ecosystem.describe().checked(EcosystemContracts.KNOWN);
         return AdapterHttp.serving(
                 socket,
                 description,
                 List.of(
-                        EcosystemRoutes.of(
-                                new EcosystemAnswers(ecosystem),
-                                operation -> Allowed.OWNER,
-                                DescribedCalls.guard(
-                                        EcosystemContracts.BUILD_TOOL,
-                                        description,
-                                        NotSupported::new))));
+                        around.apply(
+                                EcosystemRoutes.of(
+                                        new EcosystemAnswers(ecosystem),
+                                        operation -> Allowed.OWNER,
+                                        DescribedCalls.guard(
+                                                EcosystemContracts.BUILD_TOOL,
+                                                description,
+                                                NotSupported::new)))));
     }
 
     /**

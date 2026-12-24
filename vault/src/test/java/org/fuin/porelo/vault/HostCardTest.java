@@ -24,7 +24,8 @@ class HostCardTest {
             List.of(
                     new HostCard.Service("forge-web", 3000, "browser"),
                     new HostCard.Service("forge-git", 2222, "git"),
-                    new HostCard.Service("chat", 8448, "messaging"));
+                    new HostCard.Service("chat", 8448, "messaging"),
+                    new HostCard.Service("otlp", 3311, "telemetry"));
 
     private String card() {
         return HostCard.write("walk-9", "walk-9.example.org", 22, hostKey, SERVICES, admin);
@@ -157,7 +158,7 @@ class HostCardTest {
         refused(card.replace("\"forge-web\"", "\"Forge\""), "is not a service name");
         refused(card.replace("\"forge-web\"", "\"forge-git\""), "given twice");
         refused(card.replace("port: 3000", "port: 2222"), "port 2222 is given twice");
-        refused(card.replace("\"messaging\"", "\"chat\""), "browser, git, messaging");
+        refused(card.replace("\"messaging\"", "\"chat\""), "browser, git, messaging, telemetry");
         refused(card.replace("port: 3000", "port: 0"), "is not a port");
     }
 

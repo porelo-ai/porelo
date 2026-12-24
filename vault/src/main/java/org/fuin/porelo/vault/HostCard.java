@@ -58,7 +58,7 @@ public record HostCard(
      *
      * @param name A name, {@code [a-z0-9][a-z0-9-]{0,31}}, unique on the card.
      * @param port The port, 1 to 65535, unique on the card.
-     * @param opens One of {@code browser}, {@code git} or {@code messaging}.
+     * @param opens One of {@code browser}, {@code git}, {@code messaging} or {@code telemetry}.
      */
     public record Service(String name, int port, String opens) {
 
@@ -89,10 +89,11 @@ public record HostCard(
     }
 
     private static final Pattern GIVEN =
-            Pattern.compile("([a-z0-9][a-z0-9-]{0,31})=([1-9][0-9]{0,4}):(browser|git|messaging)");
+            Pattern.compile(
+                    "([a-z0-9][a-z0-9-]{0,31})=([1-9][0-9]{0,4}):(browser|git|messaging|telemetry)");
 
     /** What a port may be opened for. */
-    public static final List<String> OPENS = List.of("browser", "git", "messaging");
+    public static final List<String> OPENS = List.of("browser", "git", "messaging", "telemetry");
 
     /** The most services a card lists. */
     public static final int MOST_SERVICES = 16;

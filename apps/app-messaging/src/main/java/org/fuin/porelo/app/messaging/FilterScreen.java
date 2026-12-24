@@ -9,8 +9,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
-import org.fuin.porelo.app.kernel.HelperEnvironment;
-import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.wire.LimitFactors;
@@ -132,7 +130,7 @@ public final class FilterScreen {
             }
             final CommandResult result;
             try {
-                result = runner.run(HelperEnvironment.chosen(Command.of(command)));
+                result = runner.run(InboundFilterRun.traced(filter, command));
             } catch (final RuntimeException ex) {
                 throw new Failed("the message filter could not be run: " + ex.getMessage());
             }

@@ -42,6 +42,13 @@ public final class ChosenEnvironment {
                     "XDG_RUNTIME_DIR",
                     "DBUS_SESSION_BUS_ADDRESS");
 
+    /**
+     * The telemetry settings that pass too: where the collector is, and whether telemetry is off.
+     * Never a header setting, which may hold a key.
+     */
+    public static final List<String> TELEMETRY =
+            List.of("OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_SDK_DISABLED");
+
     /** What a process gets as its locale when the caller has none. */
     public static final String LOCALE = "C.UTF-8";
 
@@ -74,6 +81,24 @@ public final class ChosenEnvironment {
                 .allMatch(value -> value == null || value.isEmpty())) {
             base.put("LANG", LOCALE);
         }
+        base.putAll(telemetry(caller));
         return base;
+    }
+
+    /**
+     * Returns the telemetry settings alone, for a program that gets nothing else.
+     *
+     * @param caller The caller's environment.
+     * @return Those of {@link #TELEMETRY} it has, a blank one left out.
+     */
+    public static Map<String, String> telemetry(final Map<String, String> caller) {
+        final Map<String, String> settings = new LinkedHashMap<>();
+        for (final String name : TELEMETRY) {
+            final String value = caller.get(name);
+            if (value != null && !value.isBlank()) {
+                settings.put(name, value);
+            }
+        }
+        return settings;
     }
 }

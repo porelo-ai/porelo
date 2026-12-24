@@ -40,7 +40,8 @@ class CardHostCommandTest {
             java.util.List.of(
                     new HostCard.Service("forge-web", 3000, "browser"),
                     new HostCard.Service("forge-git", 2222, "git"),
-                    new HostCard.Service("chat", 8448, "messaging"));
+                    new HostCard.Service("chat", 8448, "messaging"),
+                    new HostCard.Service("otlp", 3311, "telemetry"));
 
     private final StringWriter out = new StringWriter();
 
@@ -143,7 +144,9 @@ class CardHostCommandTest {
                                 "--service",
                                 "forge-git=2222:git",
                                 "--service",
-                                "chat=8448:messaging"));
+                                "chat=8448:messaging",
+                                "--service",
+                                "otlp=3311:telemetry"));
         args.addAll(List.of(signing));
         return args;
     }
@@ -195,7 +198,8 @@ class CardHostCommandTest {
                         List.of(
                                 Map.of("name", "forge-web", "port", 3000.0, "opens", "browser"),
                                 Map.of("name", "forge-git", "port", 2222.0, "opens", "git"),
-                                Map.of("name", "chat", "port", 8448.0, "opens", "messaging")));
+                                Map.of("name", "chat", "port", 8448.0, "opens", "messaging"),
+                                Map.of("name", "otlp", "port", 3311.0, "opens", "telemetry")));
         assertThat(answer.get("signed_by")).isEqualTo(pinOf(key));
     }
 

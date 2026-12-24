@@ -25,9 +25,14 @@ and still hides a packaged adapter of the same name, so a broken copy of the acc
 ### Process environment
 
 **Every verb starts from a chosen environment**, as the message filter does: the search path, the account, its home,
-shell and temporary directory, its locale, time zone, XDG directories and user bus, and nothing else of the caller's.
-Where the account sets none of `LANG`, `LC_ALL` and `LC_CTYPE`, it gets `LANG=C.UTF-8`, so an argument or a path
-holding non-ASCII characters reaches it whole; a locale the account sets, even `C`, passes unchanged.
+shell and temporary directory, its locale, time zone, XDG directories, user bus and telemetry settings, and nothing else
+of the caller's. Where the account sets none of `LANG`, `LC_ALL` and `LC_CTYPE`, it gets `LANG=C.UTF-8`, so an argument
+or a path holding non-ASCII characters reaches it whole; a locale the account sets, even `C`, passes unchanged.
+
+**For telemetry it gets four variables more, each only where there is a value**: `OTEL_EXPORTER_OTLP_ENDPOINT` and
+`OTEL_SDK_DISABLED` as the caller has them, `OTEL_SERVICE_NAME`, `porelo-transport-<name>` by the adapter's directory
+(`porelo-<name>` for the filter), and `TRACEPARENT`, the trace of the work that started the verb. A header setting of the
+collector never passes, since it may hold a key.
 
 ### Time limits
 

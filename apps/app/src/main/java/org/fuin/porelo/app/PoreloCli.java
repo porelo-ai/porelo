@@ -279,7 +279,10 @@ public class PoreloCli implements Callable<Integer> {
             return;
         }
         try {
-            System.exit(commandLine(started.context()).execute(started.arguments()));
+            System.exit(
+                    CommandTelemetry.recording(
+                                    commandLine(started.context()), CommandTelemetry::opened)
+                            .execute(started.arguments()));
         } catch (final Error ex) {
             // Anything else is rethrown untouched.
             if (!missingWorkingDirectory(ex)) {

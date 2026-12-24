@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 import org.fuin.porelo.contracts.adapter.agent.AgentRoutes;
 import org.fuin.porelo.contracts.adapter.agent.BuildCommandAnswer;
 import org.fuin.porelo.contracts.adapter.agent.BuildCommandRequest;
@@ -35,6 +36,7 @@ import org.fuin.porelo.contracts.adapter.agent.ToolEventsRequest;
 import org.fuin.porelo.contracts.http.Allowed;
 import org.fuin.porelo.contracts.http.Answers;
 import org.fuin.porelo.contracts.http.Call;
+import org.fuin.porelo.contracts.http.ContractRoutes;
 import org.fuin.porelo.contracts.http.HttpServer;
 import org.fuin.porelo.contracts.http.InvalidParameter;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
@@ -65,10 +67,22 @@ public class AgentServer implements AutoCloseable {
      * @throws AgentException If the socket cannot be created.
      */
     public AgentServer(Agent agent, Path socket) {
+        this(agent, socket, UnaryOperator.identity());
+    }
+
+    /**
+     * Binds the socket and registers the protocol, with something around each call.
+     *
+     * @param agent The agent to serve.
+     * @param socket Where to create the socket.
+     * @param around Gives the routes with what stands around each call, such as a span.
+     * @throws AgentException If the socket cannot be created.
+     */
+    public AgentServer(Agent agent, Path socket, UnaryOperator<ContractRoutes> around) {
         this.agent = agent;
         this.socket = socket;
         try {
-            this.server = HttpServer.bind(settings(agent, socket));
+            this.server = HttpServer.bind(settings(agent, socket, around));
         } catch (IOException ex) {
             throw new AgentException("Cannot create the agent's socket at " + socket, ex);
         }
@@ -79,19 +93,24 @@ public class AgentServer implements AutoCloseable {
      *
      * @param agent The agent.
      * @param socket Where the socket is created.
+     * @param around Gives the routes with what stands around each call.
      * @return The settings, the routes of the agent's contract among them.
      */
-    static HttpServer.Settings settings(final Agent agent, final Path socket) {
+    static HttpServer.Settings settings(
+            final Agent agent, final Path socket, final UnaryOperator<ContractRoutes> around) {
         final AdapterDescription description = agent.describe().checked(AgentContracts.KNOWN);
         return AdapterHttp.serving(
                 socket,
                 description,
                 List.of(
-                        AgentRoutes.of(
-                                new Calls(agent),
-                                operation -> Allowed.OWNER,
-                                DescribedCalls.guard(
-                                        AgentContracts.AGENT, description, NotSupported::new))));
+                        around.apply(
+                                AgentRoutes.of(
+                                        new Calls(agent),
+                                        operation -> Allowed.OWNER,
+                                        DescribedCalls.guard(
+                                                AgentContracts.AGENT,
+                                                description,
+                                                NotSupported::new)))));
     }
 
     /**

@@ -14,7 +14,10 @@ class EcosystemServerCallersTest {
     @Test
     void everyCallIsTheOwners() {
         final List<Route> served =
-                EcosystemServer.settings(new FakeEcosystem(), Path.of("unused.sock"))
+                EcosystemServer.settings(
+                                new FakeEcosystem(),
+                                Path.of("unused.sock"),
+                                java.util.function.UnaryOperator.identity())
                         .routes()
                         .stream()
                         .flatMap(routes -> routes.routes().stream())

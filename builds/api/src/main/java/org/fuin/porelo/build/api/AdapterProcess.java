@@ -23,10 +23,12 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 import org.fuin.porelo.contracts.http.CallFailedException;
+import org.fuin.porelo.contracts.http.ClientTracer;
 import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.contracts.http.HttpClient;
 import org.fuin.porelo.wire.ChosenEnvironment;
 import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.adapter.AdapterHttp;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -77,6 +79,8 @@ final class AdapterProcess implements AutoCloseable {
     private final Duration readyLimit;
 
     private final Duration endWait;
+
+    private final @Nullable ClientTracer tracer;
 
     private final Handshake handshake;
 
@@ -171,6 +175,7 @@ final class AdapterProcess implements AutoCloseable {
      * @param executable The adapter.
      * @param socket Where it creates its socket; owner-only, since every call carries the token.
      * @param limits The factors its time limits follow.
+     * @param tracer Asked at each call; {@code null} for none.
      * @param handshake What is checked before it is asked anything.
      * @throws BuildReaderException When it does not start or the handshake refuses it.
      */
@@ -178,7 +183,9 @@ final class AdapterProcess implements AutoCloseable {
             final Path executable,
             final Path socket,
             final LimitFactors limits,
+            final @Nullable ClientTracer tracer,
             final Handshake handshake) {
+        this.tracer = tracer;
         this.executable = executable;
         this.socket = socket;
         this.limits = limits;
@@ -406,7 +413,7 @@ final class AdapterProcess implements AutoCloseable {
      * process has ended: the socket may then lead to another start, which was not checked.
      */
     private HttpClient client(final Running start, final Duration connectWithin) {
-        return HttpClient.of(
+        return AdapterHttp.client(
                 new HttpClient.Settings(
                         socket,
                         connectWithin,
@@ -414,7 +421,8 @@ final class AdapterProcess implements AutoCloseable {
                             if (!start.alive()) {
                                 throw new IllegalStateException("the adapter has ended");
                             }
-                        }));
+                        }),
+                tracer);
     }
 
     /**
