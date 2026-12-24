@@ -242,6 +242,13 @@ mail:
 credentials:
   search: brave-search
 
+# Optional. MCP servers outside of Porelo the agent reaches through the gateway: the server's name and
+# its destination, which says 'kind: mcp'. The name is also the vault entry where the server takes a
+# key. A name stands here or under credentials or signed, never in two of them. A command is refused:
+# Porelo starts no MCP server on this machine. An offline project names none.
+# mcp_servers:
+#   docs: vendor-docs
+
 # Optional, and for an ONLINE project only - this example is guarded, which refuses it. The forge
 # that builds what a task pushes, as the adapter `porelo forge list` names it and the instance's
 # https://host[:port]/ address; each build's verdict, and the log of each failed job, arrive in the

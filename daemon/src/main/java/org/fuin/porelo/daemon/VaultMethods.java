@@ -821,6 +821,13 @@ final class VaultMethods implements VaultServer {
         final String label = VaultAsks.given(request.label());
         final String authHeader = VaultAsks.given(request.authHeader());
         final String authPrefix = request.authPrefix();
+        final String authQuery = VaultAsks.given(request.authQuery());
+        final Path dataHome = context.paths().xdg().data();
+        // The request does not say the kind, so an MCP server stays one, with or without a key.
+        final org.fuin.porelo.app.base.Destination before =
+                org.fuin.porelo.app.base.Destination.found(dataHome).inForce().get(request.name());
+        final boolean mcp = before != null && before.mcp();
+        final boolean keyless = mcp && authHeader == null && authQuery == null;
         final org.fuin.porelo.app.base.Destination destination;
         try {
             destination =
@@ -828,16 +835,16 @@ final class VaultMethods implements VaultServer {
                             request.name(),
                             label == null ? request.name() : label,
                             upstream,
-                            authHeader == null ? "Authorization" : authHeader,
+                            authHeader != null ? authHeader : keyless ? "" : "Authorization",
                             authPrefix == null ? "" : authPrefix,
-                            VaultAsks.given(request.authQuery()));
+                            authQuery,
+                            mcp);
             // An endpoint on this host is taken only as a socket in the person's own
             // runtime directory; the gateway holds a route to the same rule.
             destination.reachableUnder(context.paths().xdg().runtime());
         } catch (IllegalArgumentException ex) {
             throw new DestinationRefused(String.valueOf(ex.getMessage()));
         }
-        final Path dataHome = context.paths().xdg().data();
         final boolean dryRun = Boolean.TRUE.equals(request.dryRun());
         final Path file =
                 dryRun

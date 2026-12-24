@@ -199,9 +199,15 @@ final class BrokerWiring implements LaunchStep<BrokerWiringAsked, BrokerWired> {
             // By name and destination, for anything that asks what the task holds; never a
             // token.
             final Map<String, String> given = new LinkedHashMap<>();
-            input.extras().forEach((name, destination) -> given.put(name, destination.name()));
+            input.extras()
+                    .forEach(
+                            (name, destination) -> {
+                                if (destination.takesKey()) {
+                                    given.put(name, destination.name());
+                                }
+                            });
             ports.writeCredentials(container, given, notices);
-            ports.recordGrants(container, project.name(), input.extras().keySet());
+            ports.recordGrants(container, project.name(), given.keySet());
         }
         return new StepOutcome.GoOn<>(
                 new BrokerWired(

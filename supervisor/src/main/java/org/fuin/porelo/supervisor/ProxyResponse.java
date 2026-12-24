@@ -26,8 +26,23 @@ final class ProxyResponse {
 
     private final java.util.function.Consumer<String> log;
 
+    /** Whether a field named as a token's is withheld, whatever its value. */
+    private final boolean named;
+
     ProxyResponse(java.util.function.Consumer<String> log) {
+        this(log, true);
+    }
+
+    /**
+     * Creates it.
+     *
+     * @param log Hears of each answer withheld.
+     * @param named Whether a field named as a token's is withheld. Not for an MCP server, whose
+     *     schemas name such fields; {@link McpExchange} looks for the key itself.
+     */
+    ProxyResponse(final java.util.function.Consumer<String> log, final boolean named) {
         this.log = log;
+        this.named = named;
     }
 
     /**
@@ -359,12 +374,21 @@ final class ProxyResponse {
 
         final InputStream upstreamBody = response.body();
         final boolean untyped = media(response).isEmpty();
-        final CredentialScan scan = new CredentialScan();
+        final CredentialScan scan = named ? new CredentialScan() : null;
         if (observation != null) {
             observation.start(media(response).equals("text/event-stream"), response.statusCode());
             observation.headers(response.headers().map());
         }
-        final byte[] peeked = peek(upstreamBody);
+        final byte[] peeked;
+        try {
+            peeked = peek(upstreamBody);
+        } catch (McpExchange.Refused refused) {
+            // Its first event: nothing went on yet, so the task still gets an answer.
+            upstreamBody.close();
+            out.write(refused.answer());
+            out.flush();
+            return;
+        }
         final byte[] first = untyped && peeked.length > 0 ? decided(upstreamBody, peeked) : peeked;
         if (observation != null)
             observation.start(
@@ -419,7 +443,7 @@ final class ProxyResponse {
             out.flush();
             return;
         }
-        if (scan.sees(judged, judged.length)) {
+        if (seen(scan, judged, judged.length)) {
             // The one exchange whose answer is itself a credential. Measured with a stub provider:
             // the container received access_token and refresh_token verbatim, which is the single
             // thing the phantom token exists to prevent. What the provider did upstream cannot be
@@ -470,7 +494,7 @@ final class ProxyResponse {
                 }
                 final byte[] passed = framing == null ? buffer : cutOff(framing, buffer, read);
                 final int length = framing == null ? read : passed.length;
-                if (scan.sees(passed, length)) {
+                if (seen(scan, passed, length)) {
                     // The headers have already gone, so there is no status left to answer with: the
                     // only thing that still withholds the credential is to stop writing and drop
                     // the connection. The agent sees a truncated answer, which is what a failure
@@ -494,7 +518,7 @@ final class ProxyResponse {
             }
             if (framing != null && !ended) {
                 final byte[] tail = cutOff(framing, null, 0);
-                if (scan.sees(tail, tail.length)) {
+                if (seen(scan, tail, tail.length)) {
                     log.accept("answer cut off: it carried a credential after the first bytes");
                     out.flush();
                     throw new IOException(
@@ -513,6 +537,11 @@ final class ProxyResponse {
         if (observation != null) observation.finish(true);
         out.write("0\r\n\r\n".getBytes(StandardCharsets.UTF_8));
         out.flush();
+    }
+
+    private static boolean seen(
+            final @Nullable CredentialScan scan, final byte[] data, final int length) {
+        return scan != null && scan.sees(data, length);
     }
 
     /**

@@ -65,10 +65,11 @@ Porelo **does not stop an agent from reading** untrusted content — web pages, 
 
 ### Tool poisoning and MCP rug pulls
 
-**Porelo limits the damage but does not detect the attack.**
+**Porelo limits the damage and names a changed tool, but does not judge what a tool says.**
 
 - A poisoned tool cannot take a credential, reach an undeclared host, or — in a `guarded` project — slip a change past gate review.
-- Porelo does not read MCP tool definitions, so a misleading description or a server that changes its tools later goes unnoticed.
+- For a server under `mcp_servers`, `porelo task status` names every tool that changed while the task ran, and a journal holds each call without its arguments. Nothing is held back, and a misleading description goes unnoticed.
+- A server over stdio inside the container, or one entered under `credentials` as a plain destination, is not read. Porelo cannot detect that it is an MCP server.
 
 See the [FAQ](faq.md#how-is-porelo-protected-against-tool-poisoning-an-mcp-servers-rug-pull).
 
@@ -77,7 +78,7 @@ See the [FAQ](faq.md#how-is-porelo-protected-against-tool-poisoning-an-mcp-serve
 - **It does not replace device management.** An agent run outside Porelo is unprotected, and the developer controls Porelo on their own machine.
 - **It does not keep a list of approved providers.** The provider is chosen per task.
 - **It does not stop prompt injection.** It limits the consequences.
-- **It does not inspect MCP tool definitions.**
+- **It does not judge MCP tool definitions.** It only compares them with the list before.
 - **It does not limit spending.** A task can use whatever the provider account allows.
 - **It works only with providers Porelo can broker:** an API key, or a subscription sign-in that the broker [renews on the host](credentials.md#a-sign-in-that-ends-renewed-on-the-host).
 

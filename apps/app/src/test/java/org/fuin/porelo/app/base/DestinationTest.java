@@ -51,6 +51,62 @@ class DestinationTest {
         assertThat(maps.authQuery()).isEqualTo("key");
     }
 
+    /** Harm: a server is sent a key it takes none of, or a key goes to one that is not read. */
+    @Test
+    void anMcpServerSaysItsKindAndMayTakeNoKey() {
+        final Destination open =
+                Destination.parse("name: docs\nkind: mcp\nupstream: https://mcp.example/mcp\n");
+        final Destination keyed =
+                Destination.parse(
+                        "name: search\nkind: mcp\nupstream: https://mcp.example/mcp\n"
+                                + "auth_header: Authorization\nauth_prefix: \"Bearer \"\n");
+        final Destination other =
+                Destination.parse("name: forge\nupstream: https://forge.example\n");
+
+        assertThat(open.mcp()).isTrue();
+        assertThat(open.takesKey()).isFalse();
+        assertThat(keyed.takesKey()).isTrue();
+        assertThat(other.mcp()).isFalse();
+        assertThat(other.takesKey()).as("another service always does").isTrue();
+        assertThat(Destination.parse(open.yaml())).isEqualTo(open);
+        assertThat(Destination.parse(keyed.yaml())).isEqualTo(keyed);
+        assertThatThrownBy(
+                        () ->
+                                Destination.parse(
+                                        "name: a\nkind: stdio\nupstream: https://mcp.example\n"))
+                .hasMessageContaining("'kind'");
+        assertThatThrownBy(
+                        () ->
+                                Destination.parse(
+                                        "name: a\nkind: mcp\nupstream: https://mcp.example\n"
+                                                + "auth_prefix: \"Bearer \"\n"))
+                .hasMessageContaining("auth_header");
+    }
+
+    @Test
+    void aNameUnderTheWrongKeyIsSaidWithItsKey(@TempDir Path dataHome) throws IOException {
+        Destination.write(
+                dataHome,
+                Destination.parse("name: docs\nkind: mcp\nupstream: https://mcp.example/mcp\n"));
+        Destination.write(
+                dataHome, Destination.parse("name: forge\nupstream: https://forge.example\n"));
+        final Destination.Found found = Destination.found(dataHome);
+        final var providers =
+                new org.fuin.porelo.agent.api.ProviderDirectory.Found(
+                        java.util.Map.of(), java.util.List.of());
+
+        assertThat(found.misplaced(java.util.Map.of("a", "docs"), java.util.Map.of(), providers))
+                .contains("'credentials.a'", "'mcp_servers'");
+        assertThat(found.misplaced(java.util.Map.of(), java.util.Map.of("b", "forge"), providers))
+                .contains("'mcp_servers.b'", "no MCP server");
+        assertThat(
+                        found.misplaced(
+                                java.util.Map.of("a", "forge"),
+                                java.util.Map.of("b", "docs", "c", "unknown"),
+                                providers))
+                .isNull();
+    }
+
     @Test
     void refusesAServiceReachedInTheClear() {
         assertThatThrownBy(

@@ -182,6 +182,13 @@ public final class VaultEntryUse {
                                                             entry,
                                                             any -> new java.util.ArrayList<>())
                                                     .add(project + "'s " + destination));
+                    read.mcpServers()
+                            .forEach(
+                                    (entry, destination) ->
+                                            asked.computeIfAbsent(
+                                                            entry,
+                                                            any -> new java.util.ArrayList<>())
+                                                    .add(project + "'s " + destination));
                     // As a task wires them: a repository without its own address is the project's.
                     read.workRepositories()
                             .forEach(

@@ -99,6 +99,7 @@ final class FileYaml {
             top.put("mail", mail(file.mail()));
         }
         put(top, "credentials", file.credentials());
+        put(top, "mcp_servers", file.mcpServers());
         if (file.builds() != null) {
             final Map<String, Object> builds = new LinkedHashMap<>();
             put(builds, "adapter", file.builds().adapter());

@@ -206,6 +206,7 @@ final class StartCredentialChecks {
         final java.util.Set<String> names =
                 new java.util.LinkedHashSet<>(project.credentials().keySet());
         names.addAll(request.get().credentials().keySet());
+        names.addAll(StartCheck.keyedServers(context, project));
         for (final String name : names) {
             final StartCredentials.State state =
                     CredentialWiring.credentialUnavailable(context.namedCredentials(), name);
@@ -263,6 +264,7 @@ final class StartCredentialChecks {
         final java.util.Set<String> names =
                 new java.util.LinkedHashSet<>(project.credentials().keySet());
         names.addAll(request.get().credentials().keySet());
+        names.addAll(StartCheck.keyedServers(context, project));
         return names.stream()
                 .allMatch(
                         name ->
@@ -317,6 +319,7 @@ final class StartCredentialChecks {
         context.openIfShut(
                 provider != null
                         || !project.credentials().isEmpty()
+                        || !StartCheck.keyedServers(context, project).isEmpty()
                         || !request.get().credentials().isEmpty(),
                 true,
                 asking);
@@ -456,6 +459,7 @@ final class StartCredentialChecks {
         }
         context.openIfShut(
                 !project.credentials().isEmpty()
+                        || !StartCheck.keyedServers(context, project).isEmpty()
                         || !request.get().credentials().isEmpty()
                         || wiring.get().unavailableFor(agent) != StartCredentials.State.PRESENT,
                 true,

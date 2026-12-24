@@ -1084,6 +1084,12 @@
           "name": "hours"
         },
         {
+          "name": "mcpJournal"
+        },
+        {
+          "name": "mcpServers"
+        },
+        {
           "name": "pidFile"
         },
         {

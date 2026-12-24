@@ -45,6 +45,7 @@ class JsonReadsGuardTest {
                             "the list's restart notes and the start's session line"),
                     Map.entry("task/task-reboot-reproduced.feature", "the list's restart note"),
                     Map.entry("task/task-builds.feature", "the status page's build lines"),
+                    Map.entry("task/task-mcp-servers.feature", "the status page's mcp tools line"),
                     Map.entry("task/task-hand-in.feature", "the status page's file line"),
                     Map.entry("task/task-unattended.feature", "the status page's ended line"),
                     Map.entry("task/task-forged.feature", "the note under the list's table"),

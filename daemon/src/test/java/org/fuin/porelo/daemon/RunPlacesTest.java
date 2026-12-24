@@ -229,15 +229,15 @@ class RunPlacesTest {
                 tools:
                   svc-a:
                     resources:
-                      patterns: ["stories/.*"]
+                      patterns: ["pages/.*"]
                 """,
                 java.nio.file.StandardOpenOption.APPEND);
-        final Map<String, Object> story =
-                Map.of("service", "svc-a", "resources", Map.of("names", List.of("stories/1")));
+        final Map<String, Object> page =
+                Map.of("service", "svc-a", "resources", Map.of("names", List.of("pages/1")));
 
-        assertThat(taken(Map.of("toolGrants", List.of(story))).parts().document().get("toolGrants"))
+        assertThat(taken(Map.of("toolGrants", List.of(page))).parts().document().get("toolGrants"))
                 .as("recorded as named")
-                .isEqualTo(List.of(story));
+                .isEqualTo(List.of(page));
         assertThat(notReleased("resources", Map.of("names", List.of("people/1"))))
                 .isEqualTo("svc-a resources.names people/1");
     }

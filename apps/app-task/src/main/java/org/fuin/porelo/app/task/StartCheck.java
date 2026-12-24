@@ -1553,7 +1553,10 @@ public final class StartCheck {
         final java.util.Set<String> named = new java.util.LinkedHashSet<>();
         if (projectFile != null) {
             try {
-                named.addAll(context.projectReader().read(projectFile).credentials().keySet());
+                final org.fuin.porelo.core.project.Project project =
+                        context.projectReader().read(projectFile);
+                named.addAll(project.credentials().keySet());
+                named.addAll(keyedServers(context, project));
             } catch (RuntimeException ex) {
                 // An unreadable project file is answered elsewhere.
             }
@@ -1593,12 +1596,17 @@ public final class StartCheck {
      * variables: a run's name that is no credential name, or two names - the project's, the run's
      * or the task's own porelo-mcp route - that become one variable.
      *
-     * @param declared The names the project, as the start reads it, declares.
+     * @param credentials The credentials the project, as the start reads it, declares.
+     * @param servers The MCP servers it names.
      * @param run The names the run adds.
      * @return The offending name, a newline and why; {@code null} when every name has its own.
      */
     static @Nullable String namesRefused(
-            java.util.Collection<String> declared, java.util.Collection<String> run) {
+            java.util.Collection<String> credentials,
+            java.util.Collection<String> servers,
+            java.util.Collection<String> run) {
+        final java.util.Set<String> declared = new java.util.LinkedHashSet<>(credentials);
+        declared.addAll(servers);
         for (final String name : run) {
             if (!org.fuin.porelo.core.project.CredentialName.allowed(name)) {
                 return name.replace('\n', ' ')
@@ -1606,6 +1614,12 @@ public final class StartCheck {
                         + printable(name)
                         + "', which is no credential name: lower-case letters, digits, '_' and '-',"
                         + " a letter or digit first, at most 31";
+            }
+            if (servers.contains(name)) {
+                return name
+                        + "\nthe project names an MCP server '"
+                        + name
+                        + "'; a credential of the run cannot take its name";
             }
         }
         // The task's MCP route is served beside them, under its destination's name.
@@ -1633,6 +1647,32 @@ public final class StartCheck {
         return null;
     }
 
+    /**
+     * Returns the MCP servers of a project that take a key, which is the vault entry of their name.
+     *
+     * @param context Where destinations and providers are declared.
+     * @param project The project.
+     * @return Their names.
+     */
+    static java.util.Set<String> keyedServers(
+            final PoreloContext context, final org.fuin.porelo.core.project.Project project) {
+        final java.util.Set<String> keyed = new java.util.LinkedHashSet<>();
+        if (project.mcpServers().isEmpty()) {
+            return keyed;
+        }
+        final Map<String, Destination> declared =
+                Destination.found(context.paths().xdg().data()).inForce();
+        project.mcpServers()
+                .forEach(
+                        (name, server) -> {
+                            final Destination destination = declared.get(server);
+                            if (destination != null && destination.takesKey()) {
+                                keyed.add(name);
+                            }
+                        });
+        return keyed;
+    }
+
     private static String printable(final String name) {
         final StringBuilder shown = new StringBuilder();
         name.codePoints()
@@ -1650,14 +1690,18 @@ public final class StartCheck {
     public static @Nullable String undeclared(
             PoreloContext context, @Nullable Path projectFile, Map<String, String> run) {
         Map<String, String> declared = Map.of();
+        Map<String, String> servers = Map.of();
         if (projectFile != null) {
             try {
-                declared = context.projectReader().read(projectFile).credentials();
+                final org.fuin.porelo.core.project.Project project =
+                        context.projectReader().read(projectFile);
+                declared = project.credentials();
+                servers = project.mcpServers();
             } catch (RuntimeException ex) {
                 declared = Map.of();
             }
         }
-        final String names = namesRefused(declared.keySet(), run.keySet());
+        final String names = namesRefused(declared.keySet(), servers.keySet(), run.keySet());
         if (names != null) {
             return names;
         }
@@ -1677,17 +1721,22 @@ public final class StartCheck {
                 context.declaredProviders();
         final java.util.Map<String, String> all = new java.util.LinkedHashMap<>(declared);
         run.forEach(all::putIfAbsent);
+        final String misplaced = destinations.misplaced(all, servers, providers);
+        if (misplaced != null) {
+            return misplaced;
+        }
+        all.putAll(servers);
         for (final Map.Entry<String, String> named : all.entrySet()) {
             if (destinations.resolve(named.getValue(), providers, null) == null) {
                 final String refusal = destinations.refusal(named.getValue(), providers);
                 final String who =
-                        declared.containsKey(named.getKey())
+                        declared.containsKey(named.getKey()) || servers.containsKey(named.getKey())
                                 ? "the project names"
                                 : "the run names";
                 return named.getKey()
                         + "\n"
                         + who
-                        + " credential '"
+                        + (servers.containsKey(named.getKey()) ? " MCP server '" : " credential '")
                         + named.getKey()
                         + "' for '"
                         + named.getValue()

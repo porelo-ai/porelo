@@ -90,6 +90,39 @@ class ProjectFileCheckTest {
                 .anyMatch(each -> each.contains("no 'room' transport is installed"));
     }
 
+    /** Harm: the draft passes, and the first start refuses it, or a server is reached unread. */
+    @Test
+    void aServerAndACredentialUnderEachOthersKeyAreWhatThisMachineRefuses()
+            throws java.io.IOException {
+        final java.nio.file.Path declared =
+                java.nio.file.Files.createDirectories(dir.resolve("data/porelo/destinations"));
+        java.nio.file.Files.writeString(
+                declared.resolve("docs.yaml"),
+                "name: docs\nkind: mcp\nupstream: https://mcp.example/mcp\n");
+        java.nio.file.Files.writeString(
+                declared.resolve("forge.yaml"), "name: forge\nupstream: https://forge.example\n");
+
+        assertThat(
+                        ProjectFileCheck.check(context(), HEAD + "credentials: {a: docs}\n")
+                                .refusedHere())
+                .singleElement()
+                .asString()
+                .contains("'credentials.a'", "'mcp_servers'");
+        assertThat(
+                        ProjectFileCheck.check(context(), HEAD + "mcp_servers: {a: forge}\n")
+                                .refusedHere())
+                .singleElement()
+                .asString()
+                .contains("'mcp_servers.a'", "kind: mcp");
+        final ProjectFileCheck.Result fits =
+                ProjectFileCheck.check(context(), HEAD + "mcp_servers: {a: docs, b: none}\n");
+        assertThat(fits.refusedHere()).isEmpty();
+        assertThat(fits.warnings())
+                .singleElement()
+                .asString()
+                .contains("MCP server 'b' is for 'none'");
+    }
+
     @Test
     void anEgressSetThisMachineLacksIsWhatItsFollowWouldRefuse() {
         final ProjectFileCheck.Result result =

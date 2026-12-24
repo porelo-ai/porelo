@@ -718,7 +718,27 @@ final class AgentRecords {
                 context.workspace(),
                 context.endpoint(),
                 context.provider(),
-                (long) context.subagents());
+                (long) context.subagents(),
+                each(
+                        context.mcpServers(),
+                        server ->
+                                new org.fuin.porelo.contracts.adapter.agent.McpServer(
+                                        server.name(), server.address(), server.token())));
+    }
+
+    /**
+     * Reads the outside MCP servers a task reaches.
+     *
+     * @param sent The servers, or {@code null} from a Porelo that names none.
+     * @return The servers.
+     */
+    static List<McpServer> mcpServers(
+            final @Nullable List<org.fuin.porelo.contracts.adapter.agent.McpServer> sent) {
+        return sent == null
+                ? List.of()
+                : each(
+                        sent,
+                        server -> new McpServer(server.name(), server.address(), server.token()));
     }
 
     /**

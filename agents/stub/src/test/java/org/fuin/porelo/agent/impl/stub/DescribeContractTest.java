@@ -17,7 +17,7 @@ class DescribeContractTest {
         final StubAgent agent = new StubAgent();
         assertThat(agent.describe().service("agent").orElseThrow())
                 .extracting(Service::version, Service::minor)
-                .containsExactly(AgentContracts.AGENT.major(), 0);
+                .containsExactly(AgentContracts.AGENT.major(), AgentContracts.AGENT.minor());
         final Map<String, String> methods =
                 Map.ofEntries(
                         Map.entry("definition", "definition"),

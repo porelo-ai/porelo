@@ -41,6 +41,8 @@ import org.jspecify.annotations.Nullable;
  *     characters, once; {@code null} when the file does not say.
  * @param tools What of each signed service a task may be granted, by the service's name, in the
  *     order written ({@code tools}); a service without an entry releases nothing.
+ * @param mcpServers The MCP servers outside of Porelo a task reaches ({@code mcp_servers}), each
+ *     name with its destination, in the order written.
  */
 public record ProjectFile(
         @Nullable ProjectInfo project,
@@ -63,7 +65,8 @@ public record ProjectFile(
         @Nullable ServiceAt reviews,
         @Nullable Commits commits,
         @Nullable List<String> signed,
-        Map<String, ToolsEntry> tools) {
+        Map<String, ToolsEntry> tools,
+        Map<String, String> mcpServers) {
 
     /**
      * Constructor for a file that lists no service to sign for.
@@ -129,6 +132,7 @@ public record ProjectFile(
                 reviews,
                 commits,
                 null,
+                Map.of(),
                 Map.of());
     }
 
@@ -225,6 +229,7 @@ public record ProjectFile(
         extensions = ordered(extensions);
         signed = signed == null ? null : List.copyOf(signed);
         tools = ordered(tools);
+        mcpServers = ordered(mcpServers);
     }
 
     /**

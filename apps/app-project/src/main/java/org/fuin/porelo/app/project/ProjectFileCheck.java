@@ -91,8 +91,41 @@ public final class ProjectFileCheck {
         if (unknownProvider != null) {
             refusedHere.add(unknownProvider);
         }
+        final String misplaced =
+                destinations.misplaced(project.credentials(), project.mcpServers(), providers);
+        if (misplaced != null) {
+            refusedHere.add(misplaced.substring(misplaced.indexOf('\n') + 1));
+        }
         final Map<String, org.fuin.porelo.vault.VaultEntry> stored =
                 context.readableCredentials().orElse(null);
+        project.mcpServers()
+                .forEach(
+                        (entry, name) -> {
+                            final Destination destination =
+                                    destinations.resolve(name, providers, null);
+                            if (destination == null) {
+                                final String refusal = destinations.refusal(name, providers);
+                                warnings.add(
+                                        "MCP server '"
+                                                + entry
+                                                + "' is for '"
+                                                + name
+                                                + "', and "
+                                                + (refusal != null
+                                                        ? refusal
+                                                        : "no destination of that name is declared"
+                                                                + " on this machine"));
+                            } else if (destination.mcp()
+                                    && destination.takesKey()
+                                    && stored != null
+                                    && !stored.containsKey(entry)) {
+                                warnings.add(
+                                        "MCP server '"
+                                                + entry
+                                                + "' takes a key, which is not in this machine's"
+                                                + " vault");
+                            }
+                        });
         project.credentials()
                 .forEach(
                         (entry, destination) -> {

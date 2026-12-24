@@ -16,11 +16,14 @@ public interface TokenExchange {
     /**
      * The token was accepted.
      *
-     * @param credential The real credential to send upstream.
+     * @param credential The real credential to send upstream, or {@code null} for an MCP server
+     *     that takes none: nothing is attached then.
      * @param scope Which credential the token stands for, which picks where the request goes when a
      *     task holds more than one; {@code null} for the one route a broker had before.
      */
-    record Granted(String credential, @org.jspecify.annotations.Nullable String scope)
+    record Granted(
+            @org.jspecify.annotations.Nullable String credential,
+            @org.jspecify.annotations.Nullable String scope)
             implements Result {
         /** Without what it holds, as a line must never carry that. */
         @Override

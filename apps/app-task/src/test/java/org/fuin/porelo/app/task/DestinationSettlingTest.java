@@ -30,6 +30,10 @@ class DestinationSettlingTest {
 
     private final Map<String, Destination> declared = new LinkedHashMap<>();
 
+    private final Map<String, String> mcpServers = new LinkedHashMap<>();
+
+    private boolean noAgent;
+
     private boolean unavailable;
 
     private StartResult.@Nullable Refused credential;
@@ -42,7 +46,7 @@ class DestinationSettlingTest {
             final InstalledAgents installed, final Map<String, String> declaredOrAdded) {
         final LaunchRequest request = AgentSideFixture.request(TaskMode.AGENT, Map.of(), false);
         return new DestinationSettling(
-                        AgentSideFixture.selection(installed, request, false),
+                        AgentSideFixture.selection(installed, request, noAgent),
                         new DestinationSettling.Ports() {
                             @Override
                             public void atCredentials() {
@@ -95,7 +99,9 @@ class DestinationSettlingTest {
                                 return reviewer ? Map.of() : resolved;
                             }
                         })
-                .run(new DestinationsAsked(installed, declaredOrAdded), new RecordedNotices());
+                .run(
+                        new DestinationsAsked(installed, declaredOrAdded, mcpServers),
+                        new RecordedNotices());
     }
 
     @Test
@@ -130,6 +136,47 @@ class DestinationSettlingTest {
                     .containsExactly(Map.entry("forge", FORGE_A));
         }
         assertThat(seen).contains("open true", "resolve forge-a api-key");
+    }
+
+    /** Harm: a task without the project's services, or with nobody to call it, reaches a server. */
+    @Test
+    void anMcpServerWithoutAKeyIsGivenOnlyToAnAgentWithTheProjectsServices() {
+        final Destination docs =
+                new Destination("docs", "Docs", "https://docs.example/mcp", "", "", null, true);
+        declared.put("docs", docs);
+        mcpServers.put("manual", "docs");
+        try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {
+            assertThat(extras(run(installed, Map.of()))).containsExactly(Map.entry("manual", docs));
+            assertThat(seen).as("no key, so no vault").contains("open false");
+            reviewer = true;
+            assertThat(extras(run(installed, Map.of()))).isEmpty();
+            reviewer = false;
+            noAgent = true;
+            assertThat(extras(run(installed, Map.of()))).isEmpty();
+        }
+    }
+
+    /** Harm: a server's key goes through a route nobody reads. */
+    @Test
+    void aDestinationUnderTheWrongKeyRefusesBeforeAGatewayIsMade() {
+        declared.put(
+                "docs",
+                new Destination("docs", "Docs", "https://docs.example/mcp", "", "", null, true));
+        declared.put("forge-a", FORGE_A);
+        try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {
+            assertThat(
+                            AgentSideFixture.refusal(run(installed, Map.of("manual", "docs")))
+                                    .detail()
+                                    .getFirst())
+                    .contains("'manual'", "is an MCP server", "'mcp_servers'");
+            mcpServers.put("forge", "forge-a");
+            assertThat(AgentSideFixture.refusal(run(installed, Map.of())).detail().getFirst())
+                    .contains("'forge'", "is no MCP server");
+        }
+    }
+
+    private static Map<String, Destination> extras(final StepOutcome<DestinationsSettled> outcome) {
+        return ((StepOutcome.GoOn<DestinationsSettled>) outcome).value().extras();
     }
 
     @Test

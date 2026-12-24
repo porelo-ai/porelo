@@ -37,7 +37,9 @@ final class CredentialNameCheck implements LaunchStep<RepositorySettled, Credent
         // Here the project is the one this start reads, a repository's own settings merged in.
         final String names =
                 StartCheck.namesRefused(
-                        project.credentials().keySet(), request.credentials().keySet());
+                        project.credentials().keySet(),
+                        project.mcpServers().keySet(),
+                        request.credentials().keySet());
         if (names != null) {
             return new StepOutcome.Refused<>(
                     new StartResult.Refused(

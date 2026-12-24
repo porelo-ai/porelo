@@ -198,6 +198,9 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
         // Its porelo-mcp, as the gate is: running and where, or why not. None for a task whose
         // project allows it no endpoint.
         line(out, "mcp", McpWiring.statusLine(context, task.name()));
+        // Each MCP server outside of Porelo whose tools are no longer the ones it first listed.
+        toolChanges(CredentialWiring.mcpJournal(context, task.name()))
+                .forEach(line -> line(out, "mcp tools", warn(line)));
         // 'off' is the one clearance value that has to be visible wherever a task is: nothing asks
         // and nothing is refused. It is the other thing on this page worth a colour.
         line(
@@ -292,6 +295,28 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
         usage(out, new TaskUsage(context).read(container));
         out.flush();
         return 0;
+    }
+
+    /**
+     * Names the tools that changed at each MCP server while the task ran, from the gateway's
+     * journal.
+     *
+     * @param journal The journal, which need not exist.
+     * @return One line for each server with a change.
+     */
+    static java.util.List<String> toolChanges(final java.nio.file.Path journal) {
+        final java.util.List<String> lines = new java.util.ArrayList<>();
+        org.fuin.porelo.supervisor.McpJournal.changes(journal)
+                .forEach(
+                        (server, tools) -> {
+                            final java.util.List<String> said = new java.util.ArrayList<>();
+                            // The names are the server's own words.
+                            tools.forEach(
+                                    (tool, change) ->
+                                            said.add(TerminalText.line(tool) + " " + change));
+                            lines.add(TerminalText.line(server) + ": " + String.join(", ", said));
+                        });
+        return lines;
     }
 
     /**

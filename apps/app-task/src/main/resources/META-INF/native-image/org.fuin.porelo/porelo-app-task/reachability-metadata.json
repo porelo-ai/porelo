@@ -61,6 +61,20 @@
       ]
     },
     {
+      "type": "org.fuin.porelo.app.task.GrantOptions",
+      "fields": [
+        {
+          "name": "access"
+        },
+        {
+          "name": "patterns"
+        },
+        {
+          "name": "tools"
+        }
+      ]
+    },
+    {
       "type": "org.fuin.porelo.app.task.LiftCommand",
       "fields": [
         {
@@ -670,6 +684,9 @@
         },
         {
           "name": "givenFiles"
+        },
+        {
+          "name": "grantOptions"
         },
         {
           "name": "host"

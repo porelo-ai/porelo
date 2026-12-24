@@ -24,7 +24,11 @@ You can still keep your devcontainer file as the recipe for the task's image. Po
 
 ## How is Porelo protected against tool poisoning (an MCP server's rug pull)?
 
-Porelo does not inspect MCP traffic, so it cannot detect changed tools or stop an agent from sending data to its own allowed MCP server. Instead, it limits what a poisoned tool can make an agent do:
+Porelo names a changed tool, but does not hold it back. For a server under `mcp_servers` in the project file, the gateway reads each list of tools and each call, and `porelo task status` names every tool that is new, changed or gone. It does not judge what a description says, and it cannot stop an agent from sending data to a server the project allows.
+
+A server over stdio inside the container, or one entered under `credentials` as a plain destination, is not read at all.
+
+Porelo also limits what a poisoned tool can make an agent do:
 
 - **No real key in the container:** the broker on the host adds the real key, refuses requests that mint a new token, and withholds answers carrying a credential.
 - **Deny by default:** a task reaches only its agent, its provider, and the project's `egress`.

@@ -583,7 +583,34 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
      */
     static boolean scanned(InputStream body, OutputStream out, Repository repository)
             throws IOException {
-        final List<byte[]> needles = needles(repository);
+        return scanned(body, out, needles(repository));
+    }
+
+    /**
+     * Says whether a text carries one of the secrets, in any spelling a scanned answer is stopped
+     * for.
+     *
+     * @param text The text.
+     * @param secrets The secrets.
+     * @return Whether it does.
+     */
+    static boolean carries(final byte[] text, final List<String> secrets) {
+        if (secrets.isEmpty()) {
+            return false;
+        }
+        try {
+            return !scanned(
+                    new java.io.ByteArrayInputStream(text),
+                    OutputStream.nullOutputStream(),
+                    spelled(secrets));
+        } catch (final IOException ex) {
+            throw new java.io.UncheckedIOException("bytes in memory were read", ex);
+        }
+    }
+
+    private static boolean scanned(
+            final InputStream body, final OutputStream out, final List<byte[]> needles)
+            throws IOException {
         final int keep =
                 needles.stream().mapToInt(needle -> needle.length).max().orElse(1) * ESCAPED;
         byte[] pending = new byte[0];
@@ -615,11 +642,14 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
 
     /** The secrets as the bytes a decoded answer would show them in, and a NUL. */
     private static List<byte[]> needles(Repository repository) {
-        final List<byte[]> needles = new java.util.ArrayList<>();
-        repository
-                .secrets()
-                .forEach(secret -> needles.add(secret.getBytes(StandardCharsets.UTF_8)));
+        final List<byte[]> needles = spelled(repository.secrets());
         needles.add(new byte[] {0});
+        return needles;
+    }
+
+    private static List<byte[]> spelled(final List<String> secrets) {
+        final List<byte[]> needles = new java.util.ArrayList<>();
+        secrets.forEach(secret -> needles.add(secret.getBytes(StandardCharsets.UTF_8)));
         return needles;
     }
 

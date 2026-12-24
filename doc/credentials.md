@@ -134,6 +134,29 @@ curl -H "X-Subscription-Token: $PORELO_TOKEN_SEARCH" "$PORELO_URL_SEARCH/res/v1/
 
 See [destinations and task tokens](credentials-details.md#more-than-one-credential-in-a-task).
 
+### An MCP server outside of Porelo
+
+You want a task's agent to use a vendor's MCP server.
+
+1. Describe the server in `$XDG_DATA_HOME/porelo/destinations/<name>.yaml`:
+
+   ```
+   name: vendor-docs
+   kind: mcp
+   upstream: https://mcp.example.com/mcp   # its whole address
+   auth_header: Authorization              # leave out all auth_ lines for a server without a key
+   auth_prefix: "Bearer "
+   ```
+
+2. Where the server takes a key, run `porelo vault put docs` to store it.
+3. Add `docs: vendor-docs` under `mcp_servers:` in the [project file](project-file.md).
+
+The agent finds the server in its own settings, under the name `docs`. `porelo task status` names each tool the server
+changed while the task ran.
+
+**Under `credentials:`, or over stdio, a server's tools and calls are not read.** See
+[what the gateway reads](credentials-details.md#an-mcp-server-outside-of-porelo).
+
 ## A credential that buys its token
 
 You want to use a service that hands out access tokens for a client ID and secret.

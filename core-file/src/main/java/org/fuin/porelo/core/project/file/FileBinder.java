@@ -40,6 +40,14 @@ final class FileBinder {
                                     b.text(node, Binding.join("credentials", name));
                             credentials.put(name, destination == null ? "" : destination);
                         });
+        final Map<String, String> mcpServers = new LinkedHashMap<>();
+        b.named(top.get("mcp_servers"), "mcp_servers")
+                .forEach(
+                        (name, node) -> {
+                            final String destination =
+                                    b.text(node, Binding.join("mcp_servers", name));
+                            mcpServers.put(name, destination == null ? "" : destination);
+                        });
         final Map<String, RepositoryEntry> repositories = new LinkedHashMap<>();
         b.named(top.get("repositories"), "repositories")
                 .forEach(
@@ -108,7 +116,8 @@ final class FileBinder {
                 serviceAt(b, top.get("reviews"), "reviews"),
                 commits(b, top.get("commits")),
                 b.names(top.get("signed"), "signed"),
-                tools(b, top.get("tools")));
+                tools(b, top.get("tools")),
+                mcpServers);
     }
 
     private static Map<String, ToolsEntry> tools(final Binding b, final @Nullable Node node) {

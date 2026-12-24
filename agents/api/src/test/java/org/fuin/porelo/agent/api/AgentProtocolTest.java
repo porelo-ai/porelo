@@ -663,7 +663,8 @@ class AgentProtocolTest {
                                                                     "/workspace",
                                                                     null,
                                                                     null,
-                                                                    given),
+                                                                    given,
+                                                                    null),
                                                             LIMITS))
                             .as("a setup asking %s is refused", given)
                             .isInstanceOfSatisfying(
@@ -768,7 +769,19 @@ class AgentProtocolTest {
                                                         context.credentialType(),
                                                         context.workspace(),
                                                         context.endpoint(),
-                                                        context.provider()),
+                                                        context.provider(),
+                                                        context.mcpServers().stream()
+                                                                .map(
+                                                                        each ->
+                                                                                each.name()
+                                                                                        + "@"
+                                                                                        + each
+                                                                                                .address()
+                                                                                        + "#"
+                                                                                        + each
+                                                                                                .token())
+                                                                .toList()
+                                                                .toString()),
                                                 false));
                     }
                 };
@@ -786,14 +799,21 @@ class AgentProtocolTest {
                                                         "/workspace",
                                                         "http://127.0.0.1:9419/api/v1",
                                                         "openrouter",
-                                                        null),
+                                                        null,
+                                                        List.of(
+                                                                new org.fuin.porelo.contracts
+                                                                        .adapter.agent.McpServer(
+                                                                        "search",
+                                                                        "http://127.0.0.1:9419",
+                                                                        "porelo_pt_y"))),
                                                 LIMITS)
                                         .files())
                         .singleElement()
                         .extracting(file -> file.content())
                         .isEqualTo(
                                 "porelo_pt_x|api-key|/workspace|"
-                                        + "http://127.0.0.1:9419/api/v1|openrouter");
+                                        + "http://127.0.0.1:9419/api/v1|openrouter"
+                                        + "|[search@http://127.0.0.1:9419#porelo_pt_y]");
             }
         }
     }

@@ -68,7 +68,7 @@ would change the answer.
 | The provider channel is documented, not bounded and not alerted on | an open path by construction; stated, recorded, no alert | [entry](#the-provider-channel-is-documented-not-bounded-and-not-alerted-on) |
 | What is dangerous by kind is a fixed list that ships with Porelo | never in the repository it judges, never per project | [entry](#what-is-dangerous-by-kind-is-a-fixed-list-that-ships-with-porelo) |
 | The instruction is shown, never compared | the review shows what was asked and matches no file against it | [entry](#the-instruction-is-shown-never-compared) |
-| An MCP server reaches a task only over HTTP, through the gateway on the host | no stdio server on the host; one in the container is named as not covered; only new or changed tools held (not yet built) | [entry](#an-mcp-server-reaches-a-task-only-over-http-through-the-gateway-on-the-host) |
+| An MCP server reaches a task only over HTTP, through the gateway on the host | no stdio server on the host; one in the container is named as not covered; both directions read and journaled for a server under `mcp_servers`; only new or changed tools held (not yet built) | [entry](#an-mcp-server-reaches-a-task-only-over-http-through-the-gateway-on-the-host) |
 | An alert either only tells or stops the task; it never freezes it | per project: tell a person, the default, or also stop the task and revoke its tokens | [entry](#an-alert-either-only-tells-or-stops-the-task-it-never-freezes-it) |
 | A false secret finding is acknowledged on the host, never in the repository | an owner-only list beside the project, each entry lapsing when its text changes; the tree is scanned, not its history | [entry](#a-false-secret-finding-is-acknowledged-on-the-host-never-in-the-repository) |
 | A new dependency with a finding waits for a person | the approve asks for each, bound to the reviewed commit, and without a terminal is refused; Maven Central and npm first | [entry](#a-new-dependency-with-a-finding-waits-for-a-person) |
@@ -1357,8 +1357,20 @@ run `chcon`.
    ones stay usable. Holding the whole server would stop a task over a change it may never use and teach people to
    accept without reading.
 
-**Not yet built:** the broker forwards MCP HTTP traffic without yet inspecting or journaling tool lists and calls or
-holding new or changed tools for approval.
+The gateway reads a server the project file names under `mcp_servers`, whose destination says `kind: mcp`:
+
+4. One class of the gateway knows the protocol, and every message passes one hook that can refuse, replace or drop it.
+   A second reader could take a message for another one than the first.
+5. What the gateway cannot read does not go on, in either direction. A request that names a member twice, leads past the
+   declared address or carries a session of another task is refused before the key is attached.
+6. `mcp_servers` is a key of its own beside `credentials`, since a server may take no key and the agent is told of it.
+   A server entered under `credentials` as a plain destination is not read, which Porelo cannot detect.
+7. The agent gets the list of servers through its adapter's container setup, not through a file Porelo writes: only the
+   adapter knows which file its agent reads.
+8. The journal holds names and sizes, never an argument or a result, which may hold anything the task works on.
+
+**Not yet built:** holding new or changed tools for approval. They are named in the journal and by
+`porelo task status`.
 
 ## Nested containers never in a guarded project
 

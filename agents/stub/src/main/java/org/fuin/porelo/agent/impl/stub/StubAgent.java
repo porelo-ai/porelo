@@ -133,7 +133,31 @@ public final class StubAgent implements Agent {
 
     @Override
     public org.fuin.porelo.agent.api.ContainerSetup containerSetup() {
-        return org.fuin.porelo.agent.api.ContainerSetup.none();
+        return context ->
+                context.mcpServers().isEmpty()
+                        ? java.util.List.of()
+                        : java.util.List.of(
+                                org.fuin.porelo.agent.api.ContainerFile.secret(
+                                        MCP_FILE, mcpFile(context.mcpServers())));
+    }
+
+    /** The file the stub names its MCP servers in, as an agent's own settings would. */
+    static final String MCP_FILE = "/home/agent/.porelo-stub/mcp.json";
+
+    /** One entry for each server, whose token alone tells it from another at the same address. */
+    private static String mcpFile(
+            final java.util.List<org.fuin.porelo.agent.api.McpServer> servers) {
+        final java.util.Map<String, Object> entries = new java.util.LinkedHashMap<>();
+        for (final org.fuin.porelo.agent.api.McpServer server : servers) {
+            entries.put(
+                    server.name(),
+                    java.util.Map.of(
+                            "url",
+                            server.address(),
+                            "headers",
+                            java.util.Map.of("Authorization", "Bearer " + server.token())));
+        }
+        return org.fuin.porelo.contracts.base.Json.write(java.util.Map.of("mcpServers", entries));
     }
 
     @Override

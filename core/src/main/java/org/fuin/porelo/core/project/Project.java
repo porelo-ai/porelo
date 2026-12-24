@@ -49,6 +49,9 @@ package org.fuin.porelo.core.project;
  * @param reviews The instance its pull requests are reviewed at, or {@code null} for the one whose
  *     adapter hosts git at their upstream.
  * @param commits The trailers every commit of a task carries; {@link CommitTrailers#NONE} for none.
+ * @param mcpServers The MCP servers outside of Porelo a task reaches through the gateway, each name
+ *     with the destination it is for, in the order the file names them. A name is the vault entry
+ *     where the server takes a key.
  */
 public record Project(
         String name,
@@ -78,7 +81,8 @@ public record Project(
         String secrets,
         @org.jspecify.annotations.Nullable ServiceInstance git,
         @org.jspecify.annotations.Nullable ServiceInstance reviews,
-        CommitTrailers commits) {
+        CommitTrailers commits,
+        java.util.Map<String, String> mcpServers) {
 
     /** A credential found in the workspace is said, and the start goes on. */
     public static final String SECRETS_WARN = "warn";
@@ -282,6 +286,19 @@ public record Project(
                             + "' and '"
                             + pair.get(1)
                             + "' become one variable in a task; rename one of them");
+        }
+        mcpServers =
+                java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(mcpServers));
+        final String servers = McpServerNames.refusal(credentials.keySet(), mcpServers);
+        if (servers != null) {
+            throw new ProjectException("Project '" + name + "': " + servers);
+        }
+        if (securityClass == SecurityClass.OFFLINE && !mcpServers.isEmpty()) {
+            throw new ProjectException(
+                    "Project '"
+                            + name
+                            + "' is offline, so it can name no MCP servers. Remove the"
+                            + " 'mcp_servers' section or raise the security class.");
         }
         if (securityClass == SecurityClass.OFFLINE && !credentials.isEmpty()) {
             // The broker would reach the destination for the task, and an offline project reaches
@@ -633,6 +650,7 @@ public record Project(
         builder.git = git;
         builder.reviews = reviews;
         builder.commits = commits;
+        builder.mcpServers = mcpServers;
         builder.supplied.addAll(Builder.REQUIRED);
         return builder;
     }
@@ -665,6 +683,7 @@ public record Project(
         private Mail mail = Mail.none();
         private java.util.List<Repository> repositories = java.util.List.of();
         private java.util.Map<String, String> credentials = java.util.Map.of();
+        private java.util.Map<String, String> mcpServers = java.util.Map.of();
         private @org.jspecify.annotations.Nullable Builds builds;
         private @org.jspecify.annotations.Nullable String imageVariant;
         private Parameters parameters = Parameters.none();
@@ -822,6 +841,19 @@ public record Project(
         public Builder repositories(final java.util.List<Repository> value) {
             this.repositories = value;
             supplied.add("repositories");
+            return this;
+        }
+
+        /**
+         * Sets {@code mcpServers}. Defaults to {@code java.util.Map.of()}.
+         *
+         * @param value The MCP servers outside of Porelo a task reaches, each name with its
+         *     destination.
+         * @return This builder.
+         */
+        public Builder mcpServers(final java.util.Map<String, String> value) {
+            this.mcpServers = java.util.Objects.requireNonNull(value, "mcpServers");
+            supplied.add("mcpServers");
             return this;
         }
 
@@ -1093,7 +1125,8 @@ public record Project(
                     secrets,
                     git,
                     reviews,
-                    commits);
+                    commits,
+                    mcpServers);
         }
     }
 }

@@ -20,7 +20,8 @@ class VaultServeRouteTest {
                 VaultServeCommand.route(
                         "mcp",
                         "unix:" + runtime + "/mcp/task-1.sock|Authorization|Bearer |",
-                        runtime);
+                        runtime,
+                        false);
 
         assertThat(route.upstream()).isEqualTo("unix:" + runtime + "/mcp/task-1.sock");
         assertThat(route.authHeader()).isEqualTo("Authorization");
@@ -36,7 +37,8 @@ class VaultServeRouteTest {
                                 VaultServeCommand.route(
                                         "mcp",
                                         "unix:" + dir + "/other/task-1.sock|Authorization|Bearer |",
-                                        runtime))
+                                        runtime,
+                                        false))
                 .isInstanceOfSatisfying(
                         UnixUpstream.Refused.class,
                         refused ->
@@ -49,7 +51,27 @@ class VaultServeRouteTest {
         assertThatThrownBy(
                         () ->
                                 VaultServeCommand.route(
-                                        "search", "http://api.example.com|X-Key||", dir))
+                                        "search", "http://api.example.com|X-Key||", dir, false))
+                .hasMessageContaining("must be https");
+    }
+
+    @Test
+    void onlyAnMcpServerMayTakeNoKeyAndItIsReachedOverHttpsAlone(@TempDir Path dir) {
+        final VaultProxy.Route open =
+                VaultServeCommand.route("docs", "https://mcp.example.com/mcp/|||", dir, true);
+
+        assertThat(open.kind()).isEqualTo(VaultProxy.Route.Kind.MCP);
+        assertThat(open.name()).isEqualTo("docs");
+        assertThat(open.upstream()).as("as declared").isEqualTo("https://mcp.example.com/mcp/");
+        assertThatThrownBy(
+                        () ->
+                                VaultServeCommand.route(
+                                        "docs", "https://mcp.example.com/mcp|||", dir, false))
+                .hasMessageContaining("four fields");
+        assertThatThrownBy(
+                        () ->
+                                VaultServeCommand.route(
+                                        "docs", "unix:" + dir + "/mcp/a.sock|||", dir, true))
                 .hasMessageContaining("must be https");
     }
 
@@ -63,7 +85,7 @@ class VaultServeRouteTest {
                         "https://walnut:plum|tree@api.example.com|X-Key||",
                         "http://plumtree.example.com|X-Key||",
                         "unix:walnut:plumtree@host|X-Key||")) {
-            assertThatThrownBy(() -> VaultServeCommand.route("search", route, dir))
+            assertThatThrownBy(() -> VaultServeCommand.route("search", route, dir, false))
                     .as(route)
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageNotContainingAny("walnut", "plum", "tree")

@@ -112,6 +112,9 @@ final class DestinationSettling implements LaunchStep<DestinationsAsked, Destina
         ports.atCredentials();
         ports.openIfShut(
                 !declaredOrAdded.isEmpty()
+                        || input.mcpServers().values().stream()
+                                .map(name -> ports.resolve(name, null))
+                                .anyMatch(each -> each != null && each.takesKey())
                         || ports.credentialUnavailable(agentSelection.select(input.agents())));
         // Unlocking can reveal a refused kind that the early check could not read.
         final StartResult.Refused credential =
@@ -119,16 +122,21 @@ final class DestinationSettling implements LaunchStep<DestinationsAsked, Destina
         if (credential != null) {
             return new StepOutcome.Refused<>(credential);
         }
-        for (final Map.Entry<String, String> named : declaredOrAdded.entrySet()) {
+        final Map<String, String> all = new LinkedHashMap<>(declaredOrAdded);
+        all.putAll(input.mcpServers());
+        for (final Map.Entry<String, String> named : all.entrySet()) {
+            final boolean server = input.mcpServers().containsKey(named.getKey());
             final Destination destination =
-                    ports.resolve(named.getValue(), ports.kindOf(named.getKey()));
+                    ports.resolve(named.getValue(), server ? null : ports.kindOf(named.getKey()));
             if (destination == null) {
                 final String refusal = ports.refusal(named.getValue());
                 return new StepOutcome.Refused<>(
                         new StartResult.Refused(
                                 StartRefusal.CREDENTIAL_REFUSED,
                                 java.util.List.of(
-                                        "the project names credential '"
+                                        (server
+                                                        ? "the project names MCP server '"
+                                                        : "the project names credential '")
                                                 + named.getKey()
                                                 + "' for '"
                                                 + named.getValue()
@@ -144,8 +152,32 @@ final class DestinationSettling implements LaunchStep<DestinationsAsked, Destina
                                                         + ", or correct the project file"),
                                 false));
             }
+            if (destination.mcp() != server) {
+                // Asked again here, since every start comes through here, right before its gateway.
+                return new StepOutcome.Refused<>(
+                        new StartResult.Refused(
+                                StartRefusal.CREDENTIAL_REFUSED,
+                                java.util.List.of(
+                                        "'"
+                                                + named.getKey()
+                                                + "' is for '"
+                                                + named.getValue()
+                                                + (server
+                                                        ? "', which is no MCP server, so it cannot stand"
+                                                                + " under 'mcp_servers'"
+                                                        : "', which is an MCP server; the project file"
+                                                                + " names it under 'mcp_servers'"),
+                                        "nothing was created; correct the project file"),
+                                false));
+            }
             extras.put(named.getKey(), destination);
         }
-        return new StepOutcome.GoOn<>(new DestinationsSettled(ports.given(Map.copyOf(extras))));
+        if (agentSelection.select(input.agents()) == null) {
+            // Without an agent there is nobody to call a server.
+            extras.keySet().removeAll(input.mcpServers().keySet());
+        }
+        return new StepOutcome.GoOn<>(
+                new DestinationsSettled(
+                        ports.given(java.util.Collections.unmodifiableMap(extras))));
     }
 }

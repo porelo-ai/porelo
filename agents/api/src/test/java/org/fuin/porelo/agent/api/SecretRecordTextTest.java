@@ -18,6 +18,16 @@ class SecretRecordTextTest {
     }
 
     @Test
+    void anMcpServerPrintsNoTokenAloneOrInASetupContext() {
+        final McpServer server = new McpServer("tickets", "http://127.0.0.1:9419", SECRET);
+        final SetupContext context =
+                new SetupContext("t", "", "/workspace", "", "p", 0, java.util.List.of(server));
+
+        assertThat(server.toString()).contains("tickets").doesNotContain(SECRET);
+        assertThat(context.toString()).doesNotContain(SECRET);
+    }
+
+    @Test
     void aContainerFileDoesNotPrintItsContent() {
         final ContainerFile file = new ContainerFile("/home/a/.token", SECRET, true);
 

@@ -1,0 +1,2 @@
+title: A project file names MCP servers outside of Porelo under `mcp_servers`; the task's agent gets them in its settings, and the gateway reads their messages, journals each tool list and call without arguments or results, and `porelo task status` names every changed tool
+type: added

@@ -1,0 +1,69 @@
+package org.fuin.porelo.supervisor;
+
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Decides about each message between a task and an MCP server outside of Porelo: the place of a
+ * task's grant for that server.
+ */
+public interface McpJudge {
+
+    /** Passes everything on. */
+    McpJudge PASS =
+            new McpJudge() {
+                @Override
+                public Decision fromTask(final McpMessage message) {
+                    return new Pass();
+                }
+
+                @Override
+                public Decision fromServer(
+                        final McpMessage message, final @Nullable McpMessage asked) {
+                    return new Pass();
+                }
+            };
+
+    /** What becomes of a message. */
+    sealed interface Decision {}
+
+    /** It goes on, byte for byte. */
+    record Pass() implements Decision {}
+
+    /**
+     * It does not go on, and the task gets a JSON-RPC error for the id it carries: a request's own,
+     * or the one an answer was for. A message without an id, or a request of the server, is
+     * dropped.
+     *
+     * @param code The error's code.
+     * @param message What the task is told.
+     */
+    record Refuse(int code, String message) implements Decision {}
+
+    /**
+     * An answer of the server goes on with another result, such as a list that was cut.
+     *
+     * @param result The result.
+     */
+    record Replace(Map<?, ?> result) implements Decision {}
+
+    /** It does not go on and nobody is told. */
+    record Drop() implements Decision {}
+
+    /**
+     * Decides about a message the task sends.
+     *
+     * @param message The message.
+     * @return Any decision but {@link Replace}.
+     */
+    Decision fromTask(McpMessage message);
+
+    /**
+     * Decides about a message the server sends.
+     *
+     * @param message The message.
+     * @param asked The request it answers, when this exchange carried it.
+     * @return The decision; {@link Replace} for an answer alone.
+     */
+    Decision fromServer(McpMessage message, @Nullable McpMessage asked);
+}

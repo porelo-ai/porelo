@@ -256,18 +256,33 @@ final class StubGitForge {
                 + WORK
                 + "; a="
                 + AUTHORITIES
-                + "; openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2"
-                + " -subj /CN=porelo-stub-git-forge-authority -keyout ca.key -out ca.pem 2> openssl.log;"
+                + "; "
+                + certificate("porelo-stub-git-forge-authority")
+                + " mkdir -p \"$(dirname \"$a\")\";"
+                + " if [ -e \"$a\" ]; then cp -p -- \"$a\" authorities.kept; else : > authorities.made; fi;"
+                + " cat ca.pem >> \"$a\"; chmod 600 \"$a\"";
+    }
+
+    /**
+     * Returns the commands that make a throwaway authority, {@code ca.pem}, and a certificate of
+     * its for 127.0.0.1, {@code server.pem} and {@code server.key}, in the current directory. The
+     * authority's key is gone once they ran.
+     *
+     * @param authority The authority's name.
+     * @return The commands, each ended.
+     */
+    static String certificate(String authority) {
+        return "openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2"
+                + " -subj /CN="
+                + authority
+                + " -keyout ca.key -out ca.pem 2> openssl.log;"
                 + " openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=127.0.0.1"
                 + " -keyout server.key -out server.csr 2>> openssl.log;"
                 + " printf 'subjectAltName=IP:127.0.0.1\\nbasicConstraints=CA:FALSE\\nextendedKeyUsage=serverAuth\\n'"
                 + " > server.ext;"
                 + " openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 2"
                 + " -extfile server.ext -out server.pem 2>> openssl.log;"
-                + " rm -f ca.key;"
-                + " mkdir -p \"$(dirname \"$a\")\";"
-                + " if [ -e \"$a\" ]; then cp -p -- \"$a\" authorities.kept; else : > authorities.made; fi;"
-                + " cat ca.pem >> \"$a\"; chmod 600 \"$a\"";
+                + " rm -f ca.key;";
     }
 
     /**

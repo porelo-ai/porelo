@@ -271,6 +271,7 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
                 .forEach(
                         (entry, destination) -> {
                             if (plumbing != null
+                                    && destination.takesKey()
                                     && plumbing.environment()
                                             .containsKey(
                                                     "PORELO_TOKEN_"

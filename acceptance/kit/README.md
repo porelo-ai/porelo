@@ -212,6 +212,30 @@ place and never get there. A compact view may also redraw failed tool calls in p
 the optional record source exists. Without growing history or a declared record containing the
 marker, there is nothing to count and waits run their full time.
 
+## A stand-in MCP server
+
+`McpServerSteps` starts MCP servers outside of Porelo on the machine, gives them their tools and reads which requests
+reached them. One process, the script `stub-mcp-server.py`, serves each server at `https://127.0.0.1:<port>/<name>/mcp`.
+It needs `python3` and `openssl`.
+
+| step | what it does |
+|---|---|
+| `Given a stand-in MCP server "search" of revision "2025-11-25" with the tools "read_a, write_a"` | Starts it; it wants a key. The revision is `2025-11-25` or `2026-07-28`. |
+| `Given a stand-in MCP server "docs" of revision "2026-07-28" without a key and with the tools "read_a"` | Starts one that takes no key. |
+| `Given the stand-in MCP server "search" offers these tools:` | Gives it other tools, a JSON array as `tools/list` answers it. |
+| `Given the stand-in MCP server "search" lists its tools in pages of 1` | Cuts its list into pages. |
+| `Given the stand-in MCP server "search" answers with events` | Answers as server-sent events, each message over several data lines. |
+| `Then the stand-in MCP server "search" received "tools/call read_a" 1 time(s)` | Counts a method, or a call of one tool. |
+| `Then every request at the stand-in MCP server "search" carried its key` | And that there was a request. |
+| `Then no request at the stand-in MCP server "docs" carried a key` | And that there was a request. |
+| `Then the stand-in MCP servers received no request at another address` | No other path and no query. |
+
+- **Address and key** lie on the machine for a scenario's scripts, in `$HOME/porelo-stub-mcp-server/servers/`:
+  `<name>.url` and `<name>.key`. The key is made there; store it from the file, on standard input.
+- **Its certificate** is signed by a throwaway authority, added to the account's `ca-certificates.pem` and taken out
+  again when the scenario ends, passed or failed.
+- **The request log** holds methods, tools and addresses, never a key, an argument or a session.
+
 ## Adding steps of your own
 
 Take the same `World` in your constructor. It is the machine, the terminal and the last script's

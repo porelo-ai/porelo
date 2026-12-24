@@ -127,6 +127,22 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
     private Map<String, String> taskKeys = new java.util.LinkedHashMap<>();
 
     @Option(
+            names = "--mcp-server",
+            paramLabel = "<name>",
+            description =
+                    "The --credential or --route of this name is an MCP server outside of Porelo: its"
+                            + " messages are read and its calls written to --mcp-journal. With an empty"
+                            + " header and no URL parameter it takes no key, and none is attached."
+                            + " Repeatable.")
+    private java.util.List<String> mcpServers = new java.util.ArrayList<>();
+
+    @Option(
+            names = "--mcp-journal",
+            paramLabel = "<file>",
+            description = "JSONL journal of the tool lists and calls of each --mcp-server.")
+    private @Nullable Path mcpJournal;
+
+    @Option(
             names = "--credential-header",
             paramLabel = "<header>=<setting>",
             description =
@@ -322,18 +338,32 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                     "the route name is no credential name: lower-case letters,"
                                             + " digits, '_' and '-'");
                         }
-                        final VaultProxy.Route destination = route(name, spec, runtime);
+                        final boolean outside = mcpServers.contains(name);
+                        final VaultProxy.Route destination = route(name, spec, runtime, outside);
+                        if (outside) {
+                            routes.put(name, destination);
+                            return;
+                        }
                         final String provider = providers.get(name);
-                        routes.put(
-                                name,
+                        final VaultProxy.Route routed =
                                 new VaultProxy.Route(
                                         destination.upstream(),
                                         destination.authHeader(),
                                         destination.authPrefix(),
                                         destination.authQuery(),
                                         destination.headers(),
-                                        provider));
+                                        provider);
+                        routes.put(name, taskKeys.containsKey(name) ? routed.ownMcp(name) : routed);
                     });
+            for (final String name : mcpServers) {
+                if (!name.equals(credential) && !routes.containsKey(name)) {
+                    throw new IllegalArgumentException(
+                            "an --mcp-server names neither the --credential nor a --route");
+                }
+            }
+            if (!mcpServers.isEmpty() && mcpJournal == null) {
+                throw new IllegalArgumentException("--mcp-server needs --mcp-journal");
+            }
         } catch (IllegalArgumentException ex) {
             err.println("porelo: " + ex.getMessage());
             err.flush();
@@ -349,16 +379,46 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
         // or a debugger of the same user attached, is a copy of each. Process-wide, and kept for
         // its life.
         org.fuin.porelo.core.hardening.ProcessHardening.disableDumping();
+        // What the proxy routes: the --credential too where its messages are read.
+        final Map<String, VaultProxy.Route> routed = new java.util.LinkedHashMap<>(routes);
+        if (mcpServers.contains(credential)) {
+            routed.put(
+                    credential,
+                    VaultProxy.Route.mcp(
+                            credential,
+                            upstream,
+                            authHeader,
+                            authPrefix,
+                            authQuery,
+                            org.fuin.porelo.supervisor.McpJudge.PASS));
+        } else if (taskKeys.containsKey(credential)) {
+            routed.put(
+                    credential,
+                    new VaultProxy.Route(upstream, authHeader, authPrefix, authQuery)
+                            .ownMcp(credential));
+        }
+        final java.util.Set<String> keyless =
+                routed.entrySet().stream()
+                        .filter(each -> each.getValue().kind() == VaultProxy.Route.Kind.MCP)
+                        .filter(each -> each.getValue().authHeader().isBlank())
+                        .filter(each -> each.getValue().authQuery() == null)
+                        .map(Map.Entry::getKey)
+                        .collect(java.util.stream.Collectors.toUnmodifiableSet());
         final Map<String, org.fuin.porelo.supervisor.TokenSource> purchases =
                 new java.util.LinkedHashMap<>();
         final java.util.Set<String> ungranted = new java.util.LinkedHashSet<>();
         try {
             final Map<String, org.fuin.porelo.vault.VaultEntry> entries =
                     new java.util.LinkedHashMap<>(context.namedCredentials().orElseGet(Map::of));
+            // An entry of the same name as a server without a key is another thing, never read.
+            entries.keySet().removeAll(keyless);
             entries.forEach((key, entry) -> credentials.put(key, entry.value()));
+            // So the broker gives it a token; the exchange attaches nothing for it.
+            keyless.forEach(name -> credentials.put(name, ""));
             // A provider's credential is named by its record: its secret is read only as bound to
             // the record's present fields, and is served under the record's name.
-            if (context.declaredProviders().isProvider(credential)) {
+            if (!mcpServers.contains(credential)
+                    && context.declaredProviders().isProvider(credential)) {
                 err.println(
                         "porelo: '"
                                 + credential
@@ -539,6 +599,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                         credentials,
                                         purchases,
                                         ungranted,
+                                        keyless,
                                         (scope, state) -> {
                                             final String project =
                                                     new TaskInventory(context).projectOf(task);
@@ -553,7 +614,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                 authPrefix,
                                 authQuery,
                                 headers,
-                                routes,
+                                routed,
                                 requests,
                                 org.fuin.porelo.core.net.TrustedCertificates.file(
                                         context.paths().xdg()),
@@ -567,7 +628,13 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                                 adapter.declaration(),
                                                 adapter.reader(),
                                                 context.paths().tasks().usageLimits()),
-                                context.limits());
+                                context.limits(),
+                                mcpJournal == null
+                                        ? null
+                                        : new org.fuin.porelo.supervisor.McpJournal(
+                                                mcpJournal,
+                                                java.time.Clock.systemUTC(),
+                                                requests));
                 // Closed by a signal too, not only on return: the proxy's close removes its
                 // socket, and a socket left behind reads as a live broker.
                 Teardown closing = Teardown.arm(ending(proxy::close, adapter))) {
@@ -639,6 +706,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
             Map<String, String> credentials,
             Map<String, org.fuin.porelo.supervisor.TokenSource> purchases,
             java.util.Set<String> ungranted,
+            java.util.Set<String> keyless,
             java.util.function.BiConsumer<String, String> needed) {
 
         // The grant names the credential its token was scoped to, which is what picks the route. A
@@ -652,6 +720,9 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                             broker.issued(presented)
                                                     .map(PhantomToken::scope)
                                                     .orElse(null);
+                                    if (scope != null && keyless.contains(scope)) {
+                                        return new TokenExchange.Granted(null, scope);
+                                    }
                                     if (scope != null && ungranted.contains(scope)) {
                                         // Said as a question, with what answers it, never as a
                                         // wrong key - and asked of a person.
@@ -792,29 +863,38 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
      * @param spec What was given for it.
      * @param runtime The person's runtime directory, {@code $XDG_RUNTIME_DIR/porelo}, the only
      *     place a {@code unix:} destination may be.
+     * @param mcp Whether it is an MCP server outside of Porelo, which may have no header.
      * @return The route.
      * @throws IllegalArgumentException If it is not four fields with an https destination, or a
      *     {@code unix:} one in the runtime directory, and a header, or the destination holds user
      *     information. No part of what was given is repeated.
      */
-    static VaultProxy.Route route(String name, String spec, Path runtime) {
+    static VaultProxy.Route route(String name, String spec, Path runtime, boolean mcp) {
         final String[] fields = spec.split("\\|", -1);
-        if (fields.length != 4 || fields[0].isBlank() || fields[1].isBlank()) {
+        if (fields.length != 4 || fields[0].isBlank() || !mcp && fields[1].isBlank()) {
             throw new IllegalArgumentException(
                     "--route " + name + " takes four fields: <upstream>|<header>|<prefix>|<query>");
         }
         if (org.fuin.porelo.agent.api.UserInformation.in(fields[0])) {
             throw new IllegalArgumentException("--route " + name + HOLDS_USER_INFORMATION);
         }
-        if (org.fuin.porelo.supervisor.UnixUpstream.is(fields[0])) {
+        if (!mcp && org.fuin.porelo.supervisor.UnixUpstream.is(fields[0])) {
             // An endpoint on this host: only a socket in the person's own runtime directory.
             org.fuin.porelo.supervisor.UnixUpstream.checked(fields[0], runtime);
         } else if (!fields[0].startsWith("https://")) {
             throw new IllegalArgumentException(
                     "--route " + name + ": the destination must be https");
         }
-        return new VaultProxy.Route(
-                fields[0], fields[1], fields[2], fields[3].isEmpty() ? null : fields[3]);
+        final String query = fields[3].isEmpty() ? null : fields[3];
+        return mcp
+                ? VaultProxy.Route.mcp(
+                        name,
+                        fields[0],
+                        fields[1],
+                        fields[2],
+                        query,
+                        org.fuin.porelo.supervisor.McpJudge.PASS)
+                : new VaultProxy.Route(fields[0], fields[1], fields[2], query);
     }
 
     /**

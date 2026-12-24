@@ -72,7 +72,15 @@ final class PurchaseCheck implements LaunchStep<PurchasesAsked, NotRefused> {
         // authorization server that refuses or cannot be reached makes it as missing as a key
         // the vault lacks.
         // Only what the task is given: none is bought for one without the project's services.
-        final Set<String> held = new LinkedHashSet<>(input.extras().extras().keySet());
+        final Set<String> held = new LinkedHashSet<>();
+        input.extras()
+                .extras()
+                .forEach(
+                        (name, destination) -> {
+                            if (destination.takesKey()) {
+                                held.add(name);
+                            }
+                        });
         final InstalledAgent agentHere = agentSelection.select(input.open().agents());
         if (agentHere != null) {
             final String recorded = ports.credentialName(agentHere);

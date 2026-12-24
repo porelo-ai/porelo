@@ -7,12 +7,14 @@ import java.time.Duration;
 import java.util.List;
 import java.util.regex.Pattern;
 import org.fuin.porelo.agent.api.AgentException;
+import org.fuin.porelo.agent.api.McpServer;
 import org.fuin.porelo.wire.LimitFactors;
 
 /**
  * The checks a container setup makes on what Porelo hands it before writing any of it into a file
- * of the task: the task token, the workspace and the broker endpoint. A message names the agent by
- * the display name given and never repeats the value refused, which may hold a secret.
+ * of the task: the task token, the workspace, the broker endpoint and the outside MCP servers. A
+ * message names the agent by the display name given and never repeats the value refused, which may
+ * hold a secret.
  *
  * <p>The checks guard a file writer's escaping, not a shell: a value that passes is safe to write
  * through a writer that escapes it for a TOML or JSON value, and a caller that puts one into a
@@ -28,6 +30,9 @@ public final class ContainerSetupChecks {
 
     /** A bearer token's characters: nothing that could leave a quoted value or a header. */
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9._~+/-]+=*");
+
+    /** A server's name as a project file may write it: nothing that could leave a file's key. */
+    private static final Pattern SERVER_NAME = Pattern.compile("[a-z0-9][a-z0-9_-]{0,30}");
 
     private final String displayName;
 
@@ -124,6 +129,28 @@ public final class ContainerSetupChecks {
             throw notPlain();
         }
         return endpoint;
+    }
+
+    /**
+     * Checks the outside MCP servers: each name as a project file writes one, each address as
+     * {@link #endpoint} and each token as {@link #token} take it.
+     *
+     * @param servers The servers.
+     * @return The list, unchanged.
+     * @throws AgentException When one of them holds anything else.
+     */
+    public List<McpServer> mcpServers(final List<McpServer> servers) {
+        for (final McpServer server : servers) {
+            if (!SERVER_NAME.matcher(server.name()).matches()) {
+                throw new AgentException(
+                        displayName
+                                + " needs MCP server names of lower-case letters, digits, '_' and"
+                                + " '-', a letter or digit first, at most 31");
+            }
+            endpoint(server.address());
+            token(server.token());
+        }
+        return servers;
     }
 
     private AgentException notPlain() {

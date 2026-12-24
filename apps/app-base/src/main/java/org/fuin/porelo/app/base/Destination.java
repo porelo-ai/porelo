@@ -47,6 +47,8 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
  * @param authHeader The header the key goes in.
  * @param authPrefix Text before the key in that header, for example {@code "Bearer "}.
  * @param authQuery The URL parameter the key goes in instead, or {@code null} for the header.
+ * @param mcp Whether it is an MCP server ({@code kind: mcp}), which the gateway reads and which may
+ *     take no key: its header is then empty.
  */
 public record Destination(
         String name,
@@ -54,7 +56,11 @@ public record Destination(
         String upstream,
         String authHeader,
         String authPrefix,
-        @Nullable String authQuery) {
+        @Nullable String authQuery,
+        boolean mcp) {
+
+    /** What {@code kind} says of an MCP server, its only value. */
+    private static final String MCP = "mcp";
 
     /** Where a package installs destination declarations. */
     public static final Path PACKAGED = Path.of("/usr/share/porelo/destinations");
@@ -68,6 +74,27 @@ public record Destination(
      * @param authHeader The header the key goes in.
      * @param authPrefix Text before the key.
      * @param authQuery The URL parameter instead, or {@code null}.
+     */
+    public Destination(
+            String name,
+            String label,
+            String upstream,
+            String authHeader,
+            String authPrefix,
+            @Nullable String authQuery) {
+        this(name, label, upstream, authHeader, authPrefix, authQuery, false);
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param name Short name.
+     * @param label Human-readable name.
+     * @param upstream Where requests go.
+     * @param authHeader The header the key goes in.
+     * @param authPrefix Text before the key.
+     * @param authQuery The URL parameter instead, or {@code null}.
+     * @param mcp Whether it is an MCP server.
      * @throws AddressRefused If the upstream holds user information.
      */
     public Destination {
@@ -81,6 +108,10 @@ public record Destination(
         if (UserInformation.in(upstream)) {
             throw new AddressRefused(name, holdsUserInformation(name));
         }
+        if (mcp && UnixUpstream.is(upstream)) {
+            throw new IllegalArgumentException(
+                    "Destination '" + name + "' is an MCP server, which is reached over https");
+        }
         if (UnixUpstream.is(upstream)) {
             // Its form wherever it is read; where it is, against the person's runtime directory,
             // in reachableUnder, since a declaration is read without one.
@@ -90,10 +121,19 @@ public record Destination(
             throw new IllegalArgumentException(
                     "Destination '" + name + "' must be reached over https");
         }
-        if (authHeader.isBlank()) {
+        if (authHeader.isBlank() && !mcp) {
             throw new IllegalArgumentException(
                     "Destination '" + name + "' names no header for its key");
         }
+    }
+
+    /**
+     * Says whether requests to it carry a key; only an MCP server may take none.
+     *
+     * @return Whether it takes one.
+     */
+    public boolean takesKey() {
+        return !authHeader.isBlank() || authQuery != null;
     }
 
     /**
@@ -252,14 +292,28 @@ public record Destination(
         final String label = text(root, "label");
         final String header = text(root, "auth_header");
         final String prefix = text(root, "auth_prefix");
+        final String query = text(root, "auth_query");
+        final String kind = text(root, "kind");
+        if (kind != null && !MCP.equals(kind)) {
+            throw new IllegalArgumentException(
+                    origin + ": 'kind' is mcp or left out, for any other service");
+        }
+        final boolean keyless = kind != null && header == null && query == null;
+        if (keyless && prefix != null) {
+            throw new IllegalArgumentException(
+                    origin
+                            + ": 'auth_prefix' stands before a key, and neither 'auth_header' nor"
+                            + " 'auth_query' says where the key goes");
+        }
         try {
             return new Destination(
                     name,
                     label == null ? name : label,
                     upstream,
-                    header == null ? "Authorization" : header,
+                    header != null ? header : keyless ? "" : "Authorization",
                     prefix == null ? "" : prefix,
-                    text(root, "auth_query"));
+                    query,
+                    kind != null);
         } catch (UnixUpstream.Refused refused) {
             // Kept named, so a reader can tell why without parsing the sentence.
             throw new UnixUpstream.Refused(refused.reason(), origin + ": " + refused.getMessage());
@@ -368,6 +422,46 @@ public record Destination(
                     : providers.refusal(name);
         }
 
+        /**
+         * Says why a name stands under the wrong key of a project file: an MCP server is named
+         * under {@code mcp_servers} alone, and nothing else is.
+         *
+         * @param credentials Each credential's name with what it is for.
+         * @param mcpServers Each MCP server's name with its destination.
+         * @param providers The declared providers.
+         * @return The name, a newline and why; {@code null} when each stands where it belongs or is
+         *     not declared here.
+         */
+        public @Nullable String misplaced(
+                Map<String, String> credentials,
+                Map<String, String> mcpServers,
+                ProviderDirectory.Found providers) {
+            for (final Map.Entry<String, String> named : credentials.entrySet()) {
+                final Destination destination = resolve(named.getValue(), providers, null);
+                if (destination != null && destination.mcp()) {
+                    return named.getKey()
+                            + "\n'credentials."
+                            + named.getKey()
+                            + "' is for '"
+                            + named.getValue()
+                            + "', which is an MCP server; the project file names it under"
+                            + " 'mcp_servers'";
+                }
+            }
+            for (final Map.Entry<String, String> named : mcpServers.entrySet()) {
+                final Destination destination = resolve(named.getValue(), providers, null);
+                if (destination != null && !destination.mcp()) {
+                    return named.getKey()
+                            + "\n'mcp_servers."
+                            + named.getKey()
+                            + "' is for '"
+                            + named.getValue()
+                            + "', which is no MCP server: its declaration does not say 'kind: mcp'";
+                }
+            }
+            return null;
+        }
+
         private boolean isRefused(String name) {
             return refused.stream().anyMatch(each -> each.name().equals(name));
         }
@@ -422,8 +516,13 @@ public record Destination(
         out.append("name: ").append(name).append('\n');
         out.append("label: ").append(quoted(label)).append('\n');
         out.append("upstream: ").append(upstream).append('\n');
-        out.append("auth_header: ").append(quoted(authHeader)).append('\n');
-        out.append("auth_prefix: ").append(quoted(authPrefix)).append('\n');
+        if (mcp) {
+            out.append("kind: ").append(MCP).append('\n');
+        }
+        if (!authHeader.isBlank()) {
+            out.append("auth_header: ").append(quoted(authHeader)).append('\n');
+            out.append("auth_prefix: ").append(quoted(authPrefix)).append('\n');
+        }
         if (authQuery != null) {
             out.append("auth_query: ").append(quoted(authQuery)).append('\n');
         }

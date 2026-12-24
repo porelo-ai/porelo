@@ -102,6 +102,17 @@ final class ProjectSchema {
                             false),
                     key(
                             "",
+                            "mcp_servers",
+                            "MCP servers outside of Porelo a task's agent reaches through the"
+                                    + " gateway, each named with its destination, which is of kind"
+                                    + " mcp. The name is the vault entry where the server takes a"
+                                    + " key, and the name the agent knows the server by. Never a"
+                                    + " command to start.",
+                            "map",
+                            "",
+                            false),
+                    key(
+                            "",
                             "parameters",
                             "The values a task of the project may be started with, by name; not"
                                     + " secrets.",

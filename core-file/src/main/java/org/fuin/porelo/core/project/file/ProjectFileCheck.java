@@ -231,6 +231,7 @@ public final class ProjectFileCheck {
                     "'base_branch' names no branch: '" + shown(file.baseBranch()) + "'");
         }
         credentials(file.credentials(), label, securityClass);
+        mcpServers(file, label, securityClass);
         repositories(file, label, securityClass);
         if (file.mcp() != null) {
             mcp(file.mcp());
@@ -1507,6 +1508,40 @@ public final class ProjectFileCheck {
                             + label
                             + "' is offline, so it can declare no 'credentials'. Remove the"
                             + " section or raise the security class.");
+        }
+    }
+
+    /** Checks the MCP servers; which kind their destinations are, only a machine knows. */
+    private void mcpServers(
+            final ProjectFile file,
+            final String label,
+            final @Nullable SecurityClass securityClass) {
+        final Map<String, String> servers = file.mcpServers();
+        final String refusal =
+                org.fuin.porelo.core.project.McpServerNames.refusal(
+                        file.credentials().keySet(), servers);
+        if (refusal != null) {
+            fault("mcp_servers", refusal);
+        }
+        if (file.signed() != null) {
+            for (final String service : file.signed()) {
+                if (servers.containsKey(service)) {
+                    fault(
+                            Binding.join("mcp_servers", service),
+                            "'mcp_servers."
+                                    + service
+                                    + "' is also a service under 'signed'; keep only one of them");
+                }
+            }
+        }
+        if (securityClass == SecurityClass.OFFLINE && !servers.isEmpty()) {
+            // The gateway would reach the server for the task, and offline reaches nothing.
+            fault(
+                    "mcp_servers",
+                    "Project '"
+                            + label
+                            + "' is offline, so it can name no 'mcp_servers'. Remove the section or"
+                            + " raise the security class.");
         }
     }
 

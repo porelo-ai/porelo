@@ -3525,6 +3525,17 @@ class PoreloDaemonTest {
                                 .isInstanceOf(ContractException.class)
                                 .hasMessageContaining("DestinationRefused");
 
+                        // The request does not say the kind: an edited MCP server stays one.
+                        final Path docs = dir.resolve("data/porelo/destinations/docs.yaml");
+                        java.nio.file.Files.writeString(
+                                docs, "name: docs\nkind: mcp\nupstream: https://mcp.example/mcp\n");
+                        client.call(
+                                "WriteDestination",
+                                Map.of("name", "docs", "upstream", "https://mcp.example/v2"));
+                        assertThat(java.nio.file.Files.readString(docs))
+                                .contains("kind: mcp", "https://mcp.example/v2")
+                                .doesNotContain("auth_header");
+
                         assertThat(client.call("RemoveDestination", Map.of("name", "brave-search")))
                                 .containsEntry("removed", true);
                         assertThatThrownBy(

@@ -37,6 +37,21 @@ final class ProxyRequest {
     private final Duration upstreamLimit;
     private final java.util.function.Consumer<String> log;
 
+    /** The headers a task's request to an MCP server keeps; every other is dropped. */
+    private static final java.util.Set<String> MCP_HEADERS =
+            java.util.Set.of(
+                    "content-type",
+                    "accept",
+                    "mcp-protocol-version",
+                    "mcp-session-id",
+                    "last-event-id",
+                    "mcp-method",
+                    "mcp-name",
+                    "user-agent");
+
+    private final @Nullable McpJournal journal;
+    private final Map<String, McpMemory> memories;
+
     ProxyRequest(
             String upstream,
             TokenExchange exchange,
@@ -47,7 +62,9 @@ final class ProxyRequest {
             Map<String, String> ownHeaders,
             @Nullable Usage usage,
             Duration upstreamLimit,
-            java.util.function.Consumer<String> log) {
+            java.util.function.Consumer<String> log,
+            @Nullable McpJournal journal,
+            Map<String, McpMemory> memories) {
         this.upstream = upstream;
         this.exchange = exchange;
         this.authHeader = authHeader;
@@ -58,6 +75,8 @@ final class ProxyRequest {
         this.usage = usage;
         this.upstreamLimit = upstreamLimit;
         this.log = log;
+        this.journal = journal;
+        this.memories = memories;
     }
 
     /**
@@ -258,12 +277,13 @@ final class ProxyRequest {
     private HttpRequest reissue(
             HttpHead head,
             HttpRequest.BodyPublisher body,
-            String real,
+            @Nullable String real,
             Route route,
             boolean rewritten) {
 
         // Every parameter any route carries a key in is taken out, so a phantom in another route's
         // parameter never travels; the real key goes back in only where this route says.
+        final boolean mcp = route.kind() == Route.Kind.MCP;
         final String target = Query.without(head.target(), queryParameters());
         // A path on the upstream and nothing else: appended as it came, '@other:<port>/x' made the
         // upstream's host the user part and '.attacker.example/x' extended it, and the real key
@@ -275,7 +295,8 @@ final class ProxyRequest {
         // endpoint's own path, and is sent over the socket by UnixHttp.
         final boolean local = UnixUpstream.is(route.upstream());
         final String base = local ? LOCAL : route.upstream();
-        final String sent = local ? UnixUpstream.target(target) : target;
+        // An MCP server's address is the declared one, with nothing after it.
+        final String sent = mcp ? "" : local ? UnixUpstream.target(target) : target;
         // Parsed before the key is added: a parser that refuses an address repeats it, key and all.
         final URI address = URI.create(base + sent);
         final URI upstream = URI.create(base);
@@ -289,7 +310,7 @@ final class ProxyRequest {
                         .uri(
                                 URI.create(
                                         base
-                                                + (route.authQuery() == null
+                                                + (route.authQuery() == null || real == null
                                                         ? sent
                                                         : Query.replace(
                                                                 sent, route.authQuery(), real))))
@@ -307,6 +328,7 @@ final class ProxyRequest {
             if (keyHeaders.contains(name)
                     || HOP_BY_HOP.contains(name)
                     || name.equals("accept-encoding")
+                    || mcp && !forMcp(name)
                     || rewritten && name.equals("content-encoding")) {
                 continue;
             }
@@ -315,11 +337,16 @@ final class ProxyRequest {
         // The scan reads text, so the answer is asked for uncompressed. An agent's own 'gzip,
         // deflate, br' got every answer compressed, and every one was withheld as unreadable.
         request.header("Accept-Encoding", "identity");
-        if (route.authQuery() == null) {
+        if (route.authQuery() == null && real != null) {
             request.header(route.authHeader(), route.authPrefix() + real);
         }
         route.headers().forEach(request::header);
         return request.build();
+    }
+
+    /** Whether a header of the task goes on to an MCP server: what the protocol names alone. */
+    private static boolean forMcp(final String name) {
+        return MCP_HEADERS.contains(name) || name.startsWith("mcp-param-");
     }
 
     private Route own() {
@@ -373,12 +400,13 @@ final class ProxyRequest {
     /** A scanned and reissued request; its text never repeats a credential or request target. */
     record Prepared(
             TokenExchange.Granted granted,
-            String real,
+            @Nullable String real,
             Route route,
             UsageRequest request,
             HttpRequest outbound,
             @Nullable ScannedBody streamed,
-            long length) {
+            long length,
+            @Nullable McpExchange mcp) {
         @Override
         public String toString() {
             return "Prepared[" + outbound.method() + "]";
@@ -467,6 +495,21 @@ final class ProxyRequest {
         final Route route =
                 granted.scope() == null ? own() : routes.getOrDefault(granted.scope(), own());
 
+        if (route.kind() == Route.Kind.MCP) {
+            return mcp(head, in, out, granted, route);
+        }
+        if (real == null) {
+            // Only an MCP server is reached without a key; here one is missing.
+            log.accept(head.method() + " -> 503 no credential for this destination");
+            out.write(
+                    HttpHead.response(
+                            503,
+                            "Service Unavailable",
+                            error("api_error", "porelo: no credential for this destination")));
+            out.flush();
+            return null;
+        }
+
         final Reading reading =
                 whole
                         ? assess(head.target(), body, head.value("content-encoding"))
@@ -521,18 +564,116 @@ final class ProxyRequest {
                             route,
                             request.rewritten());
         } catch (final IllegalArgumentException ex) {
-            // Never the exception's own words, nor the target: either can carry what the request
-            // named.
-            log.accept(head.method() + " -> 400 the request target is not a valid address");
-            out.write(
-                    HttpHead.response(
-                            400,
-                            "Bad Request",
-                            "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"porelo:"
-                                    + " the request target is not a valid address\"}}"));
+            unsendable(head, out);
+            return null;
+        }
+        final McpExchange own =
+                route.kind() == Route.Kind.OWN_MCP
+                        ? McpExchange.own(route, streamed == null ? sent : new byte[0])
+                        : null;
+        return new Prepared(granted, real, route, request, outbound, streamed, length, own);
+    }
+
+    /**
+     * Answers a request that cannot be built: its address, or a header with a refused character.
+     */
+    private void unsendable(final HttpHead head, final OutputStream out) throws IOException {
+        // Never the exception's own words, nor the target: either can carry what the request
+        // named.
+        log.accept(head.method() + " -> 400 the request target is not a valid address");
+        out.write(
+                HttpHead.response(
+                        400,
+                        "Bad Request",
+                        "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"porelo:"
+                                + " the request target is not a valid address\"}}"));
+        out.flush();
+    }
+
+    /** Reads a request to an MCP server outside of Porelo, whole, before its key is attached. */
+    private @Nullable Prepared mcp(
+            HttpHead head,
+            InputStream in,
+            OutputStream out,
+            TokenExchange.Granted granted,
+            Route route)
+            throws IOException {
+        final String real = granted.credential();
+        final McpExchange exchange;
+        try {
+            exchange =
+                    McpExchange.open(
+                            route,
+                            java.util.Objects.requireNonNull(
+                                    memories.get(route.name()), "made with the routes"),
+                            java.util.Objects.requireNonNull(journal, "checked with the routes"),
+                            log,
+                            presented(head),
+                            real,
+                            head,
+                            in);
+        } catch (McpExchange.Refused refused) {
+            log.accept(head.method() + " -> " + refused.status() + " mcp: " + refused.getMessage());
+            out.write(refused.answer());
             out.flush();
             return null;
         }
-        return new Prepared(granted, real, route, request, outbound, streamed, length);
+        Prepared prepared = null;
+        try {
+            prepared = mcp(head, out, granted, route, exchange);
+            return prepared;
+        } finally {
+            if (prepared == null) {
+                // Its calls went nowhere, which the journal says.
+                exchange.close();
+            }
+        }
+    }
+
+    private @Nullable Prepared mcp(
+            final HttpHead head,
+            final OutputStream out,
+            final TokenExchange.Granted granted,
+            final Route route,
+            final McpExchange exchange)
+            throws IOException {
+        final String real = granted.credential();
+        final Reading reading = assess(head.target(), exchange.body(), null);
+        if (reading != Reading.CLEAN) {
+            refuse(out, head, reading);
+            return null;
+        }
+        final byte[] answered = exchange.answered();
+        if (answered != null) {
+            log.accept(head.method() + " -> mcp: every message was refused");
+            out.write(answered);
+            out.flush();
+            return null;
+        }
+        final byte[] body = exchange.body();
+        final HttpRequest outbound;
+        try {
+            outbound =
+                    reissue(
+                            head,
+                            body.length == 0
+                                    ? HttpRequest.BodyPublishers.noBody()
+                                    : HttpRequest.BodyPublishers.ofByteArray(body),
+                            real,
+                            route,
+                            false);
+        } catch (final IllegalArgumentException ex) {
+            unsendable(head, out);
+            return null;
+        }
+        return new Prepared(
+                granted,
+                real,
+                route,
+                UsageRequest.prepare(head.method(), head.target(), body, null, null),
+                outbound,
+                null,
+                body.length,
+                exchange);
     }
 }

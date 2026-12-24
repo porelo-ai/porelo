@@ -577,13 +577,32 @@ public final class CredentialWiring {
      *     is.
      * @param socketInTask Whether the agent was given {@link TaskWiring#VAULT_SOCKET}, which the
      *     relay binds inside the task.
+     * @param mcpServers The MCP servers outside of Porelo the task reaches, each with its token.
      */
     public record CredentialPlumbing(
             java.nio.file.Path socket,
             String upstreamHost,
             java.util.Map<String, String> environment,
             boolean servesOthers,
-            boolean socketInTask) {
+            boolean socketInTask,
+            java.util.List<org.fuin.porelo.agent.api.McpServer> mcpServers) {
+
+        /** Constructor for a task that reaches no MCP server outside of Porelo. */
+        public CredentialPlumbing(
+                java.nio.file.Path socket,
+                String upstreamHost,
+                java.util.Map<String, String> environment,
+                boolean servesOthers,
+                boolean socketInTask) {
+            this(
+                    socket,
+                    upstreamHost,
+                    environment,
+                    servesOthers,
+                    socketInTask,
+                    java.util.List.of());
+        }
+
         /** Without what it holds, as a line must never carry that. */
         @Override
         public String toString() {
@@ -746,6 +765,10 @@ public final class CredentialWiring {
         final java.util.Map<String, Destination> served = new java.util.LinkedHashMap<>();
         extras.forEach(
                 (name, destination) -> {
+                    if (!destination.takesKey()) {
+                        served.put(name, destination);
+                        return;
+                    }
                     final String missing =
                             reason(credentialUnavailable(context.namedCredentials(), name), name);
                     if (missing != null) {
@@ -836,6 +859,16 @@ public final class CredentialWiring {
         if (mcp != null) {
             command.addAll(mcp.arguments());
         }
+        served.forEach(
+                (name, destination) -> {
+                    if (destination.mcp()) {
+                        command.addAll(java.util.List.of(MCP_SERVER, name));
+                    }
+                });
+        if (command.contains(MCP_SERVER)) {
+            command.addAll(
+                    java.util.List.of("--mcp-journal", mcpJournal(context, container).toString()));
+        }
         if (!routes.isEmpty()) {
             command.add("--route-tokens");
             command.add(routeTokens.toString());
@@ -907,6 +940,8 @@ public final class CredentialWiring {
         }
 
         final java.util.Map<String, String> environment = new java.util.LinkedHashMap<>();
+        final java.util.List<org.fuin.porelo.agent.api.McpServer> servers =
+                new java.util.ArrayList<>();
         if (own != null) {
             environment.putAll(
                     agentEnvironment(
@@ -937,8 +972,13 @@ public final class CredentialWiring {
             final String suffix = variableSuffix(name);
             environment.put("PORELO_TOKEN_" + suffix, minted);
             environment.put("PORELO_URL_" + suffix, TaskWiring.VAULT_URL);
+            if (credential.getValue().mcp()) {
+                servers.add(
+                        new org.fuin.porelo.agent.api.McpServer(
+                                name, TaskWiring.VAULT_URL, minted));
+            }
             out.println(
-                    "credential "
+                    (credential.getValue().mcp() ? "mcp server " : "credential ")
                             + name
                             + " -> "
                             + where(credential.getValue())
@@ -953,8 +993,49 @@ public final class CredentialWiring {
                 own != null ? own.route().upstreamHost() : where(primary),
                 environment,
                 !served.isEmpty(),
-                own != null && own.route().socketEnvironment() != null);
+                own != null && own.route().socketEnvironment() != null,
+                java.util.List.copyOf(servers));
     }
+
+    /**
+     * Returns the journal of what a task's MCP servers outside of Porelo listed and were asked: in
+     * the durable record, so a task brought back after a reboot is still compared with its last
+     * list.
+     *
+     * @param context The paths.
+     * @param container The task.
+     * @return The file, which need not exist.
+     */
+    static java.nio.file.Path mcpJournal(final PoreloContext context, final String container) {
+        return context.paths()
+                .tasks()
+                .taskRecord(container)
+                .resolve(org.fuin.porelo.supervisor.McpJournal.FILE);
+    }
+
+    /**
+     * Returns the MCP servers outside of Porelo a recorded broker serves.
+     *
+     * @param helpers The helpers a start recorded.
+     * @return Their names, in the project file's order.
+     */
+    static java.util.List<String> recordedMcpServers(final TaskHelpers helpers) {
+        final java.util.List<String> names = new java.util.ArrayList<>();
+        for (final TaskHelpers.Helper helper : helpers.helpers()) {
+            if ("vault".equals(helper.name())) {
+                final java.util.List<String> command = helper.command();
+                for (int at = 0; at + 1 < command.size(); at++) {
+                    if (MCP_SERVER.equals(command.get(at))) {
+                        names.add(command.get(at + 1));
+                    }
+                }
+            }
+        }
+        return names;
+    }
+
+    /** The broker's option that names an MCP server outside of Porelo. */
+    private static final String MCP_SERVER = "--mcp-server";
 
     /**
      * Returns the variables a task's container is given for its agent's brokered credential.

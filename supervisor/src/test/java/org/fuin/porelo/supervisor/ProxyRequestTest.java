@@ -28,7 +28,9 @@ class ProxyRequestTest {
                 Map.of("x-organization", "chosen"),
                 null,
                 Duration.ofMinutes(10),
-                log::add);
+                log::add,
+                null,
+                Map.of());
     }
 
     private ProxyRequest.Prepared prepared(String query) throws Exception {
@@ -111,7 +113,9 @@ class ProxyRequestTest {
                         Map.of(),
                         null,
                         Duration.ofMinutes(10),
-                        line -> {});
+                        line -> {},
+                        null,
+                        Map.of());
         final var out = new ByteArrayOutputStream();
 
         assertThat(request.prepare(head, in, out)).isNull();

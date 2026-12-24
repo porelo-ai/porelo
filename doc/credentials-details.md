@@ -771,6 +771,46 @@ attached to a request for another. A tool whose address is compiled in and canno
   made, and so, for an unattended run, does a credential the vault does not hold.
 - A stopped task that starts again gets the same tokens back.
 
+### An MCP server outside of Porelo
+
+A destination of `kind: mcp` is an MCP server, named under `mcp_servers:` in the project file, never under
+`credentials:`. The steps are in [credentials](credentials.md#an-mcp-server-outside-of-porelo).
+
+- **A server may take no key.** `kind: mcp` without `auth_header` and `auth_query` says so: the task still needs its own
+  token for the server, and the gateway attaches nothing to its requests.
+- **The agent gets a list** of the servers at the start: each one's name, the gateway's address and the task's token for
+  it. All servers have the same address, and the token alone picks the server. The task's guide lists them too, by the
+  variables `PORELO_URL_<NAME>` and `PORELO_TOKEN_<NAME>`.
+- **Only an agent with the project's services gets a server.** A task without an agent, one without the project's
+  services and one of an offline project get none, a server without a key included.
+
+The gateway reads both revisions of the protocol in use, `2025-11-25` and `2026-07-28`, and refuses what it cannot read:
+
+- **The declared address alone.** A request with a further path or a query is answered `404`, and a method other than
+  `POST`, `GET` and `DELETE` `405`, before the key is attached.
+- **The task's own sessions.** An `Mcp-Session-Id` or `Last-Event-ID` the server did not give this task is answered
+  `404`. So is every one from before a restart of the gateway; a client then opens a new session.
+- **Messages with one meaning.** A message that names a member twice is refused, since the gateway and the server could
+  read two different calls. One message holds at most 32 MiB.
+- **Headers that say what the message says.** A request whose `Mcp-Method` or `Mcp-Name` header names another method or
+  tool than its message is answered `400`: a server that goes by these headers would run a call the gateway never read.
+  A request without them goes on.
+- **Readable answers.** An answer that is neither JSON nor server-sent events is answered `502` in its place, or with
+  the server's own status where that was an error. A stream with an event that cannot be read is cut off.
+
+**The journal** `$XDG_STATE_HOME/porelo/tasks/<task>/mcp-calls.jsonl` holds one line for each list of tools and each
+call: the time, the server, the tool, the size of the arguments and the outcome. It holds no argument, no result and no
+token. A task brought back after a reboot goes on with it, and removing the task deletes it.
+
+**A changed tool is named, not held back.** The gateway compares each complete list of tools with the one before, by a
+digest of every tool's description and schemas. `porelo task status` names the new, changed and gone tools.
+
+**Not covered:**
+
+- A server over stdio runs inside the container as the agent's own, and the gateway sees nothing of it.
+- A server under `credentials:` with a destination that does not say `kind: mcp` is reached like any other service. Its
+  messages are not read, and Porelo cannot detect that it is an MCP server.
+
 ## A credential that buys its token
 
 Some services take no stored key: the client presents a client id and secret to an authorization server

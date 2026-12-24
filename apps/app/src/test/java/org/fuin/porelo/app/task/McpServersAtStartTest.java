@@ -1,0 +1,174 @@
+package org.fuin.porelo.app.task;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.io.Writer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.agent.api.McpServer;
+import org.fuin.porelo.app.TaskProcessFixture;
+import org.fuin.porelo.app.base.Destination;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.messaging.TaskGuideText;
+import org.fuin.porelo.app.taskstate.TaskGuide;
+import org.fuin.porelo.app.taskstate.TaskHelpers;
+import org.fuin.porelo.app.taskstate.TaskWiring;
+import org.fuin.porelo.app.vault.CredentialChoice;
+import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.runtime.TestRuntimes;
+import org.fuin.porelo.supervisor.McpJournal;
+import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.wire.HelperPid;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * A start with MCP servers outside of Porelo. Harm: a server the gateway does not read, an agent
+ * that is never told of one, or a key reached under another's name.
+ */
+class McpServersAtStartTest {
+
+    private static final String TASK = "porelo-shop-example";
+
+    private static final Destination OPEN =
+            new Destination("docs", "Docs", "https://docs.example/mcp", "", "", null, true);
+
+    private static final Destination OTHER =
+            new Destination("more", "More", "https://more.example/mcp", "", "", null, true);
+
+    @TempDir Path dir;
+
+    @Test
+    void theBrokerIsToldWhichRoutesAreServersAndEachGetsATokenOfItsOwnWithoutAnyStoredKey()
+            throws Exception {
+        final PoreloContext context = context();
+        final Path state = context.paths().tasks().containerState(TASK);
+        Files.createDirectories(state);
+        final List<List<String>> recorded = new ArrayList<>();
+        final StringWriter err = new StringWriter();
+        final Map<String, Destination> servers = new LinkedHashMap<>();
+        servers.put("docs", OPEN);
+        servers.put("more", OTHER);
+
+        final CredentialWiring.CredentialPlumbing plumbing =
+                new CredentialWiring(
+                                context,
+                                new CredentialChoice(context, null, null, null),
+                                (name, command, environment, phase) -> recorded.add(command),
+                                "example",
+                                8,
+                                null,
+                                builder -> standIn(state))
+                        .startVault(
+                                null,
+                                TASK,
+                                servers,
+                                null,
+                                new PrintWriter(Writer.nullWriter()),
+                                new PrintWriter(err, true));
+
+        assertThat(plumbing).as("%s", err).isNotNull();
+        assertThat(plumbing.mcpServers())
+                .containsExactly(
+                        new McpServer("docs", TaskWiring.VAULT_URL, "porelo_docs"),
+                        new McpServer("more", TaskWiring.VAULT_URL, "porelo_more"));
+        assertThat(plumbing.environment())
+                .containsEntry("PORELO_TOKEN_DOCS", "porelo_docs")
+                .containsEntry("PORELO_TOKEN_MORE", "porelo_more");
+        assertThat(recorded).hasSize(1);
+        assertThat(recorded.getFirst())
+                .containsSequence("--credential", "docs")
+                .containsSequence("--auth-header", "")
+                .containsSequence("--route", "more=https://more.example/mcp|||")
+                .containsSequence("--mcp-server", "docs")
+                .containsSequence("--mcp-server", "more")
+                .containsSequence(
+                        "--mcp-journal",
+                        context.paths()
+                                .tasks()
+                                .taskRecord(TASK)
+                                .resolve(McpJournal.FILE)
+                                .toString())
+                .as("no token on a command line")
+                .noneMatch(each -> each.contains("porelo_"));
+        assertThat(
+                        CredentialWiring.recordedMcpServers(
+                                new TaskHelpers(
+                                        List.of(
+                                                new TaskHelpers.Helper(
+                                                        "vault",
+                                                        recorded.getFirst(),
+                                                        Map.of(),
+                                                        TaskHelpers.BEFORE)))))
+                .as("what a task brought back is told")
+                .containsExactly("docs", "more");
+    }
+
+    @Test
+    void theGuideNamesEachServerByItsVariablesAndSaysNothingWithoutOne() throws Exception {
+        final TaskGuide guide = new TaskGuide(context().paths(), TASK);
+
+        write(guide, List.of("docs", "a-b"));
+        final String named = Files.readString(guide.file());
+        write(guide, List.of());
+
+        assertThat(named)
+                .contains(
+                        "`docs`: address `$PORELO_URL_DOCS`, token `$PORELO_TOKEN_DOCS`",
+                        "`$PORELO_TOKEN_A_B`");
+        assertThat(Files.readString(guide.file())).doesNotContain("# MCP servers this task");
+    }
+
+    @Test
+    void theStatusNamesTheChangedToolsAlone() throws Exception {
+        final Path journal = dir.resolve(McpJournal.FILE);
+        assertThat(TaskStatusCommand.toolChanges(journal)).as("no journal").isEmpty();
+        Files.writeString(
+                journal,
+                """
+                {"server":"docs","event":"list","tools":2,"digests":{"a":"1","b":"1"}}
+                {"server":"docs","event":"list","tools":2,"changed":["a"],"new":["c\\u001b[2J"],"gone":[],"digests":{"a":"2"}}
+                {"server":"docs","event":"li
+                """);
+
+        assertThat(TaskStatusCommand.toolChanges(journal))
+                .singleElement()
+                .satisfies(
+                        line ->
+                                assertThat(line)
+                                        .startsWith("docs: a changed, c")
+                                        .endsWith(" new")
+                                        .doesNotContain("\u001b", "b "));
+    }
+
+    private static void write(final TaskGuide guide, final List<String> servers)
+            throws java.io.IOException {
+        TaskGuideText.write(guide, false, Map.of(), null, null, List.of(), null, Map.of(), servers);
+    }
+
+    /** What the broker leaves once it serves: its pid and a token for each route. */
+    private static Process standIn(final Path state) throws java.io.IOException {
+        HelperPid.record(state.resolve("vault.pid"));
+        Files.writeString(state.resolve("vault.sock"), "");
+        Files.writeString(state.resolve("vault.token"), "porelo_docs");
+        Files.writeString(state.resolve("routes").resolve("more.token"), "porelo_more");
+        return new ProcessBuilder("true").start();
+    }
+
+    private PoreloContext context() {
+        return new PoreloContext(
+                        new FakeCommandRunner(),
+                        new PoreloPaths(
+                                XdgPaths.of(TaskProcessFixture.inside(dir)::apply, dir),
+                                dir.resolve("bin")),
+                        arguments -> 0)
+                .withRuntimes(TestRuntimes.PODMAN);
+    }
+}

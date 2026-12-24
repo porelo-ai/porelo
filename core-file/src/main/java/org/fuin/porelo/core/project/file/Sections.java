@@ -44,6 +44,9 @@ final class Sections {
     /** The top-level key releasing tools of the services: the file's alone. */
     private static final String RELEASED = "tools";
 
+    /** The top-level key naming MCP servers outside of Porelo: the file's alone. */
+    private static final String MCP_SERVERS = "mcp_servers";
+
     /** One service under {@code tools}. */
     static final String TOOLS = "tools.<name>";
 
@@ -68,7 +71,8 @@ final class Sections {
                                         !"repositories".equals(key)
                                                 && !MCP.equals(key)
                                                 && !SIGNED.equals(key)
-                                                && !RELEASED.equals(key))
+                                                && !RELEASED.equals(key)
+                                                && !MCP_SERVERS.equals(key))
                         .toList());
         keys.remove("repositories.<name>");
         keys.remove(MCP);
@@ -94,6 +98,7 @@ final class Sections {
                         "limits",
                         "mail",
                         "credentials",
+                        MCP_SERVERS,
                         "builds",
                         "git",
                         "reviews",
@@ -230,6 +235,12 @@ final class Sections {
                     + where
                     + "' cannot be set here; which tools of a service a task may be granted is the"
                     + " project file's alone";
+        }
+        if (TOP.equals(section) && MCP_SERVERS.equals(key)) {
+            return "'"
+                    + where
+                    + "' cannot be set here; which MCP servers a task reaches is the project"
+                    + " file's alone";
         }
         if (TOP.equals(section) && MCP.equals(key)) {
             return "'"

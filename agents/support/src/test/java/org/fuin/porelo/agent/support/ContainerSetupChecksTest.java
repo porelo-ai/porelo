@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import org.fuin.porelo.agent.api.AgentException;
+import org.fuin.porelo.agent.api.McpServer;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
 
@@ -179,5 +180,40 @@ class ContainerSetupChecksTest {
     void aBlankDisplayNameIsRefused() {
         assertThatThrownBy(() -> new ContainerSetupChecks(" "))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void mcpServersPassUnchangedAndMayShareOneAddress() {
+        final List<McpServer> servers =
+                List.of(
+                        new McpServer("tickets", "http://127.0.0.1:9419", "porelo_pt_a"),
+                        new McpServer("a_b-2", "http://127.0.0.1:9419", "porelo_pt_b"));
+
+        assertThat(checks.mcpServers(servers)).isSameAs(servers);
+        assertThat(checks.mcpServers(List.of())).isEmpty();
+    }
+
+    @Test
+    void anMcpServerCannotInjectConfigurationOrAppearInDiagnostics() {
+        final String address = "http://127.0.0.1:9419";
+        final McpServer good = new McpServer("tickets", address, "porelo_pt_a");
+        for (final McpServer bad :
+                List.of(
+                        new McpServer("", address, "t"),
+                        new McpServer("Secret-Marker", address, "t"),
+                        new McpServer("secret-marker\"]", address, "t"),
+                        new McpServer("secret-marker.x", address, "t"),
+                        new McpServer("s" + "x".repeat(31), address, "t"),
+                        new McpServer("tickets", "http://u:secret-marker@h", "t"),
+                        new McpServer("tickets", "file:///secret-marker", "t"),
+                        new McpServer("tickets", address, ""),
+                        new McpServer("tickets", address, "secret-marker\n"))) {
+            assertThatThrownBy(() -> checks.mcpServers(List.of(good, bad)))
+                    .as("a server cannot escape its value or leak on refusal: %s", bad)
+                    .isInstanceOf(AgentException.class)
+                    .hasMessageStartingWith(NAME)
+                    .hasMessageNotContainingAny("secret-marker", "Secret-Marker")
+                    .hasNoCause();
+        }
     }
 }

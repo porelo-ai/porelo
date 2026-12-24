@@ -306,6 +306,43 @@ public final class TaskGuideText {
         return before + endpointPart(endpoint);
     }
 
+    /**
+     * The part that names the MCP servers outside of Porelo, for an agent that takes no list of
+     * them; it names each token's variable, never a token.
+     *
+     * @param servers Their names, empty for none.
+     * @return Markdown, empty without a server.
+     */
+    static String serversPart(final java.util.List<String> servers) {
+        if (servers.isEmpty()) {
+            return "";
+        }
+        final StringBuilder part =
+                new StringBuilder(
+                        """
+
+                        # MCP servers this task reaches
+
+                        This task reaches these MCP servers through Porelo's gateway, over HTTP. All of them have
+                        the same address; the token alone says which one is meant, so send each server's own token
+                        in the header `Authorization: Bearer <token>` and never write its value anywhere. Send
+                        every request to the address exactly as it stands, with no path and no query after it.
+                        Porelo records which tool is called, never its arguments or its result.
+
+                        """);
+        for (final String name : servers) {
+            final String variable = name.toUpperCase(java.util.Locale.ROOT).replace('-', '_');
+            part.append("- `")
+                    .append(name)
+                    .append("`: address `$PORELO_URL_")
+                    .append(variable)
+                    .append("`, token `$PORELO_TOKEN_")
+                    .append(variable)
+                    .append("`\n");
+        }
+        return part.toString();
+    }
+
     /** The part of a task's MCP endpoint. */
     private static String endpointPart(final Endpoint endpoint) {
         final StringBuilder part =
@@ -630,7 +667,16 @@ public final class TaskGuideText {
             final java.util.List<String> given,
             final @org.jspecify.annotations.Nullable Endpoint endpoint)
             throws IOException {
-        write(guide, mailbox, values, reading, result, given, endpoint, java.util.Map.of());
+        write(
+                guide,
+                mailbox,
+                values,
+                reading,
+                result,
+                given,
+                endpoint,
+                java.util.Map.of(),
+                java.util.List.of());
     }
 
     /**
@@ -646,6 +692,7 @@ public final class TaskGuideText {
      * @param endpoint Its MCP endpoint, or {@code null} for a task that has none.
      * @param trailers The accepted values by trailer name that each of its commits carries, empty
      *     for a task whose project declares none or one without a gate.
+     * @param servers The names of the MCP servers outside of Porelo it reaches, empty for none.
      * @throws IOException Writing failed.
      */
     public static void write(
@@ -656,7 +703,8 @@ public final class TaskGuideText {
             final @org.jspecify.annotations.Nullable String result,
             final java.util.List<String> given,
             final @org.jspecify.annotations.Nullable Endpoint endpoint,
-            final java.util.Map<String, java.util.List<String>> trailers)
+            final java.util.Map<String, java.util.List<String>> trailers,
+            final java.util.List<String> servers)
             throws IOException {
         final Path directory = guide.directory();
         if (Files.isSymbolicLink(directory)) {
@@ -665,7 +713,9 @@ public final class TaskGuideText {
         Directories.create(directory);
         Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("rwxr-xr-x"));
         final String text =
-                text(mailbox, values, reading, result, given, endpoint) + trailersPart(trailers);
+                text(mailbox, values, reading, result, given, endpoint)
+                        + serversPart(servers)
+                        + trailersPart(trailers);
         final Path file = guide.file();
         if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
                 && Files.readString(file, StandardCharsets.UTF_8).equals(text)) {

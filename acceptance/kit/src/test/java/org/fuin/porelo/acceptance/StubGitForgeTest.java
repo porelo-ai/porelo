@@ -3,7 +3,6 @@ package org.fuin.porelo.acceptance;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,7 +11,6 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
-import org.fuin.porelo.machines.Ssh;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -45,7 +43,7 @@ class StubGitForgeTest {
     @Test
     void aCommitIsFetchedByItsIdWithTheTokenAndRefusedWithoutIt() throws Exception {
         final Path repository = repository();
-        final StubGitForge started = new StubGitForge(new Local(home));
+        final StubGitForge started = new StubGitForge(new LocalScript(home));
         forge = started;
         started.start(TOKEN);
         final String url = started.origin() + URL_PATH;
@@ -97,7 +95,7 @@ class StubGitForgeTest {
         Files.createDirectories(authorities.getParent());
         final String before = Files.readString(caOfItsOwn());
         Files.writeString(authorities, before);
-        final StubGitForge started = new StubGitForge(new Local(home));
+        final StubGitForge started = new StubGitForge(new LocalScript(home));
         forge = started;
         started.start(TOKEN);
         assertThat(Files.readString(authorities))
@@ -243,39 +241,4 @@ class StubGitForgeTest {
     }
 
     private record Result(int status, String out, String err) {}
-
-    /**
-     * Runs a scenario's commands here, in a home of the test's own, as the machine's shell would.
-     */
-    private record Local(Path home) implements ForgeStub.Script {
-
-        @Override
-        public Ssh.Output run(final String command) throws IOException {
-            return run(command, "");
-        }
-
-        @Override
-        public Ssh.Output run(final String command, final String stdin) throws IOException {
-            final ProcessBuilder builder = new ProcessBuilder("bash", "-c", command);
-            final Map<String, String> environment = builder.environment();
-            environment.put("HOME", home.toString());
-            environment.put("XDG_CONFIG_HOME", home.resolve("config").toString());
-            environment.put("GIT_CONFIG_NOSYSTEM", "1");
-            environment.put("GIT_CONFIG_GLOBAL", "/dev/null");
-            final Process process = builder.start();
-            try (OutputStream in = process.getOutputStream()) {
-                in.write(stdin.getBytes(StandardCharsets.UTF_8));
-            }
-            final String out =
-                    new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            final String err =
-                    new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
-            try {
-                return new Ssh.Output(out, err, process.waitFor());
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                throw new IOException("interrupted", ex);
-            }
-        }
-    }
 }

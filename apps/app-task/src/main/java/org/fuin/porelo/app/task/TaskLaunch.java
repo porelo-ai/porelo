@@ -305,6 +305,9 @@ public final class TaskLaunch {
      */
     private java.util.Map<String, java.util.List<String>> trailers = java.util.Map.of();
 
+    /** The MCP servers outside of Porelo its broker serves, by name; empty until it runs. */
+    private java.util.List<String> servers = java.util.List.of();
+
     /** The project's other credentials, resolved when the task is launched; empty until then. */
     private java.util.Map<String, Destination> extras = java.util.Map.of();
 
@@ -1053,7 +1056,9 @@ public final class TaskLaunch {
 
     private boolean otherCredentialsReady(Project project, LaunchReporter reporter) {
         context.openIfShut(
-                !project.credentials().isEmpty() || !request.credentials().isEmpty(),
+                !project.credentials().isEmpty()
+                        || !StartCheck.keyedServers(context, project).isEmpty()
+                        || !request.credentials().isEmpty(),
                 true,
                 reporter.err());
         return !refusesOtherCredentials(project, request.mode(), reporter.notices());
@@ -4075,7 +4080,10 @@ public final class TaskLaunch {
                                     }
                                 })
                         .run(
-                                new DestinationsAsked(agents, underway.declaredOrAdded()),
+                                new DestinationsAsked(
+                                        agents,
+                                        underway.declaredOrAdded(),
+                                        underway.project().mcpServers()),
                                 reporter.notices());
         if (outcome instanceof StepOutcome.GoOn<DestinationsSettled> goOn) {
             extras = goOn.value().extras();
@@ -4754,6 +4762,10 @@ public final class TaskLaunch {
             at.origins(wired.origins());
             at.mcp(wired.mcp());
             at.plumbing(wired.plumbing());
+            servers =
+                    mcpServers(wired.plumbing()).stream()
+                            .map(org.fuin.porelo.agent.api.McpServer::name)
+                            .toList();
             return CARRY_ON;
         }
         return ended(outcome);
@@ -5121,6 +5133,7 @@ public final class TaskLaunch {
                                                 selected,
                                                 container,
                                                 environmentCache,
+                                                mcpServers(at.plumbing()),
                                                 notices);
                                     }
 
@@ -6063,6 +6076,11 @@ public final class TaskLaunch {
         return AgentSelection.agentName(installed, named, offer, chosen);
     }
 
+    private static java.util.List<org.fuin.porelo.agent.api.McpServer> mcpServers(
+            final CredentialWiring.@Nullable CredentialPlumbing plumbing) {
+        return plumbing == null ? java.util.List.of() : plumbing.mcpServers();
+    }
+
     /**
      * Writes whatever the agent needs before it will run in a container it has never seen.
      *
@@ -6079,6 +6097,7 @@ public final class TaskLaunch {
      * @param agent The selected agent, or {@code null}.
      * @param container Container name.
      * @param environment Variables already prepared for the task.
+     * @param mcpServers The MCP servers outside of Porelo the task reaches.
      * @param notices Where progress and problems are said.
      * @return The files in the workspace, still to be placed once it is checked out; {@code null}
      *     when the files could not be placed for an agent started attended, whose setup is the only
@@ -6092,6 +6111,7 @@ public final class TaskLaunch {
                             agent,
                     String container,
                     java.util.Map<String, String> environment,
+                    java.util.List<org.fuin.porelo.agent.api.McpServer> mcpServers,
                     StartNotices notices) {
 
         if (agent == null) {
@@ -6115,7 +6135,8 @@ public final class TaskLaunch {
                                     TaskWorkspace.MOUNT,
                                     wiring().endpointFor(agent, environment),
                                     selection == null ? "" : selection.name(),
-                                    subagents));
+                                    subagents,
+                                    mcpServers));
             final java.util.List<org.fuin.porelo.agent.api.ContainerFile> inWorkspace =
                     files.stream()
                             .filter(file -> file.path().startsWith(TaskWorkspace.MOUNT + "/"))
@@ -7102,11 +7123,15 @@ public final class TaskLaunch {
      * runtime directory's first, the durable record's after a reboot.
      */
     private RecordedGate recordedGate(final String container) {
+        return recordedGate(recordedHelpers(container));
+    }
+
+    private TaskHelpers recordedHelpers(final String container) {
         TaskHelpers saved = TaskHelpers.readFrom(context.paths().tasks().containerState(container));
         if (saved.helpers().isEmpty()) {
             saved = TaskHelpers.readFrom(context.paths().tasks().taskRecord(container));
         }
-        return recordedGate(saved);
+        return saved;
     }
 
     /**
@@ -7180,7 +7205,10 @@ public final class TaskLaunch {
                     result.hasBox(container) ? result.name(container) : null,
                     files.names(container),
                     McpWiring.told(context, container, project.name()),
-                    trailers);
+                    trailers,
+                    created
+                            ? servers
+                            : CredentialWiring.recordedMcpServers(recordedHelpers(container)));
         }
         if (!mailbox.exists()) {
             return;

@@ -351,6 +351,7 @@ public final class ProjectReader {
                 .mail(mail(file.mail()))
                 .repositories(repositories(file.repositories(), review(info.review())))
                 .credentials(file.credentials())
+                .mcpServers(file.mcpServers())
                 .builds(builds(file.builds()))
                 .parameters(parameters(file.parameters()))
                 .nickname(info.nickname())

@@ -280,8 +280,12 @@ Feature: A project that lists a service under signed has its tasks' requests to 
         And its output contains "StartRuleBroken: toolNotReleased (silent tools getPage)"
         And its output contains "StartRuleBroken: serverNotListed (other)"
         And its output contains "no container was made"
-        When a task called "whole" is started in "granting" for the stub agent with the options "--right push" and left running
-        And a task called "narrow" is started in "granting" for the stub agent with the options "--right push --right start --grant-tool ledger=getPage" and left running
+        # Its project offers an mcp endpoint, which a start on the command line cannot give.
+        When a task called "whole" is started in "granting" through the daemon for the stub agent with the rights "push" and left running
+        And a task called "narrow" is started in "granting" through the daemon for the stub agent and left running, its request also saying:
+            """
+            {"rights": ["push", "start"], "toolGrants": [{"service": "ledger", "tools": ["getPage"]}]}
+            """
         And a script runs:
             """
             { daemon_python; cat <<'PY'; } | python3 -
@@ -300,6 +304,6 @@ Feature: A project that lists a service under signed has its tasks' requests to 
             print("wider:", wider.get("error"), said(wider.get("parameters")))
             PY
             """
-        Then its output contains "porelo-granting_narrow may call [{service: ledger, tools: [getPage]}]"
-        And its output contains "porelo-granting_whole may call [{access: read, patterns: [set.*], service: ledger, tools: [getPage, listPages]}]"
+        Then its output contains "narrow may call [{service: ledger, tools: [getPage]}]"
+        And its output contains "whole may call [{access: read, patterns: [set.*], service: ledger, tools: [getPage, listPages]}]"
         And its output contains "wider: StartRuleBroken {detail: toolGrants ledger tools listPages, rule: exceedsParent}"

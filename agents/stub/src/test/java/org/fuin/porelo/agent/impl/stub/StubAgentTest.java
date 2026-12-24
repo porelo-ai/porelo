@@ -24,6 +24,38 @@ class StubAgentTest {
     private final StubAgent agent = new StubAgent();
 
     @Test
+    void theStubNamesEachMcpServerWithItsOwnTokenInAFileOfItsOwner() {
+        final var servers =
+                List.of(
+                        new org.fuin.porelo.agent.api.McpServer("a", "http://gate/", "token-a"),
+                        new org.fuin.porelo.agent.api.McpServer("b", "http://gate/", "token-b"));
+        final var files =
+                agent.containerSetup()
+                        .files(
+                                new org.fuin.porelo.agent.api.SetupContext(
+                                        "t", "api-key", "/workspace", "", "p", 0, servers));
+
+        assertThat(files).hasSize(1);
+        assertThat(files.getFirst().ownerOnly()).as("it holds tokens").isTrue();
+        final Map<?, ?> read =
+                (Map<?, ?>) org.fuin.porelo.contracts.base.Json.parse(files.getFirst().content());
+        assertThat(((Map<?, ?>) read.get("mcpServers")).keySet()).hasToString("[a, b]");
+        assertThat(files.getFirst().content()).contains("Bearer token-a", "Bearer token-b");
+        assertThat(
+                        agent.containerSetup()
+                                .files(
+                                        new org.fuin.porelo.agent.api.SetupContext(
+                                                "t",
+                                                "api-key",
+                                                "/workspace",
+                                                "",
+                                                "p",
+                                                0,
+                                                List.of())))
+                .isEmpty();
+    }
+
+    @Test
     void theStubReadsItsOwnAnswersUsageAndOthersNot() {
         assertThat(agent.definition().usage().paths()).containsExactly("/v1/stub-answers");
         final var usage =

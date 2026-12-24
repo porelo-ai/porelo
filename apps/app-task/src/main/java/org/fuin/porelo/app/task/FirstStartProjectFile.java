@@ -249,6 +249,8 @@ final class FirstStartProjectFile {
         project.egress().hostServices().forEach(each -> found.add(found("host service", each)));
         project.credentials()
                 .forEach((id, where) -> found.add(found("credential", id + " for " + where)));
+        project.mcpServers()
+                .forEach((id, where) -> found.add(found("MCP server", id + " for " + where)));
         for (final Repository each : project.allRepositories()) {
             if (each.upstream() != null) {
                 found.add(found("repository", each.name() + " at " + each.upstream()));

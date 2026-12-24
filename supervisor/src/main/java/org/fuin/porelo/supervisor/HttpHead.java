@@ -156,6 +156,16 @@ public record HttpHead(String method, String target, List<String> names, List<St
         return text.isEmpty() ? null : text.toString();
     }
 
+    /** A chunked body larger than the reader takes. */
+    static final class TooLarge extends IOException {
+
+        private static final long serialVersionUID = 1L;
+
+        TooLarge(String message) {
+            super(message);
+        }
+    }
+
     /** What {@link #contentLength()} answers for a header that is present and unusable. */
     public static final long MALFORMED = -2;
 
@@ -220,8 +230,8 @@ public record HttpHead(String method, String target, List<String> names, List<St
                 }
                 return body.toByteArray();
             }
-            if (body.size() + length > limit) {
-                throw new IOException("Chunked body exceeds " + limit + " bytes");
+            if (length < 0 || length > limit - body.size()) {
+                throw new TooLarge("Chunked body exceeds " + limit + " bytes");
             }
             body.write(readExactly(in, length));
             // The CRLF after a chunk is part of the framing, not decoration: without checking it, a

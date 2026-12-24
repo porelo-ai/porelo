@@ -363,6 +363,14 @@ public final class Reach {
                         Kind.CONTROL),
                 new Row(
                         Part.HOLD,
+                        "An MCP server outside of Porelo",
+                        "Only where the project names it under `mcp_servers`, at its declared"
+                                + " address alone, in a session this task opened. The key stays on"
+                                + " the host. Each list of tools and each call is in the task's"
+                                + " journal, without arguments or results; no call is held back",
+                        Kind.CONTROL),
+                new Row(
+                        Part.HOLD,
                         "A package repository's credential",
                         "Never in the container, nor any token for it: the task's repository"
                                 + " broker adds it on the host to each request, and the task reads"

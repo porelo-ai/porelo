@@ -173,7 +173,8 @@ public class AgentServer implements AutoCloseable {
                                             request.workspace(),
                                             endpoint == null ? "" : endpoint,
                                             provider == null ? "" : provider,
-                                            subagents(request.subagents()))));
+                                            subagents(request.subagents()),
+                                            AgentRecords.mcpServers(request.mcpServers()))));
         }
 
         @Override

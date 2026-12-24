@@ -74,6 +74,46 @@ class VaultServeRouteNameTest {
         }
     }
 
+    /** Harm prevented: a server is served unread, or its calls are written nowhere. */
+    @Test
+    void anMcpServerThatNamesNoRouteOrHasNoJournalIsRefused(@TempDir Path dir) {
+        assertThat(serveServer(dir, "other", "--mcp-journal", dir.resolve("j").toString()))
+                .isEqualTo(2);
+        assertThat(err.toString()).contains("names neither");
+        assertThat(serveServer(dir, "docs")).isEqualTo(2);
+        assertThat(err.toString()).contains("needs --mcp-journal");
+        assertThat(dir.resolve("t")).as("no token is published").doesNotExist();
+    }
+
+    private int serveServer(final Path dir, final String server, final String... more) {
+        final CommandLine cmd = PoreloCli.commandLine(context(dir));
+        cmd.setOut(new PrintWriter(out));
+        cmd.setErr(new PrintWriter(err));
+        final java.util.List<String> arguments =
+                new java.util.ArrayList<>(
+                        java.util.List.of(
+                                "vault",
+                                "serve",
+                                "--socket",
+                                dir.resolve("s").toString(),
+                                "--credential",
+                                "docs",
+                                "--auth-header",
+                                "",
+                                "--upstream",
+                                "https://example.test/mcp",
+                                "--token-file",
+                                dir.resolve("t").toString(),
+                                "--pid-file",
+                                dir.resolve("p").toString(),
+                                "--seconds",
+                                "1",
+                                "--mcp-server",
+                                server));
+        arguments.addAll(java.util.List.of(more));
+        return cmd.execute(arguments.toArray(String[]::new));
+    }
+
     /** Harm prevented: a task resumed from an earlier record writes the password into its log. */
     @Test
     void anUpstreamThatHoldsAPasswordIsRefusedWithoutRepeatingIt(@TempDir Path dir) {

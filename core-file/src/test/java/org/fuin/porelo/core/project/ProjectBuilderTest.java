@@ -48,6 +48,7 @@ class ProjectBuilderTest {
                 .git(FULL.git())
                 .reviews(FULL.reviews())
                 .commits(FULL.commits())
+                .mcpServers(FULL.mcpServers())
                 .build();
     }
 
@@ -124,7 +125,8 @@ class ProjectBuilderTest {
                                 Project.SECRETS_WARN,
                                 null,
                                 null,
-                                CommitTrailers.NONE));
+                                CommitTrailers.NONE,
+                                java.util.Map.of()));
     }
 
     @ParameterizedTest
@@ -272,6 +274,7 @@ class ProjectBuilderTest {
         reversed.imageVariant("backend");
         reversed.builds(FULL.builds());
         reversed.credentials(FULL.credentials());
+        reversed.mcpServers(FULL.mcpServers());
         reversed.repositories(FULL.repositories());
         reversed.mail(FULL.mail());
         reversed.packageSources(FULL.packageSources());
@@ -320,6 +323,8 @@ class ProjectBuilderTest {
                 upstream: "git@forge.example:acme/backend.git"
             credentials:
               search: brave-search
+            mcp_servers:
+              docs: vendor-docs
             builds:
               adapter: "forge"
               address: "https://forge.example/"

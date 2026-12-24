@@ -180,6 +180,11 @@ public class VaultProxy implements AutoCloseable, Runnable {
 
     private final @Nullable Usage usage;
 
+    private final @Nullable McpJournal journal;
+
+    /** What is remembered of each MCP server outside of Porelo, by its name. */
+    private final Map<String, McpMemory> memories;
+
     private final Set<UsageObservation> observations =
             java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -294,7 +299,89 @@ public class VaultProxy implements AutoCloseable, Runnable {
             String authPrefix,
             @org.jspecify.annotations.Nullable String authQuery,
             Map<String, String> headers,
-            @Nullable String provider) {
+            @Nullable String provider,
+            @Nullable String name,
+            Kind kind,
+            McpJudge judge) {
+
+        /** What a route leads to, which says whether its messages are read. */
+        public enum Kind {
+            /** A service whose requests are passed on unread but for a token grant. */
+            OTHER,
+            /** An MCP server outside of Porelo, read by {@link McpExchange}. */
+            MCP,
+            /** The task's own MCP endpoint, which judges its calls itself. */
+            OWN_MCP
+        }
+
+        /** Constructor for a route whose messages are not read. */
+        public Route(
+                String upstream,
+                String authHeader,
+                String authPrefix,
+                @Nullable String authQuery,
+                Map<String, String> headers,
+                @Nullable String provider) {
+            this(
+                    upstream,
+                    authHeader,
+                    authPrefix,
+                    authQuery,
+                    headers,
+                    provider,
+                    null,
+                    Kind.OTHER,
+                    McpJudge.PASS);
+        }
+
+        /**
+         * Returns the route to an MCP server outside of Porelo.
+         *
+         * @param name The name the project file gives the server.
+         * @param upstream Its one address.
+         * @param authHeader The header its key goes in, when it takes one.
+         * @param authPrefix The prefix.
+         * @param authQuery The URL parameter instead, or {@code null}.
+         * @param judge Decides about each message.
+         * @return The route.
+         */
+        public static Route mcp(
+                String name,
+                String upstream,
+                String authHeader,
+                String authPrefix,
+                @Nullable String authQuery,
+                McpJudge judge) {
+            return new Route(
+                    upstream,
+                    authHeader,
+                    authPrefix,
+                    authQuery,
+                    Map.of(),
+                    null,
+                    name,
+                    Kind.MCP,
+                    judge);
+        }
+
+        /**
+         * Returns this route as the one of the task's own MCP endpoint.
+         *
+         * @param endpoint The endpoint's name.
+         * @return The route.
+         */
+        public Route ownMcp(String endpoint) {
+            return new Route(
+                    upstream,
+                    authHeader,
+                    authPrefix,
+                    authQuery,
+                    headers,
+                    provider,
+                    endpoint,
+                    Kind.OWN_MCP,
+                    McpJudge.PASS);
+        }
 
         /** Retains routes that do not identify a model provider. */
         public Route(
@@ -330,10 +417,18 @@ public class VaultProxy implements AutoCloseable, Runnable {
          * @param authPrefix The prefix.
          * @param authQuery The URL parameter, or {@code null}.
          * @param headers Headers set beside the key.
+         * @param provider The model provider it leads to, or {@code null}.
+         * @param name The MCP server's name, or {@code null} for another service.
+         * @param kind What it leads to.
+         * @param judge Decides about each message of an MCP server outside of Porelo.
          */
         public Route {
+            if (kind == Kind.MCP && name == null) {
+                throw new IllegalArgumentException("a route to an MCP server names it");
+            }
+            // An MCP server has one address, sent as it is declared.
             upstream =
-                    upstream.endsWith("/")
+                    kind != Kind.MCP && upstream.endsWith("/")
                             ? upstream.substring(0, upstream.length() - 1)
                             : upstream;
             authQuery = authQuery == null || authQuery.isBlank() ? null : authQuery;
@@ -478,7 +573,8 @@ public class VaultProxy implements AutoCloseable, Runnable {
                 log,
                 authorities,
                 usage,
-                org.fuin.porelo.wire.LimitFactors.DEFAULT);
+                org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                null);
     }
 
     /** How long a connect to an upstream may take. */
@@ -544,6 +640,8 @@ public class VaultProxy implements AutoCloseable, Runnable {
      * @param authorities The file of authorities the account adds, which need not exist.
      * @param usage The task's usage observation, or {@code null}.
      * @param limits The factors.
+     * @param journal The task's journal of MCP calls, which every route to an MCP server outside of
+     *     Porelo needs; {@code null} without one.
      */
     public VaultProxy(
             Path socket,
@@ -557,7 +655,23 @@ public class VaultProxy implements AutoCloseable, Runnable {
             java.util.function.Consumer<String> log,
             Path authorities,
             @Nullable Usage usage,
-            org.fuin.porelo.wire.LimitFactors limits) {
+            org.fuin.porelo.wire.LimitFactors limits,
+            @Nullable McpJournal journal) {
+        this.journal = journal;
+        final Map<String, McpMemory> remembered = new java.util.HashMap<>();
+        routes.values().stream()
+                .filter(route -> route.kind() == Route.Kind.MCP)
+                .forEach(
+                        route -> {
+                            final String name =
+                                    java.util.Objects.requireNonNull(route.name(), "checked");
+                            final McpJournal kept =
+                                    java.util.Objects.requireNonNull(
+                                            journal, "an MCP server needs the task's journal");
+                            remembered.put(
+                                    name, new McpMemory(() -> kept.digests(name), WHOLE_LIMIT));
+                        });
+        this.memories = Map.copyOf(remembered);
         this.upstreamLimit = upstream(limits);
         this.closingLimit = closing(limits);
         this.idle = UnixHttp.idle(limits);
@@ -682,11 +796,27 @@ public class VaultProxy implements AutoCloseable, Runnable {
                         ownHeaders,
                         usage,
                         upstreamLimit,
-                        log);
+                        log,
+                        journal,
+                        memories);
         final ProxyRequest.Prepared prepared = requests.prepare(head, in, out);
         if (prepared == null) {
             return;
         }
+        // Closed whatever became of the request, so a call without an answer is journaled too.
+        try (McpExchange mcp = prepared.mcp()) {
+            pass(requests, prepared, mcp, head, out);
+        }
+    }
+
+    /** Sends a prepared request on and its answer back. */
+    private void pass(
+            ProxyRequest requests,
+            ProxyRequest.Prepared prepared,
+            @Nullable McpExchange mcp,
+            HttpHead head,
+            OutputStream out)
+            throws IOException {
         final TokenExchange.Granted granted = prepared.granted();
         final String real = prepared.real();
         final Route route = prepared.route();
@@ -697,6 +827,8 @@ public class VaultProxy implements AutoCloseable, Runnable {
         final Usage configured = usage;
         final UsageObservation observation =
                 configured != null
+                                && real != null
+                                && route.kind() != Route.Kind.MCP
                                 && UsageRequest.observes(
                                         configured.declaration(), head.method(), head.target())
                         ? new UsageObservation(
@@ -806,9 +938,23 @@ public class VaultProxy implements AutoCloseable, Runnable {
                         + " -> "
                         + response.statusCode()
                         + " from the provider");
+        final HttpResponse<InputStream> read;
+        try {
+            read = mcp == null ? response : mcp.answer(response);
+        } catch (McpExchange.Refused refused) {
+            log.accept("mcp answer withheld: " + refused.getMessage());
+            if (observation != null) {
+                observation.withheld();
+                observation.finish(false);
+            }
+            out.write(refused.answer());
+            out.flush();
+            return;
+        }
         boolean natural = false;
         try {
-            new ProxyResponse(log).writeResponse(out, response, observation);
+            new ProxyResponse(log, route.kind() != Route.Kind.MCP)
+                    .writeResponse(out, read, observation);
             natural = true;
         } finally {
             if (observation != null) observation.finish(natural);
