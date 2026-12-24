@@ -619,7 +619,10 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                                             ref,
                                             sources,
                                             GitHttpServer.PACE)) {
-                server.limitedBy(context.limits());
+                server.limitedBy(context.limits())
+                        .within(
+                                org.fuin.porelo.core.process.OwnMemory.ofThisProcess(
+                                        context.paths().xdg()));
 
                 if (ref != null && ref.startsWith(GitGate.INCOMING)) {
                     // A task's commit is signed here, never in its container. Read at each

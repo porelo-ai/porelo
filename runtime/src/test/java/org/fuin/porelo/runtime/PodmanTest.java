@@ -278,6 +278,23 @@ class PodmanTest {
     }
 
     @Test
+    void whetherMemoryEndedAStoppedContainerIsOnlyWhatPodmanSaid() {
+        // Harm: a task a person stopped is said to have run out of memory, or the other way round.
+        final String asked = "inspect --format {{.State.OOMKilled}} porelo-uc-shell-1";
+        runner.answering(asked, "true\n");
+        assertThat(podman.endedForMemory("porelo-uc-shell-1")).contains(true);
+
+        runner.answering(asked, "false\n");
+        assertThat(podman.endedForMemory("porelo-uc-shell-1")).contains(false);
+
+        runner.answering(asked, "<no value>\n");
+        assertThat(podman.endedForMemory("porelo-uc-shell-1")).as("no answer to read").isEmpty();
+
+        runner.failing(asked, 125, "no such container");
+        assertThat(podman.endedForMemory("porelo-uc-shell-1")).as("it is gone").isEmpty();
+    }
+
+    @Test
     void readsAContainersProcessesByTheWordsOfEach() {
 
         runner.answering(
@@ -766,6 +783,28 @@ class PodmanTest {
         assertThat(script)
                 .as("written after the shell returns")
                 .endsWith("/bin/bash -l; : > " + Containerfile.SESSION_ENDED);
+    }
+
+    @Test
+    void theWindowsShellSaysHowItsAgentEndedThoughAShellFollows(@TempDir final Path directory)
+            throws Exception {
+        // Harm: a session whose agent the kernel killed looks as one the person left.
+        final Path ended = directory.resolve("agent-ended");
+        final String script =
+                PodmanSessions.attachScript("true", "sh -c 'kill -9 $$'", null)
+                        .replace(Containerfile.AGENT_ENDED, ended.toString())
+                        .replace(
+                                Containerfile.SESSION_ENDED,
+                                directory.resolve("session-ended").toString());
+
+        final Process window =
+                new ProcessBuilder("/bin/bash", "-c", script)
+                        .redirectErrorStream(true)
+                        .redirectOutput(directory.resolve("shown").toFile())
+                        .start();
+
+        assertThat(window.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        assertThat(ended).content().matches("137 [0-9-]{10}T[0-9:]{8}Z");
     }
 
     @Test

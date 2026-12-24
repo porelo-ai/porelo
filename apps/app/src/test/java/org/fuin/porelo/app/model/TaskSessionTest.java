@@ -38,6 +38,9 @@ class TaskSessionTest {
         assertThat(TaskSession.sessionCommand(List.of("asker-cli", "two words"), true))
                 .isEqualTo(
                         "'asker-cli' 'two words'; porelo_agent_exit=$?; "
+                                + org.fuin.porelo.runtime.PodmanSessions.agentEnded(
+                                        "$porelo_agent_exit")
+                                + "; "
                                 + "[ \"$porelo_agent_exit\" -ge 128 ] || : > "
                                 + org.fuin.porelo.runtime.Containerfile.SESSION_ENDED
                                 + "; exit \"$porelo_agent_exit\"");
@@ -54,12 +57,17 @@ class TaskSessionTest {
     void endingWithTheAgentSkipsTheShellAndOnlyMarksANormalReturn(int code) throws Exception {
         final Path marker = dir.resolve("ended");
         final Path fallback = dir.resolve("fallback");
+        final Path agentEnded = dir.resolve("agent-ended");
         final String command =
                 TaskSession.sessionCommand(List.of("/bin/sh", "-c", "exit " + code), true)
                         .replace(
                                 org.fuin.porelo.runtime.Containerfile.SESSION_ENDED,
                                 org.fuin.porelo.runtime.ShellWords.quote(
-                                        List.of(marker.toString())));
+                                        List.of(marker.toString())))
+                        .replace(
+                                org.fuin.porelo.runtime.Containerfile.AGENT_ENDED,
+                                org.fuin.porelo.runtime.ShellWords.quote(
+                                        List.of(agentEnded.toString())));
         final Process process =
                 new ProcessBuilder(
                                 "/bin/bash",
@@ -73,6 +81,7 @@ class TaskSessionTest {
             assertThat(process.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
             assertThat(process.exitValue()).isEqualTo(code);
             assertThat(Files.exists(marker)).isEqualTo(code < 128);
+            assertThat(agentEnded).content().as("how it ended").startsWith(code + " 20");
             assertThat(fallback).as("the shell after the agent never runs").doesNotExist();
         } finally {
             process.destroyForcibly();

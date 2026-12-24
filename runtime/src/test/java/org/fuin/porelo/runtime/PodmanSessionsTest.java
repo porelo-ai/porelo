@@ -5,10 +5,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.runtime.container.AgentExit;
 import org.fuin.porelo.runtime.container.SessionState;
 import org.fuin.porelo.runtime.container.TaskSessions;
 import org.fuin.porelo.runtime.container.TaskSessionsContract;
@@ -91,6 +93,24 @@ class PodmanSessionsTest extends TaskSessionsContract {
 
         assertThat(start.subList(0, start.indexOf(ID)))
                 .containsSubsequence("--env", "TERM=xterm-256color");
+    }
+
+    @Test
+    void howTheSessionsAgentEndedIsReadOnlyFromWhatItsScriptWrites() {
+        runner.answering("head -c", "137 2026-11-14T09:00:00Z");
+        assertThat(runtime(name -> null).sessions().agentExit(TASK))
+                .isEqualTo(new AgentExit(137, Instant.parse("2026-11-14T09:00:00Z")));
+
+        // The file is the agent's to write: nothing it puts there fails a listing.
+        for (final String other : List.of("", "137", "x y", "99999 2026-11-14T09:00:00Z")) {
+            runner = new FakeCommandRunner().answering("head -c", other);
+            assertThat(runtime(name -> null).sessions().agentExit(TASK)).as(other).isNull();
+        }
+        runner = new FakeCommandRunner().answering("head -c", "137 soon");
+        assertThat(runtime(name -> null).sessions().agentExit(TASK))
+                .isEqualTo(new AgentExit(137, null));
+        runner = new FakeCommandRunner().failing("head -c", 1, "No such file or directory");
+        assertThat(runtime(name -> null).sessions().agentExit(TASK)).as("it goes on").isNull();
     }
 
     @Test

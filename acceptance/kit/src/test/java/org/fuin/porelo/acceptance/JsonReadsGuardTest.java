@@ -49,6 +49,7 @@ class JsonReadsGuardTest {
                     Map.entry("task/task-mcp-servers.feature", "the status page's mcp tools line"),
                     Map.entry("task/task-hand-in.feature", "the status page's file line"),
                     Map.entry("task/task-unattended.feature", "the status page's ended line"),
+                    Map.entry("task/task-memory-limit.feature", "the status page's ended line"),
                     Map.entry("task/task-forged.feature", "the note under the list's table"),
                     Map.entry("task/task-left-running.feature", "the status page's ended line"),
                     Map.entry("machine/apparmor-profile.feature", "the status page's ended line"),

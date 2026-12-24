@@ -17,6 +17,7 @@ import org.fuin.porelo.app.model.TaskBuilds;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskTarget;
 import org.fuin.porelo.app.model.UnhandedWork;
+import org.fuin.porelo.app.taskstate.MemoryEnding;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
@@ -197,7 +198,23 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
         line(out, "helpers", String.valueOf(task.helpers()));
         // Its porelo-mcp, as the gate is: running and where, or why not. None for a task whose
         // project allows it no endpoint.
-        line(out, "mcp", McpWiring.statusLine(context, task.name()));
+        final String mcp = McpWiring.statusLine(context, task.name());
+        final java.util.Set<String> missing = new java.util.HashSet<>();
+        if (McpWiring.gone(mcp)) {
+            missing.add(McpWiring.HELPER);
+        }
+        if (task.builds().problem().startsWith(TaskInventory.BUILDS_GONE)) {
+            missing.add(TaskBuilds.HELPER);
+        }
+        // One question for all of them, and none while they run.
+        final java.util.Set<String> ended =
+                HelperMemory.ended(context.runner(), task.name(), task.since(), missing);
+        line(
+                out,
+                "mcp",
+                ended.contains(McpWiring.HELPER)
+                        ? mcp + HelperMemory.said(GateWiring.LIMITS)
+                        : mcp);
         // Each MCP server outside of Porelo whose tools are no longer the ones it first listed.
         toolChanges(CredentialWiring.mcpJournal(context, task.name()))
                 .forEach(line -> line(out, "mcp tools", warn(line)));
@@ -265,7 +282,13 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
                     "builds",
                     builds.problem().isEmpty()
                             ? builds.reader() + (builds.builds().isEmpty() ? ", no push yet" : "")
-                            : warn(builds.reader() + " - " + builds.problem()));
+                            : warn(
+                                    builds.reader()
+                                            + " - "
+                                            + builds.problem()
+                                            + (ended.contains(TaskBuilds.HELPER)
+                                                    ? HelperMemory.said(java.util.List.of())
+                                                    : "")));
         }
         if (!builds.pullRequest().isEmpty()) {
             line(out, "pull req", builds.pullRequest());
@@ -355,6 +378,13 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
             if (!ended.error().isBlank()) {
                 line.append(" - ").append(TerminalText.line(ended.error()));
             }
+        }
+        // What the person can do about the bound that was reached; at the machine's own there is
+        // none of Porelo's to raise.
+        if (MemoryEnding.Bound.TASK.word().equals(ended.endedBy())) {
+            line.append("; raise limits.memory in the project to give its next task more");
+        } else if (MemoryEnding.Bound.PERSON.word().equals(ended.endedBy())) {
+            line.append("; stop another task to leave this one more");
         }
         if (ended.unpushed() > 0) {
             line.append("; ")

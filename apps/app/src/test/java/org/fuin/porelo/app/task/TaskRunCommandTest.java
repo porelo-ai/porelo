@@ -658,6 +658,9 @@ public class TaskRunCommandTest {
 
     private final List<List<String>> execCalls = new ArrayList<>();
 
+    /** What a test looks at as the session is entered. */
+    private Runnable entering = () -> {};
+
     private Path root;
 
     /**
@@ -1555,6 +1558,7 @@ public class TaskRunCommandTest {
                         paths,
                         arguments -> {
                             execCalls.add(arguments);
+                            entering.run();
                             if (execDies) {
                                 // Stands in for the session dying under the command. A signal
                                 // cannot be
@@ -9860,6 +9864,65 @@ public class TaskRunCommandTest {
                         "the agent preview is not started: /home/agent/.local/bin/preview can be"
                                 + " written by the agent's user");
         assertThat(execCalls).as("no session is entered").isEmpty();
+    }
+
+    @Test
+    void goingIntoATaskWhoseSessionIsGoneTakesTheMemoryCountsFirst(@TempDir Path dir)
+            throws IOException {
+        // Harm: why the agent ended is never named, or an earlier end is said of this one.
+        final PoreloContext context = agentTaskWithoutSession(dir);
+        final Path earlier =
+                Files.writeString(
+                        context.paths()
+                                .tasks()
+                                .containerState("porelo-uc-shell")
+                                .resolve("ended-by-memory.json"),
+                        "{}");
+        final List<Boolean> kept = new ArrayList<>();
+        entering = () -> kept.add(Files.exists(earlier));
+
+        assertThat(startAt(context, true, "-p", projectFile(dir, MINIMAL)))
+                .as("went in: %s", err)
+                .isZero();
+
+        assertThat(String.join(" ", execCalls.getFirst()))
+                .as("it starts the agent")
+                .contains("/usr/local/bin/preview");
+        assertThat(kept).as("the earlier end, as the session is entered").containsExactly(false);
+    }
+
+    @Test
+    void aFirstStartThatAttachesItsAgentTakesTheMemoryCountsFirst(@TempDir Path dir)
+            throws IOException {
+        // Harm: why the agent ended is never named.
+        final PoreloContext context = countingContext(dir);
+        runner.answering("{{.State.Pid}}", RUNNING + " a1b2c3d4e5f6");
+        new org.fuin.porelo.app.MemoryCounts(context, ProcessHandle.current().pid());
+        final List<Boolean> taken = new ArrayList<>();
+        entering =
+                () ->
+                        taken.add(
+                                Files.exists(
+                                        context.paths()
+                                                .tasks()
+                                                .containerState(containerName())
+                                                .resolve("memory-began.json")));
+
+        assertThat(
+                        startAt(
+                                context,
+                                true,
+                                "--attach",
+                                "agent",
+                                "--agent",
+                                "preview",
+                                "--no-gate",
+                                "-p",
+                                projectFile(dir, MINIMAL)))
+                .as("started: %s", err)
+                .isZero();
+
+        assertThat(taken).as("the counts, as the session is entered").containsExactly(true);
     }
 
     @Test

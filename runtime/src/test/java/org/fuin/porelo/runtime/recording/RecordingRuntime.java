@@ -161,6 +161,12 @@ public final class RecordingRuntime implements ContainerRuntime {
         /** Whether its session cannot be asked about, so its state is unknown. */
         public boolean unanswered;
 
+        /** How its session's agent ended, or {@code null} while it goes on. */
+        public org.fuin.porelo.runtime.container.@Nullable AgentExit exit;
+
+        /** Whether the kernel ended its first process for memory. */
+        public boolean endedForMemory;
+
         /** Whether its session's shell said it returned. */
         public boolean returned;
 

@@ -17,10 +17,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.locks.ReentrantLock;
+import org.fuin.porelo.core.process.MemoryGroup;
+import org.fuin.porelo.core.process.OwnMemory;
+import org.fuin.porelo.core.process.PersonMemory;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Test for {@link GatePush} over a fake git, judge and upstream: the gate's push without a socket
@@ -330,6 +335,7 @@ class GatePushTest {
                                     pushing,
                                     Duration.ofMillis(50),
                                     (old, commit) -> null,
+                                    null,
                                     null,
                                     null)
                             .push(
@@ -686,7 +692,8 @@ class GatePushTest {
                                 null,
                                 commit -> {
                                     throw new IllegalStateException("no mailbox");
-                                })
+                                },
+                                null)
                         .push(receivePack(), body(command(REF)), commands(command(REF)), ok(REF));
 
         assertThat(answer).isInstanceOf(GatePush.Landed.class);
@@ -724,6 +731,175 @@ class GatePushTest {
         assertThat(pushing.isLocked()).isFalse();
     }
 
+    private static final String ENDED =
+            "the gate's git was ended while it worked on this push: its own memory limit of 1g was"
+                    + " reached; nothing was taken";
+
+    /** Has a git killed as the kernel does for memory, the first that is asked for this. */
+    private void endedFor(final java.util.function.Predicate<List<String>> which) {
+        ended(3);
+        git.killed =
+                arguments -> {
+                    if (which.test(arguments)) {
+                        ended(4);
+                        return true;
+                    }
+                    return false;
+                };
+    }
+
+    private GatePush.Answer pushed(
+            final GitHttpServer.@Nullable Arrivals judge, final @Nullable String upstreamSays)
+            throws IOException {
+        final GitHttpServer.Upstream upstream =
+                new GitHttpServer.Upstream() {
+                    @Override
+                    public void refresh() {}
+
+                    @Override
+                    public @Nullable String passOn(final String ref, final String commit) {
+                        if (upstreamSays != null) {
+                            ended(4);
+                        }
+                        return upstreamSays;
+                    }
+                };
+        return push(judge, upstream)
+                .push(receivePack(), body(command(REF)), commands(command(REF)), ok(REF));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "unpack unpack-objects abnormal exit",
+                "unpack ok\nng " + STAGE + " missing necessary objects"
+            })
+    void aPushWhoseGitWasEndedForMemorySaysSo(final String answer) throws Exception {
+        // Harm: the agent reads a bare failure and sends the same push again and again.
+        git.refs.put(REF, OLD);
+        git.answer = answer;
+        endedFor(arguments -> arguments.contains("receive-pack"));
+
+        assertThat(pushed((old, commit) -> null, null)).isEqualTo(new GatePush.Refused(ENDED));
+        assertThat(git.refs).containsEntry(REF, OLD).doesNotContainKey(STAGE);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"update-ref", "cat-file"})
+    void aGitEndedForMemoryAfterThePushWasTakenInSaysSo(final String command) throws Exception {
+        // Harm: "the ref moved - push again" and "a missing object" have the agent push again.
+        git.refs.put(REF, OLD);
+        git.receives.put(STAGE, NEW);
+        endedFor(
+                arguments ->
+                        arguments.contains(command)
+                                && (arguments.contains(REF) || arguments.contains(NEW)));
+
+        assertThat(pushed((old, commit) -> null, null)).isEqualTo(new GatePush.Refused(ENDED));
+        assertThat(git.refs).containsEntry(REF, OLD).doesNotContainKey(STAGE);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aPushWhoseGitFailedOtherwiseNamesNoMemory(final boolean killed) throws Exception {
+        // Harm: the agent makes its push smaller where something else is wrong with it.
+        ended(3);
+        git.refs.put(REF, OLD);
+        git.answer = "unpack index-pack abnormal exit";
+        git.killed =
+                arguments -> {
+                    if (!arguments.contains("receive-pack")) {
+                        return false;
+                    }
+                    if (!killed) {
+                        // A fetch beside it.
+                        ended(4);
+                    }
+                    return killed;
+                };
+
+        assertThat(pushed((old, commit) -> null, null))
+                .as("git's own answer goes to the agent")
+                .isInstanceOf(GatePush.Landed.class);
+    }
+
+    @Test
+    void aPushThatWasCarriedOutIsTakenWhateverWasEnded() throws Exception {
+        // Harm: a good push is refused for a program it did not need.
+        git.refs.put(REF, OLD);
+        git.receives.put(STAGE, NEW);
+        endedFor(arguments -> arguments.contains("receive-pack"));
+
+        assertThat(
+                        pushed(
+                                (old, commit) -> {
+                                    ended(5);
+                                    return null;
+                                },
+                                null))
+                .isInstanceOf(GatePush.Landed.class);
+        assertThat(git.refs).containsEntry(REF, NEW);
+    }
+
+    @Test
+    void aJudgesAndAnUpstreamsGitEndedForMemorySaySo() throws Exception {
+        // Harm: "could not be judged; push again" has the agent do just that.
+        ended(3);
+        git.refs.put(REF, OLD);
+        git.receives.put(STAGE, NEW);
+        assertThat(
+                        pushed(
+                                (old, commit) -> {
+                                    ended(4);
+                                    throw new GitSubprocess.Failed(
+                                            "git log exited 137", false, "", 137);
+                                },
+                                null))
+                .isEqualTo(new GatePush.Refused(ENDED));
+
+        ended(3);
+        git.receives.put(STAGE, NEW);
+        assertThat(
+                        pushed(
+                                (old, commit) -> null,
+                                "the push to the upstream failed: git exited with code 137"))
+                .isEqualTo(new GatePush.Refused(ENDED));
+        assertThat(git.refs).containsEntry(REF, OLD).doesNotContainKey(STAGE);
+    }
+
+    @Test
+    void aReasonTheForgeOrTheJudgeGaveIsKeptWhileAFetchIsEndedForMemory() throws Exception {
+        // Harm: the agent never learns that the forge's policy is what it has to meet.
+        final String policy = "the forge refused it: remote: error: hook died of signal 9";
+        ended(3);
+        git.refs.put(REF, OLD);
+        git.receives.put(STAGE, NEW);
+        assertThat(pushed((old, commit) -> null, policy)).isEqualTo(new GatePush.Refused(policy));
+
+        ended(3);
+        git.receives.put(STAGE, NEW);
+        assertThat(
+                        pushed(
+                                (old, commit) -> {
+                                    ended(4);
+                                    return "it is not signed";
+                                },
+                                null))
+                .isEqualTo(new GatePush.Refused("it is not signed"));
+
+        ended(3);
+        git.receives.put(STAGE, NEW);
+        assertThat(
+                        pushed(
+                                (old, commit) -> {
+                                    ended(4);
+                                    throw new IOException("git log exited 128");
+                                },
+                                null))
+                .isEqualTo(
+                        new GatePush.Refused("commit " + NEW + " could not be judged; push again"));
+    }
+
     @Test
     void anInterruptedWaitThrowsAndKeepsTheInterrupt() throws Exception {
         final Path body = body(command(REF));
@@ -757,7 +933,23 @@ class GatePushTest {
                 Duration.ofSeconds(1),
                 judge,
                 upstream,
-                commit -> heard.add("taken " + commit));
+                commit -> heard.add("taken " + commit),
+                new OwnMemory(new MemoryGroup(dir.resolve("gate")), new PersonMemory(dir)));
+    }
+
+    /**
+     * Says how often the kernel ended a process of this gate, each time at the gate's own limit.
+     */
+    private void ended(final int times) {
+        try {
+            final Path group = Files.createDirectories(dir.resolve("gate"));
+            Files.writeString(group.resolve("memory.max"), "1073741824\n");
+            Files.writeString(group.resolve("memory.events"), "oom_kill " + times + "\n");
+            Files.writeString(group.resolve("memory.events.local"), "oom " + times + "\n");
+            Files.writeString(dir.resolve("memory.events.local"), "oom 0\n");
+        } catch (IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
     }
 
     private List<String> receivePack() {
@@ -830,6 +1022,15 @@ class GatePushTest {
         private boolean failing;
         private boolean typesUnreadable;
         private java.util.function.Predicate<List<String>> broken = arguments -> false;
+        private java.util.function.Predicate<List<String>> killed = arguments -> false;
+
+        @Override
+        public boolean streamKilled(
+                final List<String> arguments, final Path input, final OutputStream output)
+                throws IOException {
+            stream(arguments, input, output);
+            return killed.test(arguments);
+        }
 
         @Override
         public byte[] run(final List<String> arguments, final byte[] input) throws IOException {
@@ -847,6 +1048,9 @@ class GatePushTest {
             calls.add(arguments);
             if (broken.test(arguments)) {
                 throw new IOException("git broke");
+            }
+            if (killed.test(arguments)) {
+                throw new GitSubprocess.Failed("git exited 137", false, "", 137);
             }
             if (arguments.contains("show-ref") || arguments.contains("for-each-ref")) {
                 final String ref = arguments.getLast();

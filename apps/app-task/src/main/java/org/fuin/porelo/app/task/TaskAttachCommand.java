@@ -328,6 +328,9 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
                 return StartRefusal.NETWORK_BLOCK_OPEN.exitCode();
             }
         }
+        if (agent != null) {
+            AttendedSessionStart.agentBegins(context, container, err);
+        }
         // A task whose start chose to stop on exit gets a session whose shell says when it returns,
         // as its first one did; a bare one never says so and would leave the task running.
         final int left =

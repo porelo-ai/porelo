@@ -48,6 +48,8 @@ Feature: The builds of each repository an online task pushed to
             data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
             file = pathlib.Path(data, "porelo/adapters/stub-forge/answers.json")
             said = json.loads(file.read_text())
+            # Left by a scenario in which the forge refused.
+            said.pop("refuse", None)
             said.update(json.loads(sys.argv[1]))
             file.write_text(json.dumps(said))
             EOF

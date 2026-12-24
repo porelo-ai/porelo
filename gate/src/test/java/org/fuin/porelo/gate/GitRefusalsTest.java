@@ -155,4 +155,25 @@ class GitRefusalsTest extends GitGateFixture {
                 .contains("protected: no porelo branches here")
                 .doesNotContain("null");
     }
+
+    @Test
+    void onlyThisGatesOwnGitIsToldToHaveBeenKilled() {
+        // Harm: the forge's own reason is replaced by one about this machine's memory.
+        final GitGate gate =
+                new GitGate(runner, mirror, GateMode.ONLINE, "https://forge.example/x");
+
+        assertThat(GitRefusals.killed(refused(gate, 137, ""))).isTrue();
+        assertThat(GitRefusals.killed(refused(gate, 128, "error: pack-objects died of signal 9\n")))
+                .isTrue();
+        assertThat(GitRefusals.killed(refused(gate, 1, "remote: error: hook died of signal 9\n")))
+                .isFalse();
+        assertThat(GitRefusals.killed(refused(gate, 128, "fatal: no route\n"))).isFalse();
+    }
+
+    private String refused(final GitGate gate, final int code, final String error) {
+        final Command push = pushOf("https://forge.example/x");
+        return gate.refusal(
+                new org.fuin.porelo.core.process.CommandException(
+                        push, new CommandResult(push, code, "", error)));
+    }
 }

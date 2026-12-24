@@ -51,6 +51,12 @@ final class RecordingProcesses implements TaskProcesses {
     }
 
     @Override
+    public Optional<Boolean> endedForMemory(final String container) {
+        state.ask("endedForMemory " + container);
+        return HeldTasks.find(state, container).map(task -> !task.running && task.endedForMemory);
+    }
+
+    @Override
     public java.util.OptionalLong addedPaths(final String container) {
         state.ask("addedPaths " + container);
         if (state.refusing.containsKey("addedPaths")) {

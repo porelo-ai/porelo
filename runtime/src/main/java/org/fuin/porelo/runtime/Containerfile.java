@@ -125,6 +125,12 @@ public final class Containerfile {
     public static final String SESSION_ENDED = "/tmp/.porelo-session-ended";
 
     /**
+     * Where a session's window writes how its agent ended: the exit code and the moment. The shell
+     * after the agent goes on, so from outside nothing else tells that the agent is gone, or why.
+     */
+    public static final String AGENT_ENDED = "/tmp/.porelo-agent-ended";
+
+    /**
      * Build argument marking where the agent's layers begin.
      *
      * <p>Passing a value podman has not seen invalidates its cache from this line down, so the

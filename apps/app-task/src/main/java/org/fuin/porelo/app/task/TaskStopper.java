@@ -19,6 +19,7 @@ import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.app.model.UnhandedWork;
 import org.fuin.porelo.app.task.TaskControl.Outcome;
 import org.fuin.porelo.app.task.TaskControl.Stopped;
+import org.fuin.porelo.app.taskstate.MemoryEnding;
 import org.fuin.porelo.app.taskstate.TaskGiven;
 import org.fuin.porelo.app.taskstate.TaskGuide;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
@@ -575,6 +576,21 @@ final class TaskStopper {
         // continue.
         if (running && !purge && asked != null) {
             new TaskSession(context).rememberAttached(container, recorded, asked);
+        }
+
+        if (running && !purge) {
+            // While its counts and its session can still be read.
+            try {
+                MemoryEnding.of(context).look(container);
+            } catch (IOException ex) {
+                ProgramLog.failed(
+                        "porelo: why "
+                                + container
+                                + "'s agent ended was not kept: "
+                                + ex.getMessage(),
+                        "why a task's agent ended was not kept",
+                        ex);
+            }
         }
 
         // Counted first: stopping the container fires the poststop hook, which reaps the helpers

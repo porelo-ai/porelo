@@ -6,7 +6,6 @@ import java.nio.file.Path;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.fuin.porelo.core.config.RealAccount;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.jspecify.annotations.Nullable;
 
@@ -49,9 +48,18 @@ public final class PersonMemory {
      * @return Its memory.
      */
     public static PersonMemory ofAccount(final XdgPaths xdg) {
-        final Path root = RealAccount.refused() ? xdg.data().resolve("host") : Path.of("/");
         return new PersonMemory(
-                root.resolve("sys/fs/cgroup/user.slice/user-" + XdgPaths.uid() + ".slice"));
+                MemoryGroup.machine(xdg)
+                        .resolve("sys/fs/cgroup/user.slice/user-" + XdgPaths.uid() + ".slice"));
+    }
+
+    /**
+     * Returns how often the person's bound was reached with nothing left to take back.
+     *
+     * @return The count, or {@code null} when it cannot be read.
+     */
+    public @Nullable Long reached() {
+        return new MemoryGroup(slice).reached();
     }
 
     /**

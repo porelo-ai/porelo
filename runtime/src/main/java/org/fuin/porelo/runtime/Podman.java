@@ -692,6 +692,27 @@ public class Podman
                 result.standardOutput().lines().filter(line -> line.startsWith("A ")).count());
     }
 
+    @Override
+    public Optional<Boolean> endedForMemory(final String container) {
+        final CommandResult result;
+        try {
+            result =
+                    runner.run(
+                            podman(
+                                    "inspect",
+                                    "--format",
+                                    "{{.State.OOMKilled}}",
+                                    target(container)));
+        } catch (final org.fuin.porelo.core.process.CommandException | NotATaskException ex) {
+            return Optional.empty();
+        }
+        return switch (result.successful() ? result.trimmedOutput() : "") {
+            case "true" -> Optional.of(Boolean.TRUE);
+            case "false" -> Optional.of(Boolean.FALSE);
+            default -> Optional.empty();
+        };
+    }
+
     /**
      * Returns the id of a container, if the runtime confirms it exists.
      *

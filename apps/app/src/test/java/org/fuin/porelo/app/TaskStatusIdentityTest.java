@@ -164,6 +164,40 @@ class TaskStatusIdentityTest {
                 .containsAll(SHARED_WITH_THE_LIST);
     }
 
+    @Test
+    void anEndpointEndedForMemorySaysSoWithOneQuestionAndAListAsksNone(@TempDir Path dir)
+            throws Exception {
+        // Harm: a person reads only "its process is gone" and starts the task into the same end; a
+        // list that asks the journal is slow for everyone.
+        final var runner = new FakeCommandRunner();
+        runner.answering("ps", "porelo-uc-shell-1\tUp 4 minutes\t1788775200\t0\tuc\n");
+        runner.answering(
+                "journalctl",
+                """
+                {"MESSAGE_ID":"39f53479d3a045ac8e11786248231fbf","USER_INVOCATION_ID":"a",\
+                "MESSAGE":"Started run-1.scope - porelo porelo-uc-shell-1 mcp."}
+                {"MESSAGE_ID":"fe6faa94e7774663a0da52717891d8ef","USER_INVOCATION_ID":"a"}
+                """);
+        final var context = context(runner, dir);
+        Files.writeString(
+                Files.createDirectories(context.paths().tasks().containerState("porelo-uc-shell-1"))
+                        .resolve("mcp.json"),
+                "{\"state\":\"running\",\"socket\":\"/s\",\"code\":0}");
+        final var cli = PoreloCli.commandLine(context);
+        final var page = new StringWriter();
+        cli.setOut(new PrintWriter(page));
+
+        assertThat(cli.execute("task", "list")).isZero();
+        assertThat(runner.lines()).noneMatch(line -> line.startsWith("journalctl"));
+
+        assertThat(cli.execute("task", "status", "porelo-uc-shell-1")).isZero();
+        assertThat(page.toString())
+                .contains(
+                        "absent - its process is gone; the kernel ended a process of this helper"
+                                + " because memory ran out (it may use 1G)");
+        assertThat(runner.lines()).filteredOn(line -> line.startsWith("journalctl")).hasSize(1);
+    }
+
     /**
      * The fields status has said since before the row's were added, null where the row says "" for
      * a task with none: kept as they were for the readers of status.

@@ -1,7 +1,9 @@
 package org.fuin.porelo.runtime.container;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import org.fuin.porelo.core.process.MemoryGroup;
 
 /** A task container's processes, as the host sees them. */
 public interface TaskProcesses {
@@ -33,6 +35,20 @@ public interface TaskProcesses {
     }
 
     /**
+     * Returns the group the kernel counts a run's memory in.
+     *
+     * @param mark The run.
+     * @param machine Where the kernel's files are, from {@link MemoryGroup#machine}.
+     * @return The group, or empty when that run is over or its group cannot be read.
+     */
+    default Optional<MemoryGroup> memoryOf(final RunMark mark, final Path machine) {
+        return processOf(mark)
+                .flatMap(
+                        first ->
+                                Optional.ofNullable(MemoryGroup.ofContainer(machine, first.pid())));
+    }
+
+    /**
      * Lists the processes running in a container, each by the words of its command line, as the
      * host's process table shows them.
      *
@@ -48,4 +64,13 @@ public interface TaskProcesses {
      * @return How many paths were added, or empty when the runtime cannot say.
      */
     java.util.OptionalLong addedPaths(String container);
+
+    /**
+     * Tells whether the kernel ended any process of a stopped container because memory ran out, at
+     * any time since its start and whichever bound was reached.
+     *
+     * @param container Container name or id.
+     * @return Whether it did, or empty when the runtime did not say.
+     */
+    Optional<Boolean> endedForMemory(String container);
 }

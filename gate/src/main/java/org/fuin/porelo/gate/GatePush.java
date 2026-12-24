@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
+import org.fuin.porelo.core.process.OwnMemory;
 import org.fuin.porelo.core.process.ProgramLog;
 import org.jspecify.annotations.Nullable;
 
@@ -85,6 +86,7 @@ final class GatePush {
     private final GitHttpServer.@Nullable Arrivals arrivals;
     private final GitHttpServer.@Nullable Upstream upstream;
     private final GitHttpServer.@Nullable Taken taken;
+    private final @Nullable OwnMemory memory;
     private final @Nullable String staging;
 
     /**
@@ -98,6 +100,7 @@ final class GatePush {
      * @param arrivals Judges what a push brought, or {@code null} when nothing judges.
      * @param upstream Where the task's ref is passed on, or {@code null} for an offline task.
      * @param taken Told of each commit the task's ref took, or {@code null}.
+     * @param memory Tells that a git was ended for memory, or {@code null} when nothing does.
      */
     GatePush(
             final Path mirror,
@@ -107,7 +110,8 @@ final class GatePush {
             final Duration wait,
             final GitHttpServer.@Nullable Arrivals arrivals,
             final GitHttpServer.@Nullable Upstream upstream,
-            final GitHttpServer.@Nullable Taken taken) {
+            final GitHttpServer.@Nullable Taken taken,
+            final @Nullable OwnMemory memory) {
         this.mirror = Objects.requireNonNull(mirror, "mirror");
         this.ref = ref;
         this.git = Objects.requireNonNull(git, "git");
@@ -116,6 +120,7 @@ final class GatePush {
         this.arrivals = arrivals;
         this.upstream = upstream;
         this.taken = taken;
+        this.memory = memory;
         // Only a push that is judged waits on a ref of its own: nothing else decides on it.
         this.staging =
                 arrivals != null && ref != null && ref.startsWith(GitGate.INCOMING)
@@ -162,6 +167,7 @@ final class GatePush {
                     arriving == null ? receivePack : staged(receivePack, body, arriving);
             try {
                 final Map<String, String> before = tips(commands);
+                final OwnMemory.@Nullable Counts counts = counts();
                 final byte[] answered;
                 final List<String[]> written;
                 final String refused;
@@ -169,7 +175,7 @@ final class GatePush {
                     // What receive-pack answers is its status and progress, kilobytes: held, so a
                     // refusal can replace it.
                     final ByteArrayOutputStream response = new ByteArrayOutputStream();
-                    git.stream(receiving, body, response);
+                    final boolean killed = git.streamKilled(receiving, body, response);
                     answered =
                             arriving == null
                                     ? response.toByteArray()
@@ -178,13 +184,22 @@ final class GatePush {
                                             arriving,
                                             Objects.requireNonNull(ref, "a staged push has a ref"));
                     written = written(commands, before);
-                    refused = refusal(written);
+                    // Killed while it took the push in or while it checked it: its answer invites
+                    // the agent to push the same again.
+                    final String ended =
+                            killed && !carriedOut(commands) ? endedForMemory(counts) : null;
+                    refused = ended == null ? refusal(written) : ended;
                 } catch (IOException | RuntimeException | Error ex) {
                     // Nobody decided on what receive-pack may have written.
                     try {
                         putBack(commands, before);
                     } catch (IOException | RuntimeException again) {
                         ex.addSuppressed(again);
+                        throw ex;
+                    }
+                    final String ended = endedForMemory(counts, ex);
+                    if (ended != null) {
+                        return new Refused(ended);
                     }
                     throw ex;
                 }
@@ -293,6 +308,7 @@ final class GatePush {
                                     command[2],
                                     command[1],
                                     command[0]);
+            final OwnMemory.@Nullable Counts counts = counts();
             try {
                 // git's exit says whether the ref still held what was judged from.
                 git.runOrFail(move, new byte[0]);
@@ -304,11 +320,50 @@ final class GatePush {
                                 + GitHttpServer.printable(String.valueOf(ex.getMessage())),
                         "a gate could not move a task's ref",
                         ex);
-                return "the task's ref moved while this push was judged; nothing was taken - push"
-                        + " again";
+                final String ended = endedForMemory(counts, ex);
+                return ended == null
+                        ? "the task's ref moved while this push was judged; nothing was taken -"
+                                + " push again"
+                        : ended;
             }
         }
         return null;
+    }
+
+    /** Whether every ref a push names holds what the push gives it. */
+    private boolean carriedOut(final List<String[]> commands) throws IOException {
+        final Map<String, String> now = tips(commands);
+        return commands.stream().allMatch(each -> each[1].equals(now.get(each[2])));
+    }
+
+    private OwnMemory.@Nullable Counts counts() {
+        return memory == null ? null : memory.now();
+    }
+
+    /**
+     * Says that a git was ended for memory, when what failed is a git that was killed: the counts
+     * are those of the whole gate, and a fetch beside this push may have been what ended.
+     */
+    private @Nullable String endedForMemory(
+            final OwnMemory.@Nullable Counts before, final Throwable failure) {
+        return GitSubprocess.killed(failure) ? endedForMemory(before) : null;
+    }
+
+    /**
+     * Says to the agent that a git of this push, known to be killed since the counts were read, was
+     * ended for memory; without it the agent sends the same push again and again.
+     */
+    private @Nullable String endedForMemory(final OwnMemory.@Nullable Counts before) {
+        final String reason = memory == null || before == null ? null : memory.reason(before);
+        if (reason == null) {
+            return null;
+        }
+        ProgramLog.line(
+                "refused: a git of this gate was ended: " + reason,
+                "a gate's git was ended for memory");
+        return "the gate's git was ended while it worked on this push: "
+                + reason
+                + "; nothing was taken";
     }
 
     /** Deletes the staging ref, whatever it holds: nothing but a push reads it. */
@@ -372,6 +427,7 @@ final class GatePush {
                 // The task's rescue stays on the host.
                 continue;
             }
+            final OwnMemory.@Nullable Counts counts = counts();
             final String said = to.passOn(command[2], command[1]);
             if (said == null) {
                 continue;
@@ -382,6 +438,10 @@ final class GatePush {
                             + ": "
                             + said,
                     "the upstream did not take a push");
+            final String ended = GitRefusals.killed(said) ? endedForMemory(counts) : null;
+            if (ended != null) {
+                return ended;
+            }
             // As it comes: a forge that refused says so in it, and one that did not answer is not
             // said to have refused.
             return said.strip().replace('\n', ' ');
@@ -441,6 +501,7 @@ final class GatePush {
                 continue;
             }
             String said;
+            final OwnMemory.@Nullable Counts counts = counts();
             try {
                 final String type = typeOf(command[1]);
                 said =
@@ -450,7 +511,9 @@ final class GatePush {
                                         + (type.isEmpty() ? "missing object" : type)
                                         + ", not a commit";
             } catch (IOException | RuntimeException | Error ex) {
-                said = notJudged(command, ex);
+                final String unjudged = notJudged(command, ex);
+                final String ended = endedForMemory(counts, ex);
+                said = ended == null ? unjudged : ended;
             }
             if (said == null) {
                 continue;
@@ -463,12 +526,25 @@ final class GatePush {
 
     /** Returns the type git names an object of the mirror with, or nothing when it has none. */
     private String typeOf(final String object) throws IOException {
-        return new String(
-                        git.run(
-                                List.of("--git-dir", mirror.toString(), "cat-file", "-t", object),
-                                new byte[0]),
-                        StandardCharsets.US_ASCII)
-                .strip();
+        try {
+            return new String(
+                            git.runOrFail(
+                                    List.of(
+                                            "--git-dir",
+                                            mirror.toString(),
+                                            "cat-file",
+                                            "-t",
+                                            object),
+                                    new byte[0]),
+                            StandardCharsets.US_ASCII)
+                    .strip();
+        } catch (final GitSubprocess.Failed ex) {
+            if (ex.killed()) {
+                throw ex;
+            }
+            // How git says that it has no such object.
+            return "";
+        }
     }
 
     /** Logs why a push could not be judged, and returns what the agent is told. */
@@ -510,11 +586,14 @@ final class GatePush {
                 continue;
             }
             String said;
+            final OwnMemory.@Nullable Counts counts = counts();
             try {
                 said = judge.judge(command[0], command[1]);
             } catch (IOException | RuntimeException | Error ex) {
                 // Not judged is not taken, whatever failed: the ref goes back as for a refusal.
-                said = notJudged(command, ex);
+                final String unjudged = notJudged(command, ex);
+                final String ended = endedForMemory(counts, ex);
+                said = ended == null ? unjudged : ended;
             }
             if (said == null) {
                 continue;

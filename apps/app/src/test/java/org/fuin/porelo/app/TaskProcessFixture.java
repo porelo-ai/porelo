@@ -107,6 +107,11 @@ public final class TaskProcessFixture implements TaskProcesses {
     }
 
     @Override
+    public Optional<Boolean> endedForMemory(final String container) {
+        return Optional.empty();
+    }
+
+    @Override
     public java.util.OptionalLong addedPaths(final String container) {
         return java.util.OptionalLong.of(0);
     }

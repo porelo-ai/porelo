@@ -1,12 +1,15 @@
 package org.fuin.porelo.runtime;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.runtime.container.AgentExit;
 import org.fuin.porelo.runtime.container.Screen;
 import org.fuin.porelo.runtime.container.SessionState;
 import org.fuin.porelo.runtime.container.TaskSessions;
@@ -260,6 +263,39 @@ public final class PodmanSessions implements TaskSessions {
         }
         // The marker first: it is cheap, and without it tmux need not be asked.
         return marked && state(container) == SessionState.GONE;
+    }
+
+    /** Reads what {@link #agentEnded} wrote, bounded: the file is the agent's to replace. */
+    @Override
+    public @Nullable AgentExit agentExit(final String container) {
+        final CommandResult result;
+        try {
+            result =
+                    settings.runner()
+                            .run(
+                                    podman(
+                                                    Podman.exec(
+                                                            Podman.AGENT_USER,
+                                                            settings.target(container),
+                                                            "head",
+                                                            "-c",
+                                                            "64",
+                                                            Containerfile.AGENT_ENDED))
+                                            .withTimeout(SESSION_PROBE));
+        } catch (final RuntimeException ex) {
+            return null;
+        }
+        final String[] words = result.trimmedOutput().split(" ", -1);
+        if (!result.successful() || words.length != 2 || !words[0].matches("[0-9]{1,3}")) {
+            return null;
+        }
+        Instant at;
+        try {
+            at = Instant.parse(words[1]);
+        } catch (final DateTimeParseException ex) {
+            at = null;
+        }
+        return new AgentExit(Integer.parseInt(words[0]), at);
     }
 
     /**
@@ -662,6 +698,19 @@ public final class PodmanSessions implements TaskSessions {
     }
 
     /**
+     * Returns what a session's script runs to say how its agent ended, for {@link #agentExit}.
+     *
+     * @param code What the shell reads the agent's exit code from.
+     * @return The command.
+     */
+    public static String agentEnded(final String code) {
+        return "printf '%s %s' \""
+                + code
+                + "\" \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\" > "
+                + Containerfile.AGENT_ENDED;
+    }
+
+    /**
      * Builds what a task's window runs: the command, the terminal put back, then a shell.
      *
      * <p>Separate from the argument list because the same script is run two ways - directly by a
@@ -678,7 +727,11 @@ public final class PodmanSessions implements TaskSessions {
         final StringBuilder script = new StringBuilder();
         // Cleared first: a marker left by an earlier session would say this one had already ended
         // before it began.
-        script.append("rm -f ").append(Containerfile.SESSION_ENDED).append("; ");
+        script.append("rm -f ")
+                .append(Containerfile.SESSION_ENDED)
+                .append(' ')
+                .append(Containerfile.AGENT_ENDED)
+                .append("; ");
         if (command != null) {
             // The agent starts at the top of the terminal, not wherever the launch report left the
             // cursor. Starting a task prints two dozen lines - the token, the gate, every reachable
@@ -692,7 +745,7 @@ public final class PodmanSessions implements TaskSessions {
             script.append("printf '\\033[H\\033[2J'; ");
             // Git pages through less where it is there, and an agent has nobody to press a key.
             script.append("[ -n \"${GIT_PAGER+set}\" ] || export GIT_PAGER=cat PORELO_PAGER=1; ");
-            script.append(command).append("; ");
+            script.append(command).append("; ").append(agentEnded("$?")).append("; ");
             script.append("[ -z \"${PORELO_PAGER-}\" ] || unset GIT_PAGER PORELO_PAGER; ");
             // The agent draws a full-screen interface, and what it leaves behind is inherited by
             // the shell that follows. Four things have to be undone, and only the first two were:

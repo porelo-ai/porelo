@@ -47,6 +47,15 @@ public final class McpWiring {
     /** Its helper name: its pid file, its log, and its entry in the task's resume record. */
     public static final String HELPER = "mcp";
 
+    private static final String GONE = "absent - its process is gone";
+
+    private static final String EXITED = "failed, exit ";
+
+    /** Whether a {@link #statusLine} says of an endpoint that ran that its process is gone. */
+    static boolean gone(final @Nullable String line) {
+        return line != null && (line.equals(GONE) || line.startsWith(EXITED));
+    }
+
     /** The program, as its package installs it. */
     static final String BINARY = "porelo-mcp";
 
@@ -736,10 +745,10 @@ public final class McpWiring {
             case "running" ->
                     TaskLifecycle.alive(state.resolve(HELPER + ".pid"))
                             ? "running, " + record.get("socket")
-                            : "absent - its process is gone";
+                            : GONE;
             case "stopped" -> "stopped";
             case "unreachable" -> "could not reach its daemon socket, exit " + code;
-            case "failed" -> code < 0 ? "failed to start" : "failed, exit " + code;
+            case "failed" -> code < 0 ? "failed to start" : EXITED + code;
             default ->
                     record.get("why") instanceof String why && !why.isBlank()
                             ? "absent - " + why

@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.Base64;
 import java.util.List;
 import java.util.Set;
+import org.fuin.porelo.core.process.OwnMemory;
 import org.fuin.porelo.core.process.ProgramLog;
 
 /**
@@ -90,6 +91,19 @@ public class GitHttpServer implements AutoCloseable {
      */
     static java.time.Duration pushWait(final org.fuin.porelo.wire.LimitFactors limits) {
         return limits.machines(PUSH_WAIT);
+    }
+
+    private volatile @org.jspecify.annotations.Nullable OwnMemory memory;
+
+    /**
+     * Has this server tell an agent whose push failed when a git was ended for memory.
+     *
+     * @param own The memory of the program that serves the gate.
+     * @return This server.
+     */
+    public GitHttpServer within(final OwnMemory own) {
+        this.memory = own;
+        return this;
     }
 
     private volatile @org.jspecify.annotations.Nullable Signer signer;
@@ -224,6 +238,22 @@ public class GitHttpServer implements AutoCloseable {
         default void stream(List<String> arguments, Path input, OutputStream output)
                 throws IOException {
             output.write(run(arguments, java.nio.file.Files.readAllBytes(input)));
+        }
+
+        /**
+         * Runs git as {@link #stream} does, and says whether git or a program it started was
+         * killed, as the kernel does when memory runs out. The default cannot tell.
+         *
+         * @param arguments Arguments after {@code git}.
+         * @param input The request body.
+         * @param output Where git's standard output goes.
+         * @return Whether one was killed by a signal it cannot catch.
+         * @throws IOException If the process fails.
+         */
+        default boolean streamKilled(List<String> arguments, Path input, OutputStream output)
+                throws IOException {
+            stream(arguments, input, output);
+            return false;
         }
     }
 
@@ -640,7 +670,9 @@ public class GitHttpServer implements AutoCloseable {
 
             // The push itself is the gate's use case; what is left here is HTTP and git's protocol.
             final GatePush.Answer answer =
-                    new GatePush(mirror, ref, git, pushing, pushWait, arrivals, upstream, taken)
+                    new GatePush(
+                                    mirror, ref, git, pushing, pushWait, arrivals, upstream, taken,
+                                    memory)
                             .push(
                                     hidingOthers(
                                             ref,

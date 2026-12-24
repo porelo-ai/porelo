@@ -13,6 +13,7 @@ import java.util.function.Supplier;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.AgentEnding;
 import org.fuin.porelo.app.model.RunLimit;
+import org.fuin.porelo.app.taskstate.MemoryEnding;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.wire.TaskMode;
 import org.fuin.porelo.wire.TaskProfile;
@@ -190,7 +191,14 @@ final class RunSettling {
                                     || now.waited(state, alive)) {
                                 return Before.NOTHING;
                             }
-                            kept(container, code, launch(false), definition, said);
+                            kept(
+                                    container,
+                                    state,
+                                    now.run().id(),
+                                    code,
+                                    launch(false),
+                                    definition,
+                                    said);
                             // Marked until the start runs it again: one that is refused leaves it.
                             RunLimit.closing(state, now.run().id(), code);
                             return Before.KEPT;
@@ -212,11 +220,16 @@ final class RunSettling {
 
     private void kept(
             final String container,
+            final Path state,
+            final String run,
             final int code,
             final TaskLaunch launch,
             final org.fuin.porelo.agent.api.@Nullable AgentDefinition definition,
             final StringWriter said)
             throws IOException {
+        // Before the record, which keeps how the run ended.
+        MemoryEnding.of(context)
+                .runEnded(container, run, code, written(RunLimit.exitFile(state, run)));
         new TaskRunRecords(context).runSettled(container, code);
         launch.settledOutcome(container, definition, new PrintWriter(said, true));
     }
@@ -348,6 +361,15 @@ final class RunSettling {
         return profile == null ? null : profile.agent();
     }
 
+    /** When a run's client wrote its exit code, or {@code null} when it wrote none. */
+    private static @Nullable Instant written(final Path exit) {
+        try {
+            return Files.getLastModifiedTime(exit).toInstant();
+        } catch (IOException ex) {
+            return null;
+        }
+    }
+
     private boolean quiet(final Path state) {
         try {
             final FileTime written = Files.getLastModifiedTime(state.resolve("task.log"));
@@ -366,7 +388,7 @@ final class RunSettling {
             final org.fuin.porelo.agent.api.@Nullable AgentDefinition definition,
             final StringWriter said)
             throws IOException {
-        kept(container, code, launch(open.run().kept()), definition, said);
+        kept(container, state, open.run().id(), code, launch(open.run().kept()), definition, said);
         try (PrintWriter err = new PrintWriter(said)) {
             // Marked: this process may die before the clean-up went through.
             RunLimit.closing(state, open.run().id(), code);

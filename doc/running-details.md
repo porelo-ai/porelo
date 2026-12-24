@@ -125,8 +125,40 @@ The unit restarts the daemon when it fails. It deliberately leaves out three thi
 
 It sets `OOMScoreAdjust=100`, the lowest value an account's own manager may give. What the daemon starts as a helper is
 put back to the account's 200 with `choom` where that is installed. A task's container, an agent's run, a session and
-what they start have 300, so when memory runs out, the kernel ends one of these first and the daemon last. Porelo's own
-short questions into a container keep the daemon's value.
+what they start have 300, so when memory runs out, the kernel ends one of these first and the daemon last. So do the two
+small helpers the container's hooks start, its name server and the reader of its firewall's log. Porelo's own questions
+into a container and the recording of its screen keep the daemon's value.
+
+### A task ended for memory
+
+When the kernel ends a task's agent because memory ran out, `porelo task status` names the bound that was reached, and
+`--json` carries its word in `endedBy`:
+
+| `endedBy` | What was reached | What helps |
+|---|---|---|
+| `memory_limit` | The task's own limit. | Raise `limits.memory` in the project. |
+| `person_memory_limit` | The bound a host sets for all of a person's work together. | Stop another task. |
+| `machine_memory` | No bound; the machine had no memory left. | Free memory on the machine. |
+
+- The reason comes from the kernel's counts, read as the agent begins and again at its end. Where they cannot be
+  read, no reason is given; that does not say that memory was not the reason.
+- A build or another program the agent started may be ended for memory while the agent goes on. That is no end of the
+  task, and nothing is said. Once Porelo has seen the agent go on for ten seconds, what the kernel ended before explains
+  no later end.
+- Porelo looks once a minute, and at every listing. Where a program is ended for memory and the agent is killed by
+  something else before the next look, as while `porelod` is not running, memory is named all the same.
+- Of a container that is gone, the runtime tells only that some program in it was ended for memory. Where Porelo knew of
+  one before the container ended, no reason is given.
+- In an attended task the shell after the agent goes on. The reason stands beside it until Porelo starts its next
+  session.
+- How an attended agent ended is read from a file in its container, which the agent can change: it can hide that memory
+  ended it, but not claim it where the kernel ended nothing.
+- A push whose own git the kernel ended for memory in the task's gate is refused with that reason. A reason the forge or
+  the check of the commits gave stands as it is.
+- A helper that `porelo task status` says is not running has memory added as the reason when the account's journal says
+  the kernel ended a process of it for memory. The journal does not say which bound was reached, so none is named as the
+  cause; without a journal nothing is added.
+- The reason survives a restart of the daemon and is gone when the task's next run or session begins.
 
 ### After an update
 

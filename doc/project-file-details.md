@@ -195,6 +195,9 @@ not when the file is read or listed: its describe is read when Porelo starts it 
 | `nproc` | Uses the thread hint, as do tools relying on it. |
 | `getconf` and `sysconf` | Still report the host's cores; CPU quota throttles actual work. |
 
+When a task reaches `limits.memory`, the kernel ends one of its processes, mostly the agent, and `porelo task status`
+says so: [A task ended for memory](running-details.md#a-task-ended-for-memory).
+
 Image builds use the project's memory limit and CPU quota. They pass `OMP_NUM_THREADS` to `RUN` steps
 as a build argument, rounded down to at least 1, so `RUN nproc` sees the bound. It is declared after the
 packages layer and before `run` lines and agent layers, and never becomes an image environment variable.

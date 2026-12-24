@@ -10,6 +10,7 @@ import org.fuin.porelo.app.model.RunLimit;
 import org.fuin.porelo.app.model.StartStep;
 import org.fuin.porelo.app.model.TaskSession;
 import org.fuin.porelo.app.taskstate.AgentBinary;
+import org.fuin.porelo.app.taskstate.MemoryEnding;
 import org.fuin.porelo.app.taskstate.TaskDone;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.app.taskstate.TaskRunner;
@@ -302,6 +303,16 @@ final class AgentRun {
         // Begun: its log is this run's and its limit open, so a start from now on finds it running.
         this.runBegun = true;
         ports.runBegins().run();
+        final MemoryEnding memory = MemoryEnding.of(context);
+        try {
+            memory.begins(container, run);
+        } catch (java.io.IOException ex) {
+            TaskLaunch.warn(
+                    notices,
+                    StartLines.PREFIX
+                            + "could not keep the memory counts this run begins with: "
+                            + ex.getMessage());
+        }
         // A run answers for itself: the last run's declared end and its handed-back file are not
         // this run's, as a stopped task brought back clears them; a run refused before this point
         // leaves them.
@@ -371,6 +382,10 @@ final class AgentRun {
                                 context.runner(), state, code, RunLimit.exitCode(state, run)));
                 unended = ports.leftOpen();
                 settled = !ports.leftOpen();
+                if (settled) {
+                    // At once: whatever reaches a bound later would be read as this run's reason.
+                    settling.keepMemoryEnd(memory, container, run, code, notices);
+                }
             } catch (org.fuin.porelo.runtime.RunTimedOut ex) {
                 killed = ex;
                 code = TaskLaunch.TIMED_OUT;

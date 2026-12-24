@@ -2187,6 +2187,9 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             } catch (TaskSession.EffortRefusal refusal) {
                 return refused(err, StartRefusal.EFFORT_GONE, refusal.said());
             }
+            if (agent != null) {
+                AttendedSessionStart.agentBegins(context, existing.container(), err);
+            }
             final int left =
                     TerminalAttach.run(
                             context,
@@ -2446,6 +2449,10 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                                                 : running.cleanUp()
                                                                         .applyAsInt(outcome.get()));
                                             })) {
+                                if (startWith != null) {
+                                    AttendedSessionStart.agentBegins(
+                                            context, running.container(), err);
+                                }
                                 left =
                                         TerminalAttach.run(
                                                 context,

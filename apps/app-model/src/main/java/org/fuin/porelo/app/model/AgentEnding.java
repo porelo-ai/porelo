@@ -12,12 +12,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import org.fuin.porelo.agent.api.AgentCallFailed;
 import org.fuin.porelo.agent.api.AgentEnd;
 import org.fuin.porelo.agent.api.Waiting;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.taskstate.MemoryEnding;
 import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.runtime.container.ContainerRuntime;
 import org.jspecify.annotations.Nullable;
 
@@ -85,6 +88,8 @@ public final class AgentEnding {
      *     when it declares none or none was written. At most its last {@link #ANSWER} bytes.
      * @param answerCut Whether the answer was longer and only its end is kept.
      * @param limit Whether porelo ended it because its time limit passed.
+     * @param endedBy The contract's word for the memory bound that ended it, which the task's row
+     *     carries beside this; {@code null} when none is known to have.
      */
     public record Ended(
             String at,
@@ -95,7 +100,22 @@ public final class AgentEnding {
             int unpushed,
             String answer,
             boolean answerCut,
-            boolean limit) {
+            boolean limit,
+            @Nullable String endedBy) {
+
+        /** An end no memory bound is known to have made. */
+        public Ended(
+                String at,
+                boolean finished,
+                String error,
+                String source,
+                @Nullable Integer status,
+                int unpushed,
+                String answer,
+                boolean answerCut,
+                boolean limit) {
+            this(at, finished, error, source, status, unpushed, answer, answerCut, limit, null);
+        }
 
         /** An end its agent said, not one porelo made at a time limit. */
         public Ended(
@@ -145,7 +165,14 @@ public final class AgentEnding {
 
     private final @Nullable String over;
 
+    private final Consumer<String> sessions;
+
     private final Map<String, Seen> seen = new ConcurrentHashMap<>();
+
+    /** What a task ended for memory held, asked once per end: its container may stay up. */
+    private record Census(java.time.Instant at, boolean running, int unpushed) {}
+
+    private final Map<String, Census> census = new ConcurrentHashMap<>();
 
     /**
      * Creates it.
@@ -180,7 +207,18 @@ public final class AgentEnding {
             java.util.function.Supplier<org.fuin.porelo.runtime.container.TaskCommands> commands,
             Clock clock,
             Reader reader,
-            Function<String, Waiting.@Nullable LastMessage> declared) {
+            Function<String, Waiting.@Nullable LastMessage> declared,
+            Consumer<String> sessions) {
+
+        /** Parts that ask no session how its agent ended. */
+        public Parts(
+                final java.util.function.Supplier<org.fuin.porelo.runtime.container.TaskCommands>
+                        commands,
+                final Clock clock,
+                final Reader reader,
+                final Function<String, Waiting.@Nullable LastMessage> declared) {
+            this(commands, clock, reader, declared, container -> {});
+        }
 
         /** Requires each dependency at the composition boundary without reading it. */
         public Parts {
@@ -188,15 +226,18 @@ public final class AgentEnding {
             java.util.Objects.requireNonNull(clock, "clock");
             java.util.Objects.requireNonNull(reader, "reader");
             java.util.Objects.requireNonNull(declared, "declared");
+            java.util.Objects.requireNonNull(sessions, "sessions");
         }
 
         /** Composes the machine's readers of run endings and last messages. */
         public static Parts of(final PoreloContext context) {
+            final MemoryEnding memory = MemoryEnding.of(context);
             return new Parts(
                     context::commands,
                     Clock.systemUTC(),
                     (agent, fromEnd) -> readEnd(context, agent, fromEnd),
-                    agent -> lastMessage(context, agent));
+                    agent -> lastMessage(context, agent),
+                    container -> look(memory, container));
         }
     }
 
@@ -210,6 +251,7 @@ public final class AgentEnding {
         this.clock = parts.clock();
         this.reader = parts.reader();
         this.declared = parts.declared();
+        this.sessions = parts.sessions();
         this.over = over;
     }
 
@@ -233,6 +275,18 @@ public final class AgentEnding {
      */
     public static AgentEnding over(final PoreloContext context, final String container) {
         return new AgentEnding(Parts.of(context), container);
+    }
+
+    private static void look(final MemoryEnding memory, final String container) {
+        try {
+            memory.look(container);
+        } catch (IOException ex) {
+            // Asked again by the next listing.
+            ProgramLog.failed(
+                    "porelo: why " + container + "'s agent ended was not kept: " + ex.getMessage(),
+                    "why a task's agent ended was not kept",
+                    ex);
+        }
     }
 
     private static @Nullable AgentEnd readEnd(
@@ -300,6 +354,30 @@ public final class AgentEnding {
      */
     public @Nullable Ended about(
             String container, boolean running, @Nullable String agent, Path state) {
+        sessions.accept(container);
+        // Before the time limit, whose record a later session never clears.
+        final MemoryEnding.Ended byMemory = MemoryEnding.endedBy(state);
+        if (byMemory != null) {
+            // An agent that said it finished did, whatever ended it then. A session writes no log:
+            // one that is there is an earlier run's.
+            final Ended own =
+                    agent == null || byMemory.attended()
+                            ? null
+                            : fromLog(container, running, agent, state, false);
+            return own != null && own.finished()
+                    ? own
+                    : new Ended(
+                            byMemory.at().toString(),
+                            false,
+                            byMemory.error(),
+                            "porelo",
+                            null,
+                            unpushedAt(byMemory.at(), container, running, state),
+                            "",
+                            false,
+                            false,
+                            byMemory.by().word());
+        }
         // Porelo's own end comes first: the agent was stopped mid-run, so its log says nothing.
         final RunLimit.Ended byLimit = RunLimit.endedBy(state);
         if (byLimit != null) {
@@ -371,6 +449,16 @@ public final class AgentEnding {
                                 answer.cut());
         seen.put(container, new Seen(size, written, ended));
         return ended;
+    }
+
+    private int unpushedAt(java.time.Instant at, String container, boolean running, Path state) {
+        final Census known = census.get(container);
+        if (known != null && known.at().equals(at) && known.running() == running) {
+            return known.unpushed();
+        }
+        final int held = unpushed(container, running, state);
+        census.put(container, new Census(at, running, held));
+        return held;
     }
 
     private int unpushed(String container, boolean running, Path state) {

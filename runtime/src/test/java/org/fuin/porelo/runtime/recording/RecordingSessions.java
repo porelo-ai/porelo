@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.fuin.porelo.runtime.Containerfile;
+import org.fuin.porelo.runtime.container.AgentExit;
 import org.fuin.porelo.runtime.container.Screen;
 import org.fuin.porelo.runtime.container.SessionState;
 import org.fuin.porelo.runtime.container.TaskSessions;
@@ -54,6 +55,15 @@ public final class RecordingSessions implements TaskSessions {
         state.ask("ended " + container);
         return HeldTasks.find(state, container).map(task -> task.returned).orElse(false)
                 && stateOf(container) == SessionState.GONE;
+    }
+
+    @Override
+    public @Nullable AgentExit agentExit(final String container) {
+        state.ask("agentExit " + container);
+        return HeldTasks.find(state, container)
+                .filter(task -> task.running)
+                .map(task -> task.exit)
+                .orElse(null);
     }
 
     @Override

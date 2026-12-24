@@ -39,6 +39,15 @@ public interface TaskSessions {
     boolean ended(String container);
 
     /**
+     * Reads how the agent the session was started with ended, as the session's window wrote it. A
+     * runtime that cannot be asked answers {@code null}.
+     *
+     * @param container Container name.
+     * @return How it ended, or {@code null} while it goes on, or when that cannot be read.
+     */
+    @Nullable AgentExit agentExit(String container);
+
+    /**
      * Reads what the session's terminal shows, without attaching. A runtime that cannot be asked
      * answers an empty screen with {@link Screen#live()} false.
      *

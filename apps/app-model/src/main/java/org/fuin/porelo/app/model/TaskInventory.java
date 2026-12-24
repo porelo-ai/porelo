@@ -51,6 +51,9 @@ import org.jspecify.annotations.Nullable;
  */
 public final class TaskInventory {
 
+    /** What a task's builds say first when the helper that follows them has ended. */
+    public static final String BUILDS_GONE = "the helper that follows its builds is not running";
+
     /** How the work ended, whether declared or derived. */
     public enum EndOutcome {
         /** The task declared its work complete. */
@@ -275,6 +278,9 @@ public final class TaskInventory {
                     run.put("result", result.asMap());
                 }
                 map.put("agentEnded", run);
+                if (agentEnded.endedBy() != null) {
+                    map.put("endedBy", agentEnded.endedBy());
+                }
             }
             if (ended != null) {
                 map.put("ended", ended.asMap());
@@ -2331,8 +2337,7 @@ public final class TaskInventory {
         if (running && org.fuin.porelo.wire.HelperPid.verified(pid).isEmpty()) {
             return new TaskBuilds.View(
                     view.reader(),
-                    "the helper that follows its builds is not running; stop the"
-                            + " task and start it again to bring it back",
+                    BUILDS_GONE + "; stop the task and start it again to bring it back",
                     view.builds(),
                     view.pullRequest(),
                     view.pullRequestProblem());

@@ -20,6 +20,19 @@ final class GitRefusals {
         this.upstreamUrl = upstreamUrl;
     }
 
+    /** What a refusal in git's own words, not the forge's, begins with. */
+    private static final String OWN_FAILURE = "the push to the upstream failed: ";
+
+    private static final String EXITED = "git exited with code ";
+
+    /**
+     * Whether a refusal says that this gate's own git was killed, the forge having said nothing.
+     */
+    static boolean killed(final String refusal) {
+        return refusal.equals(OWN_FAILURE + EXITED + GitSubprocess.KILLED)
+                || refusal.startsWith(OWN_FAILURE) && refusal.contains(" died of signal 9");
+    }
+
     /** The most of a forge's or git's words a refusal copies. */
     private static final int MOST_SAID = 2000;
 
@@ -63,11 +76,9 @@ final class GitRefusals {
             return "the forge refused it: " + said(String.join(" ", forge), command);
         }
         // Not the forge's words, as when it was never reached: git's own.
-        return "the push to the upstream failed: "
+        return OWN_FAILURE
                 + said(
-                        lines.isEmpty()
-                                ? "git exited with code " + result.exitCode()
-                                : String.join(" ", lines),
+                        lines.isEmpty() ? EXITED + result.exitCode() : String.join(" ", lines),
                         command);
     }
 

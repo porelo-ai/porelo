@@ -49,6 +49,8 @@ session:
     # outlasts its time limit. A line reading 'stub pushes' among those same lines makes the run, after its sleep, write the
     # date into '.porelo-stub-work' in its workspace, commit it as 'stub: work' and push it with a plain 'git push -q' to
     # the workspace's current branch and configured remote, saying 'stub: pushed its work' or 'stub: its push failed'.
+    # The prompt 'stub takes memory' makes the run hold up to 768 MiB and end as what held it did, for a task whose
+    # limits.memory with the same again of swap is below that; it never takes more, whatever the limit.
     # A workspace holding '.porelo-stub-analysis' (at its root, or else in the first of its folders, taken by name in
     # the C locale, that holds one: a task that reads its repositories has a folder for each) makes the run play an
     # analysis agent, whatever its prompt says: an unattended run after its sleep and before its push, and a session at
@@ -181,6 +183,7 @@ install:
         - "      '[ -z \"$1\" ] && [ -t 0 ] && [ -n \"$al\" ] && { ap & }' \\"
         - "      '[ -z \"$1\" ] && [ -t 0 ] && { [ -e /workspace/.porelo-stub-asks ] && { printf \"Trust this folder? [y/N] \"; read answer; }; echo \"stub: \"\"at work, nothing asked\"; while IFS= read -r line; do echo \"$line\"; if [ -s \"$s/$id.session\" ]; then echo \"stub: \"\"step, taking $line\"; else printf \"%s\\\\n\" \"$line\" > \"$s/$id.session\"; echo \"stub: \"\"noted $line\"; fi; done; exit 0; }' \\"
         - "      '[ -n \"$1\" ] && { mkdir -p \"$s\"; [ -n \"$resumed\" ] || printf \"%s\\\\n\" \"$1\" > \"$s/$id.session\"; }' \\"
+        - "      'case \"$1\" in \"stub takes memory\") head -c 805306368 /dev/zero | tail -n 1 >/dev/null; exit $?;; esac' \\"
         - "      'sl=$(printf \"%s\\\\n\" \"$1\" | sed -n -e \"1s/^stub sleeps //p\" -e \"/^Work order:$/,/^$/s/^stub sleeps //p\" | head -n 1); case \"$sl\" in \"\"|*[!0-9]*) ;; *) sleep \"$sl\";; esac' \\"
         - "      '[ -n \"$al\" ] && ap' \\"
         - "      'printf \"%s\\\\n\" \"$1\" | sed -n -e \"/^Work order:$/,/^$/p\" | grep -qx \"stub pushes\" && { pw=/workspace; [ -n \"$PORELO_STUB_WORKSPACE\" ] && pw=$PORELO_STUB_WORKSPACE; ( cd \"$pw\" && date > .porelo-stub-work && git add .porelo-stub-work && git commit -q -m \"stub: work\" && git push -q ) >/dev/null 2>&1 && echo \"stub: \"\"pushed its work\" || echo \"stub: \"\"its push failed\"; }' \\"

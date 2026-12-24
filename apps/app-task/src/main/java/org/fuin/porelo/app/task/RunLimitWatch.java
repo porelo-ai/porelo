@@ -11,6 +11,8 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.BackgroundPass;
 import org.fuin.porelo.app.model.AgentEnding;
 import org.fuin.porelo.app.model.RunLimit;
+import org.fuin.porelo.app.taskstate.MemoryEnding;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.runtime.ContainerSummary;
 
 /**
@@ -65,6 +67,8 @@ public final class RunLimitWatch implements AutoCloseable {
 
     private final RunSettling settling;
 
+    private final MemoryEnding memory;
+
     private volatile boolean running = true;
 
     /** The tasks whose stop failed, said once until it goes through. */
@@ -103,6 +107,7 @@ public final class RunLimitWatch implements AutoCloseable {
             final Supplier<@org.jspecify.annotations.Nullable String> boot,
             final AgentEnding agentEnding) {
         this.settling = new RunSettling(context, log, clock, alive, boot, agentEnding);
+        this.memory = MemoryEnding.of(context);
         this.context = context;
         this.every = every;
         this.log = log;
@@ -150,6 +155,9 @@ public final class RunLimitWatch implements AutoCloseable {
         final List<String> ended = new ArrayList<>();
         final Instant now = clock.get();
         for (final ContainerSummary task : tasks()) {
+            if (task.running()) {
+                lookAtMemory(task.name());
+            }
             if (settle(task) || !task.running()) {
                 continue;
             }
@@ -183,6 +191,21 @@ public final class RunLimitWatch implements AutoCloseable {
             }
         }
         return ended;
+    }
+
+    /** So that a build ended for memory does not explain the end of an agent that outlived it. */
+    private void lookAtMemory(final String container) {
+        try {
+            memory.look(container);
+        } catch (final java.io.IOException | RuntimeException ex) {
+            ProgramLog.failed(
+                    "porelod: "
+                            + container
+                            + "'s memory counts were not kept, tried again each pass: "
+                            + ex.getMessage(),
+                    "a task's memory counts were not kept",
+                    ex);
+        }
     }
 
     private boolean endAtLimit(final String container, final int minutes) {

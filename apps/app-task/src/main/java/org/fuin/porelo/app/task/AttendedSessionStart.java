@@ -6,6 +6,7 @@ import java.util.List;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.TaskSession;
 import org.fuin.porelo.app.taskstate.AgentBinary;
+import org.fuin.porelo.app.taskstate.MemoryEnding;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.jspecify.annotations.Nullable;
 
@@ -62,6 +63,9 @@ public final class AttendedSessionStart {
                                                     "no agent session was started in " + container,
                                                     container);
                                 }
+                                try (PrintWriter out = new PrintWriter(said)) {
+                                    agentBegins(context, container, out);
+                                }
                                 final int code =
                                         context.sessions()
                                                 .start(
@@ -107,6 +111,27 @@ public final class AttendedSessionStart {
             return failed(StartRefusal.EFFORT_GONE, refusal.said(), container);
         } finally {
             said.toString().lines().forEach(line -> notices.notice(Notice.said(line)));
+        }
+    }
+
+    /**
+     * Keeps the machine's memory counts as an agent is about to begin in a session, which its end
+     * is read against. A session starts without them all the same.
+     *
+     * @param context The machine.
+     * @param container The running task.
+     * @param out Where a failure is said.
+     */
+    static void agentBegins(
+            final PoreloContext context, final String container, final PrintWriter out) {
+        try {
+            MemoryEnding.of(context).begins(container, null);
+        } catch (java.io.IOException ex) {
+            out.println(
+                    StartLines.PREFIX
+                            + "could not keep the memory counts this session begins with: "
+                            + ex.getMessage());
+            out.flush();
         }
     }
 

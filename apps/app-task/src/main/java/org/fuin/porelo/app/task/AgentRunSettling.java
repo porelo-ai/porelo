@@ -9,6 +9,7 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.RunLimit;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskSession;
+import org.fuin.porelo.app.taskstate.MemoryEnding;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.jspecify.annotations.Nullable;
 
@@ -112,6 +113,24 @@ final class AgentRunSettling {
                     notices,
                     StartLines.PREFIX
                             + "could not close this run's time limit: "
+                            + ex.getMessage());
+        }
+    }
+
+    /** Keeps which memory bound ended a run, before anything reads how it ended. */
+    void keepMemoryEnd(
+            final MemoryEnding memory,
+            final String container,
+            final String run,
+            final int code,
+            final StartNotices notices) {
+        try {
+            memory.runEnded(container, run, code, null);
+        } catch (java.io.IOException ex) {
+            TaskLaunch.warn(
+                    notices,
+                    StartLines.PREFIX
+                            + "could not record that memory ended this run: "
                             + ex.getMessage());
         }
     }

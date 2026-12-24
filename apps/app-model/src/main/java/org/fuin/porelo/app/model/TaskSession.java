@@ -564,7 +564,9 @@ public final class TaskSession {
         // The session builder normally leaves a shell after this command. Exit before that
         // fallback, marking only a return of the agent, never a signal, as the session's own end.
         return quoted
-                + "; porelo_agent_exit=$?; [ \"$porelo_agent_exit\" -ge 128 ] || : > "
+                + "; porelo_agent_exit=$?; "
+                + org.fuin.porelo.runtime.PodmanSessions.agentEnded("$porelo_agent_exit")
+                + "; [ \"$porelo_agent_exit\" -ge 128 ] || : > "
                 + org.fuin.porelo.runtime.Containerfile.SESSION_ENDED
                 + "; exit \"$porelo_agent_exit\"";
     }
