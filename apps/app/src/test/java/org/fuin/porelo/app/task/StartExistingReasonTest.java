@@ -176,6 +176,10 @@ class StartExistingReasonTest {
                 .as("a driven task brought back after a stop is open again")
                 .containsEntry("endedAt", null)
                 .containsEntry("end", null);
+        assertThat(org.fuin.porelo.app.base.EventLog.of(context).entries(null))
+                .as("its new run is told once")
+                .extracting(line -> line.get("kind"))
+                .containsOnlyOnce("run-started");
     }
 
     /** The task's saved copy says its agent runs it with nobody attached. */

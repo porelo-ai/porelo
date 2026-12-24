@@ -11018,6 +11018,32 @@ public class TaskRunCommandTest {
                 .contains("- `type`: `feature`, in `$PORELO_PARAM_TYPE`");
     }
 
+    /** Harm: the log outlives the task and is exported, so what it holds leaves the machine. */
+    @Test
+    void aStartedTasksLinesHoldNeitherItsValuesNorItsPrompt(@TempDir Path dir) throws IOException {
+        final PoreloContext context = modelContext(dir, true);
+
+        final int code = echoingStart(context, dir, WITH_PARAMETERS, "--set", "ticket=MARKER-12");
+
+        assertThat(code).as("started and run: %s", err).isZero();
+        assertThat(EventLog.of(context).entries(null))
+                .extracting(line -> line.get("kind"))
+                .containsExactly("task-created", "run-started", "run-ended", "run-numbers");
+        assertThat(Files.readString(context.paths().eventLog()))
+                .doesNotContain("MARKER-12")
+                .as("its prompt")
+                .doesNotContain("do the work");
+    }
+
+    @Test
+    void aStartedTasksLinesHoldNoCredential(@TempDir Path dir) throws Exception {
+        startWithBuilds(dir, "guarded", true, true, "");
+
+        assertThat(Files.readString(made.eventLog()))
+                .contains("run-started")
+                .doesNotContain("fixture-forge-value");
+    }
+
     @Test
     void nothingIsTakenFromTheShellUnasked(@TempDir Path dir) throws IOException {
 

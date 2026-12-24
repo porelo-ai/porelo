@@ -615,27 +615,37 @@ final class TaskStopper {
                                 .orElseGet(java.util.OptionalLong::empty)
                         : java.util.OptionalLong.of(0);
 
-        @Nullable String refused = null;
-        if (purge) {
-            refused = context.containers().remove(id);
-        } else {
-            if (running && first != null) {
-                first.run();
-            }
-            context.containers().stop(id);
+        if (running && !purge && first != null) {
+            first.run();
         }
-
+        if (running) {
+            // Before its container ends: the process that waits for its run may close it first.
+            runEnding(container, purge ? TaskRunRecords.REMOVED : TaskRunRecords.STOPPED);
+        }
         // What became of the container decides what happens to its helpers: only one the runtime
         // confirms stopped or gone gives them up. One that may still run, because the stop failed
         // or the runtime could not be asked, keeps them and the pid files that name them, for a
         // later stop.
-        final Removal removal =
-                purge
-                        ? awaitRemoval(id, refused)
-                        : new Removal(context.containers().stateOf(id), null);
+        final Removal removal;
+        try {
+            if (purge) {
+                removal = awaitRemoval(id, context.containers().remove(id));
+            } else {
+                context.containers().stop(id);
+                removal = new Removal(context.containers().stateOf(id), null);
+            }
+        } catch (RuntimeException ex) {
+            if (running) {
+                runEnding(container, null);
+            }
+            throw ex;
+        }
         final ContainerState observed = removal.state();
         final boolean gone = observed == ContainerState.ABSENT;
         final boolean ended = gone || observed == ContainerState.TERMINAL;
+        if (running && !(purge ? gone : ended)) {
+            runEnding(container, null);
+        }
 
         // Taken again: a helper may have started another process while the container went. Only
         // of a helper that is still the one counted: the poststop hook may have reaped it by now,
@@ -828,6 +838,21 @@ final class TaskStopper {
                 surviving.isEmpty() ? null : "still running: " + String.join(", ", surviving),
                 removed ? (discarded.isPresent() ? discarded.getAsLong() : null) : Long.valueOf(0),
                 unrecorded);
+    }
+
+    /** Marks the task's open run as being ended, or takes that back; never fails the stop. */
+    private void runEnding(final String container, final @Nullable String outcome) {
+        try {
+            new TaskRunRecords(context).runEnding(container, outcome);
+        } catch (IOException | RuntimeException ex) {
+            ProgramLog.failed(
+                    "porelo: how "
+                            + container
+                            + "'s run is being ended was not kept: "
+                            + ex.getMessage(),
+                    "how a task's run is being ended was not kept",
+                    ex);
+        }
     }
 
     /**

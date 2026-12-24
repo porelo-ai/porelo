@@ -1,6 +1,8 @@
 package org.fuin.porelo.app.base;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,6 +14,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import org.fuin.porelo.app.kernel.HashChain;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.contracts.http.Caller;
@@ -31,6 +34,9 @@ import org.jspecify.annotations.Nullable;
  * the account: it can rewrite the file and recompute every hash. The journal it can append to but
  * not rewrite. So a line changed or removed afterwards leaves a hash in the journal that the file
  * no longer holds, whatever the file's chain says.
+ *
+ * <p>Each line has a number, one more than the line before it, so a reader goes on behind the last
+ * it read. A line written before lines had numbers counts as one more than the line before it.
  */
 public final class EventLog {
 
@@ -87,6 +93,24 @@ public final class EventLog {
 
     /** What a source repository of a task got of its work. */
     public static final String SOURCE_RELEASED = "source-released";
+
+    /** A task was made; its first run begins with it. */
+    public static final String TASK_CREATED = "task-created";
+
+    /** A run of a task began. */
+    public static final String RUN_STARTED = "run-started";
+
+    /** A run of a task ended; its values say when it began and how it ended. */
+    public static final String RUN_ENDED = "run-ended";
+
+    /** What an ended run used, in its values: its own numbers, never its task's totals. */
+    public static final String RUN_NUMBERS = "run-numbers";
+
+    /** A task was stopped; it carries values when the stop ended a run. */
+    public static final String TASK_STOPPED = "task-stopped";
+
+    /** A task was removed; it carries values when the removal ended a run. */
+    public static final String TASK_REMOVED = "task-removed";
 
     /**
      * A hash the anchor holds, and when it was anchored.
@@ -148,6 +172,23 @@ public final class EventLog {
             return firstBroken == 0 && missing.isEmpty() && notAnchored.isEmpty() && anchorRead;
         }
     }
+
+    private static final String NUMBER = "number";
+
+    private static final String RUN = "run";
+
+    private static final String VALUES = "values";
+
+    /** How many bytes from the log's end are read first for its last line. */
+    private static final long TAIL = 8192;
+
+    /**
+     * A line of the log.
+     *
+     * @param fields What it holds; empty for one that cannot be read.
+     * @param number Its number, or for a line without one the number of the line before plus one.
+     */
+    private record Line(Map<String, Object> fields, long number) {}
 
     private final Path file;
 
@@ -231,6 +272,36 @@ public final class EventLog {
     }
 
     /**
+     * Appends an event of one run of a task, with its values, and never fails the act it records:
+     * an event that cannot be written is said on standard error and the act goes on.
+     *
+     * @param context The machine.
+     * @param kind One of the constants here.
+     * @param project The project, or "".
+     * @param task The task's container, or "".
+     * @param detail What happened, in fixed words; never a secret.
+     * @param run The run's id, or "" for none.
+     * @param values Whole numbers or words by name; empty for none.
+     */
+    public static void record(
+            final PoreloContext context,
+            final String kind,
+            final String project,
+            final String task,
+            final String detail,
+            final String run,
+            final Map<String, Object> values) {
+        try {
+            of(context).append(kind, project, task, detail, run, values);
+        } catch (IOException | RuntimeException ex) {
+            ProgramLog.failed(
+                    "porelo: the event log could not record '" + kind + "': " + ex.getMessage(),
+                    "the event log could not record an event",
+                    ex);
+        }
+    }
+
+    /**
      * Appends an event whose act must not happen untraced: the act waits for it, and does not
      * happen when it cannot be written.
      *
@@ -302,7 +373,7 @@ public final class EventLog {
     public void append(
             final String kind, final String project, final String task, final String detail)
             throws IOException {
-        appendBy(kind, project, task, detail, "");
+        append(kind, project, task, detail, "", "", Map.of());
     }
 
     /**
@@ -323,15 +394,48 @@ public final class EventLog {
             final String detail,
             final Caller by)
             throws IOException {
-        appendBy(kind, project, task, detail, by(by));
+        append(kind, project, task, detail, by(by), "", Map.of());
     }
 
-    private void appendBy(
+    /**
+     * Appends an event of one run of a task, with its values; the hash covers both.
+     *
+     * @param kind One of the constants here.
+     * @param project The project, or "".
+     * @param task The task's container, or "".
+     * @param detail What happened, in fixed words; never a secret.
+     * @param run The run's id, or "" for none.
+     * @param values Whole numbers or words by name, a name being letters and digits; empty for
+     *     none.
+     * @throws IOException If the log cannot be written.
+     */
+    public void append(
             final String kind,
             final String project,
             final String task,
             final String detail,
-            final String by)
+            final String run,
+            final Map<String, Object> values)
+            throws IOException {
+        values.forEach(
+                (name, value) -> {
+                    if (!name.matches("[A-Za-z][A-Za-z0-9]*")
+                            || !(value instanceof String || value instanceof Long)) {
+                        throw new IllegalArgumentException(
+                                "an event's value is a whole number or a word: " + name);
+                    }
+                });
+        append(kind, project, task, detail, "", run, values);
+    }
+
+    private void append(
+            final String kind,
+            final String project,
+            final String task,
+            final String detail,
+            final String by,
+            final String run,
+            final Map<String, Object> values)
             throws IOException {
         // Read and written under one lock: two commands at once read the same last hash, and the
         // log then said it had been changed when nobody had.
@@ -340,7 +444,7 @@ public final class EventLog {
         FileLocks.holding(
                 lock(),
                 () -> {
-                    anchor.send(appendHeld(kind, project, task, detail, by), kind);
+                    anchor.send(appendHeld(kind, project, task, detail, by, run, values), kind);
                     return Boolean.TRUE;
                 });
     }
@@ -354,13 +458,14 @@ public final class EventLog {
             final String project,
             final String task,
             final String detail,
-            final String by)
+            final String by,
+            final String run,
+            final Map<String, Object> values)
             throws IOException {
-        final String previous = lastHash();
-        final String at = Instant.now().toString();
-        final String hash = hash(previous, at, kind, project, task, detail, by);
+        final Line last = last();
+        final String previous = last == null ? "" : text(last.fields(), "hash");
         final Map<String, Object> line = new LinkedHashMap<>();
-        line.put("at", at);
+        line.put("at", Instant.now().toString());
         line.put("kind", kind);
         line.put("project", project);
         line.put("task", task);
@@ -368,6 +473,14 @@ public final class EventLog {
         if (!by.isEmpty()) {
             line.put("by", by);
         }
+        line.put(NUMBER, Long.valueOf(last == null ? 1 : last.number() + 1));
+        if (!run.isEmpty()) {
+            line.put(RUN, run);
+        }
+        if (!values.isEmpty()) {
+            line.put(VALUES, values);
+        }
+        final String hash = hash(previous, line);
         line.put("previous", previous);
         line.put("hash", hash);
         Directories.create(file.getParent());
@@ -384,12 +497,12 @@ public final class EventLog {
      * Returns the events, oldest first.
      *
      * @param since Only those at or after it, or {@code null} for all.
-     * @return Each line as written.
+     * @return Each line as written, with its number, and its run and values where it has them.
      * @throws IOException If the log cannot be read.
      */
     public List<Map<String, Object>> entries(final @Nullable Instant since) throws IOException {
         final List<Map<String, Object>> found = new ArrayList<>();
-        for (final Map<String, Object> read : lines()) {
+        for (final Line read : lines()) {
             final Map<String, Object> line = shown(read);
             final Instant at = instant(text(line, "at"));
             if (since == null || at == null || !at.isBefore(since)) {
@@ -397,6 +510,29 @@ public final class EventLog {
             }
         }
         return found;
+    }
+
+    /**
+     * Returns the events behind a number, oldest first, for a reader that goes on where it ended. A
+     * last line without its line end is still being written and is not returned.
+     *
+     * @param number The number of the last line read, or 0 for none.
+     * @return Each line behind it, as {@link #entries} returns it.
+     * @throws IOException If the log cannot be read.
+     */
+    public List<Map<String, Object>> after(final long number) throws IOException {
+        if (!Files.isRegularFile(file)) {
+            return List.of();
+        }
+        final byte[] read = Files.readAllBytes(file);
+        int end = read.length;
+        while (end > 0 && read[end - 1] != '\n') {
+            end--;
+        }
+        return lines(decoded(ByteBuffer.wrap(read, 0, end))).stream()
+                .filter(line -> line.number() > number)
+                .map(EventLog::shown)
+                .toList();
     }
 
     /**
@@ -411,21 +547,13 @@ public final class EventLog {
     }
 
     private Verification verifyHeld() throws IOException {
-        final List<Map<String, Object>> lines = lines();
+        final List<Map<String, Object>> lines = lines().stream().map(Line::fields).toList();
         String previous = "";
         int broken = 0;
         final Set<String> held = new LinkedHashSet<>();
         for (int number = 1; number <= lines.size(); number++) {
             final Map<String, Object> line = lines.get(number - 1);
-            final String expected =
-                    hash(
-                            previous,
-                            text(line, "at"),
-                            text(line, "kind"),
-                            text(line, "project"),
-                            text(line, "task"),
-                            text(line, "detail"),
-                            text(line, "by"));
+            final String expected = hash(previous, line);
             if (broken == 0
                     && (!expected.equals(text(line, "hash"))
                             || !previous.equals(text(line, "previous")))) {
@@ -481,20 +609,36 @@ public final class EventLog {
         return new Verification(lines.size(), broken, notAnchored, missing, true, beforeAnchor);
     }
 
-    private static String hash(
-            final String previous,
-            final String at,
-            final String kind,
-            final String project,
-            final String task,
-            final String detail,
-            final String by) {
+    private static String hash(final String previous, final Map<String, Object> line) {
+        final List<String> fields = new ArrayList<>();
+        for (final String key : List.of("at", "kind", "project", "task", "detail")) {
+            fields.add(text(line, key));
+        }
         // Only when there is one: a line written before callers were named keeps the hash it was
         // written with, so the chain of an existing log still verifies. A caller is covered as the
         // rest is, so a line cannot lose it, or gain one, unseen.
-        final List<String> fields = new ArrayList<>(List.of(at, kind, project, task, detail));
-        if (!by.isEmpty()) {
+        final String by = text(line, "by");
+        final boolean numbered =
+                line.containsKey(NUMBER) || line.containsKey(RUN) || line.containsKey(VALUES);
+        // A numbered line covers its caller even where it has none, so what stands there is never
+        // taken for a number, nor a number for a caller.
+        if (numbered || !by.isEmpty()) {
             fields.add(by);
+        }
+        // Each by its name, and written as JSON, so a word is never taken for a number.
+        for (final String key : List.of(NUMBER, RUN)) {
+            if (line.containsKey(key)) {
+                fields.add(key + "=" + Json.write(line.get(key)));
+            }
+        }
+        if (line.get(VALUES) instanceof Map<?, ?> values && !values.isEmpty()) {
+            final Map<String, @Nullable Object> byName = new TreeMap<>();
+            values.forEach((name, value) -> byName.put(String.valueOf(name), value));
+            byName.forEach(
+                    (name, value) ->
+                            fields.add(VALUES + "." + Json.write(name) + "=" + Json.write(value)));
+        } else if (line.containsKey(VALUES)) {
+            fields.add(VALUES + "=" + Json.write(line.get(VALUES)));
         }
         return HashChain.link(previous, fields);
     }
@@ -511,41 +655,105 @@ public final class EventLog {
      * A line as it is shown: every field there, and one without a hash and a kind said to be
      * unreadable, its other fields "" so that no date it claims keeps it from a listing.
      */
-    private static Map<String, Object> shown(final Map<String, Object> line) {
+    private static Map<String, Object> shown(final Line read) {
+        final Map<String, Object> line = read.fields();
         final Map<String, Object> shown = new LinkedHashMap<>();
         final boolean readable = word(line.get("hash")) && word(line.get("kind"));
         for (final String key :
                 List.of("at", "kind", "project", "task", "detail", "hash", "previous")) {
             shown.put(key, readable ? text(line, key) : "kind".equals(key) ? UNREADABLE : "");
         }
+        shown.put(NUMBER, Long.valueOf(read.number()));
+        if (readable && word(line.get(RUN))) {
+            shown.put(RUN, text(line, RUN));
+        }
+        if (readable && line.get(VALUES) instanceof Map<?, ?> values) {
+            shown.put(VALUES, values);
+        }
         return shown;
     }
 
-    private List<Map<String, Object>> lines() throws IOException {
-        if (!Files.isRegularFile(file)) {
-            return List.of();
-        }
-        final List<Map<String, Object>> parsed = new ArrayList<>();
-        for (final String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-            if (line.isBlank()) {
-                continue;
-            }
-            final Map<String, Object> entry = new LinkedHashMap<>();
-            try {
-                if (Json.parse(line) instanceof Map<?, ?> map) {
-                    map.forEach((key, value) -> entry.put(String.valueOf(key), value));
-                }
-            } catch (RuntimeException ex) {
-                // An unreadable line breaks the chain by being unreadable; saying so is the point.
-            }
-            parsed.add(entry);
-        }
-        return parsed;
+    private List<Line> lines() throws IOException {
+        return Files.isRegularFile(file)
+                ? lines(Files.readString(file, StandardCharsets.UTF_8))
+                : List.of();
     }
 
-    private String lastHash() throws IOException {
-        final List<Map<String, Object>> lines = lines();
-        return lines.isEmpty() ? "" : text(lines.getLast(), "hash");
+    private static List<Line> lines(final String text) {
+        final List<Line> found = new ArrayList<>();
+        long number = 0;
+        for (final String line : text.lines().filter(each -> !each.isBlank()).toList()) {
+            final Map<String, Object> fields = parsed(line);
+            final Long written = number(fields);
+            number = written == null ? number + 1 : written;
+            found.add(new Line(fields, number));
+        }
+        return found;
+    }
+
+    private static Map<String, Object> parsed(final String line) {
+        final Map<String, Object> entry = new LinkedHashMap<>();
+        try {
+            if (Json.parseExact(line) instanceof Map<?, ?> map) {
+                map.forEach((key, value) -> entry.put(String.valueOf(key), value));
+            }
+        } catch (RuntimeException ex) {
+            // An unreadable line breaks the chain by being unreadable; saying so is the point.
+        }
+        return entry;
+    }
+
+    private static @Nullable Long number(final Map<String, Object> fields) {
+        return fields.get(NUMBER) instanceof Long number && number > 0 ? number : null;
+    }
+
+    /**
+     * Returns the log's last line, reading from its end no more than that line needs; the whole log
+     * only where the line has no number of its own, whose place then counts.
+     */
+    private @Nullable Line last() throws IOException {
+        if (!Files.isRegularFile(file)) {
+            return null;
+        }
+        final String line = lastText();
+        if (line == null) {
+            return null;
+        }
+        final Map<String, Object> fields = parsed(line);
+        final Long number = number(fields);
+        return number == null ? lines().getLast() : new Line(fields, number);
+    }
+
+    private @Nullable String lastText() throws IOException {
+        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {
+            final long size = channel.size();
+            for (long length = TAIL; ; length *= 2) {
+                final long start = Math.max(0, size - length);
+                final ByteBuffer tail = ByteBuffer.allocate(Math.toIntExact(size - start));
+                while (tail.hasRemaining() && channel.read(tail, start + tail.position()) >= 0) {
+                    // Reads on until the end.
+                }
+                tail.flip();
+                // What stands before the first line end is the rest of a line that began earlier.
+                while (start > 0 && tail.hasRemaining() && tail.get() != '\n') {
+                    // Skipped.
+                }
+                final String last =
+                        decoded(tail)
+                                .lines()
+                                .filter(each -> !each.isBlank())
+                                .reduce((first, second) -> second)
+                                .orElse(null);
+                if (last != null || start == 0) {
+                    return last;
+                }
+            }
+        }
+    }
+
+    /** Refuses what is no UTF-8, as reading the whole log does. */
+    private static String decoded(final ByteBuffer bytes) throws IOException {
+        return StandardCharsets.UTF_8.newDecoder().decode(bytes).toString();
     }
 
     private static boolean word(final @Nullable Object value) {

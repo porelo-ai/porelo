@@ -595,7 +595,7 @@ porelo setup [--organization-checkout PATH] [--project-checkout PROJECT=PATH]...
 
 ## events
 
-You want to see recorded approvals, connections and other task events.
+You want to see recorded approvals, connections and other task events, or when a task ran, was stopped and removed.
 Run `porelo events`. It prints this account’s event log.
 
 - `porelo events [--since INSTANT]` selects where to begin.

@@ -508,4 +508,55 @@ class TaskAttachCommandTest {
         assertThat(org.fuin.porelo.runtime.PodmanSessions.SESSION_START)
                 .contains(" -f /etc/porelo/tmux.conf ");
     }
+
+    /** Harm: what a task did after an attach brought it back would be in no line of the log. */
+    @Test
+    void anAttachThatBringsATaskBackOpensOneRunThatItsStopEnds(@TempDir Path dir) throws Exception {
+        final PoreloContext context = context(dir).recognizingTasks();
+        org.fuin.porelo.wire.Sidecar.recordId(
+                context.paths().tasks().containerState("porelo-uc-shell-1"), "a1b2c3d4e5f6");
+        java.nio.file.Files.copy(
+                context.paths().tasks().taskRecord("porelo-uc-shell-1").resolve("sidecar.json"),
+                context.paths()
+                        .tasks()
+                        .containerState("porelo-uc-shell-1")
+                        .resolve("sidecar.json"));
+        runner.answering(
+                "ps", LegacyTaskFixture.listed("porelo-uc-shell-1\tExited (0)\n", "a1b2c3d4e5f6"));
+        runner.answering("{{.Id}}", "a1b2c3d4e5f6");
+        final TaskRunRecords records = new TaskRunRecords(context);
+        records.started(
+                "porelo-uc-shell-1", "uc", null, java.util.Map.of(), "an-agent", null, "default");
+        records.stopped("porelo-uc-shell-1");
+        final TaskAttachCommand attach =
+                new TaskAttachCommand() {
+                    @Override
+                    boolean offerToStart(
+                            final PrintWriter asked,
+                            final java.io.@org.jspecify.annotations.Nullable Console tty) {
+                        return true;
+                    }
+                };
+        attach.setContext(context);
+        attach.terminal = () -> false;
+        final CommandLine cmd = new CommandLine(attach);
+        cmd.setOut(new PrintWriter(out));
+        cmd.setErr(new PrintWriter(err));
+
+        assertThat(cmd.execute("porelo-uc-shell-1")).as("%s", err).isZero();
+        assertThat(attached).as("it went in").isNotEmpty();
+        new TaskControl(context).stop("porelo-uc-shell-1");
+
+        assertThat(
+                        org.fuin.porelo.app.base.EventLog.of(context).entries(null).stream()
+                                .map(line -> line.get("kind")))
+                .containsExactly(
+                        "task-created",
+                        "run-started",
+                        "task-stopped",
+                        "run-numbers",
+                        "run-started",
+                        "task-stopped",
+                        "run-numbers");
+    }
 }

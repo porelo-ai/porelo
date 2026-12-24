@@ -581,6 +581,9 @@ The account records each security-relevant event in `$XDG_STATE_HOME/porelo/even
 
 - A task comment or reply sent without a hold: `unheld`, with task and place, never text.
 
+- A task made, stopped or removed, and each of its runs begun and ended, with
+  [the run's numbers](#a-tasks-life-in-the-log).
+
 `porelo events` shows the log; the daemon's `Events` answers it.
 
 - **A decision names who made it** in the line's `by` field: an approval, a rejection, a clearance mode changed, a
@@ -608,6 +611,10 @@ The account records each security-relevant event in `$XDG_STATE_HOME/porelo/even
   HTTP library's server, the core's peer reader and two named host services; no daemon or command class reads a peer to
   compare its account; and no daemon call is served without naming the callers it answers.
 
+- **Each line has a `number`**, one more than the line before it, so a reader goes on behind the last line it read. A
+  line written without one counts as one more than the line before it. The hash covers the number, and a line's `run`
+  and `values` where it has them.
+
 - **Each line carries the hash of the one before**, so a line changed in place breaks the chain from there on.
 
 - **Each line's hash also goes to the user's systemd journal**, with the log's path, through `logger --journald`.
@@ -627,6 +634,38 @@ The account records each security-relevant event in `$XDG_STATE_HOME/porelo/even
 
 - **It outlives `porelo clear`** of the account: it is the account's history, not a project's, and the clearing
   says so.
+
+### A task's life in the log
+
+A task has at most one open run. It begins when the task starts to work: at its start, when it is brought back, or when
+an unattended run begins. The first end closes it. Each line names its run in `run`, 32 hex digits, and holds what it
+says in `values`:
+
+| Kind | Written when | `values` |
+|---|---|---|
+| `task-created` | the task was started | none |
+| `run-started` | a run began | none |
+| `run-ended` | a run ended | `began`, `outcome`, and `exitCode` where there is one |
+| `run-numbers` | after the line that ends a run | `outcome`, `durationMillis`, `requests`, the tokens `input`, `cacheRead`, `cacheWrite`, `output` and `reasoning`, and `toolCalls` |
+| `task-stopped` | the task was stopped | `began` and `outcome` when the stop ended the run, else none |
+| `task-removed` | the task was removed | `began` and `outcome` when the removal ended the run, else none |
+
+- **The outcome is `done`, `failed`, `stopped` or `removed`.** A run that ends while a stop or a removal ends its
+  container has that outcome, whichever process saw its end.
+
+- **The numbers are the run's own.** What the task used while no run was open is counted with its next run; after its
+  last run no line counts it. `durationMillis` reaches to when the end was recorded. Another line can stand between
+  the one that ends a run and its numbers; `run` ties the two together.
+
+- **A number that is not known is left out, never written as 0.** A stop and a removal do not know the tool
+  calls. A run settled later, by `porelod` or a command that found it ended, knows neither them nor its duration;
+  a stop or a removal that found the container down already does not know the duration either.
+
+- **These lines never hold a parameter, a command line, a prompt, an output or a credential**: only fixed words,
+  numbers, the project, the task and the run.
+
+- **A line that cannot be written is said on standard error and fails nothing**: the task starts, stops and is
+  removed all the same.
 
 ## A transport's network
 

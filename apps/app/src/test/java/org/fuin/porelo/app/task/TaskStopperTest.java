@@ -40,6 +40,9 @@ class TaskStopperTest {
     /** From which question about the task's state on podman fails; below zero, it never does. */
     private int failingFrom = -1;
 
+    /** What the process that waits for the task's run does as the runtime ends its container. */
+    private Runnable asItEnds = () -> {};
+
     private org.fuin.porelo.core.process.CommandResult unanswered(
             final org.fuin.porelo.core.process.Command command) {
         failingFrom = 0;
@@ -67,6 +70,12 @@ class TaskStopperTest {
                             && (command.describe().contains(" exec ")
                                     || command.describe().contains("{{.State.Pid}}"))) {
                         return unanswered(command);
+                    }
+                    if (command.describe().startsWith("podman stop ")
+                            || command.describe().startsWith("podman rm ")) {
+                        final Runnable now = asItEnds;
+                        asItEnds = () -> {};
+                        now.run();
                     }
                     return command.program().equals("git")
                             ? real.run(command)
@@ -158,6 +167,120 @@ class TaskStopperTest {
         stopper(context).stop(CONTAINER);
 
         assertThat(record(context)).containsEntry("end", "done");
+    }
+
+    /** A running task with an open run, whose waiting process ends it as its container goes. */
+    private PoreloContext waitedOn() throws Exception {
+        final PoreloContext context = running();
+        final TaskRunRecords records = new TaskRunRecords(context);
+        records.started(CONTAINER, "uc", null, Map.of(), "an-agent", null, "default");
+        asItEnds =
+                () -> {
+                    try {
+                        records.runEnded(
+                                CONTAINER,
+                                new ToolCalls(CONTAINER, new CommandMask(List.of())),
+                                137);
+                    } catch (java.io.IOException ex) {
+                        throw new java.io.UncheckedIOException(ex);
+                    }
+                };
+        return context;
+    }
+
+    private static List<String> told(final PoreloContext context) throws Exception {
+        return org.fuin.porelo.app.base.EventLog.of(context).entries(null).stream()
+                .map(
+                        line ->
+                                line.get("kind")
+                                        + (line.get("values") instanceof Map<?, ?> values
+                                                ? " " + values.get("outcome")
+                                                : ""))
+                .toList();
+    }
+
+    /** Harm: a run a person stopped is counted as one that failed. */
+    @Test
+    void aRunItsWaiterEndsDuringAStopIsToldOnceAsStopped() throws Exception {
+        final PoreloContext context = waitedOn();
+
+        assertThat(stopper(context).stop(CONTAINER).outcome())
+                .isEqualTo(TaskControl.Outcome.STOPPED);
+        stopper(context).stop(CONTAINER);
+
+        assertThat(told(context))
+                .containsExactly(
+                        "task-created",
+                        "run-started",
+                        "run-ended stopped",
+                        "run-numbers stopped",
+                        "task-stopped");
+    }
+
+    @Test
+    void aRunItsWaiterEndsDuringARemovalIsToldOnceAsRemoved() throws Exception {
+        final PoreloContext context = waitedOn();
+
+        assertThat(stopper(context).remove(CONTAINER, false, true).removed()).isTrue();
+
+        assertThat(told(context))
+                .containsExactly(
+                        "task-created",
+                        "run-started",
+                        "run-ended removed",
+                        "run-numbers removed",
+                        "task-removed");
+    }
+
+    /** Harm: a run that goes on after a failed stop would later be told as stopped. */
+    @Test
+    void aStopThatFailsLeavesTheRunToEndAsItDoes() throws Exception {
+        final PoreloContext context = waitedOn();
+        final Runnable waiter = asItEnds;
+        asItEnds = () -> failingFrom = 0;
+
+        stopper(context).stop(CONTAINER);
+        waiter.run();
+
+        assertThat(told(context))
+                .containsExactly(
+                        "task-created", "run-started", "run-ended failed", "run-numbers failed");
+    }
+
+    @Test
+    void aStopThatThrowsLeavesTheRunToEndAsItDoes() throws Exception {
+        final PoreloContext context = waitedOn();
+        final Runnable waiter = asItEnds;
+        asItEnds =
+                () -> {
+                    throw new IllegalStateException("the stop was cut short");
+                };
+
+        assertThatThrownBy(() -> stopper(context).stop(CONTAINER))
+                .hasMessageContaining("the stop was cut short");
+        waiter.run();
+
+        assertThat(told(context))
+                .containsExactly(
+                        "task-created", "run-started", "run-ended failed", "run-numbers failed");
+    }
+
+    @Test
+    void aRemovalThatThrowsLeavesTheRunToEndAsItDoes() throws Exception {
+        final PoreloContext context = waitedOn();
+        final Runnable waiter = asItEnds;
+        asItEnds =
+                () -> {
+                    throw new IllegalStateException("the removal was cut short");
+                };
+
+        assertThatThrownBy(() -> stopper(context).remove(CONTAINER, false, true))
+                .hasMessageContaining("the removal was cut short");
+        waiter.run();
+
+        assertThat(told(context))
+                .containsExactly(
+                        "task-created", "run-started", "run-ended failed", "run-numbers failed");
     }
 
     @Test

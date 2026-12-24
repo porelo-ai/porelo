@@ -1694,4 +1694,90 @@ class TaskResumerTest {
                                 new TaskHelpers(List.of()), new TaskSecrets.Tokens(null, null)))
                 .isFalse();
     }
+
+    /** The task's work record and its lines in the log, as a start and a stop leave them. */
+    private static TaskRunRecords stoppedOnce(final PoreloContext context) throws Exception {
+        final TaskRunRecords records = new TaskRunRecords(context);
+        records.started(CONTAINER, "uc", null, Map.of(), "an-agent", null, "default");
+        records.stopped(CONTAINER);
+        return records;
+    }
+
+    private static long runsBegun(final PoreloContext context) throws Exception {
+        return org.fuin.porelo.app.base.EventLog.of(context).entries(null).stream()
+                .filter(line -> "run-started".equals(line.get("kind")))
+                .count();
+    }
+
+    /** Harm: a run that never was would be counted, and stay open in the log. */
+    @Test
+    void aResumeThatTakesItsTaskDownAgainOpensNoRun() throws Exception {
+        final java.util.concurrent.atomic.AtomicBoolean holds =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        final PoreloContext context =
+                task(
+                        "Exited (0)",
+                        (container, target, listening) ->
+                                holds.get()
+                                        ? new org.fuin.porelo.runtime.container.ProbeResult.Holds()
+                                        : new org.fuin.porelo.runtime.container.ProbeResult.Open(
+                                                "169.254.1.2:41234"));
+        final TaskRunRecords records = stoppedOnce(context);
+
+        assertThat(new TaskResumer(context).resume(CONTAINER).outcome())
+                .isEqualTo(TaskControl.Outcome.BLOCK_OPEN);
+
+        assertThat(runsBegun(context)).as("its first run alone").isEqualTo(1);
+        assertThat(records.since("uc", java.time.Instant.EPOCH).getFirst())
+                .containsEntry("end", "stopped");
+
+        holds.set(true);
+        assertThat(new TaskResumer(context).resume(CONTAINER).outcome())
+                .isEqualTo(TaskControl.Outcome.NO_HELPERS_RECORDED);
+        assertThat(runsBegun(context)).as("one that worked opens one").isEqualTo(2);
+    }
+
+    /** Harm: resuming a task whose run ended while it stayed up would begin a run nobody runs. */
+    @Test
+    void aResumeOfATaskThatIsUpOpensNoRun() throws Exception {
+        final PoreloContext context = task("Up 4 minutes");
+        final TaskRunRecords records = new TaskRunRecords(context);
+        records.started(CONTAINER, "uc", null, Map.of(), "an-agent", null, "default");
+        records.runSettled(CONTAINER, 0);
+
+        assertThat(new TaskResumer(context).resume(CONTAINER).outcome())
+                .isEqualTo(TaskControl.Outcome.ALREADY_RUNNING);
+
+        assertThat(runsBegun(context)).isEqualTo(1);
+        assertThat(records.since("uc", java.time.Instant.EPOCH).getFirst())
+                .containsEntry("end", "done");
+    }
+
+    /** Harm: a full disk would keep a person from the task they brought back. */
+    @Test
+    void aRunThatCannotBeRecordedIsSaidAndLeavesTheTaskUp() throws Exception {
+        final PoreloContext context = task("Exited (0)");
+        stoppedOnce(context);
+        final Path file = context.paths().tasks().workRecord(CONTAINER);
+        // Where the write stages its file: a directory there cannot be written, whoever runs this.
+        Files.createDirectory(file.resolveSibling(file.getFileName() + ".new"));
+        final int asked = runner.lines().size();
+        final java.io.ByteArrayOutputStream printed = new java.io.ByteArrayOutputStream();
+        final java.io.PrintStream original = System.err;
+        final TaskControl.Resumed resumed;
+        System.setErr(
+                new java.io.PrintStream(printed, true, java.nio.charset.StandardCharsets.UTF_8));
+        try {
+            resumed = new TaskResumer(context).resume(CONTAINER);
+        } finally {
+            System.setErr(original);
+        }
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.NO_HELPERS_RECORDED);
+        assertThat(printed.toString(java.nio.charset.StandardCharsets.UTF_8))
+                .contains("porelo: the new run of " + CONTAINER + " was not recorded: ");
+        assertThat(runner.lines().subList(asked, runner.lines().size()))
+                .anyMatch(line -> line.startsWith("podman start"))
+                .noneMatch(line -> line.startsWith("podman stop"));
+    }
 }

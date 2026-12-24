@@ -25,6 +25,7 @@ import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.core.UsageSums;
 import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.gate.review.HoldJournal;
 import org.fuin.porelo.gate.review.ReviewHolds;
@@ -37,6 +38,9 @@ import org.jspecify.annotations.Nullable;
  * <p>Written when the task is made, completed at the end of each run, at a stop and at its removal,
  * and kept past the removal under a fresh name, as its usage record is. Planning reads them through
  * {@link #since}, never the files.
+ *
+ * <p>Every path that starts, ends, stops or removes a task's work comes through here, so the lines
+ * of a task's life in the account's event log are written here too ({@link TaskLife}).
  *
  * <p>Beside them it keeps what the task's row says of how its agent ended, what it declared and
  * where its work landed, as the row answers them when a run ends and when the task is removed.
@@ -301,11 +305,14 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
         // Nothing of a run just started is held yet; an answer counts it anew while the task is
         // there.
         record.put("held", Long.valueOf(0));
+        final TaskLife life = new TaskLife(container);
+        life.created(record);
         locked(
                 () -> {
                     write(file(container), record);
                     return Boolean.TRUE;
                 });
+        life.tell(context);
     }
 
     /**
@@ -317,6 +324,7 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
      */
     public void runStarted(final String container) throws IOException {
         final RunPlace place = RunPlace.recordedPlace(context, container);
+        final TaskLife life = new TaskLife(container);
         update(
                 container,
                 record -> {
@@ -328,6 +336,37 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
                     record.put("end", null);
                     record.remove("agentEnded");
                     record.remove("ended");
+                    life.runStarted(record);
+                });
+        life.tell(context);
+    }
+
+    /**
+     * Marks a task's open run as being ended by a stop or a removal, before its container ends:
+     * whoever then closes the run, the process that waits for it among them, gives it that outcome.
+     * Nothing is written when no run is open.
+     *
+     * @param container Its container name.
+     * @param outcome {@link #STOPPED} or {@link #REMOVED}, or {@code null} to take the mark back
+     *     when the stop or the removal failed.
+     * @throws IOException If it cannot be written.
+     */
+    void runEnding(final String container, final @Nullable String outcome) throws IOException {
+        if (!TaskUsage.validTask(container)) {
+            return;
+        }
+        locked(
+                () -> {
+                    final Path file = file(container);
+                    if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                        return Boolean.FALSE;
+                    }
+                    final Map<String, Object> record = read(file);
+                    if (!new TaskLife(container).ending(record, outcome)) {
+                        return Boolean.FALSE;
+                    }
+                    write(file, record);
+                    return Boolean.TRUE;
                 });
     }
 
@@ -361,6 +400,7 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
             final String container, final ToolCalls calls, final int exitCode, final boolean over)
             throws IOException {
         final Seen seen = seen(container, over ? reader::rowAtEnd : reader::row);
+        final TaskLife life = new TaskLife(container);
         update(
                 container,
                 record -> {
@@ -369,7 +409,8 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
                         entries.addAll(earlier);
                     }
                     final long run = count(record.get("runs")) + 1;
-                    for (final Map<String, Object> entry : calls.entries()) {
+                    final List<Map<String, Object>> made = calls.entries();
+                    for (final Map<String, Object> entry : made) {
                         entry.put("run", Long.valueOf(run));
                         entries.add(entry);
                     }
@@ -379,9 +420,18 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
                             "toolCallsAsked", asked(record.get("toolCallsAsked"), calls.asked()));
                     record.put("endedAt", Instant.now().toString());
                     record.put("end", exitCode == 0 ? DONE : FAILED);
-                    record.put("totals", totals(container));
+                    final UsageSums.Summary usage = usage(record, container);
                     kept(record, seen, true);
+                    // A run that was ended for its caller has no code of its agent's.
+                    life.runEnded(
+                            record,
+                            exitCode == 0 ? DONE : FAILED,
+                            over ? Integer.valueOf(exitCode) : null,
+                            ToolCalls.ASKED.equals(calls.asked()) ? made.size() : null,
+                            record.get("endedAt"),
+                            usage);
                 });
+        life.tell(context);
     }
 
     /**
@@ -395,6 +445,7 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
      */
     public void runSettled(final String container, final int exitCode) throws IOException {
         final Seen seen = seen(container, reader::rowAtEnd);
+        final TaskLife life = new TaskLife(container);
         update(
                 container,
                 record -> {
@@ -405,9 +456,13 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
                     record.put("toolCallsAsked", ToolCalls.CANNOT_SAY);
                     record.put("endedAt", Instant.now().toString());
                     record.put("end", exitCode == 0 ? DONE : FAILED);
-                    record.put("totals", totals(container));
+                    final UsageSums.Summary usage = usage(record, container);
                     kept(record, seen, true);
+                    // Its end is when it was found here; when it really ended nobody saw.
+                    life.runEnded(
+                            record, exitCode == 0 ? DONE : FAILED, exitCode, null, null, usage);
                 });
+        life.tell(context);
     }
 
     /**
@@ -517,7 +572,14 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
      * @throws IOException If it cannot be written.
      */
     public void stopped(final String container) throws IOException {
-        update(container, record -> ending(record, STOPPED, container));
+        final TaskLife life = new TaskLife(container);
+        update(
+                container,
+                record -> {
+                    final Object before = record.get("end");
+                    life.stopped(record, before, ending(record, STOPPED, container));
+                });
+        life.tell(context);
     }
 
     /**
@@ -533,6 +595,7 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
             return;
         }
         final Seen seen = seen(container, reader::row);
+        final TaskLife life = new TaskLife(container);
         locked(
                 () -> {
                     final Path file = file(container);
@@ -546,7 +609,7 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
                         record.remove("afterRestart");
                         record.remove("afterRestartWhy");
                     }
-                    ending(record, REMOVED, container);
+                    life.removed(record, ending(record, REMOVED, container));
                     kept(record, seen, false);
                     write(file, record);
                     long at = System.currentTimeMillis();
@@ -558,14 +621,23 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
                     Files.move(file, retained);
                     return Boolean.TRUE;
                 });
+        life.tell(context);
     }
 
-    private void ending(final Map<String, Object> record, final String end, final String task) {
+    private UsageSums.Summary ending(
+            final Map<String, Object> record, final String end, final String task) {
         if (record.get("end") == null) {
             record.put("endedAt", Instant.now().toString());
             record.put("end", end);
         }
-        record.put("totals", totals(task));
+        return usage(record, task);
+    }
+
+    /** Puts the task's totals into its record, and returns the usage they are of. */
+    private UsageSums.Summary usage(final Map<String, Object> record, final String task) {
+        final UsageSums.Summary usage = new TaskUsage(context).read(task);
+        record.put("totals", usage.totals().asMap());
+        return usage;
     }
 
     /**
@@ -749,9 +821,11 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
 
     /**
      * Leaves out what an older record keeps and the contract's record no longer declares: the
-     * account a start named, the role, the reads and the work. The stored file is not changed.
+     * account a start named, the role, the reads and the work; and what it keeps for the event log
+     * alone. The stored file is not changed.
      */
     private static void answered(final Map<String, Object> record) {
+        record.remove(TaskLife.MEMBER);
         for (final String gone : GONE) {
             record.remove(gone);
         }

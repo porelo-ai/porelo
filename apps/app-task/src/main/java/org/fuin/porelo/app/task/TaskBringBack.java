@@ -646,11 +646,6 @@ final class TaskBringBack {
             final TaskControl.Resumed resumed = started.get();
             final int code =
                     ResumeLines.render(resumed, container, out, ports.reporting(err), null);
-            if (code == 0) {
-                // Brought back, it works again: an end a stop wrote no longer holds, so a restart
-                // of the host after this finds it interrupted, not stopped.
-                new TaskRunRecords(context).runStarted(container);
-            }
             // Only once it runs again: its container takes the move, and its gate serves the fetch.
             final String unmoved =
                     code == 0 && resumedAt != null && resumedAt.beginsRun()

@@ -2685,7 +2685,9 @@ stay.
 `porelo events [--since INSTANT]` shows this account's event log: every approval and rejection, every connection
 allowed or denied while a task ran and every change of a task's clearance mode, every file handed in or taken back,
 the credentials a start gave a task beyond its agent's own, every project file applied, and every stop of all tasks
-at once. `porelo events --verify` checks the log's chain and every line against the hashes the user's systemd
+at once. It also shows each task's life: `task-created`, `run-started`, `run-ended`, `run-numbers`, `task-stopped` and
+`task-removed`. A run is the time a task works, from its start or from being brought back to its first end; what it
+used is read in the file, see [a task's life](security.md#a-tasks-life-in-the-log). `porelo events --verify` checks the log's chain and every line against the hashes the user's systemd
 journal holds, and exits 1 when a line was changed or removed afterward; see
 [the event log](security.md#the-event-log).
 

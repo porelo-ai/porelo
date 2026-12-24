@@ -16,6 +16,8 @@ import org.fuin.porelo.testing.FakeCommandRunner;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Tests for the account's event log: a line changed or removed afterwards is named, by its chain
@@ -127,7 +129,7 @@ class EventLogTest {
         assertThat(lineOf(3)).as("an event nobody decided names nobody").doesNotContainKey("by");
         assertThat(log.verify().holds()).isTrue();
         assertThat(log.entries(null))
-                .as("what is shown keeps its seven fields")
+                .as("what is shown never names the caller")
                 .allSatisfy(
                         entry ->
                                 assertThat(entry.keySet())
@@ -138,7 +140,8 @@ class EventLogTest {
                                                 "task",
                                                 "detail",
                                                 "hash",
-                                                "previous"));
+                                                "previous",
+                                                "number"));
     }
 
     @Test
@@ -477,5 +480,246 @@ class EventLogTest {
                         EventLog.HAND_IN,
                         EventLog.UNREADABLE);
         assertThat(log.verify().firstBroken()).isEqualTo(4);
+    }
+
+    private static final String RUN = "0123456789abcdef0123456789abcdef";
+
+    private static void ended(final EventLog log) throws Exception {
+        log.append(
+                EventLog.RUN_ENDED,
+                "uc",
+                "porelo-uc-fix",
+                "run ended: done",
+                RUN,
+                Map.of("outcome", "done", "exitCode", 0L));
+    }
+
+    private void replaceInLog(final String old, final String now) throws Exception {
+        final Path file = dir.resolve("events.jsonl");
+        final String text = Files.readString(file);
+        assertThat(text).as("the log holds what is changed").contains(old);
+        Files.writeString(file, text.replace(old, now), StandardCharsets.UTF_8);
+    }
+
+    /** Harm: a reader that cannot go on after the last line it read exports lines twice. */
+    @Test
+    void eachLineHasTheNextNumberAndAReaderGoesOnBehindOne() throws Exception {
+        final EventLog log = threeEvents(new Kept());
+        ended(log);
+
+        assertThat(log.entries(null))
+                .extracting(entry -> entry.get("number"))
+                .containsExactly(1L, 2L, 3L, 4L);
+        assertThat(log.after(2))
+                .extracting(entry -> entry.get("kind"))
+                .containsExactly(EventLog.HAND_IN, EventLog.RUN_ENDED);
+        assertThat(log.after(3).getFirst())
+                .containsEntry("number", 4L)
+                .containsEntry("run", RUN)
+                .containsEntry("values", Map.of("outcome", "done", "exitCode", 0L));
+        assertThat(log.after(4)).as("nothing is behind the last").isEmpty();
+        assertThat(log.verify().holds()).isTrue();
+    }
+
+    /** Harm: a number, a run or a value rewritten afterwards would verify. */
+    @ParameterizedTest
+    @CsvSource(
+            quoteCharacter = '`',
+            delimiter = '|',
+            value = {
+                "\"number\":1|\"number\":7",
+                "\"number\":1,|",
+                "\"run\":\"0123|\"run\":\"1123",
+                "\"exitCode\":0|\"exitCode\":1",
+                "\"exitCode\":0|\"exitCode\":\"0\"",
+                "\"exitCode\":0|\"exitCodes\":0",
+                "\"exitCode\":0|\"exitCode\":0,\"more\":1"
+            })
+    void aNewFieldChangedAfterwardsBreaksTheChain(final String old, final @Nullable String now)
+            throws Exception {
+        final EventLog log = new EventLog(dir.resolve("events.jsonl"), new Kept());
+        ended(log);
+        assertThat(log.verify().firstBroken()).as("as written").isZero();
+
+        replaceInLog(old, now == null ? "" : now);
+
+        assertThat(log.verify().firstBroken()).isEqualTo(1);
+    }
+
+    /** Harm: a number moved into the caller's field would forge a decision nobody made. */
+    @Test
+    void aNumberMovedIntoTheCallersFieldBreaksTheChain() throws Exception {
+        final EventLog log = new EventLog(dir.resolve("events.jsonl"), new Kept());
+        log.append(EventLog.APPROVED, "uc", "porelo-uc-fix", "onto main");
+
+        replaceInLog("\"number\":1", "\"by\":\"number=1\"");
+
+        assertThat(log.verify().firstBroken()).isEqualTo(1);
+    }
+
+    @Test
+    void aLogWrittenBeforeNumbersVerifiesAndGoesOnFromItsCountOfLines() throws Exception {
+        final Kept journal = new Kept();
+        final Path file = dir.resolve("events.jsonl");
+        final String second =
+                HashChain.link(
+                        FIVE_FIELD_HASH,
+                        List.of("2026-11-01T10:00:02Z", "hand-in", "uc", "fix", "gave a"));
+        Files.writeString(
+                file,
+                FIVE_FIELD_LINE
+                        + "\n{\"at\":\"2026-11-01T10:00:02Z\",\"kind\":\"hand-in\","
+                        + "\"project\":\"uc\",\"task\":\"fix\",\"detail\":\"gave a\","
+                        + "\"previous\":\""
+                        + FIVE_FIELD_HASH
+                        + "\",\"hash\":\""
+                        + second
+                        + "\"}\n",
+                StandardCharsets.UTF_8);
+        final EventLog log = new EventLog(file, journal);
+        assertThat(log.verify().firstBroken()).as("the old lines alone").isZero();
+
+        ended(log);
+        ended(log);
+
+        assertThat(lineOf(3)).containsEntry("previous", second);
+        assertThat(log.after(0))
+                .extracting(entry -> entry.get("number"))
+                .as("a line written without a number counts by its place")
+                .containsExactly(1L, 2L, 3L, 4L);
+        assertThat(log.verify().firstBroken()).isZero();
+    }
+
+    /** Harm: half a line read as an event, and the whole of it then never read. */
+    @Test
+    void aLastLineWithoutItsEndIsNotYetReadBehindANumber() throws Exception {
+        final EventLog log = threeEvents(new Kept());
+        final Path file = dir.resolve("events.jsonl");
+        final String whole = Files.readString(file);
+
+        Files.writeString(file, whole.substring(0, whole.length() - 1), StandardCharsets.UTF_8);
+        assertThat(log.after(1)).as("its line end is not there").hasSize(1);
+        assertThat(log.entries(null)).as("a listing shows it as before").hasSize(3);
+
+        Files.writeString(file, whole, StandardCharsets.UTF_8);
+        assertThat(log.after(1)).hasSize(2);
+        assertThat(new EventLog(dir.resolve("none.jsonl"), new Kept()).after(0)).isEmpty();
+    }
+
+    @Test
+    void anAppendGoesOnBehindAnUnreadableLastLineAsBefore() throws Exception {
+        final EventLog log = threeEvents(new Kept());
+        final Path file = dir.resolve("events.jsonl");
+        Files.writeString(file, Files.readString(file) + "no line\n\n", StandardCharsets.UTF_8);
+
+        ended(log);
+
+        assertThat(log.entries(null).getLast())
+                .as("no hash to chain on, and the next number")
+                .containsEntry("previous", "")
+                .containsEntry("number", 5L);
+        assertThat(log.verify().firstBroken()).isEqualTo(4);
+    }
+
+    @Test
+    void anAppendTakesTheHashOfAnEmptyLogOrOfALastLineWithoutItsEndAsBefore() throws Exception {
+        final Path file = dir.resolve("events.jsonl");
+        Files.createFile(file);
+        final EventLog log = new EventLog(file, new Kept());
+        log.append(EventLog.APPROVED, "uc", "fix", "one");
+        assertThat(log.verify().firstBroken()).as("the first line of an empty log").isZero();
+        final String first = String.valueOf(lineOf(1).get("hash"));
+
+        final String whole = Files.readString(file);
+        Files.writeString(file, whole.substring(0, whole.length() - 1), StandardCharsets.UTF_8);
+        log.append(EventLog.APPROVED, "uc", "fix", "two");
+
+        assertThat(Files.readString(file)).contains("\"previous\":\"" + first + "\"");
+    }
+
+    /** Harm: a last line longer than what is read at once would lose the chain. */
+    @Test
+    void anAppendChainsOntoALastLineOfAnyLength() throws Exception {
+        final EventLog log = new EventLog(dir.resolve("events.jsonl"), new Kept());
+        for (final int length : new int[] {8_000, 8_192, 40_000, 3}) {
+            log.append(EventLog.APPROVED, "uc", "fix", "\u00e4".repeat(length));
+        }
+        log.append(EventLog.APPROVED, "uc", "fix", "last");
+
+        assertThat(log.verify().holds()).isTrue();
+        assertThat(log.entries(null).getLast()).containsEntry("number", 5L);
+    }
+
+    /** Harm: two processes that take one number, or one hash, make a log that says it changed. */
+    @Test
+    void twoProcessesAppendingAtOnceGiveDifferentNumbersAndOneChain() throws Exception {
+        final Path file = dir.resolve("events.jsonl");
+        final Path start = dir.resolve("start");
+        final List<Path> ready = List.of(dir.resolve("ready-0"), dir.resolve("ready-1"));
+        final List<Process> processes = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            processes.add(
+                    new ProcessBuilder(
+                                    Path.of(System.getProperty("java.home"), "bin", "java")
+                                            .toString(),
+                                    "-Xmx128m",
+                                    "-cp",
+                                    System.getProperty("java.class.path"),
+                                    Appender.class.getName(),
+                                    file.toString(),
+                                    ready.get(i).toString(),
+                                    start.toString())
+                            .inheritIO()
+                            .start());
+        }
+        // Both are up before either writes: started one after the other, the first could be done
+        // before the second begins.
+        for (final Path one : ready) {
+            Appender.await(one);
+        }
+        Files.createFile(start);
+        for (final Process process : processes) {
+            assertThat(process.waitFor()).as("the appending process").isZero();
+        }
+
+        final EventLog log = new EventLog(file, new Kept());
+        assertThat(log.entries(null))
+                .extracting(entry -> entry.get("number"))
+                .containsExactlyElementsOf(
+                        java.util.stream.LongStream.rangeClosed(1, 2 * Appender.LINES)
+                                .boxed()
+                                .toList());
+        assertThat(log.verify().firstBroken()).isZero();
+    }
+
+    /** Appends lines to a log, as one of two processes. */
+    public static final class Appender {
+
+        private static final int LINES = 40;
+
+        /**
+         * Says that it is up, waits for the start and appends.
+         *
+         * @param args The log, the file that says this process is up and the one that starts it.
+         * @throws Exception If a line cannot be written.
+         */
+        public static void main(final String[] args) throws Exception {
+            final EventLog log = new EventLog(Path.of(args[0]), new Kept());
+            Files.createFile(Path.of(args[1]));
+            await(Path.of(args[2]));
+            for (int i = 0; i < LINES; i++) {
+                ended(log);
+            }
+        }
+
+        private static void await(final Path file) throws InterruptedException {
+            final long until = System.nanoTime() + java.time.Duration.ofSeconds(60).toNanos();
+            while (!Files.exists(file)) {
+                if (System.nanoTime() > until) {
+                    throw new IllegalStateException(file.getFileName() + " did not come");
+                }
+                Thread.sleep(1);
+            }
+        }
     }
 }

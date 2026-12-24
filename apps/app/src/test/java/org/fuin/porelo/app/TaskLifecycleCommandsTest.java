@@ -27,6 +27,7 @@ import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.app.task.TaskListCommand;
 import org.fuin.porelo.app.task.TaskNames;
 import org.fuin.porelo.app.task.TaskResumeCommand;
+import org.fuin.porelo.app.task.TaskRunRecords;
 import org.fuin.porelo.app.task.TaskStopCommand;
 import org.fuin.porelo.app.task.TaskUsage;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
@@ -2572,5 +2573,63 @@ class TaskLifecycleCommandsTest {
 
         assertThat(execute(context, "task", "remove", "porelo-uc-shell-1")).isZero();
         assertThat(state).doesNotExist();
+    }
+
+    private static java.util.List<String> told(final PoreloContext context) throws IOException {
+        return org.fuin.porelo.app.base.EventLog.of(context).entries(null).stream()
+                .map(
+                        line ->
+                                line.get("kind")
+                                        + (line.get("values") instanceof java.util.Map<?, ?> values
+                                                ? " " + values.get("outcome")
+                                                : ""))
+                .toList();
+    }
+
+    /** Harm: what a task did after it was resumed would be in no line of the log. */
+    @Test
+    void aResumedTaskHasOneNewRunThatItsStopEnds(@TempDir Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        stoppedTask(context);
+        runner.answering("{{.State.Pid}}", RUNNING + " a1b2c3d4e5f6");
+        // Before the wider answer below, which would hide that the stop worked.
+        runner.answering("{{.State.Status}}", "exited");
+        runner.answering("container inspect", RUNNING);
+        final Path state = stateOf("porelo-uc-shell-1");
+        new TaskHelpers(
+                        java.util.List.of(
+                                new TaskHelpers.Helper(
+                                        "watcher",
+                                        comesUp(
+                                                state,
+                                                "watcher",
+                                                "--pid",
+                                                "1",
+                                                "--pid-started",
+                                                STARTED),
+                                        java.util.Map.of(),
+                                        TaskHelpers.AFTER)))
+                .writeTo(state);
+        final TaskRunRecords records = new TaskRunRecords(context);
+        records.started(
+                "porelo-uc-shell-1", "uc", null, java.util.Map.of(), "an-agent", null, "default");
+        records.stopped("porelo-uc-shell-1");
+
+        assertThat(resume(context, "porelo-uc-shell-1")).as("%s", err).isZero();
+        assertThat(out.toString()).contains("helpers   1 of 1 started");
+        assertThat(records.since("uc", java.time.Instant.EPOCH).getFirst())
+                .as("it works again")
+                .containsEntry("end", null);
+        assertThat(execute(context, "task", "stop", "porelo-uc-shell-1")).as("%s", err).isZero();
+
+        assertThat(told(context))
+                .containsExactly(
+                        "task-created",
+                        "run-started",
+                        "task-stopped stopped",
+                        "run-numbers stopped",
+                        "run-started",
+                        "task-stopped stopped",
+                        "run-numbers stopped");
     }
 }

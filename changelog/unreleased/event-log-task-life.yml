@@ -1,0 +1,2 @@
+title: The account's event log says when a task was made, stopped and removed and when each of its runs began and ended, with the run's requests, tokens, tool calls and duration; each line has a number and names its run
+type: added

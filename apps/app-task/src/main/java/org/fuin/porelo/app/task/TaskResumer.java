@@ -193,9 +193,34 @@ final class TaskResumer {
         }
         try (var reservation = reserved.orElse(null);
                 HelperStarts starts = HelperStarts.armed(context)) {
-            return FileLocks.holding(lock, () -> resumeHeld(container, starts, weighed));
+            return FileLocks.holding(
+                    lock,
+                    () -> {
+                        final Resumed resumed = resumeHeld(container, starts, weighed);
+                        if (resumed.outcome() == Outcome.RESUMED
+                                || resumed.outcome() == Outcome.NO_HELPERS_RECORDED) {
+                            worksAgain(container);
+                        }
+                        return resumed;
+                    });
         } catch (final java.io.IOException ex) {
             throw new java.io.UncheckedIOException(ex);
+        }
+    }
+
+    /**
+     * Opens the run of a task that is back, whichever command brought it back: an end a stop wrote
+     * no longer holds, so a restart of the host after this finds it interrupted, not stopped. A
+     * record that cannot be written is said and leaves the task up.
+     */
+    private void worksAgain(final String container) {
+        try {
+            new TaskRunRecords(context).runStarted(container);
+        } catch (IOException | RuntimeException ex) {
+            ProgramLog.failed(
+                    "porelo: the new run of " + container + " was not recorded: " + ex.getMessage(),
+                    "the new run of a task brought back was not recorded",
+                    ex);
         }
     }
 
