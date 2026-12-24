@@ -41,7 +41,6 @@ final class ProxyRequest {
     /** The headers a task's request to an MCP server keeps; every other is dropped. */
     private static final java.util.Set<String> MCP_HEADERS =
             java.util.Set.of(
-                    "content-type",
                     "accept",
                     "mcp-protocol-version",
                     "mcp-session-id",
@@ -336,6 +335,10 @@ final class ProxyRequest {
             }
             request.header(head.names().get(i), head.values().get(i));
         }
+        if (mcp && head.method().equals("POST")) {
+            // What the message was read as, never the task's own words for it.
+            request.header("Content-Type", "application/json");
+        }
         // The scan reads text, so the answer is asked for uncompressed. An agent's own 'gzip,
         // deflate, br' got every answer compressed, and every one was withheld as unreadable.
         request.header("Accept-Encoding", "identity");
@@ -616,6 +619,11 @@ final class ProxyRequest {
                             in);
         } catch (McpExchange.Refused refused) {
             log.accept(head.method() + " -> " + refused.status() + " mcp: " + refused.getMessage());
+            java.util.Objects.requireNonNull(journal, "checked with the routes")
+                    .refused(
+                            java.util.Objects.requireNonNull(route.name(), "an MCP route's"),
+                            refused.method(),
+                            refused.code());
             out.write(refused.answer());
             out.flush();
             return null;

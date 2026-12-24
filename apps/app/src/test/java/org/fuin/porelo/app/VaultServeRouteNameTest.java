@@ -109,7 +109,9 @@ class VaultServeRouteNameTest {
                                 "--seconds",
                                 "1",
                                 "--mcp-server",
-                                server));
+                                server,
+                                "--container",
+                                "porelo-shop-example"));
         arguments.addAll(java.util.List.of(more));
         return cmd.execute(arguments.toArray(String[]::new));
     }

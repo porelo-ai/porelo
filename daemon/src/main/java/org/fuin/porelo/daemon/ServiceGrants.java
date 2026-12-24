@@ -196,10 +196,8 @@ final class ServiceGrants {
             final ToolRelease.Kind kind,
             final @Nullable String name,
             final ToolRelease.@Nullable Access access) {
-        return parts.grants().getOrDefault(service, ToolRelease.NOTHING).allows(kind, name, access)
-                && file.releases()
-                        .getOrDefault(service, ToolRelease.NOTHING)
-                        .allows(kind, name, access);
+        return ToolRelease.allowed(
+                parts.grants().get(service), file.releases().get(service), kind, name, access);
     }
 
     /**

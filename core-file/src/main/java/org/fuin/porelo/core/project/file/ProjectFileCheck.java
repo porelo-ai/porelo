@@ -237,7 +237,7 @@ public final class ProjectFileCheck {
             mcp(file.mcp());
         }
         signed(file.signed());
-        tools(file.tools(), file.signed());
+        tools(file.tools(), file.signed(), file.mcpServers().keySet());
         providers(file.providers());
         toolRepositories(file, label, securityClass);
         extensions(file.extensions());
@@ -572,18 +572,32 @@ public final class ProjectFileCheck {
         }
     }
 
-    /** Checks what the file releases of each service. */
-    private void tools(final Map<String, ToolsEntry> tools, final @Nullable List<String> signed) {
+    /** Checks what the file releases of each service and each MCP server outside of Porelo. */
+    private void tools(
+            final Map<String, ToolsEntry> tools,
+            final @Nullable List<String> signed,
+            final java.util.Set<String> servers) {
         tools.forEach(
                 (service, entry) -> {
                     final String path = Binding.join("tools", service);
-                    if (signed == null || !signed.contains(service)) {
+                    if ((signed == null || !signed.contains(service))
+                            && !servers.contains(service)) {
                         fault(
                                 path,
                                 "'"
                                         + path
                                         + "' releases tools of a service that 'signed' does not"
-                                        + " list");
+                                        + " list, nor does 'mcp_servers'");
+                    }
+                    if (entry.access() != null && servers.contains(service)) {
+                        // Such a server's own word on what only reads is no ground for a grant.
+                        fault(
+                                path + ".access",
+                                "'"
+                                        + path
+                                        + ".access' is for a service under 'signed'; name the tools"
+                                        + " of a server under 'mcp_servers' with 'tools' or"
+                                        + " 'patterns'");
                     }
                     if (entry.tools() == null
                             && entry.patterns() == null

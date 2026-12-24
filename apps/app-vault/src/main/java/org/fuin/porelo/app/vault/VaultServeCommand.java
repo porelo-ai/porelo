@@ -1,6 +1,8 @@
 package org.fuin.porelo.app.vault;
 
+import java.io.IOException;
 import java.io.PrintWriter;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -14,14 +16,21 @@ import org.fuin.porelo.app.kernel.CredentialHeaders;
 import org.fuin.porelo.app.kernel.VaultNames;
 import org.fuin.porelo.app.model.CredentialLifetime;
 import org.fuin.porelo.app.model.LoginCredentials;
+import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.app.model.ProviderCredentials;
+import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskSecrets;
+import org.fuin.porelo.core.project.ToolRelease;
+import org.fuin.porelo.core.project.file.ProjectReader;
+import org.fuin.porelo.gate.review.TaskParts;
+import org.fuin.porelo.supervisor.McpGrantJudge;
 import org.fuin.porelo.supervisor.TokenExchange;
 import org.fuin.porelo.supervisor.VaultProxy;
 import org.fuin.porelo.vault.PhantomToken;
 import org.fuin.porelo.vault.TokenBroker;
 import org.fuin.porelo.vault.VaultException;
+import org.fuin.porelo.wire.Sidecar;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
@@ -45,6 +54,8 @@ import picocli.CommandLine.Spec;
         mixinStandardHelpOptions = true,
         description = "Serves the credential proxy for one task on a unix socket.")
 public class VaultServeCommand implements Callable<Integer>, PoreloFactory.ContextAware {
+
+    private static final String SIDECAR = "sidecar.json";
 
     @Option(names = "--agent", description = "Agent name recorded with task usage.")
     private @Nullable String agent;
@@ -141,6 +152,14 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
             paramLabel = "<file>",
             description = "JSONL journal of the tool lists and calls of each --mcp-server.")
     private @Nullable Path mcpJournal;
+
+    @Option(
+            names = "--container",
+            paramLabel = "<name>",
+            description =
+                    "The task's container, whose start recorded what the task was granted of each"
+                            + " --mcp-server. A server without a grant there grants nothing.")
+    private @Nullable String container;
 
     @Option(
             names = "--credential-header",
@@ -315,7 +334,9 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
         final Map<String, PhantomToken> routeTokenValues = new java.util.LinkedHashMap<>();
         final Map<String, String> headers = new java.util.LinkedHashMap<>();
         final Path runtime = context.paths().xdg().runtime();
+        final Map<String, McpGrantJudge> judges;
         try {
+            judges = judges();
             if (org.fuin.porelo.agent.api.UserInformation.in(upstream)) {
                 throw new IllegalArgumentException("--upstream" + HOLDS_USER_INFORMATION);
             }
@@ -333,7 +354,8 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                             + " digits, '_' and '-'");
                         }
                         final boolean outside = mcpServers.contains(name);
-                        final VaultProxy.Route destination = route(name, spec, runtime, outside);
+                        final VaultProxy.Route destination =
+                                route(name, spec, runtime, judges.get(name));
                         if (outside) {
                             routes.put(name, destination);
                             return;
@@ -358,7 +380,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
             if (!mcpServers.isEmpty() && mcpJournal == null) {
                 throw new IllegalArgumentException("--mcp-server needs --mcp-journal");
             }
-        } catch (IllegalArgumentException ex) {
+        } catch (IllegalArgumentException | IllegalStateException ex) {
             err.println("porelo: " + ex.getMessage());
             err.flush();
             return 2;
@@ -375,16 +397,12 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
         org.fuin.porelo.core.hardening.ProcessHardening.disableDumping();
         // What the proxy routes: the --credential too where its messages are read.
         final Map<String, VaultProxy.Route> routed = new java.util.LinkedHashMap<>(routes);
-        if (mcpServers.contains(credential)) {
+        final McpGrantJudge judge = judges.get(credential);
+        if (judge != null) {
             routed.put(
                     credential,
                     VaultProxy.Route.mcp(
-                            credential,
-                            upstream,
-                            authHeader,
-                            authPrefix,
-                            authQuery,
-                            org.fuin.porelo.supervisor.McpJudge.PASS));
+                            credential, upstream, authHeader, authPrefix, authQuery, judge));
         } else if (taskKeys.containsKey(credential)) {
             routed.put(
                     credential,
@@ -829,6 +847,63 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
     }
 
     /**
+     * Returns what each MCP server's messages are held to: the grant the task's start recorded,
+     * read once, so nothing the task reaches later changes it, and what the project file releases
+     * at each message.
+     *
+     * @return A judge for each {@code --mcp-server}; one the record does not name grants nothing.
+     * @throws IllegalArgumentException If there is a server and no container was given.
+     * @throws IllegalStateException If the record does not read.
+     */
+    private Map<String, McpGrantJudge> judges() {
+        if (mcpServers.isEmpty()) {
+            return Map.of();
+        }
+        if (container == null) {
+            throw new IllegalArgumentException("--mcp-server needs --container");
+        }
+        final TaskParts parts = RunPlace.recordedParts(context, container);
+        final Map<String, ToolRelease> grants = parts == null ? Map.of() : parts.grants();
+        final Map<String, McpGrantJudge> judges = new java.util.LinkedHashMap<>();
+        for (final String name : mcpServers) {
+            final String task = container;
+            judges.put(
+                    name,
+                    new McpGrantJudge(
+                            grants.getOrDefault(name, ToolRelease.NOTHING),
+                            () -> released(task, name)));
+        }
+        return judges;
+    }
+
+    /**
+     * Reads what the project file of a task releases of an MCP server now.
+     *
+     * @return It, or {@code null} when the project is not known or its file cannot be read.
+     */
+    private @Nullable ToolRelease released(final String task, final String server) {
+        try {
+            final Path state = context.paths().tasks().containerState(task).resolve(SIDECAR);
+            final Sidecar sidecar =
+                    Sidecar.readFrom(
+                            Files.exists(state)
+                                    ? state
+                                    : context.paths().tasks().taskRecord(task).resolve(SIDECAR));
+            return ProjectReader.releases(ProjectSource.require(context, sidecar.project()))
+                    .releases()
+                    .getOrDefault(server, ToolRelease.NOTHING);
+        } catch (final IOException | RuntimeException ex) {
+            final PrintWriter err = spec.commandLine().getErr();
+            err.println(
+                    "porelo: the project file cannot be read, so the MCP server "
+                            + server
+                            + " is refused to the task");
+            err.flush();
+            return null;
+        }
+    }
+
+    /**
      * Reads one {@code --route}: {@code <upstream>|<header>|<prefix>|<query>}, the last two
      * possibly empty.
      *
@@ -836,13 +911,16 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
      * @param spec What was given for it.
      * @param runtime The person's runtime directory, {@code $XDG_RUNTIME_DIR/porelo}, the only
      *     place a {@code unix:} destination may be.
-     * @param mcp Whether it is an MCP server outside of Porelo, which may have no header.
+     * @param judge What an MCP server outside of Porelo is held to, which may have no header;
+     *     {@code null} for any other destination.
      * @return The route.
      * @throws IllegalArgumentException If it is not four fields with an https destination, or a
      *     {@code unix:} one in the runtime directory, and a header, or the destination holds user
      *     information. No part of what was given is repeated.
      */
-    static VaultProxy.Route route(String name, String spec, Path runtime, boolean mcp) {
+    static VaultProxy.Route route(
+            String name, String spec, Path runtime, @Nullable McpGrantJudge judge) {
+        final boolean mcp = judge != null;
         final String[] fields = spec.split("\\|", -1);
         if (fields.length != 4 || fields[0].isBlank() || !mcp && fields[1].isBlank()) {
             throw new IllegalArgumentException(
@@ -859,14 +937,8 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                     "--route " + name + ": the destination must be https");
         }
         final String query = fields[3].isEmpty() ? null : fields[3];
-        return mcp
-                ? VaultProxy.Route.mcp(
-                        name,
-                        fields[0],
-                        fields[1],
-                        fields[2],
-                        query,
-                        org.fuin.porelo.supervisor.McpJudge.PASS)
+        return judge != null
+                ? VaultProxy.Route.mcp(name, fields[0], fields[1], fields[2], query, judge)
                 : new VaultProxy.Route(fields[0], fields[1], fields[2], query);
     }
 

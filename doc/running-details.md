@@ -449,7 +449,7 @@ A task records four parts besides its workspace at its first start:
 | `rights` | What it may do: `push`, `reply`, `openThreads`, `resolveThreads`, `start`, `stop`, `done`, `report`, `reject`. |
 | `readLanded` | The tasks of its project whose landed work it reads. |
 | `projectServices` | Whether it gets the project's credentials, package repositories, and hosts. |
-| `toolGrants` | What it may call of each service the project file lists under `signed`. |
+| `toolGrants` | What it may call of each service the project file lists under `signed` and each server under `mcp_servers`. |
 
 The daemon's `Start` and `CanStart` take them as members of their own, as `porelo task
 start` takes `--right` (repeatable), `--read-landed` and the `--grant-` options; `projectServices` is a member of the

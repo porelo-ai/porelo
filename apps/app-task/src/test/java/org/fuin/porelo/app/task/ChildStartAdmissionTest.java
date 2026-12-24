@@ -337,6 +337,26 @@ class ChildStartAdmissionTest {
                 .isEqualTo(
                         new ChildStartRefusal.RuleBroken(
                                 "exceedsParent", "toolGrants svc-a tools b"));
+
+        final McpEndpoint outside =
+                org.fuin.porelo.core.project.file.ProjectReader.endpoint(
+                                new java.io.StringReader(
+                                        """
+                                        project: {name: alpha, security_class: guarded}
+                                        image: {from: "ubuntu:24.04"}
+                                        mcp: {methods: [Start], agents: {alpha: }}
+                                        mcp_servers: {my_search: vendor-search}
+                                        tools: {my_search: {tools: [a, b]}}
+                                        """),
+                                "project.yml")
+                        .orElseThrow();
+        records.parts.put(LEAD, LEAD_PARTS.granted(Map.of("my_search", tools("a"))));
+        call.put("toolGrants", List.of(Map.of("service", "my_search", "tools", List.of("a", "b"))));
+        assertThat(refused(call, outside))
+                .as("an MCP server outside of Porelo")
+                .isEqualTo(
+                        new ChildStartRefusal.RuleBroken(
+                                "exceedsParent", "toolGrants my_search tools b"));
     }
 
     @Test

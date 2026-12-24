@@ -751,7 +751,7 @@ final class ProjectSchema {
                     key(
                             "",
                             "tools",
-                            "What of each service under 'signed' a task may be granted, by the service's name. A listed service without an entry releases nothing. It is judged at each call, so a pattern also covers what the service offers later.",
+                            "What of each service under 'signed' and each server under 'mcp_servers' a task may be granted, by the name it has there. One without an entry releases nothing. It is judged at each call, so a pattern also covers what the service offers later.",
                             "map",
                             "",
                             false),
@@ -772,7 +772,7 @@ final class ProjectSchema {
                     key(
                             "tools.<service>",
                             "access",
-                            "Releases every tool the service itself gives this access, read or write; write covers read. A start may grant a tool by name only where 'tools' or 'patterns' releases the name.",
+                            "Releases every tool the service itself gives this access, read or write; write covers read. A start may grant a tool by name only where 'tools' or 'patterns' releases the name. Refused for a server under 'mcp_servers'.",
                             "string",
                             "",
                             false),

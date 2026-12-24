@@ -29,6 +29,7 @@ import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.core.project.ServiceInstance;
 import org.fuin.porelo.core.project.SnippetFiles;
 import org.fuin.porelo.core.project.ToolRelease;
+import org.fuin.porelo.core.project.ToolReleases;
 import org.fuin.porelo.core.project.ToolRepository;
 import org.jspecify.annotations.Nullable;
 
@@ -136,6 +137,38 @@ public final class ProjectReader {
      */
     public static java.util.Optional<McpEndpoint> endpoint(final Path file) {
         return java.util.Optional.ofNullable(endpoint(ProjectFileReader.read(file)));
+    }
+
+    /**
+     * Reads what a project's file on this machine releases of its services and its MCP servers
+     * outside of Porelo.
+     *
+     * @param file Path to {@code project.yml}.
+     * @return The names a grant may name, and what is released of each.
+     * @throws ProjectException If the file cannot be read or is not usable.
+     */
+    public static ToolReleases releases(final Path file) {
+        return released(ProjectFileReader.read(file));
+    }
+
+    /**
+     * Reads what a project's file releases.
+     *
+     * @param reader Source of the YAML.
+     * @param origin Name used in error messages.
+     * @return As {@link #releases(Path)}.
+     * @throws ProjectException If the file is not usable.
+     */
+    public static ToolReleases releases(final Reader reader, final String origin) {
+        return released(ProjectFileReader.read(reader, origin));
+    }
+
+    private static ToolReleases released(final ProjectFile file) {
+        final java.util.Set<String> names = new java.util.HashSet<>(file.mcpServers().keySet());
+        if (file.signed() != null) {
+            names.addAll(file.signed());
+        }
+        return new ToolReleases(names, releases(file));
     }
 
     /**

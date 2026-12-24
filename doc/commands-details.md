@@ -362,13 +362,15 @@ was reviewed.
 #### What a task may call of a service
 
 `--grant-tool SERVICE=NAME`, `--grant-pattern SERVICE=REGEX` and `--grant-access SERVICE=read|write`, each repeatable:
-what the task may call of a service the project file lists under `signed`, within what its `tools` section releases
+what the task may call of a service the project file lists under `signed`, or of an MCP server under `mcp_servers`,
+within what its `tools` section releases
 ([Project file](project-file-details.md#what-a-task-may-call-of-a-service)). A start naming none of them takes all the
 file releases; one naming any takes only what it names, and nothing of a service it leaves out. A grant for a service
 the file does not list is refused as `StartRuleBroken: serverNotListed (SERVICE)`, one the file does not release as
 `StartRuleBroken: toolNotReleased (SERVICE ENTRY)`, such as `ledger tools setEntry`, exit 64 and nothing made. A task
 that reads another task's unreviewed work is granted nothing, and naming a grant there is refused as
-`foreignWorkLeadsOut`. Resources, prompts and sampling are named through the daemon's `Start` alone.
+`foreignWorkLeadsOut`. `--grant-access` is for a service alone and never released for a server under `mcp_servers`.
+Resources, prompts and sampling are named through the daemon's `Start` alone.
 
 #### A caller's key
 

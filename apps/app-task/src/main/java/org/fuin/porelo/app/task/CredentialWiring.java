@@ -867,7 +867,11 @@ public final class CredentialWiring {
                 });
         if (command.contains(MCP_SERVER)) {
             command.addAll(
-                    java.util.List.of("--mcp-journal", mcpJournal(context, container).toString()));
+                    java.util.List.of(
+                            "--mcp-journal",
+                            mcpJournal(context, container).toString(),
+                            "--container",
+                            container));
         }
         if (!routes.isEmpty()) {
             command.add("--route-tokens");

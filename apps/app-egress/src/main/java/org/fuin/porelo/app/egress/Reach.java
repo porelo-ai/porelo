@@ -367,7 +367,11 @@ public final class Reach {
                         "Only where the project names it under `mcp_servers`, at its declared"
                                 + " address alone, in a session this task opened. The key stays on"
                                 + " the host. Each list of tools and each call is in the task's"
-                                + " journal, without arguments or results; no call is held back",
+                                + " journal, without arguments or results. A task lists and uses"
+                                + " only what its start was granted of the server and the project"
+                                + " file still releases, and nothing"
+                                + " without a grant; the server's request for sampling reaches it"
+                                + " only where granted",
                         Kind.CONTROL),
                 new Row(
                         Part.HOLD,

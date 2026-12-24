@@ -17,8 +17,10 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Semaphore;
 import org.fuin.porelo.forge.http.HttpObserver;
 import org.fuin.porelo.supervisor.ProxyResponse.Reading;
 import org.fuin.porelo.wire.Directories;
@@ -597,6 +599,11 @@ public class VaultProxy implements AutoCloseable, Runnable {
     /** How long one request passed on to an upstream may take. */
     static final Duration UPSTREAM = Duration.ofMinutes(10);
 
+    /** How long an MCP server may take to accept an answer of the gateway's own. */
+    static final Duration ANSWERING = Duration.ofSeconds(30);
+
+    private static final String MCP_SESSION = "Mcp-Session-Id";
+
     /** How long closing waits for the usage observers' last records. */
     static final Duration CLOSING = Duration.ofSeconds(2);
 
@@ -621,6 +628,16 @@ public class VaultProxy implements AutoCloseable, Runnable {
     }
 
     /**
+     * Returns how long an MCP server may take to accept an answer of the gateway's own.
+     *
+     * @param limits The factors.
+     * @return The time limit.
+     */
+    static Duration answering(final org.fuin.porelo.wire.LimitFactors limits) {
+        return limits.services(ANSWERING);
+    }
+
+    /**
      * Returns how long closing waits for the usage observers' last records.
      *
      * @param limits The factors.
@@ -632,6 +649,12 @@ public class VaultProxy implements AutoCloseable, Runnable {
 
     /** {@link #UPSTREAM} under the account's factors. */
     private final Duration upstreamLimit;
+
+    /** The places for the gateway's own answers on their way to each MCP server. */
+    private final Map<String, Semaphore> answering;
+
+    /** {@link #ANSWERING} under the account's factors. */
+    private final Duration answeringLimit;
 
     /** {@link #CLOSING} under the account's factors. */
     private final Duration closingLimit;
@@ -738,7 +761,15 @@ public class VaultProxy implements AutoCloseable, Runnable {
                                     name, new McpMemory(() -> kept.digests(name), WHOLE_LIMIT));
                         });
         this.memories = Map.copyOf(remembered);
+        final Map<String, Semaphore> places = new java.util.HashMap<>();
+        routes.values().stream()
+                .filter(route -> route.kind() != Route.Kind.OTHER)
+                .map(Route::name)
+                .filter(java.util.Objects::nonNull)
+                .forEach(name -> places.put(name, new Semaphore(McpBack.AT_ONCE)));
+        this.answering = Map.copyOf(places);
         this.upstreamLimit = upstream(limits);
+        this.answeringLimit = answering(limits);
         this.closingLimit = closing(limits);
         this.idle = UnixHttp.idle(limits);
         this.usage = usage;
@@ -1023,7 +1054,23 @@ public class VaultProxy implements AutoCloseable, Runnable {
                         + " from the provider");
         final HttpResponse<InputStream> read;
         try {
-            read = mcp == null ? response : mcp.answer(response);
+            read =
+                    mcp == null
+                            ? response
+                            : mcp.answer(
+                                    response,
+                                    new McpBack(
+                                            message ->
+                                                    answerBack(
+                                                            destination(route),
+                                                            outbound,
+                                                            response,
+                                                            message),
+                                            route.name(),
+                                            journal,
+                                            java.util.Objects.requireNonNull(
+                                                    answering.get(route.name()),
+                                                    "made with the routes")));
         } catch (McpExchange.Refused refused) {
             log.accept("mcp answer withheld: " + refused.getMessage());
             passed.close();
@@ -1075,6 +1122,50 @@ public class VaultProxy implements AutoCloseable, Runnable {
      */
     public static List<String> strippedHeaders() {
         return ProxyRequest.strippedHeaders();
+    }
+
+    /**
+     * Posts the gateway's own answer to an MCP server's request, a call of its own beside the
+     * stream the request came in.
+     *
+     * @param destination The server's name.
+     * @param asked The request that stream answers, as it went to the server: with its key and
+     *     without any trace of the task.
+     * @param response Its answer, which may have opened the session.
+     * @param message The answer to post.
+     * @return The server's status.
+     */
+    private int answerBack(
+            final String destination,
+            final HttpRequest asked,
+            final HttpResponse<?> response,
+            final byte[] message)
+            throws IOException, InterruptedException {
+        final HttpRequest.Builder request =
+                HttpRequest.newBuilder(asked, (name, value) -> !describesTheAsked(name))
+                        .timeout(answeringLimit)
+                        .header("Accept", "application/json, text/event-stream")
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(message));
+        if (asked.headers().firstValue(MCP_SESSION).isEmpty()) {
+            response.headers()
+                    .firstValue(MCP_SESSION)
+                    .ifPresent(id -> request.header(MCP_SESSION, id));
+        }
+        try (PassedOn passed = new PassedOn(observer, destination, "POST")) {
+            final HttpResponse<InputStream> said = passed.send(http, request.build());
+            // Closed unread: nothing in it is for the task, and it may have no end.
+            said.body().close();
+            return said.statusCode();
+        }
+    }
+
+    /** Whether a header describes the request it came with, and not the server or the session. */
+    private static boolean describesTheAsked(final String header) {
+        final String name = header.toLowerCase(Locale.ROOT);
+        return Set.of("accept", "content-type", "last-event-id", "mcp-method", "mcp-name")
+                        .contains(name)
+                || name.startsWith("mcp-param-");
     }
 
     /** Stops serving and gives bounded observers time to retain their last records. */

@@ -119,6 +119,15 @@ public record ToolRelease(
      */
     public record Entries(List<String> names, List<String> patterns) {
 
+        /**
+         * A path's segment of one or two dots, which a server resolves to another place than the
+         * one a pattern saw.
+         */
+        private static final Pattern DOTS =
+                Pattern.compile("(?:^|[/\\\\?#;:=&])\\.{1,2}(?:[/\\\\?#;:=&]|\\z)");
+
+        private static final Pattern ENCODED = Pattern.compile("%([0-9a-fA-F]{2})");
+
         /** No entry. */
         public static final Entries NONE = new Entries(List.of(), List.of());
 
@@ -145,12 +154,37 @@ public record ToolRelease(
          * Tells whether a name is covered.
          *
          * @param name The name.
-         * @return Whether it is listed or a pattern matches it whole.
+         * @return Whether it is listed or a pattern matches it whole. No pattern covers a name with
+         *     a segment of dots, plain or encoded up to twice: only listing it does.
          */
         public boolean covers(final String name) {
             return name.length() <= LONGEST_NAME
                     && (names.contains(name)
-                            || patterns.stream().anyMatch(pattern -> matches(pattern, name)));
+                            || !climbs(name)
+                                    && patterns.stream()
+                                            .anyMatch(pattern -> matches(pattern, name)));
+        }
+
+        private static boolean climbs(final String name) {
+            String text = name;
+            for (int decoded = 0; decoded <= 2; decoded++) {
+                // Readers of an address pass over these characters.
+                text = text.replaceAll("[\\t\\r\\n]", "");
+                if (DOTS.matcher(text).find()) {
+                    return true;
+                }
+                text =
+                        ENCODED.matcher(text)
+                                .replaceAll(
+                                        each ->
+                                                java.util.regex.Matcher.quoteReplacement(
+                                                        String.valueOf(
+                                                                (char)
+                                                                        Integer.parseInt(
+                                                                                each.group(1),
+                                                                                16))));
+            }
+            return false;
         }
 
         /** Returns the first entry of another one that these do not cover. */
@@ -239,6 +273,30 @@ public record ToolRelease(
             case PROMPT -> prompts.covers(name);
             case SAMPLING -> sampling;
         };
+    }
+
+    /**
+     * Tells whether a task may call something now: its start was granted it and the project's file
+     * still releases it. So a file that releases less takes effect at the next call, and one that
+     * releases more gives a running task nothing.
+     *
+     * @param granted What the start recorded, or {@code null} for nothing.
+     * @param released What the file releases as it reads now, or {@code null} for nothing.
+     * @param kind What is called.
+     * @param name Its name, which a request for sampling has not.
+     * @param given The class the service gives a tool, or {@code null} where it gives none.
+     * @return Whether both cover it.
+     */
+    public static boolean allowed(
+            final @Nullable ToolRelease granted,
+            final @Nullable ToolRelease released,
+            final Kind kind,
+            final @Nullable String name,
+            final @Nullable Access given) {
+        return granted != null
+                && released != null
+                && granted.allows(kind, name, given)
+                && released.allows(kind, name, given);
     }
 
     /**

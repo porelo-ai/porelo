@@ -86,6 +86,26 @@ public final class McpJournal {
         append(line);
     }
 
+    /** Writes that a request of the task other than a call of a tool was refused. */
+    void refused(final String server, final String method, final int code) {
+        final Map<String, Object> line = line(server, "request");
+        line.put("method", method);
+        line.put("outcome", "refused");
+        line.put("code", code);
+        append(line);
+    }
+
+    /** Writes that the gateway's own answer to a request of the server did not arrive. */
+    void undelivered(final String server, final String method, final @Nullable Number code) {
+        final Map<String, Object> line = line(server, "answer");
+        line.put("method", method);
+        line.put("outcome", "not delivered");
+        if (code != null) {
+            line.put("code", code);
+        }
+        append(line);
+    }
+
     /**
      * Reads each tool's digest in the last list written of a server, for a gateway started again.
      *

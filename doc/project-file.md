@@ -246,6 +246,7 @@ credentials:
 # its destination, which says 'kind: mcp'. The name is also the vault entry where the server takes a
 # key. A name stands here or under credentials or signed, never in two of them. A command is refused:
 # Porelo starts no MCP server on this machine. An offline project names none.
+# A task may call of it only what tools below releases.
 # mcp_servers:
 #   docs: vendor-docs
 
@@ -345,13 +346,14 @@ extensions:
 # SignFor alone; a service not listed gets no signature, and no mcp section is needed. See "Signed services".
 # signed: [ledger]
 
-# Optional. What of each service under signed a task may be granted; a listed service without an entry here
-# grants nothing. See "What a task may call of a service".
+# Optional. What of each service under signed and each server under mcp_servers a task may be granted; one
+# without an entry here grants nothing. See "What a task may call of a service".
 # tools:
 #   ledger:
 #     tools: [getEntry, listEntries]   # exact names
 #     patterns: ["find.*"]             # regular expressions, each held to the whole name
-#     access: read                     # read or write, by the class the service itself gives a tool
+#     access: read                     # read or write, by the class the service itself gives a tool;
+#                                      # refused for a server under mcp_servers
 #     resources:
 #       patterns: ["entries/.*"]       # names and patterns, as for prompts
 #     sampling: false                  # whether the service may ask the task's agent for text

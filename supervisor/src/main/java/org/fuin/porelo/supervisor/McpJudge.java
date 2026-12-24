@@ -51,10 +51,29 @@ public interface McpJudge {
     record Drop() implements Decision {}
 
     /**
+     * A request of the server does not reach the task: the gateway answers the server itself with a
+     * JSON-RPC error, so it does not wait.
+     *
+     * @param code The error's code.
+     * @param message What the server is told.
+     */
+    record Answer(int code, String message) implements Decision {}
+
+    /**
+     * Returns this judge for the messages of one body or event: what it reads elsewhere it reads
+     * once for them, so a batch of many is no work without end.
+     *
+     * @return The judge.
+     */
+    default McpJudge reading() {
+        return this;
+    }
+
+    /**
      * Decides about a message the task sends.
      *
      * @param message The message.
-     * @return Any decision but {@link Replace}.
+     * @return {@link Pass}, {@link Refuse} or {@link Drop}.
      */
     Decision fromTask(McpMessage message);
 

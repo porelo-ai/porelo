@@ -88,7 +88,7 @@ Choose start options for the job:
 | Give text files at the start | `--given <name>=<file>` |
 | Skip the message filter for given files | `--no-screen-given` |
 | Ask for a text file back | `--result NAME` |
-| Choose what the task may call of a signed service | `--grant-tool SERVICE=NAME`, `--grant-pattern SERVICE=REGEX`, `--grant-access SERVICE=read\|write` |
+| Choose what the task may call of a signed service or an outside MCP server | `--grant-tool SERVICE=NAME`, `--grant-pattern SERVICE=REGEX`, `--grant-access SERVICE=read\|write` |
 | Choose run permissions and review work | `--right NAME`, `--read-landed TASK`, `--place URL\|own\|push:NAME[@COMMIT]` |
 | Try waiting work without an agent | `--no-agent`, `--place push:NAME@COMMIT`, `--detach --json` |
 | Start a task once for a caller's key | `--caller-key KEY` |

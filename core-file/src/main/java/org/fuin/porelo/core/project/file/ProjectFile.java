@@ -39,8 +39,8 @@ import org.jspecify.annotations.Nullable;
  * @param signed The services a task of the project may have sign its requests ({@code signed}, at
  *     the top level, independent of {@code mcp}), each named {@code [a-z][a-z0-9-]*}, at most 32
  *     characters, once; {@code null} when the file does not say.
- * @param tools What of each signed service a task may be granted, by the service's name, in the
- *     order written ({@code tools}); a service without an entry releases nothing.
+ * @param tools What of each signed service and outside MCP server a task may be granted, by name,
+ *     in the order written ({@code tools}); a service without an entry releases nothing.
  * @param mcpServers The MCP servers outside of Porelo a task reaches ({@code mcp_servers}), each
  *     name with its destination, in the order written.
  */

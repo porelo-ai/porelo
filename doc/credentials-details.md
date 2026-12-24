@@ -801,9 +801,34 @@ The gateway reads both revisions of the protocol in use, `2025-11-25` and `2026-
 - **Readable answers.** An answer that is neither JSON nor server-sent events is answered `502` in its place, or with
   the server's own status where that was an error. A stream with an event that cannot be read is cut off.
 
+**A task uses only what it was granted.** What the project file releases under
+[`tools`](project-file-details.md#what-a-task-may-call-of-a-service) and the task's start took is recorded at the
+start. A task, also one brought back, may use of it what the project file still releases as it reads now: a file that
+releases less takes effect at the next message, one that releases more gives a running task nothing. While the file
+cannot be read, every call and list is refused with that reason. A server without a grant lists nothing and takes no
+call.
+
+| Message | What the gateway does |
+|---|---|
+| `tools/call`, `resources/read`, `resources/subscribe`, `resources/unsubscribe`, `prompts/get`, `completion/complete`, `subscriptions/listen` | Passed where every name or address in it is granted; else answered with the JSON-RPC error `-32602`, naming it as not granted. The server never sees it. |
+| `tools/list`, `resources/list`, `resources/templates/list`, `prompts/list` | Passed, and what is not granted is cut out of the answer. |
+| `tasks/get`, `tasks/result`, `tasks/update`, `tasks/cancel` | Passed for a long call this task made itself. The gateway keeps the ids of the last 1024 in memory, so after its restart the task calls the tool again. |
+| `initialize`, `ping`, `server/discover`, `logging/setLevel`, the protocol's own notifications, an answer to a request of the server that reached the task | Passed. |
+| `tasks/list` and every other method | Answered with `-32601`, naming it: the server would list the calls of other tasks too. |
+
+- **From the server** `ping`, `roots/list`, `elicitation/create` and notifications reach the task. Sampling, by which a
+  server has the task's model answer it, reaches it only with `sampling: true`. Without it the gateway answers the
+  server with an error; where the request stands inside a call's result, the task's call ends with one.
+- **In a batch** the granted calls go on, and each id has one answer.
+
+**A server without a key can be asked past the gateway** where the project's egress allows its host: the task then
+reaches it directly, and nothing holds it to its grant. Leave such a host out of the project's egress.
+
 **The journal** `$XDG_STATE_HOME/porelo/tasks/<task>/mcp-calls.jsonl` holds one line for each list of tools and each
-call: the time, the server, the tool, the size of the arguments and the outcome. It holds no argument, no result and no
-token. A task brought back after a reboot goes on with it, and removing the task deletes it.
+call: the time, the server, the tool, the size of the arguments and the outcome. A refused call is there as `refused`,
+one whose answer was refused as `answer refused`, any other refused request with its method and code but without the
+name it asked for, and an answer of the gateway the server did not take as `not delivered`. It holds no argument, no
+result and no token. A task brought back after a reboot goes on with it, and removing the task deletes it.
 
 **A changed tool is named, not held back.** The gateway compares each complete list of tools with the one before, by a
 digest of every tool's description and schemas. `porelo task status` names the new, changed and gone tools.

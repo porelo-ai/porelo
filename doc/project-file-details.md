@@ -307,15 +307,15 @@ key, naming it; `mcp.methods` and `mcp.agents` stay required, but only inside an
 
 ## What a task may call of a service
 
-`tools`, a top-level map, says for each service under `signed` what a task may be granted of it. A listed service
-without an entry grants nothing, and an entry for a service that `signed` does not list is refused when the file is
-read, naming it.
+`tools`, a top-level map, says for each service under `signed`, and for each MCP server outside of Porelo under
+`mcp_servers`, what a task may be granted of it. One without an entry grants nothing, and an entry for a name neither
+lists is refused when the file is read, naming it.
 
 | Key | What it releases |
 |---|---|
 | `tools` | Tools by their exact names. |
 | `patterns` | Tools whose whole name matches a regular expression: `set.*` releases `setTitle`, never `resetTitle`. |
-| `access` | `read`: every tool the service itself says only reads. `write`: every tool it gives a class. |
+| `access` | `read`: every tool the service itself says only reads. `write`: every tool it gives a class. Refused under a name of `mcp_servers`: such a server's own word on what only reads is no ground for a grant. |
 | `resources` | Resources, by `names` and `patterns`. |
 | `prompts` | Prompts, by `names` and `patterns`. |
 | `sampling` | `true` lets the service ask the task's agent for text; `false` when it is left out. |
@@ -335,7 +335,13 @@ read, naming it.
   match it.
 - The service still decides which of its tools a task may reach at all; the file can only take from that.
 
-**A grant is judged at every call, by the service.** The service sends `porelod` the signed request with the `kind` it
+**A grant of an outside MCP server is judged by the gateway**, at every message, by the rule of a service: the task's start was
+granted it, and the file releases it as it reads now. A file that releases less takes effect at the next call, one that
+releases more gives a running task nothing, and one that cannot be read refuses every call. The server hears of nothing
+that was refused. A pattern never covers a name with a segment `.` or `..`, plain or percent-encoded; only the exact
+name does. See [An MCP server outside of Porelo](credentials-details.md#an-mcp-server-outside-of-porelo).
+
+**A grant of a service is judged at every call, by the service.** The service sends `porelod` the signed request with the `kind` it
 is (`tool` when it says none, `resource`, `prompt`, `sampling`) and the `operation` it names, and for a tool the class
 it gives it itself (`access`). `VerifySignature` judges the signature first, then answers `ToolNotGranted` unless what
 the task's start recorded and what the file releases now both allow the call: a file that releases less takes effect at

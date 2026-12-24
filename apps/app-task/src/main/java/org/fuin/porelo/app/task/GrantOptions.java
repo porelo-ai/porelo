@@ -9,24 +9,24 @@ import org.fuin.porelo.core.project.ToolRelease;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Option;
 
-/** What {@code porelo task start} was typed of what the task may call of a signed service. */
+/** What {@code porelo task start} was typed of what the task may call of a service or server. */
 final class GrantOptions {
 
     @Option(
             names = "--grant-tool",
             paramLabel = "<service>=<tool>",
             description =
-                    "A tool of a service the task signs for that it may call. Repeatable; a start"
-                            + " that names no grant takes all the project file releases, one that"
-                            + " names any takes only those.")
+                    "A tool the task may call of a service it signs for or of an outside MCP server."
+                            + " Repeatable; a start that names no grant takes all the project file"
+                            + " releases, one that names any takes only those.")
     private @Nullable List<String> tools;
 
     @Option(
             names = "--grant-pattern",
             paramLabel = "<service>=<regex>",
             description =
-                    "The tools of a service the task may call, as a regular expression that matches"
-                            + " the whole name. Repeatable.")
+                    "The tools of a service or server the task may call, as a regular"
+                            + " expression that matches the whole name. Repeatable.")
     private @Nullable List<String> patterns;
 
     @Option(
@@ -34,7 +34,8 @@ final class GrantOptions {
             paramLabel = "<service>=<access>",
             description =
                     "Lets the task call every tool of a service that only reads (read), or every"
-                            + " tool (write). Repeatable, once per service.")
+                            + " tool (write). Repeatable, once per service; not for an outside MCP"
+                            + " server.")
     private @Nullable List<String> access;
 
     /** The options typed, by name. */

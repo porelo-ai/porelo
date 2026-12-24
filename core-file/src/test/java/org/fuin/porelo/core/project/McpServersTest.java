@@ -44,6 +44,53 @@ class McpServersTest {
     }
 
     @Test
+    void aServersToolsAreReleasedByNameAndPatternUnderTheNameItHasThere() {
+        final String servers = "mcp_servers: {my_search: brave, docs: vendor-docs}\n";
+        final String tools =
+                "tools:\n  my_search:\n    tools: [read_a]\n    patterns: [\"list_.*\"]\n"
+                        + "    resources: {names: [\"doc://a\"]}\n    sampling: true\n";
+        final ToolReleases released = releases(HEAD + servers + tools);
+
+        assertThat(released.names()).containsExactlyInAnyOrder("my_search", "docs");
+        assertThat(released.releases()).containsOnlyKeys("my_search");
+        final ToolRelease search = released.releases().get("my_search");
+        assertThat(search.allows(ToolRelease.Kind.TOOL, "read_a", null)).isTrue();
+        assertThat(search.allows(ToolRelease.Kind.TOOL, "list_x", null)).isTrue();
+        assertThat(search.allows(ToolRelease.Kind.TOOL, "write_a", null)).isFalse();
+        assertThat(search.sampling()).isTrue();
+        assertThat(ProjectReader.endpoint(new StringReader(HEAD + servers + tools), "project.yml"))
+                .as("no endpoint of the task's own comes with it")
+                .isEmpty();
+        assertThat(
+                        ProjectReader.endpoint(
+                                        new StringReader(
+                                                HEAD + "signed: [svc-a]\n" + servers + tools),
+                                        "project.yml")
+                                .orElseThrow()
+                                .releases())
+                .as("what a task's own start is held to")
+                .containsOnlyKeys("my_search");
+        assertThat(releases(HEAD + "signed: [svc-a]\n" + servers).names())
+                .containsExactlyInAnyOrder("svc-a", "my_search", "docs");
+    }
+
+    @Test
+    void accessUnderAServersNameIsRefusedNamingTheKey() {
+        final String servers = "signed: [svc-a]\nmcp_servers: {search: brave}\ntools:\n";
+        assertRefused(
+                servers + "  search: {access: read}\n", "'tools.search.access'", "'mcp_servers'");
+        assertRefused(servers + "  search: {tools: [a], access: write}\n", "'tools.search.access'");
+        assertRefused(servers + "  other: {tools: [a]}\n", "'tools.other'", "'mcp_servers'");
+        assertThat(read(HEAD + servers + "  svc-a: {access: read}\n"))
+                .as("a service of Porelo's own")
+                .isNotNull();
+    }
+
+    private static ToolReleases releases(final String text) {
+        return ProjectReader.releases(new StringReader(text), "project.yml");
+    }
+
+    @Test
     void aCommandIsRefusedNamingTheKey() {
         for (final String command :
                 java.util.List.of(

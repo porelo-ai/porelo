@@ -243,7 +243,14 @@ class VaultProxyMcpTest {
                 .startsWith("HTTP/1.1 415");
 
         assertThat(asked).as("what reached the server").isEmpty();
-        assertThat(file("one")).as("a journal").doesNotExist();
+        assertThat(Files.readAllLines(file("one")))
+                .as("a line for each, without what it said")
+                .hasSize(11)
+                .allSatisfy(
+                        line ->
+                                assertThat(line)
+                                        .contains("\"method\":\"unknown\"", "refused")
+                                        .doesNotContain("tool"));
     }
 
     /** Harm: a server that goes by the header runs the tool the judge never saw. */

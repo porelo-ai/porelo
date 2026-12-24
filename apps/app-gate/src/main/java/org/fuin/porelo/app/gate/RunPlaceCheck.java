@@ -17,10 +17,10 @@ import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartParts;
 import org.fuin.porelo.app.model.StartRules;
 import org.fuin.porelo.build.api.ReviewAddress;
-import org.fuin.porelo.core.project.McpEndpoint;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.ToolRelease;
+import org.fuin.porelo.core.project.ToolReleases;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.review.ForgeInstance;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
@@ -442,14 +442,14 @@ public final class RunPlaceCheck {
     }
 
     /**
-     * Returns what the project's file releases of each service, once every grant the start names is
-     * found within it.
+     * Returns what the project's file releases of each service and outside MCP server, once every
+     * grant the start names is found within it.
      */
     private static Map<String, ToolRelease> released(
             final Path projectFile, final @Nullable Map<String, ToolRelease> named) {
-        final Optional<McpEndpoint> endpoint;
+        final ToolReleases released;
         try {
-            endpoint = ProjectReader.endpoint(projectFile);
+            released = ProjectReader.releases(projectFile);
         } catch (RuntimeException ex) {
             // A file that does not read is refused by the launch, in its own words. A named grant
             // is refused here, since nothing says whether the file lists its service.
@@ -461,18 +461,18 @@ public final class RunPlaceCheck {
                             "toolGrants",
                             "the project file cannot be read, so nothing says what it releases"));
         }
-        return within(endpoint.orElse(null), named == null ? Map.of() : named);
+        return within(released, named == null ? Map.of() : named);
     }
 
     private static Map<String, ToolRelease> within(
-            final @Nullable McpEndpoint endpoint, final Map<String, ToolRelease> named) {
-        final Map<String, ToolRelease> released = endpoint == null ? Map.of() : endpoint.releases();
+            final ToolReleases released, final Map<String, ToolRelease> named) {
         named.forEach(
                 (service, grant) -> {
-                    if (endpoint == null || !endpoint.signsFor(service)) {
+                    if (!released.names().contains(service)) {
                         throw new Refused(broken(new TaskParts.Broken("serverNotListed", service)));
                     }
-                    released.getOrDefault(service, ToolRelease.NOTHING)
+                    released.releases()
+                            .getOrDefault(service, ToolRelease.NOTHING)
                             .beyond(grant)
                             .ifPresent(
                                     entry -> {
@@ -483,7 +483,7 @@ public final class RunPlaceCheck {
                                                                 service + " " + entry)));
                                     });
                 });
-        return released;
+        return released.releases();
     }
 
     /**

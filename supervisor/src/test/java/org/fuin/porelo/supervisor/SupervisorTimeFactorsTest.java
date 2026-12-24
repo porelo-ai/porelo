@@ -19,6 +19,7 @@ class SupervisorTimeFactorsTest {
         assertThat(TokenPurchase.requestLimit(doubled)).isEqualTo(Duration.ofSeconds(60));
         assertThat(UnixHttp.idle(doubled)).isEqualTo(Duration.ofMinutes(20));
         assertThat(VaultProxy.connect(doubled)).isEqualTo(Duration.ofSeconds(60));
+        assertThat(VaultProxy.answering(doubled)).isEqualTo(Duration.ofSeconds(60));
         assertThat(VaultProxy.upstream(doubled)).isEqualTo(Duration.ofMinutes(20));
 
         final LimitFactors plain = LimitFactors.DEFAULT;
@@ -28,6 +29,7 @@ class SupervisorTimeFactorsTest {
         assertThat(TokenPurchase.requestLimit(plain)).isEqualTo(Duration.ofSeconds(30));
         assertThat(UnixHttp.idle(plain)).isEqualTo(Duration.ofMinutes(10));
         assertThat(VaultProxy.connect(plain)).isEqualTo(Duration.ofSeconds(30));
+        assertThat(VaultProxy.answering(plain)).isEqualTo(Duration.ofSeconds(30));
         assertThat(VaultProxy.upstream(plain)).isEqualTo(Duration.ofMinutes(10));
     }
 

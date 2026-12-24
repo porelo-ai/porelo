@@ -68,7 +68,7 @@ Porelo **does not stop an agent from reading** untrusted content — web pages, 
 **Porelo limits the damage and names a changed tool, but does not judge what a tool says.**
 
 - A poisoned tool cannot take a credential, reach an undeclared host, or — in a `guarded` project — slip a change past gate review.
-- For a server under `mcp_servers`, `porelo task status` names every tool that changed while the task ran, and a journal holds each call without its arguments. Nothing is held back, and a misleading description goes unnoticed.
+- For a server under `mcp_servers`, `porelo task status` names every tool that changed while the task ran, and a journal holds each call without its arguments. A task lists and calls only what the project file releases and its start was granted; a changed tool under a released name is not held back, and a misleading description goes unnoticed.
 - A server over stdio inside the container, or one entered under `credentials` as a plain destination, is not read. Porelo cannot detect that it is an MCP server.
 
 See the [FAQ](faq.md#how-is-porelo-protected-against-tool-poisoning-an-mcp-servers-rug-pull).

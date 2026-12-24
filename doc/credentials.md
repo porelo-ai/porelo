@@ -150,6 +150,14 @@ You want a task's agent to use a vendor's MCP server.
 
 2. Where the server takes a key, run `porelo vault put docs` to store it.
 3. Add `docs: vendor-docs` under `mcp_servers:` in the [project file](project-file.md).
+4. Release what a task may call of it, by name or by pattern. Without this a task sees no tool:
+
+   ```
+   tools:
+     docs:
+       tools: [search]
+       patterns: ["read_.*"]
+   ```
 
 The agent finds the server in its own settings, under the name `docs`. `porelo task status` names each tool the server
 changed while the task ran.

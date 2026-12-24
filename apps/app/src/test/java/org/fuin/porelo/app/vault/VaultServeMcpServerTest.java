@@ -18,7 +18,10 @@ import java.util.concurrent.CompletableFuture;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.project.ToolRelease;
+import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.supervisor.TokenPurchase;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
@@ -38,6 +41,8 @@ class VaultServeMcpServerTest {
     private static final String CALL =
             "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"look_up\"}}";
 
+    private static final String TASK = "porelo-shop-example";
+
     @TempDir Path dir;
 
     private final StringWriter err = new StringWriter();
@@ -53,6 +58,17 @@ class VaultServeMcpServerTest {
                                 arguments -> 0)
                         .asking(prompt -> PASSPHRASE.clone());
         Files.createDirectories(context.paths().xdg().data());
+        Files.createDirectories(context.paths().tasks().containerState(TASK));
+        VaultServeGrantTest.release(context, TASK, "{docs: {tools: [look_up]}}");
+        RunPlace.record(
+                context,
+                TASK,
+                null,
+                TaskParts.withoutGate(false, false)
+                        .granted(
+                                Map.of(
+                                        "docs",
+                                        ToolRelease.of(Map.of("tools", List.of("look_up"))))));
     }
 
     @Test
@@ -119,6 +135,8 @@ class VaultServeMcpServerTest {
                         "5",
                         "--mcp-server",
                         "docs",
+                        "--container",
+                        TASK,
                         "--mcp-journal",
                         dir.resolve("j").toString());
         final CompletableFuture<Integer> served =

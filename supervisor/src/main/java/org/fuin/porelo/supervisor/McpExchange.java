@@ -53,10 +53,35 @@ final class McpExchange implements AutoCloseable {
 
         private final int code;
 
+        private final String method;
+
         Refused(final int status, final int code, final String why) {
+            this(status, code, why, null);
+        }
+
+        Refused(final int status, final int code, final String why, final @Nullable String method) {
             super(why);
             this.status = status;
             this.code = code;
+            this.method = McpGrantJudge.known(method);
+        }
+
+        /**
+         * Returns the JSON-RPC code.
+         *
+         * @return The code.
+         */
+        int code() {
+            return code;
+        }
+
+        /**
+         * Returns the refused message's method, as the journal may hold it.
+         *
+         * @return The method, or {@code unknown}.
+         */
+        String method() {
+            return method;
         }
 
         /**
@@ -126,6 +151,9 @@ final class McpExchange implements AutoCloseable {
     private final boolean batch;
 
     private @Nullable Integer status;
+
+    /** Reaches the server beside its answer, once there is one. */
+    private @Nullable McpBack back;
 
     private McpExchange(
             final Route route,
@@ -270,15 +298,19 @@ final class McpExchange implements AutoCloseable {
      * @param only The request's one message, or {@code null} for a batch or none.
      */
     private static void named(final HttpHead head, final @Nullable McpMessage only) throws Refused {
-        same(once(head, "Mcp-Method"), only == null ? null : only.method());
-        same(once(head, "Mcp-Name"), only == null ? null : only.headerName());
+        final String method = only == null ? null : only.method();
+        same(once(head, "Mcp-Method"), method, method);
+        same(once(head, "Mcp-Name"), only == null ? null : only.headerName(), method);
     }
 
-    private static void same(final @Nullable String header, final @Nullable String said)
+    private static void same(
+            final @Nullable String header,
+            final @Nullable String said,
+            final @Nullable String method)
             throws Refused {
         if (header != null && !decoded(header).equals(said)) {
             throw new Refused(
-                    400, HEADER_MISMATCH, "a header names something else than the message");
+                    400, HEADER_MISMATCH, "a header names something else than the message", method);
         }
     }
 
@@ -344,8 +376,9 @@ final class McpExchange implements AutoCloseable {
     /** Puts each message of the task to the judge and returns what goes on. */
     private byte[] judged(final byte[] whole) {
         final List<byte[]> passed = new ArrayList<>();
+        final McpJudge judge = route.judge().reading();
         for (final McpMessage each : messages) {
-            final McpJudge.Decision decision = route.judge().fromTask(each);
+            final McpJudge.Decision decision = judge.fromTask(each);
             if (decision instanceof McpJudge.Pass) {
                 passed.add(each.raw());
                 if (each.method() != null && each.id() != null) {
@@ -359,7 +392,7 @@ final class McpExchange implements AutoCloseable {
                 if (each.method() != null && each.id() != null) {
                     refusals.add(error(each.id(), refuse.code(), refuse.message()));
                 }
-                call(each, "refused", refuse.code());
+                refused(each, refuse.code());
             }
         }
         if (passed.size() == messages.size()) {
@@ -409,13 +442,16 @@ final class McpExchange implements AutoCloseable {
      * Reads the server's answer.
      *
      * @param response The answer.
+     * @param answering Sends the server what the gateway answers it.
      * @return What the task gets of it; events are read as they arrive.
      * @throws Refused If it cannot be read. An answer that was an error keeps its status.
      */
-    HttpResponse<InputStream> answer(final HttpResponse<InputStream> response) throws Refused {
+    HttpResponse<InputStream> answer(
+            final HttpResponse<InputStream> response, final McpBack answering) throws Refused {
         if (memory == null) {
             return response;
         }
+        back = answering;
         status = response.statusCode();
         if (status >= 300 && status < 400) {
             // Never followed: it would take the task to an address nobody declared.
@@ -529,12 +565,19 @@ final class McpExchange implements AutoCloseable {
     private byte @Nullable [] fromServer(final McpMessage.Body read, final byte[] whole)
             throws Refused {
         final List<byte[]> passed = new ArrayList<>();
+        final McpJudge judge = route.judge().reading();
         boolean same = true;
         for (final McpMessage each : read.messages()) {
             final Object id = each.method() == null ? each.id() : null;
             final McpMessage asked = id != null && answered.add(id) ? pending.get(id) : null;
-            seen(each, asked);
-            final McpJudge.Decision decision = route.judge().fromServer(each, asked);
+            final McpJudge.Decision decision = judge.fromServer(each, asked);
+            if (decision instanceof McpJudge.Refuse refuse) {
+                if (asked != null) {
+                    lines.add(() -> call(asked, "answer refused", refuse.code()));
+                }
+            } else {
+                seen(each, asked);
+            }
             switch (decision) {
                 case McpJudge.Pass pass -> passed.add(each.raw());
                 case McpJudge.Replace replace -> {
@@ -551,6 +594,14 @@ final class McpExchange implements AutoCloseable {
                     }
                 }
                 case McpJudge.Drop drop -> same = false;
+                case McpJudge.Answer answer -> {
+                    same = false;
+                    if (back != null && each.method() != null && each.id() != null) {
+                        back.send(
+                                error(each.id(), answer.code(), answer.message()),
+                                name(each.method()));
+                    }
+                }
             }
         }
         if (same) {
@@ -638,6 +689,18 @@ final class McpExchange implements AutoCloseable {
                                         asked != null,
                                         cursor,
                                         (String) next)));
+    }
+
+    /** Journals a message of the task that did not go on. */
+    private void refused(final McpMessage message, final int code) {
+        if ("tools/call".equals(message.method())) {
+            call(message, "refused", code);
+        } else if (journal != null) {
+            journal.refused(
+                    java.util.Objects.requireNonNull(route.name(), "an MCP route has a name"),
+                    McpGrantJudge.known(message.method()),
+                    code);
+        }
     }
 
     private void call(final McpMessage call, final String outcome, final @Nullable Number code) {

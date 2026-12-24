@@ -68,7 +68,7 @@ would change the answer.
 | The provider channel is documented, not bounded and not alerted on | an open path by construction; stated, recorded, no alert | [entry](#the-provider-channel-is-documented-not-bounded-and-not-alerted-on) |
 | What is dangerous by kind is a fixed list that ships with Porelo | never in the repository it judges, never per project | [entry](#what-is-dangerous-by-kind-is-a-fixed-list-that-ships-with-porelo) |
 | The instruction is shown, never compared | the review shows what was asked and matches no file against it | [entry](#the-instruction-is-shown-never-compared) |
-| An MCP server reaches a task only over HTTP, through the gateway on the host | no stdio server on the host; one in the container is named as not covered; both directions read and journaled for a server under `mcp_servers`; only new or changed tools held (not yet built) | [entry](#an-mcp-server-reaches-a-task-only-over-http-through-the-gateway-on-the-host) |
+| An MCP server reaches a task only over HTTP, through the gateway on the host | no stdio server on the host; one in the container is named as not covered; both directions read and journaled for a server under `mcp_servers`, and held to what the task was granted; only new or changed tools held (not yet built) | [entry](#an-mcp-server-reaches-a-task-only-over-http-through-the-gateway-on-the-host) |
 | An alert either only tells or stops the task; it never freezes it | per project: tell a person, the default, or also stop the task and revoke its tokens | [entry](#an-alert-either-only-tells-or-stops-the-task-it-never-freezes-it) |
 | A false secret finding is acknowledged on the host, never in the repository | an owner-only list beside the project, each entry lapsing when its text changes; the tree is scanned, not its history | [entry](#a-false-secret-finding-is-acknowledged-on-the-host-never-in-the-repository) |
 | A new dependency with a finding waits for a person | the approve asks for each, bound to the reviewed commit, and without a terminal is refused; Maven Central and npm first | [entry](#a-new-dependency-with-a-finding-waits-for-a-person) |
@@ -1368,6 +1368,14 @@ The gateway reads a server the project file names under `mcp_servers`, whose des
 7. The agent gets the list of servers through its adapter's container setup, not through a file Porelo writes: only the
    adapter knows which file its agent reads.
 8. The journal holds names and sizes, never an argument or a result, which may hold anything the task works on.
+9. What a task may use of a server is judged by the gateway: the server knows the project's key alone and cannot tell
+   its tasks apart. It goes by the rule of Porelo's own services: what the start recorded, narrowed by what the project
+   file releases now. A file that cannot be read refuses, and never leaves the record alone to decide.
+10. The methods a task may use are a closed list, and a server without a release grants nothing. A method a later
+    revision adds is refused until somebody decides how it is judged.
+11. A server is released by names and patterns alone, never by `access`: its own word on what only reads is the word of
+    the party the grant is a guard against.
+12. The ids of long calls are kept per task, and `tasks/list` is refused, since one key serves every task of the project.
 
 **Not yet built:** holding new or changed tools for approval. They are named in the journal and by
 `porelo task status`.

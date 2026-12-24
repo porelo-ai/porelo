@@ -96,6 +96,8 @@ class McpServersAtStartTest {
                                 .taskRecord(TASK)
                                 .resolve(McpJournal.FILE)
                                 .toString())
+                .as("whose recorded grant holds")
+                .containsSequence("--container", TASK)
                 .as("no token on a command line")
                 .noneMatch(each -> each.contains("porelo_"));
         assertThat(

@@ -114,6 +114,41 @@ class ToolReleaseTest {
                 });
     }
 
+    /** Harm: a pattern for one folder covers an address the server resolves to another. */
+    @Test
+    void aPatternNeverCoversADotSegmentHoweverItIsEncodedWhileAnExactNameMay() {
+        final Entries folder = new Entries(List.of(), List.of("(?s)file:///docs/.*"));
+        for (final String climbing :
+                List.of(
+                        "..",
+                        ".",
+                        "../s",
+                        "a/../s",
+                        "a/./s",
+                        "%2e%2e/s",
+                        "%2E./s",
+                        ".%2e%2fs",
+                        "a%2F..%2Fs",
+                        "%252e%252E/s",
+                        "%25%32e%2e/s",
+                        "..\\s",
+                        "..%5cs",
+                        "..;x/s",
+                        ".\t./s",
+                        "..?x",
+                        "..#x")) {
+            final String address = "file:///docs/" + climbing;
+            assertThat(folder.covers(address)).as(address).isFalse();
+            assertThat(new Entries(List.of(address), List.of()).covers(address))
+                    .as("exact: %s", address)
+                    .isTrue();
+        }
+        for (final String plain : List.of("a", "a.b", "..a", "a../b", ".git/x", "a%2e", "a%zz/%")) {
+            assertThat(folder.covers("file:///docs/" + plain)).as(plain).isTrue();
+        }
+        assertThat(new Entries(List.of(), List.of(".*")).covers("page.get")).isTrue();
+    }
+
     @Test
     void aNameLongerThanTheBoundIsGrantedByNothing() {
         final String longest = "a".repeat(ToolRelease.LONGEST_NAME);

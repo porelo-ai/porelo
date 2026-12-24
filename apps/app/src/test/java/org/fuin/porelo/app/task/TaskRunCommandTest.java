@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.fuin.porelo.agent.api.AgentDirectory;
 import org.fuin.porelo.app.AgentChoiceTest;
 import org.fuin.porelo.app.EcosystemFixture;
@@ -9073,6 +9074,15 @@ public class TaskRunCommandTest {
     private @org.jspecify.annotations.Nullable LaunchExisting resumedWithoutAPlace(
             final PoreloContext context, final Path dir, final TaskLaunch.RunStarts starts)
             throws IOException {
+        return resumedWithoutAPlace(context, dir, MINIMAL, starts);
+    }
+
+    private @org.jspecify.annotations.Nullable LaunchExisting resumedWithoutAPlace(
+            final PoreloContext context,
+            final Path dir,
+            final String project,
+            final TaskLaunch.RunStarts starts)
+            throws IOException {
         final String id = "e".repeat(64);
         TaskIdentityFixture.running(context.paths(), RESUMED, "uc", "shell", id);
         runner.answering(
@@ -9081,7 +9091,7 @@ public class TaskRunCommandTest {
                         + "\tExited (0) 4 minutes ago\t1700000000\t1700000100\tuc\tguarded\tuc\t\t"
                         + id
                         + "\tshell\n");
-        projectFile(dir, MINIMAL);
+        projectFile(dir, project);
         final LaunchRequest launchRequest =
                 LaunchRequest.builder()
                         .task("shell")
@@ -9205,6 +9215,43 @@ public class TaskRunCommandTest {
         assertThat(err.toString())
                 .as("it goes on to its resume, which the stand-in runtime has no container for")
                 .contains("no container " + RESUMED + " to resume");
+    }
+
+    /** Harm: a file that releases more by then widens a task that is only brought back. */
+    @Test
+    void aTaskBroughtBackKeepsItsRecordedGrantOfAnOutsideServerWhateverTheFileReleasesNow(
+            @TempDir Path dir) throws IOException {
+        final PoreloContext context = context(dir, true);
+        // The stand-in runtime confirms it has no container for it, so its bring-back goes on
+        // to its resume.
+        runner.failing("{{.Id}}", 125, "Error: no such container");
+        final Path state = Files.createDirectories(context.paths().tasks().containerState(RESUMED));
+        final Map<String, org.fuin.porelo.core.project.ToolRelease> recorded =
+                Map.of(
+                        "my_search",
+                        org.fuin.porelo.core.project.ToolRelease.of(
+                                Map.of("tools", List.of("read_a"))));
+        RunPlace.record(
+                context,
+                RESUMED,
+                new RunPlace(TaskParts.ownWork().granted(recorded), null, "shell"),
+                TaskParts.ownWork());
+
+        final @org.jspecify.annotations.Nullable LaunchExisting resumed =
+                resumedWithoutAPlace(
+                        context,
+                        dir,
+                        MINIMAL
+                                + """
+                                mcp_servers: {my_search: vendor-search}
+                                tools: {my_search: {tools: [read_a, read_b]}}
+                                """,
+                        (container, place) -> {});
+
+        assertThat(resumed).as("it is brought back: %s", err).isNotNull();
+        assertThat(java.util.Objects.requireNonNull(RunPlace.partsIn(state)).grants())
+                .as("what its gateway reads")
+                .isEqualTo(recorded);
     }
 
     @Test
