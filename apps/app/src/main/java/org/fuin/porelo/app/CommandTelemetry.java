@@ -27,9 +27,19 @@ final class CommandTelemetry {
 
     /**
      * What opens none: a command in a task's network namespace, where the loopback a collector is
-     * looked for on is the task's.
+     * looked for on is the task's, and what chooses where task records go, which looks for no
+     * collector of Porelo's own telemetry.
      */
-    static final Set<String> UNOPENED = Set.of("vault relay", "shield read", "task port-relay");
+    static final Set<String> UNOPENED =
+            Set.of(
+                    "vault relay",
+                    "shield read",
+                    "task port-relay",
+                    "telemetry",
+                    "telemetry export",
+                    "telemetry export add",
+                    "telemetry export remove",
+                    "telemetry export status");
 
     /**
      * What serves a task for as long as it runs, each with the name it records itself under. It has

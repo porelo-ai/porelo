@@ -6,7 +6,7 @@ assembles them into the `porelo` executable. A module of packaging `pom` that on
 - [app-kernel](app-kernel/README.md), [app-cli](app-cli/README.md), [app-signing](app-signing/README.md),
   [app-mailbox](app-mailbox/README.md), [app-base](app-base/README.md),
   [app-task-state](app-task-state/README.md), [app-model](app-model/README.md) - the shared ground.
-- [app-agents](app-agents/README.md), [app-vault](app-vault/README.md), [app-organization](app-organization/README.md), [app-messaging](app-messaging/README.md),
+- [app-export](app-export/README.md), [app-agents](app-agents/README.md), [app-vault](app-vault/README.md), [app-organization](app-organization/README.md), [app-messaging](app-messaging/README.md),
   [app-egress](app-egress/README.md), [app-task](app-task/README.md), [app-project](app-project/README.md),
   [app-gate](app-gate/README.md) - one area each.
 - [app](app/README.md) - the executable.

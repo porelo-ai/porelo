@@ -5,4 +5,4 @@ layer of the `porelo` executable, which [app](../app/README.md) assembles; it is
 
 - Daemon methods: `TaskMethods`; their contracts are `TaskControl` (the core), `TaskHistory`, `TaskReports`, `TaskFiles`,
   `TaskCertificates` and `TaskCare` in [porelo-contracts](https://github.com/porelo-ai/porelo-contracts). File locations: `TaskPaths`.
-- Depends on `app-base`, `app-model`, `app-agents`, `app-vault`, `app-messaging` and `app-egress`, as AGENTS.md's area table sets out.
+- Depends on `app-base`, `app-model`, `app-agents`, `app-vault`, `app-messaging`, `app-egress` and `app-export`, as AGENTS.md's area table sets out.

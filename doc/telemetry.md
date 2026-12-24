@@ -120,3 +120,61 @@ The details are under
 
 A command sends what is left before it ends and waits at most half a second for a collector that stopped answering.
 What did not arrive by then is lost; the command's result and its exit code stay the same.
+
+## Sending task records to a collector
+
+You want a collector to keep when each task of a project ran, how it ended and what it used.
+
+1. Run `porelo telemetry export add https://collector.example.org:4318 --kind lifecycle --kind numbers --project shop`.
+2. Work as usual. `porelod` sends each record within seconds.
+3. Run `porelo telemetry export status` to see what was sent and what waits.
+
+**This is apart from everything above.** It is off until you add a collector, the `OTEL_...` variables neither switch it on
+nor off, and adding one switches nothing else on.
+
+### What a record holds
+
+Each record is one line of [the event log](security.md#a-tasks-life-in-the-log), as an OpenTelemetry log record of the
+service `porelod`. Its body is the line's kind, and its trace is the run's id. It holds these attributes and no others,
+each only where the line has it:
+
+| Attribute | What it is |
+|---|---|
+| `porelo.record.kind`, `porelo.record.sequence` | The line's kind and number |
+| `porelo.project`, `porelo.task.id`, `porelo.run.id` | The project, the task's container and the run |
+| `porelo.run.outcome`, `process.exit.code` | How the run ended |
+| `porelo.run.duration_seconds`, `porelo.run.requests`, `porelo.run.tool_calls` | What the run took and did |
+| `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens` | Its tokens, named after release 0.1.0 of `semantic-conventions-genai`, OpenTelemetry's conventions for generative AI |
+
+- **The input tokens count the cached ones too**, read and written, as those conventions say: Porelo's `input`,
+  `cacheRead` and `cacheWrite` added up, as far as they are known. The output counts the reasoning.
+- **Never sent, and no choice for it**: a prompt, a tool's or the agent's output, the line's own text, and every other
+  kind of line. The names of the project and the task do leave.
+
+### When the collector does not take them
+
+No task waits for a collector: the records are read from the event log, and what is missing is sent later, also what
+was written while `porelod` was not running. Each collector has a position of its own that moves only after its answer:
+
+| Its answer | What happens |
+|---|---|
+| Taken | The next lines are sent, up to 100 at once |
+| Taken in part | The same; what it refused is counted, since the protocol forbids sending such a batch again |
+| None within 5 seconds, or 429, 502, 503, 504 | The same lines are sent again after 5 seconds, then after waits that double up to 60 seconds; a longer wait it asks for is kept up to 60 seconds |
+| 400 or 413 | The batch is halved until the refused line stands alone. It is passed over and counted once the collector took a line behind it and refused this one again |
+| 400 or 413 to 10 lines in a row, or to all there are | Nothing is passed over; all of it is tried again after 60 seconds |
+| Any other status | Nothing is passed over; it is tried again after 60 seconds |
+
+- **A record can arrive twice**: when the collector's answer is lost or `porelod` ends before it came, the batch is
+  sent again. So can a line the collector took behind one it refused, when `porelod` starts anew before that one was
+  settled: the position is one number, and it stands before the refused line. The task, the run and the sequence
+  together tell a double.
+- **One silent collector holds up another by 5 seconds at most** for each try, and `porelod`'s end by nothing.
+- **A log that no longer holds the last line sent stops that collector**, and so does a file of the export that cannot
+  be read: `status` and `porelod`'s log say so, and nothing is sent from the start. Removing the collector and adding
+  it again goes on from there.
+- **A line of the log that does not read stops it too**, once the lines before it were sent. The reason names the line:
+  remove the collector and add it again, with `--from` and the number behind that line.
+- **An `https` collector is checked against the authorities built into Porelo.** One whose certificate comes from an
+  organization's own authority cannot be used: `ca-certificates.pem` does not count here.
+- **No key can be given**, so a collector that asks for one answers 401 or 403.

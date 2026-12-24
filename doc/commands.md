@@ -25,6 +25,7 @@ Use a project name from `porelo project list` wherever it says PROJECT.
 | Manage your card and keys | [identity](#identity), [card](#card) |
 | Check signatures at a host forge | [commit](#commit) |
 | Check recorded events | [events](#events) |
+| Send task records to your own collector | [telemetry](#telemetry) |
 | Clean up or save records | [prune](#prune), [clear](#clear), [tighten](#tighten), [keep](#keep) |
 | Hold a part of the installation, or see who holds it | [feature](#feature) |
 | Connect a client or set up TAB completion | [daemon](#daemon), [service](#service), [completion](#completion) |
@@ -602,6 +603,19 @@ Run `porelo events`. It prints this account’s event log.
 - `porelo events --verify` checks the saved log against the system journal.
 
 [Options and behavior](commands-details.md#events).
+
+## telemetry
+
+You want a collector of your own to get when your tasks ran and what they used.
+Run `porelo telemetry export add http://127.0.0.1:4318 --kind lifecycle --kind numbers --project PROJECT`.
+From now on `porelod` sends these records. Without it nothing about a task's life is sent.
+
+- `porelo telemetry export add ADDRESS --kind KIND --project PROJECT` names a collector, the kinds of records and the
+  projects it gets. `--from NUMBER` sends older ones too.
+- `porelo telemetry export status` shows what each collector got, what waits and what it refused.
+- `porelo telemetry export remove ADDRESS` ends it.
+
+[Options and behavior](commands-details.md#telemetry).
 
 ## doctor
 

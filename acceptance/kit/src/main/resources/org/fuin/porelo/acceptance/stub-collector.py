@@ -2,8 +2,8 @@
 
 It keeps every request's body, unpacked, as <work>/bodies/<number>, so a scenario can look for text that must never
 arrive, and writes each span and each log line of it to <work>/received.jsonl: what kind it is, the service it came
-from, its name or text, and the ids of its trace, its span and its parent. Of protobuf it knows only how fields are
-laid out and the numbers of the few it reads.
+from, its name or text, the ids of its trace, its span and its parent, and its attributes. Of protobuf it knows only
+how fields are laid out and the numbers of the few it reads.
 
 It listens on 127.0.0.1 at the port given, 0 for one of its own choosing, and writes it to <work>/port.
 
@@ -68,6 +68,18 @@ def service(resource):
     return ""
 
 
+def attributes(data, field):
+    """The attributes of a span or a log line that are a text or a whole number, each as a text."""
+    found = {}
+    for attribute in every(data, field):
+        for kind, value in fields(first(attribute, 2)):
+            if kind == 1:
+                found[first(attribute, 1).decode()] = value.decode()
+            elif kind == 3:
+                found[first(attribute, 1).decode()] = str(value - (1 << 64) if value >> 63 else value)
+    return found
+
+
 def read(path, body):
     """The spans or log lines of one request."""
     for group in every(body, 1):
@@ -76,10 +88,10 @@ def read(path, body):
             for item in every(scope, 2):
                 if path == "/v1/traces":
                     ids = first(item, 1), first(item, 2), first(item, 4)
-                    kind, said = "span", first(item, 5)
+                    kind, said, given = "span", first(item, 5), attributes(item, 9)
                 else:
                     ids = first(item, 9), first(item, 10), b""
-                    kind, said = "line", first(first(item, 5), 1)
+                    kind, said, given = "line", first(first(item, 5), 1), attributes(item, 6)
                 yield {
                     "kind": kind,
                     "service": source,
@@ -87,6 +99,7 @@ def read(path, body):
                     "trace": ids[0].hex(),
                     "span": ids[1].hex(),
                     "parent": ids[2].hex(),
+                    "attributes": given,
                 }
 
 
@@ -125,7 +138,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
-os.makedirs(os.path.join(WORK, "bodies"))
+os.makedirs(os.path.join(WORK, "bodies"), exist_ok=True)
+# Started again, it keeps what it received before.
+COUNT[0] = len(os.listdir(os.path.join(WORK, "bodies")))
 server = http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[2])), Handler)
 with open(os.path.join(WORK, "port.new"), "w", encoding="ascii") as port:
     port.write(str(server.server_address[1]) + "\n")

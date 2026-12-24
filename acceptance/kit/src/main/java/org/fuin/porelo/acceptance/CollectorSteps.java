@@ -23,6 +23,8 @@ public final class CollectorSteps {
 
     private static final Duration PAUSE = Duration.ofSeconds(1);
 
+    private static final String SEQUENCE = "porelo.record.sequence";
+
     private final StubCollector collector;
 
     /**
@@ -70,6 +72,85 @@ public final class CollectorSteps {
     @When("the stand-in collector is stopped")
     public void stopped() throws IOException {
         collector.end();
+    }
+
+    /**
+     * Starts the collector again, with what it received before.
+     *
+     * @throws IOException If the machine cannot be reached.
+     */
+    @When("the stand-in collector is started again")
+    public void startedAgain() throws IOException {
+        collector.startAgain();
+    }
+
+    /**
+     * Has the account send a project's task records to the collector until the scenario ends.
+     *
+     * @param project The project.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Given("the task records of the project {string} go to the stand-in collector")
+    public void exports(String project) throws IOException {
+        collector.export(project);
+    }
+
+    /**
+     * Waits for a task's records and asserts that they are the kinds named, each once and in this
+     * order, each with its task, its run, its number and its run's trace.
+     *
+     * @param seconds How long.
+     * @param kinds The kinds, a space between two.
+     * @param task The task's container.
+     * @throws IOException If the machine cannot be reached.
+     * @throws InterruptedException If the wait is interrupted.
+     */
+    @Then("within {int} seconds the collector has the records {string} of the task {string}")
+    public void hasRecords(int seconds, String kinds, String task)
+            throws IOException, InterruptedException {
+        final List<String> wanted = List.of(kinds.split(" "));
+        final long end = System.nanoTime() + Duration.ofSeconds(seconds).toNanos();
+        List<Received> records = records(task);
+        while (records.size() < wanted.size() && System.nanoTime() < end) {
+            Thread.sleep(PAUSE.toMillis());
+            records = records(task);
+        }
+        assertThat(records)
+                .extracting(Received::said)
+                .as("the records of %s", task)
+                .isEqualTo(wanted);
+        assertThat(records)
+                .allSatisfy(
+                        each -> {
+                            assertThat(each.attributes())
+                                    .containsEntry("porelo.record.kind", each.said())
+                                    .containsEntry("porelo.run.id", each.trace());
+                            assertThat(each.trace()).matches("[0-9a-f]{32}");
+                        });
+        assertThat(records)
+                .extracting(each -> Long.parseLong(each.attributes().get(SEQUENCE)))
+                .as("their numbers")
+                .isSorted()
+                .doesNotHaveDuplicates();
+    }
+
+    /**
+     * Asserts that the collector received no record of a task.
+     *
+     * @param task The task's container.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Then("the collector has no record of the task {string}")
+    public void hasNoRecord(String task) throws IOException {
+        assertThat(records(task)).as("the records of %s", task).isEmpty();
+    }
+
+    /** The log records of a task, which alone carry a number. */
+    private List<Received> records(String task) throws IOException {
+        return collector.received().stream()
+                .filter(each -> each.attributes().containsKey(SEQUENCE))
+                .filter(each -> task.equals(each.attributes().get("porelo.task.id")))
+                .toList();
     }
 
     /**
@@ -129,6 +210,22 @@ public final class CollectorSteps {
     public void holdsNot(String text) throws IOException {
         assertThat(collector.holding("")).as("requests at the collector").isPositive();
         assertThat(collector.holding(text)).as("requests that hold '%s'", text).isZero();
+    }
+
+    /**
+     * Asserts that a secret is in nothing the collector received.
+     *
+     * @param variable The variable the secret came from.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Then("nothing the collector received holds the value of {string}")
+    public void holdsNotTheValueOf(String variable) throws IOException {
+        final String secret = System.getenv(variable);
+        assertThat(secret).as("the variable %s", variable).isNotBlank();
+        assertThat(collector.holding("")).as("requests at the collector").isPositive();
+        assertThat(collector.holding(secret))
+                .as("requests that hold the value of %s", variable)
+                .isZero();
     }
 
     /**

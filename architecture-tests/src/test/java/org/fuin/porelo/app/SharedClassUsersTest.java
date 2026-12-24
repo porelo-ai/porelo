@@ -62,6 +62,7 @@ class SharedClassUsersTest {
             List.of(
                     Module.app("app-agents", "agents"),
                     Module.app("app-egress", "egress"),
+                    Module.app("app-export", "export"),
                     Module.app("app-gate", "gate"),
                     Module.app("app-messaging", "messaging"),
                     Module.app("app-organization", "organization"),

@@ -27,6 +27,7 @@
         <module>app-base</module>
         <module>app-task-state</module>
         <module>app-model</module>
+        <module>app-export</module>
         <module>app-agents</module>
         <module>app-vault</module>
         <module>app-organization</module>

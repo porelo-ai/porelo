@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.machines.Ssh;
 
@@ -34,15 +35,24 @@ final class StubCollector {
      * @param trace The id of its trace, empty for none.
      * @param span The id of the span, for a line the one it was written in.
      * @param parent The id of a span's parent, empty for none.
+     * @param attributes Its attributes that are a text or a whole number, each as a text.
      */
     record Received(
-            String kind, String service, String said, String trace, String span, String parent) {}
+            String kind,
+            String service,
+            String said,
+            String trace,
+            String span,
+            String parent,
+            Map<String, String> attributes) {}
 
     private final ForgeStub.Script script;
 
     private final int wanted;
 
     private boolean running;
+
+    private boolean exporting;
 
     private int port;
 
@@ -75,11 +85,25 @@ final class StubCollector {
                 "its script written");
         // From here on there is something to stop, also when a later step fails.
         running = true;
+        listen();
+    }
+
+    /**
+     * Starts it once more after {@link #end}, on the port it is asked for; it keeps what it
+     * received before.
+     *
+     * @throws IOException If the machine cannot be reached.
+     */
+    void startAgain() throws IOException {
+        listen();
+    }
+
+    private void listen() throws IOException {
         final Ssh.Output listening =
                 script.run(
                         "umask 077; cd "
                                 + WORK
-                                + "; setsid python3 -I "
+                                + "; rm -f port; setsid python3 -I "
                                 + SERVER
                                 + " \"$PWD\" "
                                 + wanted
@@ -121,9 +145,33 @@ final class StubCollector {
                             text(each, "said"),
                             text(each, "trace"),
                             text(each, "span"),
-                            text(each, "parent")));
+                            text(each, "parent"),
+                            attributes(each)));
         }
         return received;
+    }
+
+    /**
+     * Has the account send the task records of one project here, both kinds of them.
+     *
+     * @param project The project.
+     * @throws IOException If the machine cannot be reached.
+     */
+    void export(String project) throws IOException {
+        // One an interrupted run left would refuse this one.
+        script.run("porelo telemetry export remove " + address());
+        must(
+                script.run(
+                        "porelo telemetry export add "
+                                + address()
+                                + " --kind lifecycle --kind numbers --project "
+                                + Shell.quote(project)),
+                "named as a destination");
+        exporting = true;
+    }
+
+    private String address() {
+        return "http://127.0.0.1:" + port;
     }
 
     /**
@@ -134,13 +182,11 @@ final class StubCollector {
      * @throws IOException If the machine cannot be reached.
      */
     int holding(String text) throws IOException {
+        // On standard input: it may be a secret, which a command line would show.
         final Ssh.Output found =
                 script.run(
-                        "cd "
-                                + WORK
-                                + " && { grep -rlaF -e "
-                                + Shell.quote(text)
-                                + " bodies || [ $? -eq 1 ]; }");
+                        "cd " + WORK + " && { grep -rlaF -f - bodies || [ $? -eq 1 ]; }",
+                        text + "\n");
         must(found, "its requests searched");
         return (int) found.out().lines().count();
     }
@@ -166,6 +212,12 @@ final class StubCollector {
      * @throws IOException If the machine cannot be reached.
      */
     void remove() throws IOException {
+        if (exporting) {
+            must(
+                    script.run("porelo telemetry export remove " + address()),
+                    "no destination any more");
+            exporting = false;
+        }
         if (!running) {
             return;
         }
@@ -177,6 +229,13 @@ final class StubCollector {
                                 + " rm -rf -- \"$w\""),
                 "removed");
         running = false;
+    }
+
+    private static Map<String, String> attributes(Map<?, ?> each) {
+        final Map<String, String> found = new TreeMap<>();
+        ((Map<?, ?>) Objects.requireNonNull(each.get("attributes")))
+                .forEach((key, value) -> found.put(String.valueOf(key), String.valueOf(value)));
+        return found;
     }
 
     private static String text(Map<?, ?> each, String member) {

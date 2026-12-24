@@ -10,6 +10,7 @@ import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.cli.CliErrors;
 import org.fuin.porelo.app.cli.PoreloVersion;
 import org.fuin.porelo.app.egress.ShieldCommand;
+import org.fuin.porelo.app.export.TelemetryCommand;
 import org.fuin.porelo.app.gate.ApproveCommand;
 import org.fuin.porelo.app.gate.CommitCommand;
 import org.fuin.porelo.app.gate.ForgeCommand;
@@ -94,6 +95,7 @@ import picocli.CommandLine.Spec;
             LimitsCommand.class,
             InstallationCommand.class,
             EventsCommand.class,
+            TelemetryCommand.class,
             PruneCommand.class,
             TightenCommand.class,
             PanicCommand.class,

@@ -1,12 +1,19 @@
 package org.fuin.porelo.acceptance;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.net.URI;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.telemetry.RecordSender;
+import org.fuin.porelo.telemetry.SendAnswer;
 import org.fuin.porelo.telemetry.Span;
 import org.fuin.porelo.telemetry.Telemetry;
 import org.junit.jupiter.api.AfterEach;
@@ -88,5 +95,54 @@ class CollectorStepsTest {
 
         steps.holdsNot("printed");
         assertThatThrownBy(() -> steps.holdsNot("marker-value")).isInstanceOf(AssertionError.class);
+    }
+
+    @Test
+    void aTasksRecordsAreFoundByTheirAttributesAlsoWhenItWasStartedAgain() throws Exception {
+        record("run-started", 7);
+        steps.stopped();
+        collector.startAgain();
+        record("run-ended", 8);
+
+        steps.hasRecords(10, "run-started run-ended", "porelo-alpha_one");
+        steps.hasNoRecord("porelo-alpha_two");
+        assertThatThrownBy(() -> steps.hasRecords(0, "run-started", "porelo-alpha_one"))
+                .as("a record nobody expects")
+                .isInstanceOf(AssertionError.class);
+        assertThatThrownBy(() -> steps.hasNoRecord("porelo-alpha_one"))
+                .isInstanceOf(AssertionError.class);
+        record("run-ended", 8);
+        assertThatThrownBy(
+                        () ->
+                                steps.hasRecords(
+                                        0, "run-started run-ended run-ended", "porelo-alpha_one"))
+                .as("a record that came twice")
+                .isInstanceOf(AssertionError.class);
+    }
+
+    private void record(final String kind, final long number) {
+        final SendAnswer answer =
+                new RecordSender(
+                                URI.create("http://127.0.0.1:" + collector.port()),
+                                "sender",
+                                "1",
+                                "one")
+                        .logs(
+                                List.of(
+                                        new RecordSender.LogRecord(
+                                                Instant.now(),
+                                                kind,
+                                                TRACE,
+                                                Map.of(
+                                                        "porelo.task.id",
+                                                        "porelo-alpha_one",
+                                                        "porelo.run.id",
+                                                        TRACE,
+                                                        "porelo.record.kind",
+                                                        kind,
+                                                        "porelo.record.sequence",
+                                                        number))),
+                                Duration.ofSeconds(10));
+        assertThat(answer).isInstanceOf(SendAnswer.Taken.class);
     }
 }

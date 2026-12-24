@@ -54,6 +54,7 @@ would change the answer.
 | Account-wide settings live in one file | `$XDG_CONFIG_HOME/porelo/config.yml`; missing means every default, an unknown key refused by name | [entry](#account-wide-settings-live-in-one-file) |
 | Unused access is reported, and locked only on request | a device slot unused for 45 days named by `doctor`; locking is a setting, off by default | [entry](#unused-access-is-reported-and-locked-only-on-request) |
 | The event log is anchored in the user's journal and outlives a clearing | each line's hash in the user's journal, sent off the machine only by a setting; `porelo clear` keeps it | [entry](#the-event-log-is-anchored-in-the-users-journal-and-outlives-a-clearing) |
+| Task records leave only to a collector the person named, and none is lost in silence | off by default, chosen in the command line alone; a closed list of attributes; the position moves after the collector's answer | [entry](#task-records-leave-only-to-a-collector-the-person-named-and-none-is-lost-in-silence) |
 | The daemon listens on no network port; another computer reaches it through ssh | `ssh -L` onto its socket or `ssh HOST porelo daemon connect`; a forward that breaks is repaired, not routed around | [entry](#the-daemon-listens-on-no-network-port-another-computer-reaches-it-through-ssh) |
 | An upgrade reloads a loaded SELinux module, and doctor names an older one | the rpm reloads `porelo_socket` where it is loaded; `doctor` asks the kernel what the loaded one grants | [entry](#an-upgrade-reloads-a-loaded-selinux-module-and-doctor-names-an-older-one) |
 | Under AppArmor a task is held to Porelo's sockets on the connecting side | accepted, does not hold: a task cannot leave `porelo-task`, but a connect to a path socket is judged by file rules, not the peer rule; the `0700` directory is the bound | [entry](#under-apparmor-a-task-is-held-to-porelos-sockets-on-the-connecting-side) |
@@ -1537,6 +1538,18 @@ default: a lock surprises whoever comes back after a long absence, while a repor
 An account's own file cannot be made tamper-proof against that account, so each line's hash also goes to the user's
 systemd journal. Where the settings name a destination, each line is also sent off the machine; nothing leaves without
 that setting. The log is the account's history, not a project's, so `porelo clear` of the account keeps it.
+
+## Task records leave only to a collector the person named, and none is lost in silence
+
+The event log's lines about a task's life and its numbers can be sent as OpenTelemetry log records. **What holds:** it
+is off by default; the person names each collector, its kinds and its projects in the command line, and neither the
+window nor a task can. The attributes are a closed list, apart from the one of Porelo's own telemetry, so that telemetry
+can never carry a run's records. The sender reads the log and nothing of a task, so no task waits for a collector.
+
+A position moves only after the collector's answer. A line is passed over only when the collector refused its content
+and takes others; any other refusal stops at the line and is shown. **Accepted:** a batch whose answer was lost arrives
+twice, since leaving it out could lose it; the task, the run and the sequence tell the double. **What would change
+this:** a protocol in which the receiver answers which records it already holds.
 
 ## What carries an agent's words is kept for a period
 

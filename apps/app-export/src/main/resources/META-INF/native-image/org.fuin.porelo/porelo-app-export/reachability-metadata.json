@@ -1,0 +1,79 @@
+{
+  "reflection": [
+    {
+      "type": "org.fuin.porelo.app.export.ExportAddCommand",
+      "fields": [
+        {
+          "name": "address"
+        },
+        {
+          "name": "from"
+        },
+        {
+          "name": "kinds"
+        },
+        {
+          "name": "projects"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.export.ExportRemoveCommand",
+      "fields": [
+        {
+          "name": "address"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.export.ExportStatusCommand",
+      "fields": [
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.export.TelemetryCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.export.TelemetryExportCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    }
+  ]
+}

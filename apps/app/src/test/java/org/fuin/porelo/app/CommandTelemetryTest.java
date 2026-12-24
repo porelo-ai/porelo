@@ -152,6 +152,26 @@ class CommandTelemetryTest {
         assertThat(porelo.execute(typed.split(" "))).as("%s", said).isZero();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"telemetry", "telemetry export"})
+    void aGroupThatChoosesWhereTaskRecordsGoLooksForNoCollectorEither(final String typed) {
+        final int[] asked = {0};
+        final CommandLine porelo =
+                CommandTelemetry.recording(
+                        new CommandLine(new PoreloCli()),
+                        () -> {
+                            asked[0]++;
+                            return telemetry;
+                        },
+                        service -> telemetry,
+                        null);
+        porelo.setErr(new java.io.PrintWriter(new java.io.StringWriter()));
+
+        porelo.execute(typed.split(" "));
+
+        assertThat(asked[0]).as("how often a collector was looked for").isZero();
+    }
+
     @Test
     void theProcessRecordsNothingAnyMoreOnceTheCommandEnded() {
         final Telemetry before = RunningTelemetry.current();
@@ -204,9 +224,11 @@ class CommandTelemetryTest {
                 .as("a renamed command would open one unseen")
                 .allSatisfy(
                         name -> {
-                            final String[] words = name.split(" ");
-                            assertThat(porelo.getSubcommands().get(words[0]).getSubcommands())
-                                    .containsKey(words[1]);
+                            CommandLine at = porelo;
+                            for (final String word : name.split(" ")) {
+                                assertThat(at.getSubcommands()).containsKey(word);
+                                at = at.getSubcommands().get(word);
+                            }
                         });
     }
 

@@ -537,6 +537,7 @@ public final class PoreloDaemon {
             PoreloContext context,
             org.fuin.porelo.app.project.UpstreamWatch upstream,
             org.fuin.porelo.app.messaging.MessageWatch mail,
+            org.fuin.porelo.app.export.ExportSender export,
             ReviewParts reviews,
             org.fuin.porelo.core.feature.FeatureNeeds needs)
             implements AutoCloseable {
@@ -545,6 +546,7 @@ public final class PoreloDaemon {
             try {
                 mail.close();
                 upstream.close();
+                export.close();
             } finally {
                 try {
                     // After the watch that keeps them: what it holds is let go, nothing new held.
@@ -580,6 +582,7 @@ public final class PoreloDaemon {
                         org.fuin.porelo.app.gate.TaskReviewReplies.of(context),
                         reviews.intake(),
                         needs),
+                new org.fuin.porelo.app.export.ExportSender(context, PoreloDaemon::said),
                 reviews,
                 needs);
     }
@@ -1135,6 +1138,7 @@ public final class PoreloDaemon {
                         PoreloDaemon::said)
                 .start();
         runs.start();
+        watches.export().start();
         // Both: the watch answers at once where a message is already on this machine, and the
         // timer still goes and asks, because a watch can miss things and a transport that fetches
         // from elsewhere has to be asked rather than waited on.

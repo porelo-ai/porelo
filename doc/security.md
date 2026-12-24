@@ -629,8 +629,8 @@ The account records each security-relevant event in `$XDG_STATE_HOME/porelo/even
 
 - **What it does not prove:** that an event happened when nothing wrote it - a person with the account's rights can
   act without Porelo. Lines older than the journal keeps are vouched for by the chain alone. The account can add
-  hashes of its own to the journal, never take one out: an entry it adds makes the log fail to verify, never pass. A copy sent off the machine, which would survive the
-  machine itself, is not built yet.
+  hashes of its own to the journal, never take one out: an entry it adds makes the log fail to verify, never pass. A whole copy sent off the machine, which would
+  survive the machine itself, is not built yet; only [task records](#task-records-sent-off-the-machine) can be sent.
 
 - **It outlives `porelo clear`** of the account: it is the account's history, not a project's, and the clearing
   says so.
@@ -666,6 +666,23 @@ says in `values`:
 
 - **A line that cannot be written is said on standard error and fails nothing**: the task starts, stops and is
   removed all the same.
+
+### Task records sent off the machine
+
+These lines, and no other kind, go to a collector only where a person named it with `porelo telemetry export add`:
+
+- **Off by default and chosen in the command line alone**, for each collector, each kind and each project. No call of
+  `porelod` and no MCP tool of a task can add, change or read it.
+- **A closed list leaves**: the kind, the number, the project, the task, the run, the outcome, the exit code and the run's
+  numbers. The line's own text never does, and an outcome or a run id of another shape is left out.
+- **Both files are owner-only and replaced whole**: the choice in `$XDG_CONFIG_HOME/porelo/telemetry-export.json` and how
+  far each collector is in `$XDG_STATE_HOME/porelo/telemetry-export-positions.json`. One that cannot be read stops the
+  export.
+- **Over plain `http` whoever is on the way can read the records**, and on a machine several people share another account
+  can listen on a port nobody uses.
+- **What a collector got stays there** when it is removed here.
+
+What is sent and when is in [sending task records](telemetry.md#sending-task-records-to-a-collector).
 
 ## A transport's network
 

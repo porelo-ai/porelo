@@ -343,6 +343,11 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
         for (final String build : SourceLines.builds(context, task)) {
             line(out, "src build", build);
         }
+        line(
+                out,
+                "export",
+                org.fuin.porelo.app.export.ExportStatus.ofTask(
+                        context, task.project(), task.name()));
         usage(out, new TaskUsage(context).read(container));
         out.flush();
         return 0;

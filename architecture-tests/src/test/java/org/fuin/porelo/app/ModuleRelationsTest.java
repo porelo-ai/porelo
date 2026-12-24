@@ -221,6 +221,7 @@ class ModuleRelationsTest {
                                     "porelo-app-signing",
                                     "porelo-app-base",
                                     "porelo-app-model",
+                                    "porelo-app-export",
                                     "porelo-app-agents",
                                     "porelo-app-vault",
                                     "porelo-app-organization",
@@ -322,6 +323,19 @@ class ModuleRelationsTest {
                                     "porelo-gate",
                                     "porelo-supervisor",
                                     "porelo-agent-api")),
+                    Map.entry(
+                            "org.fuin.porelo.app.export..",
+                            module(
+                                    "apps/app-export",
+                                    "porelo-app-export",
+                                    "porelo-contracts-base",
+                                    "porelo-telemetry",
+                                    "porelo-app-kernel",
+                                    "porelo-app-cli",
+                                    "porelo-app-base",
+                                    "porelo-core",
+                                    "porelo-core-process",
+                                    "porelo-wire")),
                     Map.entry(
                             "org.fuin.porelo.app.gate..",
                             module(
@@ -514,6 +528,7 @@ class ModuleRelationsTest {
                                     "porelo-app-signing",
                                     "porelo-app-base",
                                     "porelo-app-model",
+                                    "porelo-app-export",
                                     "porelo-app-agents",
                                     "porelo-app-vault",
                                     "porelo-organization-access",
@@ -646,6 +661,7 @@ class ModuleRelationsTest {
                                     "porelo-forge-http",
                                     "porelo-app",
                                     "porelo-agent-api",
+                                    "porelo-app-export",
                                     "porelo-app-agents",
                                     "porelo-app-base",
                                     "porelo-app-cli",

@@ -1,0 +1,68 @@
+# Reads porelo's printed form: the export's status and the status page's export line.
+@slow
+Feature: A task's records reach a collector the person named
+
+    The lines of the event log about a task's life and its numbers go to the stand-in collector, for the one project
+    named with it. The prompt, what a program in the task printed and the credential are markers, and nothing the
+    collector received may hold one. The collector is then stopped while a task runs, and porelod is started anew
+    before it is back.
+
+    Background:
+        Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
+        And a vault of this scenario's own, unlocked with the passphrase "acceptance"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
+        And a project called "exported" of class "guarded" with a file in it
+        And a project called "kept" of class "guarded" with a file in it
+        And a stand-in telemetry collector
+        And a daemon of this scenario's own
+
+    Scenario: the records of the named project arrive once each, also after the collector and porelod were away
+        Given the task records of the project "exported" go to the stand-in collector
+        When a script runs:
+            """
+            run() {
+                porelo task start "$2" --project "$1" --repository "$1" --agent stub --clearance deny \
+                    --prompt "stub sleeps 5
+            marker-planted-prompt" >/dev/null 2>&1 &
+                for i in $(seq 60); do
+                    podman exec --user agent "porelo-$1_$2" sh -c 'echo marker-planted-output' 2>/dev/null && break
+                    sleep 0.5
+                done
+                wait $!
+                porelo task remove "porelo-$1_$2" --force >/dev/null 2>&1; echo "removed $1 $2: $?"
+            }
+            run kept other
+            run exported first
+            """
+        Then its output contains "marker-planted-output"
+        And its output contains "removed kept other: 0"
+        And its output contains "removed exported first: 0"
+        And within 30 seconds the collector has the records "task-created run-started run-ended run-numbers task-removed" of the task "porelo-exported_first"
+        And the collector has no record of the task "porelo-kept_other"
+        When the stand-in collector is stopped
+        And a script runs:
+            """
+            porelo task start second --project exported --repository exported --agent stub --clearance deny \
+                --prompt "marker-planted-prompt" >/dev/null 2>&1
+            sleep 12
+            porelo task status porelo-exported_second | grep '^export'
+            porelo telemetry export status
+            porelo events --verify | tail -n 1 | sed 's/^/the log /'
+            """
+        Then its output contains "4 lines wait to be sent since"
+        And its output contains "4 wait from line"
+        And its output contains "no answer no connection"
+        And its output contains "the log holds"
+        When the daemon's unit is stopped
+        And the daemon is started again
+        And the stand-in collector is started again
+        Then within 90 seconds the collector has the records "task-created run-started run-ended run-numbers" of the task "porelo-exported_second"
+        And within 1 seconds the collector has the records "task-created run-started run-ended run-numbers task-removed" of the task "porelo-exported_first"
+        And nothing the collector received holds "marker-planted"
+        And nothing the collector received holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
+        When a script runs:
+            """
+            porelo telemetry export status
+            porelo task remove porelo-exported_second --force >/dev/null 2>&1
+            """
+        Then its output contains "nothing waits"

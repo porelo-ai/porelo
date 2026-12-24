@@ -45,6 +45,7 @@ class AreaLayersTest {
                     Map.entry("Base", APPS + ".base.."),
                     Map.entry("TaskState", APPS + ".taskstate.."),
                     Map.entry("Model", APPS + ".model.."),
+                    Map.entry("Export", APPS + ".export.."),
                     Map.entry("Agents", APPS + ".agents.."),
                     Map.entry("Vault", APPS + ".vault.."),
                     Map.entry("Messaging", APPS + ".messaging.."),
@@ -164,6 +165,8 @@ class AreaLayersTest {
                 .definedBy(LAYERS.get("TaskState"))
                 .layer("Model")
                 .definedBy(LAYERS.get("Model"))
+                .layer("Export")
+                .definedBy(LAYERS.get("Export"))
                 .layer("Agents")
                 .definedBy(LAYERS.get("Agents"))
                 .layer("Vault")
@@ -196,6 +199,8 @@ class AreaLayersTest {
                 .mayOnlyAccessLayers("Kernel", "Cli", "Signing", "Mailbox", "Base")
                 .whereLayer("Model")
                 .mayOnlyAccessLayers("Kernel", "TaskState", "Mailbox", "Cli", "Signing", "Base")
+                .whereLayer("Export")
+                .mayOnlyAccessLayers("Kernel", "Cli", "Base")
                 .whereLayer("Agents")
                 .mayOnlyAccessLayers("Kernel", "Cli", "Base")
                 .whereLayer("Vault")
@@ -213,6 +218,7 @@ class AreaLayersTest {
                         "Signing",
                         "Base",
                         "Model",
+                        "Export",
                         "Agents",
                         "Vault",
                         "Messaging",
