@@ -66,7 +66,7 @@ class VaultServeGrantTest {
         final CompletableFuture<Integer> served =
                 CompletableFuture.supplyAsync(() -> serve(context, "--container", TASK));
         final Path token = dir.resolve("t");
-        while (!Files.exists(token)) {
+        while (!Files.exists(token) || Files.size(token) == 0) {
             assertThat(served).as("%s", err).isNotDone();
             Thread.sleep(20);
         }
@@ -125,7 +125,7 @@ class VaultServeGrantTest {
         final CompletableFuture<Integer> served =
                 CompletableFuture.supplyAsync(() -> serve(context, "--container", TASK));
         final Path token = dir.resolve("t");
-        while (!Files.exists(token)) {
+        while (!Files.exists(token) || Files.size(token) == 0) {
             assertThat(served).as("%s", err).isNotDone();
             Thread.sleep(20);
         }
@@ -184,7 +184,7 @@ class VaultServeGrantTest {
         final CompletableFuture<Integer> served =
                 CompletableFuture.supplyAsync(() -> serve(context, "--container", TASK));
         final Path token = dir.resolve("t");
-        while (!Files.exists(token)) {
+        while (!Files.exists(token) || Files.size(token) == 0) {
             assertThat(served).as("%s", err).isNotDone();
             Thread.sleep(20);
         }

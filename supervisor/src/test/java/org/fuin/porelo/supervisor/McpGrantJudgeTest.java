@@ -567,7 +567,7 @@ class McpGrantJudgeTest {
         final Path journal = home.resolve("one").resolve(McpJournal.FILE);
         ahead = List.of(SAMPLING);
         get(socket, headers);
-        await(() -> Files.exists(journal));
+        await(() -> !journal().isEmpty());
         assertThat(Files.readAllLines(journal))
                 .as("one line, and no second try")
                 .singleElement()

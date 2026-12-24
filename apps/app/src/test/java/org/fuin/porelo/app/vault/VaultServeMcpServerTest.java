@@ -141,13 +141,14 @@ class VaultServeMcpServerTest {
                         dir.resolve("j").toString());
         final CompletableFuture<Integer> served =
                 CompletableFuture.supplyAsync(() -> line.execute(arguments.toArray(String[]::new)));
-        while (!served.isDone() && !Files.exists(dir.resolve("t"))) {
+        final Path token = dir.resolve("t");
+        while (!served.isDone() && (!Files.exists(token) || Files.size(token) == 0)) {
             Thread.sleep(20);
         }
         if (served.isDone()) {
             return "exit " + served.get();
         }
-        final String said = send(Files.readString(dir.resolve("t")).strip());
+        final String said = send(Files.readString(token).strip());
         assertThat(served.get()).as("%s", err).isZero();
         return said;
     }
