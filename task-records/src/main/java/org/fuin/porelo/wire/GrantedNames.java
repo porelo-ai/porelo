@@ -151,9 +151,9 @@ public final class GrantedNames {
      * @return The name predicate.
      */
     public static java.util.function.Predicate<String> coveredBy(String grant) {
-        final String covering = grant.strip().toLowerCase(java.util.Locale.ROOT);
+        final String covering = plain(grant);
         return name -> {
-            final String wanted = name.strip().toLowerCase(java.util.Locale.ROOT);
+            final String wanted = plain(name);
             return wanted.equals(covering) || wanted.endsWith("." + covering);
         };
     }
@@ -204,7 +204,7 @@ public final class GrantedNames {
         final long next = Math.incrementExact(sequence(stateDirectory));
         replace(stateDirectory.resolve(SEQUENCE), Long.toString(next) + "\n");
         final List<Withdrawal> withdrawals = new java.util.ArrayList<>(withdrawals(stateDirectory));
-        withdrawals.removeIf(withdrawal -> withdrawal.name().equalsIgnoreCase(name.strip()));
+        withdrawals.removeIf(withdrawal -> plain(withdrawal.name()).equals(plain(name)));
         withdrawals.add(new Withdrawal(name.strip(), next));
         writeWithdrawals(stateDirectory, withdrawals);
     }
@@ -222,7 +222,7 @@ public final class GrantedNames {
      */
     public static void supersede(Path stateDirectory, String name) throws IOException {
         final List<Withdrawal> withdrawals = new java.util.ArrayList<>(withdrawals(stateDirectory));
-        if (withdrawals.removeIf(withdrawal -> withdrawal.name().equalsIgnoreCase(name.strip()))) {
+        if (withdrawals.removeIf(withdrawal -> plain(withdrawal.name()).equals(plain(name)))) {
             writeWithdrawals(stateDirectory, withdrawals);
         }
     }
@@ -257,16 +257,33 @@ public final class GrantedNames {
         }
         final Set<String> recorded = new java.util.HashSet<>();
         for (final Withdrawal withdrawal : withdrawals) {
-            recorded.add(withdrawal.name().toLowerCase(java.util.Locale.ROOT));
+            recorded.add(plain(withdrawal.name()));
         }
         final List<String> remaining =
                 all(stateDirectory).stream()
-                        .filter(
-                                grant ->
-                                        !recorded.contains(
-                                                grant.toLowerCase(java.util.Locale.ROOT)))
+                        .filter(grant -> !recorded.contains(plain(grant)))
                         .toList();
         return !coveredByAny(remaining).test(name);
+    }
+
+    /**
+     * Returns the names whose last change is a withdrawal, which no later widening superseded.
+     *
+     * <p>Read without {@link #LOCK}: the records are replaced whole. A name that is both here and
+     * among {@link #all} is withdrawn, since a withdrawal is recorded before its grant is removed.
+     *
+     * @param stateDirectory The task's state directory.
+     * @return The names, empty when nothing was withdrawn.
+     * @throws IOException The records are unreadable or invalid.
+     */
+    public static List<String> withdrawn(Path stateDirectory) throws IOException {
+        return withdrawals(stateDirectory).stream().map(Withdrawal::name).toList();
+    }
+
+    /** The one form names are compared in: in lower case, and without a last dot. */
+    private static String plain(String name) {
+        final String lower = name.strip().toLowerCase(java.util.Locale.ROOT);
+        return lower.endsWith(".") ? lower.substring(0, lower.length() - 1) : lower;
     }
 
     private static List<Withdrawal> withdrawals(Path stateDirectory) throws IOException {

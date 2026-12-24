@@ -198,6 +198,7 @@ class CommandTelemetryTest {
         "vault repositories, porelo-repositories",
         "gate serve, porelo-gate",
         "shield watch, porelo-clearance",
+        "shield serve, porelo-egress",
         "task watch-builds, porelo-builds"
     })
     void aCommandThatServesATaskOpensItsServicesTelemetryAndNoSpanForItsWholeLife(

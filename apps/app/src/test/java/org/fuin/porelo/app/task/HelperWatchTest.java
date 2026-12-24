@@ -45,7 +45,7 @@ class HelperWatchTest {
 
     private static final String ID = "a".repeat(64);
 
-    private static final List<String> NAMES = List.of("gate", "mcp", TaskBuilds.HELPER);
+    private static final List<String> NAMES = List.of("gate", "mcp", "egress", TaskBuilds.HELPER);
 
     private static final String SINCE = "2026-11-14T08:00:00Z";
 
@@ -193,6 +193,26 @@ class HelperWatchTest {
         assertThat(((Map<?, ?>) Json.parse(status("--json"))).get(ROW)).isEqualTo(row().get(ROW));
         assertThat(status()).contains("gate ended: its memory limit of 1G was reached");
         assertThat(questions()).as("a list and a status ask nothing").isEqualTo(1);
+    }
+
+    @Test
+    void theEndOfTheTasksResolverAndProxyIsToldAsTheGatesIs() throws Exception {
+        look(0);
+        gone("egress");
+        runner.answering("journalctl", ended("egress", GIB));
+
+        look(60);
+
+        assertThat(row())
+                .containsEntry(
+                        ROW,
+                        List.of(
+                                Map.of(
+                                        "name",
+                                        "egress",
+                                        "endedBy",
+                                        HelperEndedBy.HELPER_MEMORY_LIMIT)));
+        assertThat(status()).contains("egress ended: its memory limit of 1G was reached");
     }
 
     @Test

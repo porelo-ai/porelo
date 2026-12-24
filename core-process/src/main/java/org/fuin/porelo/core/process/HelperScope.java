@@ -20,14 +20,18 @@ public final class HelperScope {
             List.of("MemoryMax=1G", "TasksMax=256", ONE_PROCESS);
 
     /**
-     * The gate with every git it starts, and the MCP endpoint: the agent holds a token for each and
-     * can send it as much as it likes, so the daemon and the rest of the machine come first.
+     * The gate with every git it starts, the MCP endpoint, and the task's resolver and proxy: the
+     * agent can send each as much as it likes, so the daemon and the rest of the machine come
+     * first.
      */
     private static final List<String> ASKED_BY_THE_AGENT =
             List.of("MemoryMax=1G", "TasksMax=256", "CPUWeight=50", ONE_PROCESS);
 
     private static final Map<String, List<String>> BY_NAME =
-            Map.of("gate", ASKED_BY_THE_AGENT, "mcp", ASKED_BY_THE_AGENT);
+            Map.of(
+                    "gate", ASKED_BY_THE_AGENT,
+                    "mcp", ASKED_BY_THE_AGENT,
+                    "egress", ASKED_BY_THE_AGENT);
 
     private HelperScope() {}
 

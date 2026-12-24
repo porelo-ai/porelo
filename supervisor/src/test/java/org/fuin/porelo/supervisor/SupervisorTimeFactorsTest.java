@@ -51,4 +51,24 @@ class SupervisorTimeFactorsTest {
         assertThat(TokenPurchase.refusalHeld(LimitFactors.DEFAULT))
                 .isEqualTo(Duration.ofSeconds(5));
     }
+
+    @Test
+    void aTasksConnectionsFollowTheMachinesFactorHereAndTheServicesFactorOutside() {
+        assertThat(EgressProxy.Waits.of(LimitFactors.DEFAULT))
+                .isEqualTo(
+                        new EgressProxy.Waits(
+                                Duration.ofSeconds(10),
+                                Duration.ofSeconds(30),
+                                Duration.ofHours(1),
+                                Duration.ofMinutes(10),
+                                Duration.ofSeconds(5)));
+        assertThat(EgressProxy.Waits.of(LimitFactors.parse("machines=2,services=3")))
+                .isEqualTo(
+                        new EgressProxy.Waits(
+                                Duration.ofSeconds(20),
+                                Duration.ofSeconds(90),
+                                Duration.ofHours(3),
+                                Duration.ofMinutes(30),
+                                Duration.ofSeconds(10)));
+    }
 }

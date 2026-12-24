@@ -51,6 +51,7 @@ final class CommandTelemetry {
                     "vault repositories", ServedTask.REPOSITORIES,
                     "gate serve", ServedTask.GATE,
                     "shield watch", ServedTask.CLEARANCE,
+                    "shield serve", ServedTask.EGRESS,
                     "task watch-builds", ServedTask.BUILDS);
 
     private static final String COMMAND = "porelo.command";

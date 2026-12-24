@@ -186,4 +186,43 @@ class GrantedNamesTest {
 
         assertThat(GrantedNames.all(dir)).containsExactly("example.test");
     }
+
+    @Test
+    void theNamesWithdrawnAreThoseNotGrantedAgainAndDamagedRecordsAreAnError(@TempDir Path dir)
+            throws Exception {
+        // Harm: a program that decides by these records lets a name through that was taken back.
+        assertThat(GrantedNames.withdrawn(dir)).isEmpty();
+        GrantedNames.withdraw(dir, "a.example.org");
+        GrantedNames.withdraw(dir, "b.example.org");
+        GrantedNames.add(dir, "a.example.org");
+        GrantedNames.supersede(dir, "a.example.org");
+
+        assertThat(GrantedNames.withdrawn(dir)).containsExactly("b.example.org");
+
+        Files.writeString(dir.resolve(GrantedNames.WITHDRAWALS), "marker");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> GrantedNames.withdrawn(dir))
+                .isInstanceOf(java.io.IOException.class);
+    }
+
+    @Test
+    void aNameIsTheSameWithAndWithoutItsLastDot(@TempDir Path dir) throws IOException {
+        // Harm: a widening says it worked, and the name stays refused.
+        for (final String[] pair :
+                new String[][] {{"x.example.org", "X.example.org."}, {"y.test.", "y.test"}}) {
+            GrantedNames.withdraw(dir, pair[0]);
+            GrantedNames.add(dir, pair[1]);
+            GrantedNames.supersede(dir, pair[1]);
+            assertThat(GrantedNames.withdrawn(dir)).as(pair[0]).isEmpty();
+            assertThat(GrantedNames.covers(dir, pair[0])).as(pair[0]).isTrue();
+
+            GrantedNames.withdraw(dir, pair[0]);
+            GrantedNames.withdraw(dir, pair[1]);
+            assertThat(GrantedNames.withdrawn(dir)).as("one record").containsExactly(pair[1]);
+            GrantedNames.withdraw(dir, pair[0]);
+            assertThat(GrantedNames.withdrawnAfter(dir, pair[1], 0))
+                    .as("a grant withdrawn in its other form")
+                    .isTrue();
+            GrantedNames.supersede(dir, pair[1]);
+        }
+    }
 }

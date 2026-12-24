@@ -90,6 +90,7 @@ final class HelperStarts implements AutoCloseable {
                     case CredentialWiring.REPOSITORY_BROKER -> ServedTask.REPOSITORIES;
                     case "gate" -> ServedTask.GATE;
                     case "watcher" -> ServedTask.CLEARANCE;
+                    case "egress" -> ServedTask.EGRESS;
                     case BuildsWiring.HELPER -> ServedTask.BUILDS;
                     default -> null;
                 };

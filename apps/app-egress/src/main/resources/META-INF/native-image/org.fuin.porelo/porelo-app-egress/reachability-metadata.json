@@ -118,6 +118,50 @@
       ]
     },
     {
+      "type": "org.fuin.porelo.app.egress.ShieldServeCommand",
+      "fields": [
+        {
+          "name": "allowed"
+        },
+        {
+          "name": "answer"
+        },
+        {
+          "name": "hostAddress"
+        },
+        {
+          "name": "hostServices"
+        },
+        {
+          "name": "httpPort"
+        },
+        {
+          "name": "httpsPort"
+        },
+        {
+          "name": "pidFile"
+        },
+        {
+          "name": "refused"
+        },
+        {
+          "name": "resolverPort"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "state"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "org.fuin.porelo.app.egress.ShieldSetsCommand",
       "fields": [
         {

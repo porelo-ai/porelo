@@ -21,6 +21,7 @@ class NativeEgressCommandsTest {
                     ShieldDnsCommand.class,
                     ShieldEgressCommand.class,
                     ShieldReadCommand.class,
+                    ShieldServeCommand.class,
                     ShieldSetsCommand.class,
                     ShieldSubscribeCommand.class,
                     ShieldWatchCommand.class);

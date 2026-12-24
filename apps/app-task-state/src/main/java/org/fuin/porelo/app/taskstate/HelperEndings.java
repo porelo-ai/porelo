@@ -55,6 +55,7 @@ public final class HelperEndings {
                     "repository", "repository",
                     "repository-relay", "repository",
                     "watcher", "clearance",
+                    "egress", "egress",
                     "mcp", "mcp");
 
     /** The memory that was short when a helper ended, with the contract's word for it. */

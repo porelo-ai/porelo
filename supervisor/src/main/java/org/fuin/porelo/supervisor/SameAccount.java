@@ -7,7 +7,10 @@ import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -25,11 +28,16 @@ public final class SameAccount implements PortRelay.Admission {
     /** How a refused peer is named whose owner cannot be told. */
     public static final String UNKNOWN = "unknown";
 
+    /** What is told, once, when the senders of datagrams can no longer be looked up. */
+    public static final String UNREAD = "unread";
+
     private final long uid;
 
     private final PeerOwners owners;
 
     private final Consumer<String> refused;
+
+    private volatile boolean unread;
 
     /**
      * Constructor.
@@ -54,10 +62,24 @@ public final class SameAccount implements PortRelay.Admission {
      *     socket tables cannot tell from a socket without an owner: root or the overflow uid.
      */
     public static SameAccount ofThisProcess(Consumer<String> refused) {
+        return ofThisProcess(new ProcNetTcp(), refused);
+    }
+
+    /**
+     * Admits only the account that runs this process, looked up where the caller says.
+     *
+     * @param owners Where the owner of a connection's far end, or of a datagram's sender, is looked
+     *     up.
+     * @param refused Told the peer of each refusal.
+     * @return The check.
+     * @throws SupervisorException If this process's own account cannot be read, or is one the
+     *     socket tables cannot tell from a socket without an owner: root or the overflow uid.
+     */
+    public static SameAccount ofThisProcess(PeerOwners owners, Consumer<String> refused) {
         return of(
                 Path.of("/proc/self/status"),
                 Path.of("/proc/sys/kernel/overflowuid"),
-                new ProcNetTcp(),
+                owners,
                 refused);
     }
 
@@ -138,7 +160,40 @@ public final class SameAccount implements PortRelay.Admission {
 
     @Override
     public boolean admits(SocketChannel client) {
-        final String peer = peer(client);
+        return told(peer(client));
+    }
+
+    /**
+     * Admits datagrams by the account that owns the socket each was sent from. When that cannot be
+     * looked up, all are refused and {@link #UNREAD} is told, again only once a lookup worked.
+     *
+     * @param senders Where they came from.
+     * @param receiver The address they were received at.
+     * @return Those of this account; one that cannot be told is not among them.
+     */
+    public Set<InetSocketAddress> admitted(
+            Set<InetSocketAddress> senders, InetSocketAddress receiver) {
+        Map<InetSocketAddress, List<PeerOwners.Owner>> found;
+        try {
+            found = owners.owners(senders, receiver);
+            unread = false;
+        } catch (IOException | RuntimeException ex) {
+            found = Map.of();
+            if (!unread) {
+                unread = true;
+                told(UNREAD);
+            }
+        }
+        final Set<InetSocketAddress> admitted = new HashSet<>();
+        for (final InetSocketAddress sender : senders) {
+            if (told(peer(found.getOrDefault(sender, List.of())))) {
+                admitted.add(sender);
+            }
+        }
+        return admitted;
+    }
+
+    private boolean told(String peer) {
         if (peer.equals(String.valueOf(uid))) {
             return true;
         }
@@ -159,14 +214,16 @@ public final class SameAccount implements PortRelay.Admission {
                     || !(remote instanceof InetSocketAddress far)) {
                 return UNKNOWN;
             }
-            final List<PeerOwners.Owner> found = owners.owners(far, own);
-            // None, two that both claim to be the far end, or one no process owns: none of them
-            // can be told by.
-            return found.size() == 1 && found.getFirst().told()
-                    ? String.valueOf(found.getFirst().uid())
-                    : UNKNOWN;
+            return peer(owners.owners(far, own));
         } catch (IOException | RuntimeException ex) {
             return UNKNOWN;
         }
+    }
+
+    /** None, two that both claim to be it, or one no process owns: none of them can be told by. */
+    private static String peer(List<PeerOwners.Owner> found) {
+        return found.size() == 1 && found.getFirst().told()
+                ? String.valueOf(found.getFirst().uid())
+                : UNKNOWN;
     }
 }

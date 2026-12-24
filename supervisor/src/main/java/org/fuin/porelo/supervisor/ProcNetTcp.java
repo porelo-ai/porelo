@@ -14,9 +14,11 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
@@ -59,6 +61,9 @@ public final class ProcNetTcp implements PeerOwners {
 
     /** How many fields a socket's line has at least, up to its inode. */
     private static final int FIELDS = 10;
+
+    /** The far port of a socket that is connected to nothing, as a line ends its far address. */
+    private static final String NOT_CONNECTED = ":0000";
 
     /** The field of the state. */
     private static final int STATE = 3;
@@ -112,6 +117,16 @@ public final class ProcNetTcp implements PeerOwners {
         this.wait = wait;
     }
 
+    /** Returns a reader of the tables of UDP sockets, for {@link ProcNetUdp}. */
+    static ProcNetTcp udp() {
+        return new ProcNetTcp(
+                Path.of("/proc/net/udp"),
+                Path.of("/proc/net/udp6"),
+                ByteOrder.nativeOrder(),
+                new Semaphore(LOOKUPS),
+                WAIT);
+    }
+
     /**
      * One socket of a table.
      *
@@ -137,6 +152,27 @@ public final class ProcNetTcp implements PeerOwners {
 
     @Override
     public List<Owner> owners(InetSocketAddress peer, InetSocketAddress local) throws IOException {
+        return found(Set.of(peer), local, false).getOrDefault(peer, List.of());
+    }
+
+    /**
+     * Returns the owners of the sockets datagrams can have been sent from, in one reading of tables
+     * of UDP sockets: one on every address counts beside one on the sender's, and one connected to
+     * nothing beside one connected to the receiver.
+     *
+     * @param senders Where the datagrams came from.
+     * @param receiver The address they were received at.
+     * @return The owners by sender, without an entry for a sender that was not found.
+     * @throws IOException As {@link #owners(InetSocketAddress, InetSocketAddress)}.
+     */
+    Map<InetSocketAddress, List<Owner>> senders(
+            Set<InetSocketAddress> senders, InetSocketAddress receiver) throws IOException {
+        return found(senders, receiver, true);
+    }
+
+    private Map<InetSocketAddress, List<Owner>> found(
+            Set<InetSocketAddress> peers, InetSocketAddress local, boolean datagrams)
+            throws IOException {
         try {
             if (!lookups.tryAcquire(wait.toMillis(), TimeUnit.MILLISECONDS)) {
                 throw new IOException(
@@ -147,22 +183,95 @@ public final class ProcNetTcp implements PeerOwners {
             throw new IOException("Interrupted while waiting to look up a connection's owner", ex);
         }
         try {
-            final Found found = new Found();
-            scan(v4, peer, local, found);
-            if (!found.full()) {
+            final Search search = new Search(peers, local, datagrams);
+            scan(v4, search);
+            if (!search.full()) {
                 try {
-                    scan(v6, peer, local, found);
+                    scan(v6, search);
                 } catch (NoSuchFileException ex) {
-                    if (normal(peer.getAddress()) instanceof Inet6Address
-                            || normal(local.getAddress()) instanceof Inet6Address) {
+                    if (normal(local.getAddress()) instanceof Inet6Address
+                            || peers.stream()
+                                    .anyMatch(
+                                            peer ->
+                                                    normal(peer.getAddress())
+                                                            instanceof Inet6Address)) {
                         throw ex;
                     }
                     // No IPv6 in this kernel, so no IPv6 socket holds an IPv4 peer either.
                 }
             }
-            return found.owners();
+            return search.owners();
         } finally {
             lookups.release();
+        }
+    }
+
+    /** What one reading looks for, and what it found so far. */
+    private static final class Search {
+
+        private final InetSocketAddress local;
+
+        private final boolean datagrams;
+
+        /** The far port of a line that can be one looked for. */
+        private final String farPort;
+
+        private final Map<Integer, Map<InetSocketAddress, Found>> byPort = new HashMap<>();
+
+        /** How many are not found twice yet. */
+        private int left;
+
+        Search(Set<InetSocketAddress> peers, InetSocketAddress local, boolean datagrams) {
+            this.local = local;
+            this.datagrams = datagrams;
+            this.farPort = ":" + String.format("%04X", local.getPort());
+            this.left = peers.size();
+            for (final InetSocketAddress peer : peers) {
+                byPort.computeIfAbsent(peer.getPort(), port -> new HashMap<>())
+                        .put(peer, new Found());
+            }
+        }
+
+        boolean wants(String line) throws IOException {
+            return farPortIs(line, farPort) || datagrams && farPortIs(line, NOT_CONNECTED);
+        }
+
+        void look(Entry entry) {
+            final InetSocketAddress remote = entry.remote();
+            if (!same(remote, local)
+                    && !(datagrams
+                            && remote.getPort() == 0
+                            && remote.getAddress().isAnyLocalAddress())) {
+                return;
+            }
+            byPort.getOrDefault(entry.local().getPort(), Map.of())
+                    .forEach(
+                            (peer, found) -> {
+                                if (!found.full()
+                                        && (same(entry.local(), peer)
+                                                || datagrams && onEvery(entry.local(), peer))) {
+                                    found.add(entry);
+                                    left -= found.full() ? 1 : 0;
+                                }
+                            });
+        }
+
+        /** Whether no further line can change what is told. */
+        boolean full() {
+            return left == 0;
+        }
+
+        Map<InetSocketAddress, List<Owner>> owners() {
+            final Map<InetSocketAddress, List<Owner>> owners = new HashMap<>();
+            for (final Map<InetSocketAddress, Found> each : byPort.values()) {
+                each.forEach(
+                        (peer, found) -> {
+                            if (!found.owners().isEmpty()) {
+                                owners.put(peer, found.owners());
+                            }
+                        });
+            }
+            return owners;
         }
     }
 
@@ -199,23 +308,17 @@ public final class ProcNetTcp implements PeerOwners {
         }
     }
 
-    /** Reads one table a line at a time into {@code found}, until it holds two sockets. */
-    private void scan(Path table, InetSocketAddress peer, InetSocketAddress local, Found found)
-            throws IOException {
-        final String farPort = ":" + String.format("%04X", local.getPort());
+    /** Reads one table a line at a time, until every one looked for was found twice. */
+    private void scan(Path table, Search search) throws IOException {
         try (BufferedReader in = Files.newBufferedReader(table, StandardCharsets.US_ASCII)) {
             final String heading = in.readLine();
             if (heading == null || !heading.strip().startsWith("sl")) {
                 throw new IOException("A socket table that does not begin with its heading");
             }
             String line;
-            while (!found.full() && (line = in.readLine()) != null) {
-                if (line.isBlank() || !farPortIs(line, farPort)) {
-                    continue;
-                }
-                final Entry entry = row(line, order);
-                if (same(entry.local(), peer) && same(entry.remote(), local)) {
-                    found.add(entry);
+            while (!search.full() && (line = in.readLine()) != null) {
+                if (!line.isBlank() && search.wants(line)) {
+                    search.look(row(line, order));
                 }
             }
         }
@@ -333,6 +436,14 @@ public final class ProcNetTcp implements PeerOwners {
                 && Arrays.equals(
                         normal(one.getAddress()).getAddress(),
                         normal(other.getAddress()).getAddress());
+    }
+
+    /** Returns whether a socket is on every address, the other's among them, and has its port. */
+    private static boolean onEvery(InetSocketAddress socket, InetSocketAddress other) {
+        return socket.getPort() == other.getPort()
+                && socket.getAddress().isAnyLocalAddress()
+                && (socket.getAddress() instanceof Inet6Address
+                        || !(normal(other.getAddress()) instanceof Inet6Address));
     }
 
     /** Returns an IPv4-mapped IPv6 address as the IPv4 address it maps, any other as it is. */

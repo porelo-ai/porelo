@@ -65,7 +65,15 @@ class HelperEndingsTest {
     @Test
     void eachHelperHasTheContractsNameInTheOrderOfTheRecordAndARelayItsHelpers() throws Exception {
         final String[] names = {
-            "watcher", "relay", "vault", "builds", "builds-1-ab", "repository-relay", "gate", "mcp"
+            "watcher",
+            "relay",
+            "vault",
+            "builds",
+            "builds-1-ab",
+            "repository-relay",
+            "gate",
+            "mcp",
+            "egress"
         };
         recorded(names);
         for (final String name : names) {
@@ -79,7 +87,8 @@ class HelperEndingsTest {
                         entry(HelperName.BROKER, HelperEndedBy.HELPER_MEMORY_LIMIT),
                         entry(HelperName.REPOSITORY, HelperEndedBy.HELPER_MEMORY_LIMIT),
                         entry(HelperName.GATE, HelperEndedBy.HELPER_MEMORY_LIMIT),
-                        entry(HelperName.MCP, HelperEndedBy.HELPER_MEMORY_LIMIT));
+                        entry(HelperName.MCP, HelperEndedBy.HELPER_MEMORY_LIMIT),
+                        entry("egress", HelperEndedBy.HELPER_MEMORY_LIMIT));
         assertThat(new HelperEndings(state).builds()).as("the builds tell it").isNotNull();
     }
 

@@ -45,6 +45,8 @@ would change the answer.
 | A task's session runs as root, and every pane drops to the agent | the tmux server is root's, on a socket only root reaches; each window drops to the agent through `setpriv`; `SETUID` and `SETGID` added back; every exec of the agent's names `--user agent` | [entry](#a-tasks-session-runs-as-root-and-every-pane-drops-to-the-agent) |
 | An agent in a task appears to every Porelo service as its task | never by a name it gives; only what the signed project file's `mcp` section grants and what is marked for agents; no key or token in its hands; porelod proves it by the task's socket, a service outside porelod by the task's key and certificate (not yet built) | [entry](#an-agent-in-a-task-appears-to-every-porelo-service-as-its-task) |
 | **The machine and the daemon** | | |
+| A task's names and web connections pass a program on this host, reached by a forwarder in the task | measured under crun and gVisor: the task reaches this host's loopback over TCP and UDP and shows as the person's account; no network link of Porelo's own | [entry](#a-tasks-names-and-web-connections-pass-a-program-on-this-host-reached-by-a-forwarder-in-the-task) |
+| The proxy knows the server name a task gives, not the host asked for inside | accepted: it never opens TLS, so on a front shared by many names a task can name a declared host outside and another inside | [entry](#the-proxy-knows-the-server-name-a-task-gives-not-the-host-asked-for-inside) |
 | Declaring a host service opens the host's loopback 443 | accepted: every task of a project naming a host service reaches whatever listens there; one port, by signed declaration, including offline | [entry](#declaring-a-host-service-opens-the-hosts-loopback-443) |
 | A weaker machine is reported, not refused | `DEGRADED` exits zero and starts tasks; only `MISSING` fails | [entry](#a-weaker-machine-is-reported-not-refused) |
 | Doctor diagnoses and never repairs | each check names the next action; nothing runs a fix as root | [entry](#doctor-diagnoses-and-never-repairs) |
@@ -647,6 +649,44 @@ account's own systemd for `daemon-reload` and `restart --no-block` of the unit i
 group. Running tasks are not touched. A binary removed with nothing in its place is an uninstall, which nothing
 restarts into, and a daemon started by hand is not restarted but says once that it was replaced; `porelo doctor`
 names a daemon running another version than the command.
+
+## A task's names and web connections pass a program on this host, reached by a forwarder in the task
+
+A resolver and a proxy, one program for each task, run on this host's loopback and decide by name. A forwarder on the
+task's own loopback carries lookups and web connections to them, so no tool in the task needs a proxy setting. The
+other way was a network link of Porelo's own between the task and the host. It was to be built only if the forwarder
+did not hold under every container runtime.
+
+**Measured** on Ubuntu 26.04 (kernel 7.0, podman 5.7) and Fedora 44 (kernel 6.19, podman 5.8.1, SELinux enforcing),
+each under crun and gVisor release 20261224.0, in a container with a task's options and `NET_BIND_SERVICE`:
+
+- TCP and UDP from the container reach this host's loopback through pasta's mapped address.
+- The far end of such a connection belongs to the person's own account. It was found for each of 100 downloads of
+  1 MiB at once, and all of them arrived whole. So the proxy can refuse every other account of the machine.
+- The container's root binds ports 80, 443 and 53 on loopback; the agent's user, without any capability, uses them.
+- `createRuntime` hooks run, and the network interface with its addresses exists by then. What the task sends passes
+  that interface's `egress` hook, under gVisor too: with a table there, another port of this host and an outside
+  address were closed, and without it both were open.
+- Files of a mounted directory arrive in both directions while the container runs. pip and apt-get reach a plain http
+  address of this host.
+
+**What it does not show:** IPv6, DNS over TCP, a whole task under gVisor, and Maven, npm or an agent at a plain http
+address of this host. Under gVisor the agent's user can bind a free low port on the task's loopback, so the forwarder
+holds its ports before the agent starts. On Fedora `runsc` refuses a container with an SELinux label.
+
+**What would change the answer:** a runtime whose containers do not reach this host's loopback, or do not show the
+person's account there.
+
+## The proxy knows the server name a task gives, not the host asked for inside
+
+**Accepted exposure:** the proxy never opens TLS, so it decides by the server name a task gives. On a front shared by
+many names, a task can name a declared host outside and ask for another inside; an encrypted client hello does the same.
+
+**Why it stays:** it is no worse than a decision by address alone, which such a front passes for every name behind it.
+Opening TLS would put every request, with its credentials, in the proxy's hands and a certificate of its own into every
+tool of the task.
+
+**What would change the answer:** opening TLS, or servers that hold the name outside and the host inside together.
 
 ## Declaring a host service opens the host's loopback 443
 

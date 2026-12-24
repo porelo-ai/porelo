@@ -32,6 +32,9 @@ public final class ServedTask {
     /** The name the watcher of the task's network questions records itself under. */
     public static final String CLEARANCE = "porelo-clearance";
 
+    /** The name the task's resolver and proxy record themselves under. */
+    public static final String EGRESS = "porelo-egress";
+
     /** The name each follower of the task's builds records itself under. */
     public static final String BUILDS = "porelo-builds";
 

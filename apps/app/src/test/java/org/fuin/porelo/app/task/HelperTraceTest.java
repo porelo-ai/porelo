@@ -47,6 +47,7 @@ class HelperTraceTest {
         "repository, porelo-repositories",
         "gate, porelo-gate",
         "watcher, porelo-clearance",
+        "egress, porelo-egress",
         "builds, porelo-builds"
     })
     void aServingHelperIsToldItsNameAndTheTraceOfTheStart(final String helper, final String name) {

@@ -292,4 +292,37 @@ class SameAccountTest {
                 .as("one that is no number")
                 .isInstanceOf(SupervisorException.class);
     }
+
+    /** Harm: every lookup of a task goes unanswered, and nothing says why. */
+    @Test
+    void sendersThatCannotBeLookedUpAreRefusedAndToldOnceUntilALookupWorks() {
+        final List<String> refused = new CopyOnWriteArrayList<>();
+        final boolean[] reads = {false};
+        final SameAccount check =
+                new SameAccount(
+                        OWN,
+                        (peer, local) -> {
+                            if (!reads[0]) {
+                                throw new IOException("no table");
+                            }
+                            return List.of(told(OWN));
+                        },
+                        refused::add);
+        final InetSocketAddress here =
+                new InetSocketAddress(InetAddress.ofLiteral("127.0.0.1"), 53);
+        final java.util.Set<InetSocketAddress> sender =
+                java.util.Set.of(new InetSocketAddress(InetAddress.ofLiteral("127.0.0.1"), 4000));
+
+        assertThat(check.admitted(sender, here)).isEmpty();
+        assertThat(check.admitted(sender, here)).isEmpty();
+        assertThat(refused)
+                .filteredOn(SameAccount.UNREAD::equals)
+                .as("told once, not for every datagram")
+                .hasSize(1);
+        reads[0] = true;
+        assertThat(check.admitted(sender, here)).isEqualTo(sender);
+        reads[0] = false;
+        assertThat(check.admitted(sender, here)).isEmpty();
+        assertThat(refused).filteredOn(SameAccount.UNREAD::equals).hasSize(2);
+    }
 }

@@ -13,6 +13,7 @@ class HelperScopeTest {
             strings = {
                 "gate",
                 "mcp",
+                "egress",
                 "vault",
                 "repository",
                 "watcher",
@@ -26,5 +27,11 @@ class HelperScopeTest {
                 .anyMatch(each -> each.startsWith("MemoryMax="))
                 .anyMatch(each -> each.startsWith("TasksMax="))
                 .contains("OOMPolicy=continue");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"gate", "mcp", "egress"})
+    void whatTheAgentAsksAsMuchAsItLikesYieldsToTheMachine(final String helper) {
+        assertThat(HelperScope.bounds(helper)).contains("CPUWeight=50");
     }
 }
