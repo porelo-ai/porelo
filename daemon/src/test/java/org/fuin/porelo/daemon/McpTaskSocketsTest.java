@@ -487,6 +487,8 @@ class McpTaskSocketsTest {
             final Path socket = opened(HEAD + SECTION);
             try (DaemonClient client = new DaemonClient(socket)) {
                 client.traced("Info", Map.of(), sent, "vendor=marker-value");
+                // A call is measured after its answer; the connection's next call starts later.
+                client.call("Info", Map.of());
             }
 
             final var served = recorded.finished(DaemonClient.path("Info"));
@@ -516,8 +518,9 @@ class McpTaskSocketsTest {
                 final Path socket = opened(HEAD + SECTION);
                 try (DaemonClient client = new DaemonClient(socket)) {
                     client.traced("Info", Map.of(), sent, "vendor=marker-value");
+                    // A call's span ends after its answer; the connection's next call starts later.
+                    client.call("Info", Map.of());
                 }
-                // A served call's span ends after its answer was sent.
                 sockets.close();
             } finally {
                 RunningTelemetry.install(before);

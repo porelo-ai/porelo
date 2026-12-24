@@ -205,12 +205,15 @@ class EcosystemsMethodTest {
         final String sent = "00-%s-%s-01".formatted("5".repeat(32), "6".repeat(16));
         try (RecordedHere recorded = new RecordedHere()) {
             serving(
-                    client ->
-                            client.traced(
-                                    "Ecosystems",
-                                    Map.of("checkout", checkout.toString()),
-                                    sent,
-                                    "vendor=marker-value"));
+                    client -> {
+                        client.traced(
+                                "Ecosystems",
+                                Map.of("checkout", checkout.toString()),
+                                sent,
+                                "vendor=marker-value");
+                        // A call is measured after its answer; the next one starts later.
+                        client.call("Info", Map.of());
+                    });
 
             final var served = recorded.finished(DaemonClient.path("Ecosystems"));
             assertThat(served.kind()).isEqualTo(TelemetryInMemory.Kind.SERVER);
