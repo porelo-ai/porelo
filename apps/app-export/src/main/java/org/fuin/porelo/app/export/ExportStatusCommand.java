@@ -54,7 +54,6 @@ public class ExportStatusCommand implements Callable<Integer>, PoreloFactory.Con
     }
 
     private static void print(final PrintWriter out, final ExportStatus.Row row) {
-        final ExportProgress progress = row.progress();
         out.println(TerminalText.line(row.destination().address().toString()));
         line(
                 out,
@@ -69,26 +68,31 @@ public class ExportStatusCommand implements Callable<Integer>, PoreloFactory.Con
                 out,
                 "projects",
                 TerminalText.line(String.join(", ", new TreeSet<>(row.destination().projects()))));
-        line(
-                out,
-                ExportPositions.LOGS,
-                (progress.sent() == 0 ? "nothing sent yet" : "sent up to line " + progress.sent())
-                        + ", "
-                        + (row.stopped() != null
-                                ? "stopped: " + TerminalText.line(row.stopped())
-                                : waiting(row.waiting())));
-        line(out, "refused", String.valueOf(progress.refused()));
-        final ExportProgress.Refusal last = progress.last();
-        if (last != null) {
-            line(out, "last no", last.at() + " " + TerminalText.line(last.said()));
+        for (final ExportStatus.Signal signal : row.signals()) {
+            final ExportProgress progress = signal.progress();
+            line(
+                    out,
+                    signal.word(),
+                    (progress.sent() == 0
+                                    ? "nothing sent yet"
+                                    : "sent up to line " + progress.sent())
+                            + ", "
+                            + (signal.stopped() != null
+                                    ? "stopped: " + TerminalText.line(signal.stopped())
+                                    : waiting(signal.waiting())));
+            line(out, "  refused", String.valueOf(progress.refused()));
+            final ExportProgress.Refusal last = progress.last();
+            if (last != null) {
+                line(out, "  last no", last.at() + " " + TerminalText.line(last.said()));
+            }
         }
     }
 
-    private static String waiting(final List<ExportLine> lines) {
+    private static String waiting(final List<? extends ExportLine<?>> lines) {
         if (lines.isEmpty()) {
             return "nothing waits";
         }
-        final ExportLine first = lines.getFirst();
+        final ExportLine<?> first = lines.getFirst();
         return lines.size()
                 + (lines.size() == 1 ? " waits" : " wait")
                 + " from line "

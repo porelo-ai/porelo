@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.export;
 
 import java.net.URI;
+import java.time.Instant;
 import java.util.Set;
 
 /**
@@ -11,9 +12,15 @@ import java.util.Set;
  * @param kinds What is sent, at least one.
  * @param projects The projects whose tasks it gets, at least one.
  * @param start The line it starts behind.
+ * @param added When it was added, from which its totals count.
  */
 record ExportDestination(
-        String id, URI address, Set<ExportKind> kinds, Set<String> projects, ExportMark start) {
+        String id,
+        URI address,
+        Set<ExportKind> kinds,
+        Set<String> projects,
+        ExportMark start,
+        Instant added) {
 
     /** Keeps the choices as they are. */
     ExportDestination {

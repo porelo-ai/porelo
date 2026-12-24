@@ -25,6 +25,9 @@ public final class CollectorSteps {
 
     private static final String SEQUENCE = "porelo.record.sequence";
 
+    private static final Set<String> TOTAL_KEYS =
+            Set.of("porelo.project", "porelo.run.outcome", "gen_ai.token.type");
+
     private final StubCollector collector;
 
     /**
@@ -135,7 +138,83 @@ public final class CollectorSteps {
     }
 
     /**
-     * Asserts that the collector received no record of a task.
+     * Waits for the spans of a task's runs and asserts that each run its records name has one, in
+     * the run's trace.
+     *
+     * @param seconds How long.
+     * @param runs How many runs.
+     * @param task The task's container.
+     * @throws IOException If the machine cannot be reached.
+     * @throws InterruptedException If the wait is interrupted.
+     */
+    @Then(
+            "within {int} seconds the collector has one span for each of the {int} runs of the task {string}")
+    public void hasRunSpans(int seconds, int runs, String task)
+            throws IOException, InterruptedException {
+        final long end = System.nanoTime() + Duration.ofSeconds(seconds).toNanos();
+        List<Received> spans = about("span", task);
+        while (spans.size() < runs && System.nanoTime() < end) {
+            Thread.sleep(PAUSE.toMillis());
+            spans = about("span", task);
+        }
+        assertThat(spans).as("the spans of %s", task).hasSize(runs);
+        assertThat(spans)
+                .allSatisfy(
+                        each -> {
+                            assertThat(each.said()).isEqualTo("task run");
+                            assertThat(each.attributes())
+                                    .containsEntry("porelo.run.id", each.trace());
+                        });
+        assertThat(spans)
+                .extracting(Received::trace)
+                .as("their runs")
+                .doesNotHaveDuplicates()
+                .containsExactlyInAnyOrderElementsOf(
+                        records(task).stream().map(Received::trace).distinct().toList());
+    }
+
+    /**
+     * Waits for the newest total of a metric for a project and asserts that no point of it names
+     * anything but the project, the outcome and the kind of token.
+     *
+     * @param seconds How long.
+     * @param metric The metric's name.
+     * @param project The project.
+     * @param total The sum of the newest point of each of its series.
+     * @throws IOException If the machine cannot be reached.
+     * @throws InterruptedException If the wait is interrupted.
+     */
+    @Then("within {int} seconds the metric {string} of the project {string} is {long}")
+    public void hasTotal(int seconds, String metric, String project, long total)
+            throws IOException, InterruptedException {
+        final long end = System.nanoTime() + Duration.ofSeconds(seconds).toNanos();
+        Map<Map<String, String>, Long> newest = newest(metric, project);
+        while (sum(newest) != total && System.nanoTime() < end) {
+            Thread.sleep(PAUSE.toMillis());
+            newest = newest(metric, project);
+        }
+        assertThat(sum(newest)).as("%s of %s in %s", metric, project, newest).isEqualTo(total);
+        assertThat(newest.keySet())
+                .allSatisfy(each -> assertThat(TOTAL_KEYS).containsAll(each.keySet()));
+    }
+
+    /** The last value of each series of a metric, by its attributes. */
+    private Map<Map<String, String>, Long> newest(String metric, String project)
+            throws IOException {
+        final Map<Map<String, String>, Long> newest = new HashMap<>();
+        collector.received().stream()
+                .filter(each -> each.kind().equals("point") && each.said().equals(metric))
+                .filter(each -> project.equals(each.attributes().get("porelo.project")))
+                .forEach(each -> newest.put(each.attributes(), Long.valueOf(each.value())));
+        return newest;
+    }
+
+    private static long sum(Map<Map<String, String>, Long> newest) {
+        return newest.values().stream().mapToLong(Long::longValue).sum();
+    }
+
+    /**
+     * Asserts that the collector received no record and no span of a task.
      *
      * @param task The task's container.
      * @throws IOException If the machine cannot be reached.
@@ -143,11 +222,17 @@ public final class CollectorSteps {
     @Then("the collector has no record of the task {string}")
     public void hasNoRecord(String task) throws IOException {
         assertThat(records(task)).as("the records of %s", task).isEmpty();
+        assertThat(about("span", task)).as("the spans of %s", task).isEmpty();
     }
 
-    /** The log records of a task, which alone carry a number. */
     private List<Received> records(String task) throws IOException {
+        return about("line", task);
+    }
+
+    /** The log records or the spans of a task: what is sent of its lines alone has a number. */
+    private List<Received> about(String kind, String task) throws IOException {
         return collector.received().stream()
+                .filter(each -> each.kind().equals(kind))
                 .filter(each -> each.attributes().containsKey(SEQUENCE))
                 .filter(each -> task.equals(each.attributes().get("porelo.task.id")))
                 .toList();

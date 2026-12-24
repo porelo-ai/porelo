@@ -1,9 +1,9 @@
 """Stand-in telemetry collector for the acceptance scenarios: OTLP over HTTP with protobuf, on loopback.
 
 It keeps every request's body, unpacked, as <work>/bodies/<number>, so a scenario can look for text that must never
-arrive, and writes each span and each log line of it to <work>/received.jsonl: what kind it is, the service it came
-from, its name or text, the ids of its trace, its span and its parent, and its attributes. Of protobuf it knows only
-how fields are laid out and the numbers of the few it reads.
+arrive, and writes each span, each log line and each point of a sum of it to <work>/received.jsonl: what kind it is, the
+service it came from, its name or text, the ids of its trace, its span and its parent, its attributes, and a point's
+value. Of protobuf it knows only how fields are laid out and the numbers of the few it reads.
 
 It listens on 127.0.0.1 at the port given, 0 for one of its own choosing, and writes it to <work>/port.
 
@@ -80,12 +80,33 @@ def attributes(data, field):
     return found
 
 
+def points(metric):
+    """The points of a metric that is a sum of whole numbers, each with its value."""
+    for sum in every(metric, 7):
+        for point in every(sum, 1):
+            for value in every(point, 6):
+                yield attributes(point, 7), str(int.from_bytes(value, "little", signed=True))
+
+
 def read(path, body):
-    """The spans or log lines of one request."""
+    """The spans, log lines or points of one request."""
     for group in every(body, 1):
         source = service(first(group, 1))
         for scope in every(group, 2):
             for item in every(scope, 2):
+                if path == "/v1/metrics":
+                    for given, value in points(item):
+                        yield {
+                            "kind": "point",
+                            "service": source,
+                            "said": first(item, 1).decode(),
+                            "trace": "",
+                            "span": "",
+                            "parent": "",
+                            "attributes": given,
+                            "value": value,
+                        }
+                    continue
                 if path == "/v1/traces":
                     ids = first(item, 1), first(item, 2), first(item, 4)
                     kind, said, given = "span", first(item, 5), attributes(item, 9)
@@ -100,6 +121,7 @@ def read(path, body):
                     "span": ids[1].hex(),
                     "parent": ids[2].hex(),
                     "attributes": given,
+                    "value": "",
                 }
 
 
@@ -121,7 +143,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = self.body()
         if self.headers.get("Content-Encoding") == "gzip":
             body = gzip.decompress(body)
-        found = list(read(self.path, body)) if self.path in ("/v1/traces", "/v1/logs") else []
+        found = list(read(self.path, body)) if self.path in ("/v1/traces", "/v1/logs", "/v1/metrics") else []
         with LOCK:
             COUNT[0] += 1
             with open(os.path.join(WORK, "bodies", str(COUNT[0])), "wb") as kept:

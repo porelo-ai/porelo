@@ -6,26 +6,31 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
-import java.util.ArrayList;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.LongSupplier;
 import org.fuin.porelo.app.base.EventLog;
-import org.fuin.porelo.telemetry.RecordSender.LogRecord;
 import org.fuin.porelo.telemetry.SendAnswer;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Sends one destination its log records, one batch a turn, and keeps how far it is.
+ * Sends one destination one signal, one batch a turn, and keeps how far it is.
  *
  * <p>A status about the content (400, 413) halves the batch until one line stands alone. That line
  * is only suspected, since a collector may answer so to everything: the lines behind it are tried
  * alone, and only once one of them was taken is each suspect sent once more and, refused again,
  * passed over. Without such a line nothing is passed over and all of it is tried again later.
+ *
+ * <p>A signal whose sends hold all there is needs none of this: whatever the collector refuses, the
+ * next send goes out with the next line, and nothing moves until one was taken.
+ *
+ * @param <T> What a line becomes.
  */
-final class ExportFlow {
+final class ExportFlow<T> {
 
     /** The most lines of one request. */
     static final int BATCH = 100;
@@ -48,23 +53,17 @@ final class ExportFlow {
     /** The longest wait before the next try. */
     static final Duration LONGEST_WAIT = Duration.ofSeconds(60);
 
-    /** Sends a batch of a destination. */
-    @FunctionalInterface
-    interface Sending {
-        SendAnswer send(ExportDestination destination, List<LogRecord> batch, Duration within);
-    }
-
     private enum State {
         WAITING,
         SUSPECT,
         DONE
     }
 
-    private static final class Item {
-        private final ExportLine line;
+    private static final class Item<T> {
+        private final ExportLine<T> line;
         private State state = State.WAITING;
 
-        Item(final ExportLine line) {
+        Item(final ExportLine<T> line) {
             this.line = line;
         }
     }
@@ -75,7 +74,9 @@ final class ExportFlow {
 
     private final Path file;
 
-    private final Sending sending;
+    private final ExportSignal<T> signal;
+
+    private final ExportCollector collector;
 
     private final LimitFactors limits;
 
@@ -83,10 +84,13 @@ final class ExportFlow {
 
     private ExportProgress progress;
 
-    private final List<Item> items = new ArrayList<>();
+    private final Deque<Item<T>> items = new ArrayDeque<>();
 
     /** Lines behind the position that are done, so that reading the log anew sends none again. */
     private final Set<Long> over = new HashSet<>();
+
+    /** The last line of a refused send that held all there is: the next goes with a line behind. */
+    private long refusedTo;
 
     /** What is done once no item is left. */
     private ExportMark end = ExportMark.NONE;
@@ -111,14 +115,16 @@ final class ExportFlow {
             final ExportProgress progress,
             final EventLog log,
             final Path file,
-            final Sending sending,
+            final ExportSignal<T> signal,
+            final ExportCollector collector,
             final LimitFactors limits,
             final LongSupplier nanos) {
         this.destination = destination;
         this.progress = progress;
         this.log = log;
         this.file = file;
-        this.sending = sending;
+        this.signal = signal;
+        this.collector = collector;
         this.limits = limits;
         this.nanos = nanos;
     }
@@ -143,30 +149,44 @@ final class ExportFlow {
         if (waits() || items.isEmpty() && !read()) {
             return false;
         }
-        final List<Item> batch = next();
+        final List<Item<T>> batch = next();
         if (batch.isEmpty()) {
             stop();
             return false;
         }
         final SendAnswer answer =
-                sending.send(
+                signal.send(
+                        collector,
                         destination,
+                        progress,
                         batch.stream().map(item -> item.line.record()).toList(),
                         limits.services(SEND));
         return switch (answer) {
             case SendAnswer.Taken taken -> taken(batch, 0);
+            // What is refused of a signal sent whole are its points, not lines.
             case SendAnswer.TakenInPart part ->
-                    taken(batch, Math.min(part.refused(), batch.size()));
+                    taken(
+                            batch,
+                            signal.whole()
+                                    ? part.refused()
+                                    : Math.min(part.refused(), batch.size()));
             case SendAnswer.NotTaken not -> {
                 if (!Thread.currentThread().isInterrupted()) {
                     progress = progress.last(not.status(), not.message());
                     later(not.retryAfter());
+                    if (signal.whole()) {
+                        // The newest is enough.
+                        items.clear();
+                        read = null;
+                    }
                 }
                 yield false;
             }
             case SendAnswer.Refused refused -> {
                 progress = progress.last(refused.status(), refused.message());
-                if (refused.status() == 400 || refused.status() == 413) {
+                if (signal.whole()) {
+                    refusedTo = batch.getLast().line.mark().number();
+                } else if (refused.status() == 400 || refused.status() == 413) {
                     yield content(batch);
                 }
                 stop();
@@ -208,16 +228,24 @@ final class ExportFlow {
         if (now.equals(read)) {
             return false;
         }
-        final ExportReading reading = ExportReading.behind(log, destination, progress.done());
-        if (reading.chosen().isEmpty() && reading.stopped() != null) {
-            throw new IOException(reading.stopped());
+        final ExportReading<T> reading =
+                ExportReading.behind(log, destination, signal, progress.done());
+        final List<ExportLine<T>> chosen = reading.chosen();
+        if (chosen.isEmpty() || chosen.getLast().mark().number() <= refusedTo) {
+            if (reading.stopped() != null) {
+                throw new IOException(reading.stopped());
+            }
+            if (!chosen.isEmpty()) {
+                read = now;
+                return false;
+            }
         }
-        final boolean all = reading.chosen().size() <= KEPT;
-        final List<ExportLine> lines = all ? reading.chosen() : reading.chosen().subList(0, KEPT);
+        final boolean all = signal.whole() || chosen.size() <= KEPT;
+        final List<ExportLine<T>> lines = all ? chosen : chosen.subList(0, KEPT);
         end = all ? reading.end() : lines.getLast().mark();
         read = all && reading.stopped() == null ? now : null;
-        for (final ExportLine line : lines) {
-            final Item item = new Item(line);
+        for (final ExportLine<T> line : lines) {
+            final Item<T> item = new Item<>(line);
             item.state = over.contains(line.mark().number()) ? State.DONE : State.WAITING;
             items.add(item);
         }
@@ -240,10 +268,13 @@ final class ExportFlow {
         return items.stream().filter(item -> item.state == State.SUSPECT).count();
     }
 
-    private List<Item> next() {
+    private List<Item<T>> next() {
         final long suspects = suspects();
         if (suspects == 0) {
-            return items.stream().filter(item -> item.state == State.WAITING).limit(size).toList();
+            return items.stream()
+                    .filter(item -> item.state == State.WAITING)
+                    .limit(signal.whole() ? items.size() : size)
+                    .toList();
         }
         if (!proven && suspects >= SUSPECTS) {
             return List.of();
@@ -252,10 +283,11 @@ final class ExportFlow {
         return items.stream().filter(item -> item.state == wanted).limit(1).toList();
     }
 
-    private boolean taken(final List<Item> batch, final long refused) {
+    private boolean taken(final List<Item<T>> batch, final long refused) {
         pause = FIRST_WAIT;
         progress = progress.refused(refused);
-        if (refused < batch.size()) {
+        progress = signal.with(progress, batch.stream().map(item -> item.line.record()).toList());
+        if (signal.whole() || refused < batch.size()) {
             progress = progress.sent(batch.getLast().line.mark().number());
             proven = proven || suspects() > 0;
         }
@@ -265,7 +297,7 @@ final class ExportFlow {
     }
 
     /** The collector refused what the batch holds. */
-    private boolean content(final List<Item> batch) {
+    private boolean content(final List<Item<T>> batch) {
         if (batch.size() > 1) {
             halvedTo = Math.max(halvedTo, batch.getLast().line.mark().number());
             size = batch.size() / 2;

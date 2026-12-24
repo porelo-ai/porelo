@@ -1541,14 +1541,16 @@ that setting. The log is the account's history, not a project's, so `porelo clea
 
 ## Task records leave only to a collector the person named, and none is lost in silence
 
-The event log's lines about a task's life and its numbers can be sent as OpenTelemetry log records. **What holds:** it
+The event log's lines about a task's life and its numbers can be sent as OpenTelemetry log records, an ended run also as a
+span, and the runs' numbers as metrics. **What holds:** it
 is off by default; the person names each collector, its kinds and its projects in the command line, and neither the
 window nor a task can. The attributes are a closed list, apart from the one of Porelo's own telemetry, so that telemetry
 can never carry a run's records. The sender reads the log and nothing of a task, so no task waits for a collector.
 
 A position moves only after the collector's answer. A line is passed over only when the collector refused its content
 and takes others; any other refusal stops at the line and is shown. **Accepted:** a batch whose answer was lost arrives
-twice, since leaving it out could lose it; the task, the run and the sequence tell the double. **What would change
+twice, since leaving it out could lose it; the task, the run and the sequence tell the double, and a span keeps its id. **The
+metrics are whole sums, kept with the position in one step**: single amounts would count twice after a lost answer. **What would change
 this:** a protocol in which the receiver answers which records it already holds.
 
 ## What carries an agent's words is kept for a period

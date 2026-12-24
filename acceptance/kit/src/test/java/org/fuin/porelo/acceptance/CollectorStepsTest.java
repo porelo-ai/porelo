@@ -120,6 +120,79 @@ class CollectorStepsTest {
                 .isInstanceOf(AssertionError.class);
     }
 
+    private RecordSender sender() {
+        return new RecordSender(
+                URI.create("http://127.0.0.1:" + collector.port()), "sender", "1", "one");
+    }
+
+    private void span(final String trace) {
+        final SendAnswer answer =
+                sender().spans(
+                                List.of(
+                                        new RecordSender.FinishedSpan(
+                                                "task run",
+                                                trace,
+                                                "6".repeat(16),
+                                                Instant.now(),
+                                                Instant.now(),
+                                                false,
+                                                Map.of(
+                                                        "porelo.task.id",
+                                                        "porelo-alpha_one",
+                                                        "porelo.run.id",
+                                                        trace,
+                                                        "porelo.record.sequence",
+                                                        8L))),
+                                Duration.ofSeconds(10));
+        assertThat(answer).isInstanceOf(SendAnswer.Taken.class);
+    }
+
+    private void total(final String outcome, final long runs) {
+        final SendAnswer answer =
+                sender().totals(
+                                List.of(
+                                        new RecordSender.Total(
+                                                "porelo.task.runs",
+                                                "{run}",
+                                                runs,
+                                                Instant.EPOCH,
+                                                Map.of(
+                                                        "porelo.project",
+                                                        "alpha",
+                                                        "porelo.run.outcome",
+                                                        outcome))),
+                                Duration.ofSeconds(10));
+        assertThat(answer).isInstanceOf(SendAnswer.Taken.class);
+    }
+
+    @Test
+    void aRunsSpanIsFoundOnceAndIsNoRecord() throws Exception {
+        record("run-ended", 8);
+        span(TRACE);
+
+        steps.hasRunSpans(10, 1, "porelo-alpha_one");
+        steps.hasRecords(0, "run-ended", "porelo-alpha_one");
+        assertThatThrownBy(() -> steps.hasRunSpans(0, 2, "porelo-alpha_one"))
+                .isInstanceOf(AssertionError.class);
+        span(TRACE);
+        assertThatThrownBy(() -> steps.hasRunSpans(0, 1, "porelo-alpha_one"))
+                .as("a span that came twice")
+                .isInstanceOf(AssertionError.class);
+    }
+
+    @Test
+    void theNewestTotalOfEachSeriesCountsOnce() throws Exception {
+        total("done", 1);
+        total("done", 3);
+        total("failed", 2);
+
+        steps.hasTotal(10, "porelo.task.runs", "alpha", 5);
+        assertThatThrownBy(() -> steps.hasTotal(0, "porelo.task.runs", "alpha", 6))
+                .isInstanceOf(AssertionError.class);
+        assertThatThrownBy(() -> steps.hasTotal(0, "porelo.task.runs", "beta", 5))
+                .isInstanceOf(AssertionError.class);
+    }
+
     private void record(final String kind, final long number) {
         final SendAnswer answer =
                 new RecordSender(

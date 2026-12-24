@@ -23,14 +23,22 @@ public final class ExportStatus {
      * One destination.
      *
      * @param destination It.
+     * @param signals The signals it gets.
+     */
+    record Row(ExportDestination destination, List<Signal> signals) {}
+
+    /**
+     * One signal of a destination.
+     *
+     * @param word Its name.
      * @param progress How far it is.
-     * @param waiting The lines it has not got yet, oldest first.
+     * @param waiting The lines the collector has not got in it yet, oldest first.
      * @param stopped Why the log cannot be read on for it, or {@code null}.
      */
-    record Row(
-            ExportDestination destination,
+    record Signal(
+            String word,
             ExportProgress progress,
-            List<ExportLine> waiting,
+            List<? extends ExportLine<?>> waiting,
             @Nullable String stopped) {}
 
     /**
@@ -49,16 +57,30 @@ public final class ExportStatus {
         final EventLog log = EventLog.of(context);
         final List<Row> rows = new ArrayList<>();
         for (final ExportDestination destination : destinations) {
-            final ExportProgress progress = ExportPositions.of(positions, destination);
-            try {
-                final ExportReading reading =
-                        ExportReading.behind(log, destination, progress.done());
-                rows.add(new Row(destination, progress, reading.chosen(), reading.stopped()));
-            } catch (final IOException ex) {
-                rows.add(new Row(destination, progress, List.of(), ex.getMessage()));
-            }
+            rows.add(
+                    new Row(
+                            destination,
+                            ExportSignal.ALL.stream()
+                                    .filter(signal -> signal.goesTo(destination))
+                                    .map(signal -> signal(log, positions, destination, signal))
+                                    .toList()));
         }
         return rows;
+    }
+
+    private static Signal signal(
+            final EventLog log,
+            final Map<String, Map<String, ExportProgress>> positions,
+            final ExportDestination destination,
+            final ExportSignal<?> signal) {
+        final ExportProgress progress = ExportPositions.of(positions, destination, signal.word());
+        try {
+            final ExportReading<?> reading =
+                    ExportReading.behind(log, destination, signal, progress.done());
+            return new Signal(signal.word(), progress, reading.chosen(), reading.stopped());
+        } catch (final IOException ex) {
+            return new Signal(signal.word(), progress, List.of(), ex.getMessage());
+        }
     }
 
     /**
@@ -71,17 +93,19 @@ public final class ExportStatus {
      */
     public static @Nullable String ofTask(
             final PoreloContext context, final @Nullable String project, final String container) {
-        final Map<Long, ExportLine> waiting = new TreeMap<>();
+        final Map<Long, ExportLine<?>> waiting = new TreeMap<>();
         try {
             for (final Row row : rows(context)) {
-                if (row.stopped() != null
-                        && project != null
-                        && row.destination().projects().contains(project)) {
-                    return "stopped; " + SEE;
+                for (final Signal signal : row.signals()) {
+                    if (signal.stopped() != null
+                            && project != null
+                            && row.destination().projects().contains(project)) {
+                        return "stopped; " + SEE;
+                    }
+                    signal.waiting().stream()
+                            .filter(line -> line.task().equals(container))
+                            .forEach(line -> waiting.put(line.mark().number(), line));
                 }
-                row.waiting().stream()
-                        .filter(line -> line.task().equals(container))
-                        .forEach(line -> waiting.put(line.mark().number(), line));
             }
         } catch (final IOException ex) {
             return "cannot be read; " + SEE;

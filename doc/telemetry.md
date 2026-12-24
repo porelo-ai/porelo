@@ -151,10 +151,48 @@ each only where the line has it:
 - **Never sent, and no choice for it**: a prompt, a tool's or the agent's output, the line's own text, and every other
   kind of line. The names of the project and the task do leave.
 
+### A run's span
+
+A collector that gets `lifecycle` also gets one span for each ended run, made from the line that ends it. It is named
+`task run`, goes from the run's start to the time of that line, and stands in the trace the run's log records name. It has
+the status error for a run that failed. Its attributes are `porelo.task.id`, `porelo.run.id`, `porelo.record.sequence`,
+`porelo.project`, `porelo.run.outcome` and `process.exit.code`, and no others.
+
+- **There is one span for a run and none for a tool call.** Its id is made from the run's, so a span sent twice is the same
+  span.
+- **A span can be too long**: where nobody saw the run end, such as after a restart of the machine, it ends when Porelo
+  noticed. The run then has no `porelo.run.duration_seconds` in its log record.
+- **A run that is still open has no span yet.**
+
+### The runs' numbers as metrics
+
+A collector that gets `numbers` also gets five sums that only grow:
+
+| Metric | Unit | What it adds up |
+|---|---|---|
+| `porelo.task.runs` | `{run}` | Ended runs |
+| `porelo.task.run.time` | `s` | How long they took |
+| `porelo.task.requests` | `{request}` | Their requests to the provider |
+| `porelo.task.tool_calls` | `{call}` | Their tool calls |
+| `porelo.task.tokens` | `{token}` | Their tokens, with `gen_ai.token.type` `input` or `output`; the input counts the cached ones as above |
+
+Their attributes are `porelo.project` and `porelo.run.outcome`. **Neither the task nor the run is one**, since each would
+make a series of its own for ever.
+
+- **A number that is not known adds nothing**, such as the tool calls of a stopped run or the time of one whose end nobody
+  saw: a sum is that of what the event log says, and a sum no run has a number for is not sent.
+- **Each send carries the whole sums since the collector was added**, under an id of its own, so one that arrives twice
+  counts once and the newest makes up for all that did not arrive. Removing a collector and adding it again starts new
+  sums.
+- **Their start is the time the collector was added, with `--from` too**: runs that ended before then are in the sums, and
+  look as if they had ended after it. A graph over time shows them as one step at the first send.
+
 ### When the collector does not take them
 
 No task waits for a collector: the records are read from the event log, and what is missing is sent later, also what
-was written while `porelod` was not running. Each collector has a position of its own that moves only after its answer:
+was written while `porelod` was not running. Each collector has a position
+of its own for the log records, for the spans and for the metrics, and each moves only after its answer. A collector that
+takes no spans still gets the log records and the metrics:
 
 | Its answer | What happens |
 |---|---|
@@ -165,11 +203,15 @@ was written while `porelod` was not running. Each collector has a position of it
 | 400 or 413 to 10 lines in a row, or to all there are | Nothing is passed over; all of it is tried again after 60 seconds |
 | Any other status | Nothing is passed over; it is tried again after 60 seconds |
 
+- **No refusal passes a metric over**: whatever the status, the next sums go out with the next line about a run's numbers,
+  after 60 seconds at the earliest, and hold everything.
+- **A collector can refuse a span whose start lies far back**, as after `--from`. With 400 it is passed over like a line.
 - **A record can arrive twice**: when the collector's answer is lost or `porelod` ends before it came, the batch is
   sent again. So can a line the collector took behind one it refused, when `porelod` starts anew before that one was
   settled: the position is one number, and it stands before the refused line. The task, the run and the sequence
   together tell a double.
-- **One silent collector holds up another by 5 seconds at most** for each try, and `porelod`'s end by nothing.
+- **One silent collector holds up another by 5 seconds at most** for each try, since only one of its log records, spans and
+  metrics is tried at a time, and `porelod`'s end by nothing.
 - **A log that no longer holds the last line sent stops that collector**, and so does a file of the export that cannot
   be read: `status` and `porelod`'s log say so, and nothing is sent from the start. Removing the collector and adding
   it again goes on from there.

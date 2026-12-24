@@ -9,20 +9,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.cli.PoreloVersion;
 import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.kernel.BackgroundPass;
-import org.fuin.porelo.telemetry.RecordSender;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The daemon's pass that sends the event log's lines about tasks to the destinations a person named
- * in the command line, one batch of each in turn.
+ * in the command line, one batch of each signal in turn.
  *
  * <p>It only reads the log, so a collector that does not answer holds up no task. A position moves
  * after the collector's answer alone: an answer lost on its way, or with {@code porelod}'s end, has
@@ -40,7 +39,7 @@ public final class ExportSender implements AutoCloseable {
      * @param file The event log's file, whose change is looked for.
      * @param settings The destinations.
      * @param positions How far each is.
-     * @param sending What sends a batch.
+     * @param collectors What takes a destination's batches.
      * @param limits The factors its waits follow.
      * @param nanos A clock that only goes on.
      * @param said Where a person reads what stops it, one line each.
@@ -50,7 +49,7 @@ public final class ExportSender implements AutoCloseable {
             Path file,
             ExportSettings settings,
             ExportPositions positions,
-            ExportFlow.Sending sending,
+            Function<ExportDestination, ExportCollector> collectors,
             LimitFactors limits,
             LongSupplier nanos,
             Consumer<String> said) {
@@ -61,24 +60,28 @@ public final class ExportSender implements AutoCloseable {
                     context.paths().eventLog(),
                     ExportSettings.of(context.paths()),
                     ExportPositions.of(context.paths()),
-                    (destination, batch, within) ->
-                            new RecordSender(
-                                            destination.address(),
-                                            "porelod",
-                                            PoreloVersion.version(),
-                                            destination.id())
-                                    .logs(batch, within),
+                    ExportCollector::of,
                     context.limits(),
                     System::nanoTime,
                     said);
         }
     }
 
+    /** What a signal's turn means for the pass. */
+    private enum Turn {
+        MORE,
+        OVER,
+        SILENT
+    }
+
     private final Parts parts;
 
-    private final Map<ExportDestination, ExportFlow> flows = new HashMap<>();
+    private final Map<ExportDestination, Map<String, ExportFlow<?>>> flows = new HashMap<>();
 
-    /** What was said last of each destination, and under "" of the files, so it is said once. */
+    /**
+     * What was said last of each signal of each destination, and under "" of the files, so it is
+     * said once.
+     */
     private final Map<String, String> told = new HashMap<>();
 
     /** Every kept position; {@code null} until the file was read. */
@@ -150,7 +153,8 @@ public final class ExportSender implements AutoCloseable {
             }
             final Set<String> there =
                     destinations.stream().map(ExportDestination::id).collect(Collectors.toSet());
-            told.keySet().removeIf(about -> !about.isEmpty() && !there.contains(about));
+            told.keySet()
+                    .removeIf(about -> !about.isEmpty() && !there.contains(about.split(" ")[0]));
             if (unkept || !there.containsAll(positions.keySet())) {
                 keep(positions, destinations);
             }
@@ -161,35 +165,48 @@ public final class ExportSender implements AutoCloseable {
         told.remove("");
         boolean more = false;
         for (final ExportDestination destination : destinations) {
-            if (Thread.currentThread().isInterrupted()) {
-                return false;
+            for (final ExportSignal<?> signal : ExportSignal.ALL) {
+                if (Thread.currentThread().isInterrupted()) {
+                    return false;
+                }
+                if (!signal.goesTo(destination)) {
+                    continue;
+                }
+                final Turn turn = turn(destination, signal, destinations, positions);
+                more |= turn == Turn.MORE;
+                if (turn == Turn.SILENT) {
+                    // Its other signals would wait for the same silence: they go in the next pass.
+                    break;
+                }
             }
-            more |= turn(destination, destinations, positions);
         }
         return more && !unkept;
     }
 
-    private boolean turn(
+    private <T> Turn turn(
             final ExportDestination destination,
+            final ExportSignal<T> signal,
             final List<ExportDestination> all,
             final Map<String, Map<String, ExportProgress>> kept) {
         if (unkept) {
-            return false;
+            return Turn.OVER;
         }
-        final ExportFlow flow =
-                flows.computeIfAbsent(
-                        destination,
-                        added ->
-                                new ExportFlow(
-                                        added,
-                                        ExportPositions.of(kept, added),
-                                        parts.log(),
-                                        parts.file(),
-                                        parts.sending(),
-                                        parts.limits(),
-                                        parts.nanos()));
+        final ExportFlow<?> flow =
+                flows.computeIfAbsent(destination, added -> new HashMap<>())
+                        .computeIfAbsent(
+                                signal.word(),
+                                word ->
+                                        new ExportFlow<>(
+                                                destination,
+                                                ExportPositions.of(kept, destination, word),
+                                                parts.log(),
+                                                parts.file(),
+                                                signal,
+                                                parts.collectors().apply(destination),
+                                                parts.limits(),
+                                                parts.nanos()));
         if (flow.waits()) {
-            return false;
+            return Turn.OVER;
         }
         final ExportProgress before = flow.progress();
         final boolean more;
@@ -197,20 +214,20 @@ public final class ExportSender implements AutoCloseable {
             more = flow.turn();
         } catch (final IOException | RuntimeException ex) {
             flow.stop();
-            say(destination, String.valueOf(ex.getMessage()));
-            return false;
+            say(destination, signal, String.valueOf(ex.getMessage()));
+            return Turn.OVER;
         }
         final ExportProgress after = flow.progress();
         final ExportProgress.Refusal last = after.last();
         if (flow.waits() && last != null) {
-            say(destination, "the collector answered: " + last.said());
+            say(destination, signal, "the collector answered: " + last.said());
         } else if (!after.done().equals(before.done())) {
-            told.remove(destination.id());
+            told.remove(about(destination, signal));
         }
         if (!after.equals(before)) {
             final Map<String, ExportProgress> signals =
                     new LinkedHashMap<>(kept.getOrDefault(destination.id(), Map.of()));
-            signals.put(ExportPositions.LOGS, after);
+            signals.put(signal.word(), after);
             kept.put(destination.id(), signals);
             unkept = true;
             try {
@@ -219,7 +236,10 @@ public final class ExportSender implements AutoCloseable {
                 say("", "no task record is sent, its position cannot be kept: " + ex.getMessage());
             }
         }
-        return more;
+        if (flow.waits() && last != null && last.status() == 0) {
+            return Turn.SILENT;
+        }
+        return more ? Turn.MORE : Turn.OVER;
     }
 
     private void keep(
@@ -239,8 +259,20 @@ public final class ExportSender implements AutoCloseable {
         unkept = false;
     }
 
-    private void say(final ExportDestination destination, final String why) {
-        say(destination.id(), "task records for " + destination.address() + " wait: " + why);
+    private void say(
+            final ExportDestination destination, final ExportSignal<?> signal, final String why) {
+        say(
+                about(destination, signal),
+                "task records for "
+                        + destination.address()
+                        + " wait as "
+                        + signal.word()
+                        + ": "
+                        + why);
+    }
+
+    private static String about(final ExportDestination destination, final ExportSignal<?> signal) {
+        return destination.id() + " " + signal.word();
     }
 
     private void say(final String about, final String line) {

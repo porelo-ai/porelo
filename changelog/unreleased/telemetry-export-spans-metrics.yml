@@ -1,0 +1,2 @@
+title: A collector that gets task records also gets each ended run as a span and the runs' numbers as running totals
+type: added

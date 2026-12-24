@@ -4,8 +4,9 @@ Feature: A task's records reach a collector the person named
 
     The lines of the event log about a task's life and its numbers go to the stand-in collector, for the one project
     named with it. The prompt, what a program in the task printed and the credential are markers, and nothing the
-    collector received may hold one. The collector is then stopped while a task runs, and porelod is started anew
-    before it is back.
+    collector received may hold one. Each ended run is also one span in the trace its records name, and what the runs used
+    are running totals. The collector is then stopped while a task runs, and porelod is started anew before it is back:
+    no span is missing or there twice, and the totals are right.
 
     Background:
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
@@ -38,7 +39,10 @@ Feature: A task's records reach a collector the person named
         And its output contains "removed kept other: 0"
         And its output contains "removed exported first: 0"
         And within 30 seconds the collector has the records "task-created run-started run-ended run-numbers task-removed" of the task "porelo-exported_first"
+        And within 30 seconds the collector has one span for each of the 1 runs of the task "porelo-exported_first"
+        And within 30 seconds the metric "porelo.task.runs" of the project "exported" is 1
         And the collector has no record of the task "porelo-kept_other"
+        And within 0 seconds the metric "porelo.task.runs" of the project "kept" is 0
         When the stand-in collector is stopped
         And a script runs:
             """
@@ -58,6 +62,9 @@ Feature: A task's records reach a collector the person named
         And the stand-in collector is started again
         Then within 90 seconds the collector has the records "task-created run-started run-ended run-numbers" of the task "porelo-exported_second"
         And within 1 seconds the collector has the records "task-created run-started run-ended run-numbers task-removed" of the task "porelo-exported_first"
+        And within 90 seconds the collector has one span for each of the 1 runs of the task "porelo-exported_second"
+        And within 1 seconds the collector has one span for each of the 1 runs of the task "porelo-exported_first"
+        And within 90 seconds the metric "porelo.task.runs" of the project "exported" is 2
         And nothing the collector received holds "marker-planted"
         And nothing the collector received holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
         When a script runs:

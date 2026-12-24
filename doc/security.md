@@ -674,7 +674,9 @@ These lines, and no other kind, go to a collector only where a person named it w
 - **Off by default and chosen in the command line alone**, for each collector, each kind and each project. No call of
   `porelod` and no MCP tool of a task can add, change or read it.
 - **A closed list leaves**: the kind, the number, the project, the task, the run, the outcome, the exit code and the run's
-  numbers. The line's own text never does, and an outcome or a run id of another shape is left out.
+  numbers. The line's own text never does, and an outcome or a run id of another shape is left out. A run's span holds
+  the same of its line but the kind and the numbers, with the run's start and end. A metric holds the project, the outcome
+  and the kind of token, never a task or a run.
 - **Both files are owner-only and replaced whole**: the choice in `$XDG_CONFIG_HOME/porelo/telemetry-export.json` and how
   far each collector is in `$XDG_STATE_HOME/porelo/telemetry-export-positions.json`. One that cannot be read stops the
   export.

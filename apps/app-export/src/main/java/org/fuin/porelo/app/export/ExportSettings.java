@@ -3,6 +3,7 @@ package org.fuin.porelo.app.export;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -96,6 +97,7 @@ final class ExportSettings {
         written.put(
                 "behind",
                 Map.of("number", destination.start().number(), "hash", destination.start().hash()));
+        written.put("added", destination.added().toString());
         return written;
     }
 
@@ -114,7 +116,8 @@ final class ExportSettings {
                         Telemetry.address(ExportFile.text(read, "address")), "a usable address"),
                 kinds,
                 projects,
-                ExportFile.mark((Map<?, ?>) member(read, "behind")));
+                ExportFile.mark((Map<?, ?>) member(read, "behind")),
+                Instant.parse(ExportFile.text(read, "added")));
     }
 
     private static Object member(final Map<?, ?> from, final String name) {

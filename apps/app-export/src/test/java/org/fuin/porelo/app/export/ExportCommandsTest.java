@@ -47,6 +47,9 @@ class ExportCommandsTest {
 
     private volatile int status = 200;
 
+    /** The path it answers 404 to, empty for none. */
+    private volatile String refused = "";
+
     private PoreloContext context;
 
     private HttpServer collector;
@@ -76,6 +79,8 @@ class ExportCommandsTest {
                             exchange.getRequestURI()
                                     + "\n"
                                     + new String(sent, StandardCharsets.ISO_8859_1));
+                    final int status =
+                            refused.equals(exchange.getRequestURI().getPath()) ? 404 : this.status;
                     final byte[] words =
                             status == 200
                                     ? new byte[0]
@@ -236,6 +241,46 @@ class ExportCommandsTest {
         assertThat(ExportStatus.ofTask(context, "alpha", "porelo-alpha_two"))
                 .startsWith("2 lines wait");
         assertThat(ExportStatus.ofTask(context, "alpha", "porelo-alpha_three")).isNull();
+    }
+
+    @Test
+    void eachSignalIsShownWithItsOwnRefusal() throws IOException {
+        add("--kind", "lifecycle", "--kind", "numbers");
+        refused = "/v1/traces";
+        EventLog.of(context)
+                .append(
+                        EventLog.RUN_ENDED,
+                        "alpha",
+                        "porelo-alpha_one",
+                        "marker-text",
+                        RUN,
+                        Map.of("began", "2001-02-03T04:05:06Z", "outcome", "done"));
+        EventLog.of(context)
+                .append(
+                        EventLog.RUN_NUMBERS,
+                        "alpha",
+                        "porelo-alpha_one",
+                        "marker-text",
+                        RUN,
+                        Map.of("outcome", "done"));
+
+        pass();
+
+        final String shown = porelo("export", "status").out();
+        assertThat(shown)
+                .containsPattern("logs +sent up to line 2, nothing waits")
+                .containsPattern("spans +nothing sent yet, 1 waits from line 1 on")
+                .containsPattern("metrics +sent up to line 2, nothing waits");
+        assertThat(shown.substring(shown.indexOf("spans"), shown.indexOf("metrics")))
+                .contains("404 no key was given");
+        assertThat(shown.substring(0, shown.indexOf("spans"))).doesNotContain("404");
+        assertThat(shown.substring(shown.indexOf("metrics"))).doesNotContain("404");
+        assertThat(bodies)
+                .extracting(body -> body.substring(0, body.indexOf('\n')))
+                .contains("/v1/logs", "/v1/metrics", "/v1/traces");
+        assertThat(bodies.toString()).doesNotContain("marker-text");
+        assertThat(ExportStatus.ofTask(context, "alpha", "porelo-alpha_one"))
+                .startsWith("1 line waits");
     }
 
     @Test

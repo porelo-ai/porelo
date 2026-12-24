@@ -2703,7 +2703,8 @@ journal holds, and exits 1 when a line was changed or removed afterward; see
 - **`ADDRESS`** is `http` or `https`, for OTLP over HTTP with protobuf. One with a user, a query or a fragment is refused
   and not repeated. An address is there once: to change what it gets, remove it and add it again.
 - **`--kind`**, at least once: `lifecycle` for `task-created`, `run-started`, `run-ended`, `task-stopped` and
-  `task-removed`, `numbers` for `run-numbers`. There is no other choice.
+  `task-removed`, and a span for each ended run; `numbers` for `run-numbers`, and running totals of them as metrics. There
+  is no other choice.
 - **`--project`**, at least once: the projects whose tasks are sent. The name is not checked against this machine's
   projects.
 - **`--from NUMBER`** starts at that line of the event log; without it only what is written afterward is sent. A number
@@ -2718,9 +2719,9 @@ Only these commands choose it: neither `porelod`'s calls nor a task's MCP tools 
 | Line | What it says |
 |---|---|
 | `kinds`, `projects` | What it gets |
-| `logs` | The number of the last line it took, how many wait, the first one's number and since when, or why the export stopped |
-| `refused` | How many lines it refused for good |
-| `last no` | When it last did not take a batch, with its status and its own words, or `no answer` and what stood in the way |
+| `logs`, `spans`, `metrics` | For each of them it gets: the number of the last line it took, how many wait, the first one's number and since when, or why the export stopped |
+| `refused` below each | How many lines it refused for good; for the metrics how many points, which the next sums hold again |
+| `last no` below each | When it last did not take a batch, with its status and its own words, or `no answer` and what stood in the way |
 
 `porelo task status` has the line `export` while lines of that task wait. What is sent, and what a collector's answer
 does, is in [sending task records](telemetry.md#sending-task-records-to-a-collector).

@@ -7,6 +7,7 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -15,7 +16,9 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.LongStream;
 import org.fuin.porelo.app.base.EventLog;
+import org.fuin.porelo.telemetry.RecordSender.FinishedSpan;
 import org.fuin.porelo.telemetry.RecordSender.LogRecord;
+import org.fuin.porelo.telemetry.RecordSender.Total;
 import org.fuin.porelo.telemetry.SendAnswer;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.BeforeEach;
@@ -83,17 +86,35 @@ class ExportSenderTest {
                         dir.resolve("events.jsonl"),
                         settings,
                         positions,
-                        (destination, batch, within) -> {
-                            sends++;
-                            final SendAnswer answer = collectors.get(destination.id()).apply(batch);
-                            if (answer instanceof SendAnswer.Taken) {
-                                got.get(destination.id()).addAll(batch);
-                            }
-                            return answer;
-                        },
+                        this::collector,
                         LimitFactors.DEFAULT,
                         () -> nanos,
                         said::add));
+    }
+
+    /** The collector of a destination, which takes every span and total. */
+    private ExportCollector collector(final ExportDestination destination) {
+        return new ExportCollector() {
+            @Override
+            public SendAnswer logs(final List<LogRecord> batch, final Duration within) {
+                sends++;
+                final SendAnswer answer = collectors.get(destination.id()).apply(batch);
+                if (answer instanceof SendAnswer.Taken) {
+                    got.get(destination.id()).addAll(batch);
+                }
+                return answer;
+            }
+
+            @Override
+            public SendAnswer spans(final List<FinishedSpan> batch, final Duration within) {
+                return TAKEN;
+            }
+
+            @Override
+            public SendAnswer totals(final List<Total> batch, final Duration within) {
+                return TAKEN;
+            }
+        };
     }
 
     private void destination(
@@ -107,7 +128,8 @@ class ExportSenderTest {
                         URI.create("http://" + id + ".example.org:4318"),
                         kinds,
                         Set.of("alpha"),
-                        ExportMark.NONE));
+                        ExportMark.NONE,
+                        Instant.EPOCH));
         collectors.put(id, collector);
         got.put(id, new ArrayList<>());
     }
@@ -362,7 +384,10 @@ class ExportSenderTest {
         later(60);
 
         assertThat(sequences("a")).as("nothing of the other log").isEqualTo(numbers(1, 3));
-        assertThat(said).singleElement().asString().contains("no longer holds line 3");
+        assertThat(said)
+                .as("once for the log records, once for the spans")
+                .hasSize(2)
+                .allSatisfy(line -> assertThat(line).contains("no longer holds line 3"));
     }
 
     @ParameterizedTest
@@ -529,7 +554,10 @@ class ExportSenderTest {
         later(60);
 
         assertThat(sequences("a")).containsExactly(1L, 2L);
-        assertThat(said).singleElement().asString().contains("line 3 ", "--from 4");
+        assertThat(said)
+                .as("once for the log records, once for the spans")
+                .hasSize(2)
+                .allSatisfy(each -> assertThat(each).contains("line 3 ", "--from 4"));
         assertThat(kept("a").done().number()).isEqualTo(2);
         assertThat(kept("a").done().hash()).isNotEmpty();
     }

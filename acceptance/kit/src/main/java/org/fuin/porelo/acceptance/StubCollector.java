@@ -27,15 +27,16 @@ final class StubCollector {
     private static final String SERVER = "stub-collector.py";
 
     /**
-     * A span or a log line the collector received.
+     * A span, a log line or a point of a sum the collector received.
      *
-     * @param kind {@code span} or {@code line}.
+     * @param kind {@code span}, {@code line} or {@code point}.
      * @param service The program it came from.
-     * @param said The span's name or the line's text.
+     * @param said The span's or the metric's name or the line's text.
      * @param trace The id of its trace, empty for none.
      * @param span The id of the span, for a line the one it was written in.
      * @param parent The id of a span's parent, empty for none.
      * @param attributes Its attributes that are a text or a whole number, each as a text.
+     * @param value A point's value, empty for a span and a line.
      */
     record Received(
             String kind,
@@ -44,7 +45,8 @@ final class StubCollector {
             String trace,
             String span,
             String parent,
-            Map<String, String> attributes) {}
+            Map<String, String> attributes,
+            String value) {}
 
     private final ForgeStub.Script script;
 
@@ -126,7 +128,7 @@ final class StubCollector {
     }
 
     /**
-     * Reads every span and log line received so far.
+     * Reads every span, log line and point received so far.
      *
      * @return What arrived, in its order.
      * @throws IOException If the machine cannot be reached.
@@ -146,7 +148,8 @@ final class StubCollector {
                             text(each, "trace"),
                             text(each, "span"),
                             text(each, "parent"),
-                            attributes(each)));
+                            attributes(each),
+                            text(each, "value")));
         }
         return received;
     }

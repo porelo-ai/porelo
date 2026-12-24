@@ -39,7 +39,8 @@ final class ExportSettingsApartChild {
                                     URI.create(arguments[1]),
                                     Set.of(ExportKind.LIFECYCLE),
                                     Set.of("alpha"),
-                                    ExportMark.NONE));
+                                    ExportMark.NONE,
+                                    java.time.Instant.EPOCH));
         }
         EventLog.of(context)
                 .append(

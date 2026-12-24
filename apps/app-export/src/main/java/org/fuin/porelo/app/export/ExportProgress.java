@@ -10,8 +10,10 @@ import org.jspecify.annotations.Nullable;
  * @param sent The number of the last line the collector took, 0 for none.
  * @param refused How many lines it refused for good.
  * @param last The last answer that did not take a batch, or {@code null}.
+ * @param totals The metrics' totals up to the line {@code done}; empty for another signal.
  */
-record ExportProgress(ExportMark done, long sent, long refused, @Nullable Refusal last) {
+record ExportProgress(
+        ExportMark done, long sent, long refused, @Nullable Refusal last, ExportTotals totals) {
 
     /**
      * An answer that did not take a batch.
@@ -30,22 +32,29 @@ record ExportProgress(ExportMark done, long sent, long refused, @Nullable Refusa
     }
 
     static ExportProgress behind(final ExportMark start) {
-        return new ExportProgress(start, 0, 0, null);
+        return new ExportProgress(start, 0, 0, null, ExportTotals.NONE);
     }
 
     ExportProgress done(final ExportMark mark) {
-        return new ExportProgress(mark, sent, refused, last);
+        return new ExportProgress(mark, sent, refused, last, totals);
     }
 
     ExportProgress sent(final long number) {
-        return new ExportProgress(done, Math.max(sent, number), refused, last);
+        return new ExportProgress(done, Math.max(sent, number), refused, last, totals);
     }
 
     ExportProgress refused(final long more) {
-        return new ExportProgress(done, sent, refused + more, last);
+        // The collector says how many, so any number may come.
+        final long all = more > Long.MAX_VALUE - refused ? Long.MAX_VALUE : refused + more;
+        return new ExportProgress(done, sent, all, last, totals);
     }
 
     ExportProgress last(final int status, final String words) {
-        return new ExportProgress(done, sent, refused, new Refusal(Instant.now(), status, words));
+        return new ExportProgress(
+                done, sent, refused, new Refusal(Instant.now(), status, words), totals);
+    }
+
+    ExportProgress totals(final ExportTotals all) {
+        return new ExportProgress(done, sent, refused, last, all);
     }
 }

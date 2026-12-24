@@ -3,6 +3,7 @@ package org.fuin.porelo.app.export;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.net.URI;
+import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -105,7 +106,8 @@ public class ExportAddCommand implements Callable<Integer>, PoreloFactory.Contex
                             collector,
                             chosen,
                             Set.copyOf(projects),
-                            start);
+                            start,
+                            Instant.now());
             if (!ExportSettings.of(context.paths()).add(added)) {
                 return refused(
                         64,

@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 
@@ -15,6 +16,14 @@ final class ExportPositions {
 
     /** The signal of the log records. */
     static final String LOGS = "logs";
+
+    /** The signal of the spans. */
+    static final String SPANS = "spans";
+
+    /** The signal of the metrics. */
+    static final String METRICS = "metrics";
+
+    private static final String TOTALS = "totals";
 
     private final Path file;
 
@@ -65,11 +74,12 @@ final class ExportPositions {
         ExportFile.write(file, content);
     }
 
-    /** How far a destination is: where it starts until something is kept of it. */
+    /** How far a signal of a destination is: where it starts until something is kept of it. */
     static ExportProgress of(
             final Map<String, Map<String, ExportProgress>> positions,
-            final ExportDestination destination) {
-        final ExportProgress kept = positions.getOrDefault(destination.id(), Map.of()).get(LOGS);
+            final ExportDestination destination,
+            final String signal) {
+        final ExportProgress kept = positions.getOrDefault(destination.id(), Map.of()).get(signal);
         return kept == null ? ExportProgress.behind(destination.start()) : kept;
     }
 
@@ -91,6 +101,9 @@ final class ExportPositions {
                             "words",
                             last.words()));
         }
+        if (!progress.totals().equals(ExportTotals.NONE)) {
+            written.put(TOTALS, progress.totals().written());
+        }
         return written;
     }
 
@@ -105,6 +118,9 @@ final class ExportPositions {
                         : new ExportProgress.Refusal(
                                 Instant.parse(ExportFile.text(last, "at")),
                                 Math.toIntExact(ExportFile.number(last, "status")),
-                                ExportFile.text(last, "words")));
+                                ExportFile.text(last, "words")),
+                kept.get(TOTALS) == null
+                        ? ExportTotals.NONE
+                        : ExportTotals.read((List<?>) kept.get(TOTALS)));
     }
 }
