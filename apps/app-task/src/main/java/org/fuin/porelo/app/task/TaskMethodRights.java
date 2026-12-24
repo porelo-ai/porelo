@@ -12,11 +12,14 @@ import org.jspecify.annotations.Nullable;
  */
 public final class TaskMethodRights {
 
-    /**
-     * The method that signs a task's requests to a service, carried by the file's signed list
-     * alone.
-     */
+    /** The method that signs a task's requests to a service. */
     public static final String SIGN_FOR = "SignFor";
+
+    /**
+     * The methods the file's signed list alone carries: signing, and which operations of a listed
+     * service the task may call.
+     */
+    public static final Set<String> SIGNED = Set.of(SIGN_FOR, "ToolsGranted");
 
     /**
      * The methods a task's endpoint may carry beside the reading ones, each only where the task's
@@ -35,7 +38,7 @@ public final class TaskMethodRights {
      * @return Whether it does.
      */
     public static boolean fileAllows(final McpEndpoint allowed, final String method) {
-        return SIGN_FOR.equals(method)
+        return SIGNED.contains(method)
                 ? !allowed.signed().isEmpty()
                 : allowed.methods().contains(method);
     }

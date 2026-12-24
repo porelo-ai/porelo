@@ -26,9 +26,9 @@ class ToolReleaseTest {
 
     @Test
     void aNameIsAllowedWhenListedOrMatchedWhole() {
-        final ToolRelease release = tools(List.of("getStory"), List.of("set.*", "a|b"));
+        final ToolRelease release = tools(List.of("getPage"), List.of("set.*", "a|b"));
 
-        assertThat(release.allows(Kind.TOOL, "getStory", null)).isTrue();
+        assertThat(release.allows(Kind.TOOL, "getPage", null)).isTrue();
         assertThat(release.allows(Kind.TOOL, "setFields", null)).isTrue();
         assertThat(release.allows(Kind.TOOL, "resetFields", null))
                 .as("a pattern is held to the whole name")
@@ -36,7 +36,7 @@ class ToolReleaseTest {
         assertThat(release.allows(Kind.TOOL, "ab", null))
                 .as("an alternative is held to the whole name too")
                 .isFalse();
-        assertThat(release.allows(Kind.TOOL, "getStory\n", null)).isFalse();
+        assertThat(release.allows(Kind.TOOL, "getPage\n", null)).isFalse();
         assertThat(release.allows(Kind.TOOL, null, null)).isFalse();
     }
 
@@ -46,12 +46,12 @@ class ToolReleaseTest {
                 new ToolRelease(
                         new Entries(List.of("one"), List.of()),
                         Access.WRITE,
-                        new Entries(List.of(), List.of("stories/.*")),
+                        new Entries(List.of(), List.of("pages/.*")),
                         Entries.NONE,
                         false);
 
-        assertThat(release.allows(Kind.RESOURCE, "stories/1", null)).isTrue();
-        assertThat(release.allows(Kind.TOOL, "stories/1", null)).isFalse();
+        assertThat(release.allows(Kind.RESOURCE, "pages/1", null)).isTrue();
+        assertThat(release.allows(Kind.TOOL, "pages/1", null)).isFalse();
         assertThat(release.allows(Kind.PROMPT, "one", null)).isFalse();
         assertThat(release.allows(Kind.PROMPT, "x", Access.READ))
                 .as("an access is for tools alone")
@@ -71,29 +71,29 @@ class ToolReleaseTest {
 
     @Test
     void aGrantBeyondItsReleaseIsNamedByItsFirstEntry() {
-        final ToolRelease release = tools(List.of("getStory"), List.of("set.*"));
+        final ToolRelease release = tools(List.of("getPage"), List.of("set.*"));
 
-        assertThat(release.beyond(tools(List.of("getStory", "setX"), List.of("set.*")))).isEmpty();
+        assertThat(release.beyond(tools(List.of("getPage", "setX"), List.of("set.*")))).isEmpty();
         assertThat(release.beyond(ToolRelease.NOTHING)).isEmpty();
-        assertThat(release.beyond(tools(List.of("deleteStory"), List.of())))
-                .contains("tools deleteStory");
+        assertThat(release.beyond(tools(List.of("deletePage"), List.of())))
+                .contains("tools deletePage");
         assertThat(release.beyond(tools(List.of(), List.of(".*")))).contains("patterns .*");
         assertThat(release.beyond(access(Access.READ))).contains("access read");
         assertThat(access(Access.READ).beyond(access(Access.WRITE))).contains("access write");
         assertThat(access(Access.WRITE).beyond(access(Access.READ))).isEmpty();
-        assertThat(access(Access.WRITE).beyond(tools(List.of("getStory"), List.of())))
+        assertThat(access(Access.WRITE).beyond(tools(List.of("getPage"), List.of())))
                 .as("the class of a name is unknown, so an access contains none")
-                .contains("tools getStory");
+                .contains("tools getPage");
         assertThat(
                         release.beyond(
                                 new ToolRelease(
                                         Entries.NONE,
                                         null,
                                         Entries.NONE,
-                                        new Entries(List.of("getStory"), List.of()),
+                                        new Entries(List.of("getPage"), List.of()),
                                         false)))
                 .as("a tool released is no prompt released")
-                .contains("prompts.names getStory");
+                .contains("prompts.names getPage");
         assertThat(
                         release.beyond(
                                 new ToolRelease(
@@ -130,7 +130,7 @@ class ToolReleaseTest {
                 new ToolRelease(
                         new Entries(List.of("a"), List.of("b.*")),
                         Access.READ,
-                        new Entries(List.of("stories/1"), List.of()),
+                        new Entries(List.of("pages/1"), List.of()),
                         Entries.NONE,
                         true);
 
@@ -144,7 +144,7 @@ class ToolReleaseTest {
                                 "tools", List.of("a"),
                                 "patterns", List.of("b.*"),
                                 "access", "read",
-                                "resources", Map.of("names", List.of("stories/1")),
+                                "resources", Map.of("names", List.of("pages/1")),
                                 "sampling", true));
         for (final Map<?, ?> bad :
                 List.of(

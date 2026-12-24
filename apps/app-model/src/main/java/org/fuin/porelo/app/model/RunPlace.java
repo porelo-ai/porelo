@@ -350,7 +350,8 @@ public record RunPlace(
      */
     public static @Nullable TaskParts partsIn(final Path state) {
         final Path file = state.resolve(FILE);
-        if (!Files.exists(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+        // Absence has to be seen: a directory that cannot be looked into holds an unknown record.
+        if (Files.notExists(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             return null;
         }
         try {

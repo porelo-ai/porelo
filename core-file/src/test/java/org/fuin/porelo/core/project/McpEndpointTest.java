@@ -61,11 +61,11 @@ class McpEndpointTest {
                         signed: [svc-a, svc-b]
                         tools:
                           svc-a:
-                            tools: [getStory]
+                            tools: [getPage]
                             patterns: ["set.*"]
                             access: read
                             resources:
-                              patterns: ["stories/.*"]
+                              patterns: ["pages/.*"]
                             sampling: true
                         """)
                         .orElseThrow();
@@ -76,9 +76,9 @@ class McpEndpointTest {
         assertThat(endpoint.releases().get("svc-a"))
                 .isEqualTo(
                         new ToolRelease(
-                                new ToolRelease.Entries(List.of("getStory"), List.of("set.*")),
+                                new ToolRelease.Entries(List.of("getPage"), List.of("set.*")),
                                 ToolRelease.Access.READ,
-                                new ToolRelease.Entries(List.of(), List.of("stories/.*")),
+                                new ToolRelease.Entries(List.of(), List.of("pages/.*")),
                                 ToolRelease.Entries.NONE,
                                 true));
         assertThat(read("signed: [svc-a]\n").orElseThrow().releases()).isEmpty();

@@ -38,6 +38,8 @@ import org.fuin.porelo.contracts.daemon.taskcertificates.StockLeftRequest;
 import org.fuin.porelo.contracts.daemon.taskcertificates.StockRelease;
 import org.fuin.porelo.contracts.daemon.taskcertificates.TaskCertificatesRoutes;
 import org.fuin.porelo.contracts.daemon.taskcertificates.TaskCertificatesServer;
+import org.fuin.porelo.contracts.daemon.taskcertificates.ToolsGrantedAnswer;
+import org.fuin.porelo.contracts.daemon.taskcertificates.ToolsGrantedRequest;
 import org.fuin.porelo.contracts.daemon.taskcertificates.VerifySignatureAnswer;
 import org.fuin.porelo.contracts.daemon.taskcertificates.VerifySignatureRequest;
 import org.fuin.porelo.contracts.http.Allowed;
@@ -93,7 +95,7 @@ final class TaskCertificatesMethods implements TaskCertificatesServer {
     /** Whom each call answers. */
     private static Allowed allowed(final Operation operation) {
         return switch (operation) {
-            case SIGN_FOR -> Allowed.TASK;
+            case SIGN_FOR, TOOLS_GRANTED -> Allowed.TASK;
             case CERTIFY, CERTIFY_STOCK, END_STOCK, KEY_STOCK, STOCK_LEFT, VERIFY_SIGNATURE ->
                     Allowed.OWNER;
         };
@@ -108,18 +110,15 @@ final class TaskCertificatesMethods implements TaskCertificatesServer {
         if (!TaskSignatureCheck.isProject(project)) {
             throw new InvalidParameter("project");
         }
-        final List<String> listed = listed(project);
-        if (listed != null && !listed.contains(service)) {
-            throw new ServiceNotSigned(service);
-        }
+        final McpEndpoint file = listing(project, service);
+        final byte[] bytes = base64(request.bytes(), "bytes");
+        final byte[] signature = base64(request.signature(), "signature");
+        final ServiceGrants.Asked asked = ServiceGrants.asked(request);
         try {
             final TaskSignatureCheck.Answer signed =
-                    TaskSignatureCheck.check(
-                            context,
-                            service,
-                            project,
-                            base64(request.bytes(), "bytes"),
-                            base64(request.signature(), "signature"));
+                    TaskSignatureCheck.check(context, service, project, bytes, signature);
+            // Only now: a request nobody signed is told nothing of a grant.
+            ServiceGrants.require(context, service, signed, file, asked);
             return VerifySignatureAnswer.builder()
                     .principal(signed.principal())
                     .project(signed.project())
@@ -135,22 +134,22 @@ final class TaskCertificatesMethods implements TaskCertificatesServer {
     }
 
     /**
-     * The services a project's file lists, or {@code null} where no file of it is here.
+     * The project's file, which lists the service, or {@code null} where no file of it is here.
      *
      * <p>Where the project's file is here, its list decides; where there is none (a service's
      * machine need not hold a clone), the namespace already binds the service, since SignFor signs
      * only for a service the project lists, and the check judges as always. A file that is found
      * but cannot be read is no absence: nothing is known, so nothing is judged.
      */
-    private @Nullable List<String> listed(final String project) {
+    private @Nullable McpEndpoint listing(final String project, final String service) {
         final Path file = ProjectSource.resolve(context, project).file();
         if (file == null) {
             return null;
         }
         try {
             return ProjectReader.endpoint(ProjectSource.require(context, project))
-                    .map(McpEndpoint::signed)
-                    .orElse(List.of());
+                    .filter(endpoint -> endpoint.signsFor(service))
+                    .orElseThrow(() -> new ServiceNotSigned(service));
         } catch (final ProjectException unreadable) {
             throw new CheckImpossible(
                     TaskSignatureCheck.Cannot.LISTING_UNREADABLE.word(),
@@ -178,6 +177,12 @@ final class TaskCertificatesMethods implements TaskCertificatesServer {
     @Override
     public SignForAnswer signFor(final Call<SignForRequest> call) {
         return ServiceSignature.sign(context, call);
+    }
+
+    /** {@inheritDoc} For the task its socket established for the call. */
+    @Override
+    public ToolsGrantedAnswer toolsGranted(final Call<ToolsGrantedRequest> call) {
+        return ServiceGrants.granted(context, call, this::listing);
     }
 
     /** {@inheritDoc} On a connection of its own: the waiting start's is streaming. */

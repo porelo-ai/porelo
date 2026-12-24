@@ -13,15 +13,31 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.kernel.TaskIdentity;
+import org.fuin.porelo.app.model.RunPlace;
+import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.task.ServiceSigner;
+import org.fuin.porelo.app.task.TaskSignatureCheck;
 import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
+import org.fuin.porelo.core.project.ToolRelease;
+import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.testing.DaemonClient;
+import org.fuin.porelo.vault.KernelKeyring;
+import org.fuin.porelo.vault.OpenSshPrivateKey;
+import org.fuin.porelo.vault.SshCertificate;
+import org.fuin.porelo.vault.VaultEntry;
+import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.Sidecar;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Tests for {@code VerifySignature}: a service that took a wrong answer for a right one would do
@@ -261,6 +277,477 @@ class VerifySignatureMethodTest {
         }
     }
 
+    // Harm: a service answers a call the person granted nobody, or one the file no longer releases.
+    @Test
+    void anOperationIsAnsweredOnlyWhileTheGrantAndTheFileBothAllowIt() throws Exception {
+        listed("demo", "2999-01-01", "null");
+        released("tools: [getPage, setTitle]\n    access: read\n    sampling: true");
+        final byte[] form = form();
+        final String good = signed("person", "task:demo:fix", "-5m:+1d", form);
+        held(
+                () -> {
+                    recorded(
+                            ToolRelease.of(
+                                    Map.of(
+                                            "tools",
+                                            List.of("getPage", "dropPage"),
+                                            "access",
+                                            "read",
+                                            "sampling",
+                                            true)));
+
+                    assertThat(asking(form, good, "tool", "getPage", null)).isEqualTo("fix");
+                    assertThat(asking(form, good, null, "getPage", null))
+                            .as("a request that names no kind asks for a tool")
+                            .isEqualTo("fix");
+                    assertThat(asking(form, good, "tool", "listPages", "read"))
+                            .as("a tool the service says only reads")
+                            .isEqualTo("fix");
+                    assertThat(asking(form, good, "sampling", null, null)).isEqualTo("fix");
+                    assertThat(asking(form, good, "none", null, null)).isEqualTo("fix");
+                    assertThat(asking(form, good, "tool", "setTitle", null))
+                            .as("released by the file, not taken by the start")
+                            .isEqualTo("ToolNotGranted ledger tool setTitle");
+                    assertThat(asking(form, good, "tool", "dropPage", null))
+                            .as("recorded, and not released by the file now")
+                            .isEqualTo("ToolNotGranted ledger tool dropPage");
+                    assertThat(asking(form, good, "tool", "listPages", null))
+                            .as("a tool without a class is covered by no access")
+                            .isEqualTo("ToolNotGranted ledger tool listPages");
+                    assertThat(asking(form, good, "tool", "addPage", "write"))
+                            .isEqualTo("ToolNotGranted ledger tool addPage");
+                    assertThat(asking(form, good, "resource", "getPage", null))
+                            .as("a tool's name grants no resource")
+                            .isEqualTo("ToolNotGranted ledger resource getPage");
+
+                    released("tools: [setTitle]");
+                    assertThat(asking(form, good, "tool", "getPage", null))
+                            .as("the file releases less, so the next call is refused")
+                            .isEqualTo("ToolNotGranted ledger tool getPage");
+                    assertThat(asking(form, good, "sampling", null, null))
+                            .isEqualTo("ToolNotGranted ledger sampling null");
+                });
+    }
+
+    @Test
+    void aListedServiceWithoutAnEntryGrantsNothing() throws Exception {
+        listed("demo", "2999-01-01", "null");
+        final byte[] form = form();
+        final String good = signed("person", "task:demo:fix", "-5m:+1d", form);
+        held(
+                () -> {
+                    recorded(ToolRelease.of(Map.of("tools", List.of("getPage"))));
+
+                    assertThat(asking(form, good, "tool", "getPage", null))
+                            .isEqualTo("ToolNotGranted ledger tool getPage");
+                    assertThat(asking(form, good, "none", null, null))
+                            .as("who signed needs no entry")
+                            .isEqualTo("fix");
+                });
+    }
+
+    // Harm: a name that only begins like a pattern, or holds it, passes as covered by it.
+    @Test
+    void aGrantedPatternCoversTheNamesItMatchesWholeAndNoOther() throws Exception {
+        listed("demo", "2999-01-01", "null");
+        released("tools: [getStory]\n    patterns: [\"set.*\"]");
+        final byte[] form = form();
+        final String good = signed("person", "task:demo:fix", "-5m:+1d", form);
+        held(
+                () -> {
+                    recorded(ToolRelease.of(Map.of("patterns", List.of("set.*"))));
+
+                    assertThat(asking(form, good, "tool", "setIssueFields", null)).isEqualTo("fix");
+                    assertThat(asking(form, good, "tool", "getStory", null))
+                            .as("released by the file alone")
+                            .isEqualTo("ToolNotGranted ledger tool getStory");
+                    // No dot of a pattern matches a line's end, so this one only begins like it.
+                    for (final String other : List.of("setTitle\ndropAll", "resetIssue", "se")) {
+                        assertThat(asking(form, good, "tool", other, null))
+                                .as(other)
+                                .isEqualTo("ToolNotGranted ledger tool " + other);
+                    }
+                });
+    }
+
+    @Test
+    void aResourceUnderAGrantedPatternIsAnsweredAndAPromptOfAGrantedToolsNameIsNot()
+            throws Exception {
+        listed("demo", "2999-01-01", "null");
+        released(
+                "tools: [review]\n    resources:\n      patterns: [\"stories/.*\"]\n"
+                        + "    prompts:\n      names: [review]");
+        final byte[] form = form();
+        final String good = signed("person", "task:demo:fix", "-5m:+1d", form);
+        held(
+                () -> {
+                    recorded(
+                            ToolRelease.of(
+                                    Map.of(
+                                            "tools",
+                                            List.of("review"),
+                                            "resources",
+                                            Map.of("patterns", List.of("stories/.*")))));
+
+                    assertThat(
+                                    List.of(
+                                            asking(form, good, "resource", "stories/1", null),
+                                            asking(form, good, "prompt", "review", null)))
+                            .as("the resource, then the prompt")
+                            .containsExactly("fix", "ToolNotGranted ledger prompt review");
+                });
+    }
+
+    // Harm: a task named as every new one is, or by a short name, is told its record is missing.
+    @ParameterizedTest
+    @CsvSource({
+        "porelo-demo_fix,,",
+        "porelo-dm_fix,dm,",
+        "porelo-demo_fx,,fx",
+        "porelo-dm_fx,dm,fx"
+    })
+    void aTaskIsFoundAndJudgedWhateverItsContainerIsNamed(
+            final String container,
+            final @Nullable String projectShort,
+            final @Nullable String taskShort)
+            throws Exception {
+        listed("demo", "2999-01-01", "null");
+        released("tools: [getPage, setTitle]");
+        final byte[] form = form();
+        final String good = signed("person", "task:demo:fix", "-5m:+1d", form);
+        held(
+                () -> {
+                    recorded(
+                            container,
+                            projectShort,
+                            taskShort,
+                            ToolRelease.of(Map.of("tools", List.of("getPage"))));
+
+                    assertThat(asking(form, good, "tool", "getPage", null)).isEqualTo("fix");
+                    assertThat(asking(form, good, "tool", "setTitle", null))
+                            .isEqualTo("ToolNotGranted ledger tool setTitle");
+                });
+    }
+
+    // Harm: a service reads an unknown grant as none, or as all.
+    @Test
+    void whereNothingSaysWhatWasGrantedTheCheckIsImpossible() throws Exception {
+        listed("demo", "2999-01-01", "null");
+        released("tools: [getPage]");
+        final byte[] form = form();
+        final String good = signed("person", "task:demo:fix", "-5m:+1d", form);
+        held(
+                () -> {
+                    assertThat(asking(form, good, "tool", "getPage", null))
+                            .as("no record of the task here")
+                            .isEqualTo(
+                                    "CheckImpossible listingUnreadable the record of task fix of"
+                                            + " project demo is not on this machine");
+                    assertThat(asking(form, good, "none", null, null))
+                            .as("who signed needs no record")
+                            .isEqualTo("fix");
+
+                    recorded(ToolRelease.of(Map.of("tools", List.of("getPage"))));
+                    final Path place =
+                            context.paths().tasks().taskRecord(CONTAINER).resolve(RunPlace.FILE);
+                    final String kept = Files.readString(place);
+                    Files.writeString(place, "{ not a record");
+                    assertThat(asking(form, good, "tool", "getPage", null))
+                            .startsWith("CheckImpossible listingUnreadable")
+                            .contains("cannot be read");
+                    Files.delete(place);
+                    assertThat(asking(form, good, "tool", "getPage", null))
+                            .startsWith("CheckImpossible listingUnreadable")
+                            .contains("does not say what it was granted");
+                    Files.writeString(place, kept);
+                    assertThat(asking(form, good, "tool", "getPage", null)).isEqualTo("fix");
+
+                    Files.delete(
+                            context.paths()
+                                    .projects()
+                                    .organizationClone("demo")
+                                    .resolve("project.yml"));
+                    Files.delete(context.paths().projects().organizationClone("demo"));
+                    assertThat(asking(form, good, "tool", "getPage", null))
+                            .startsWith("CheckImpossible listingUnreadable")
+                            .contains("is not on this machine");
+                    assertThat(asking(form, good, "none", null, null))
+                            .as("who signed needs no project file")
+                            .isEqualTo("fix");
+                });
+    }
+
+    // Harm: a task of the same name on another machine, or an earlier one, uses this one's grant.
+    @Test
+    void theGrantIsTheOneOfTheTaskWhoseKeySigned() throws Exception {
+        listed("demo", "2999-01-01", "null");
+        released("tools: [getPage]");
+        final byte[] form = form();
+        final String good = signed("person", "task:demo:fix", "-5m:+1d", form);
+        held(
+                () -> {
+                    recorded(ToolRelease.of(Map.of("tools", List.of("getPage"))));
+                    // The other task of that name, whose certificate the same person issued.
+                    certify("stranger", "person", "task:demo:fix", "-5m:+1d");
+                    keep("stranger");
+
+                    assertThat(asking(form, good, "tool", "getPage", null))
+                            .startsWith("CheckImpossible listingUnreadable")
+                            .contains("another task fix of project demo is recorded here");
+                });
+    }
+
+    // Harm: a new task takes the name while an old one's request is judged, and lends it its grant.
+    @Test
+    void aTaskThatTakesTheNameMeanwhileLendsItsGrantToNobody() throws Exception {
+        certify("person", "task:demo:fix", "-5m:+1d");
+        final TaskSecrets.Signing old =
+                new TaskSecrets.Signing("", Files.readString(dir.resolve("task-cert.pub")).strip());
+        final TaskParts wider =
+                TaskParts.of(
+                        new TaskParts(
+                                        TaskParts.Workspace.OWN,
+                                        List.of(),
+                                        false,
+                                        java.util.Set.of(),
+                                        false)
+                                .document());
+        // Whichever is read first, the other task owns the name before the second is read.
+        final java.util.concurrent.atomic.AtomicBoolean replaced =
+                new java.util.concurrent.atomic.AtomicBoolean();
+
+        final Throwable said =
+                org.assertj.core.api.Assertions.catchThrowable(
+                        () ->
+                                ServiceGrants.recorded(
+                                        new TaskSignatureCheck.Answer(
+                                                "task:demo:fix",
+                                                "demo",
+                                                "fix",
+                                                SshCertificate.read(old.certificate()).key()),
+                                        new TaskIdentity(
+                                                TaskIdentity.Format.LEGACY,
+                                                "demo",
+                                                "fix",
+                                                CONTAINER,
+                                                "a".repeat(64),
+                                                null,
+                                                null),
+                                        identity -> {
+                                            replaced.set(true);
+                                            return wider;
+                                        },
+                                        identity ->
+                                                replaced.getAndSet(true)
+                                                        ? java.util.Optional.empty()
+                                                        : java.util.Optional.of(old)));
+
+        assertThat(said).isInstanceOf(TaskSignatureCheck.Impossible.class);
+    }
+
+    @Test
+    void aRunningRecordThatCannotBeLookedIntoIsNotReplacedByTheKeptOne() throws Exception {
+        listed("demo", "2999-01-01", "null");
+        released("tools: [getPage]");
+        final byte[] form = form();
+        final String good = signed("person", "task:demo:fix", "-5m:+1d", form);
+        held(
+                () -> {
+                    recorded(ToolRelease.of(Map.of("tools", List.of("getPage"))));
+                    final Path state = context.paths().tasks().containerState(CONTAINER);
+                    Files.createDirectories(state);
+                    Files.setPosixFilePermissions(state, java.util.Set.of());
+                    try {
+                        Assumptions.assumeFalse(
+                                Files.isReadable(state), "this account reads every folder");
+                        assertThat(asking(form, good, "tool", "getPage", null))
+                                .startsWith("CheckImpossible listingUnreadable");
+                    } finally {
+                        Files.setPosixFilePermissions(
+                                state,
+                                java.nio.file.attribute.PosixFilePermissions.fromString(
+                                        "rwx------"));
+                    }
+                });
+    }
+
+    @Test
+    void aKeptCertificateThatDoesNotReadIsAnUnknownGrant() throws Exception {
+        listed("demo", "2999-01-01", "null");
+        released("tools: [getPage]");
+        final byte[] form = form();
+        final String good = signed("person", "task:demo:fix", "-5m:+1d", form);
+        held(
+                () -> {
+                    recorded(ToolRelease.of(Map.of("tools", List.of("getPage"))));
+                    new TaskSecrets(context)
+                            .keepSigning(
+                                    CONTAINER, new TaskSecrets.Signing("AAAA", "no certificate"));
+
+                    assertThat(asking(form, good, "tool", "getPage", null))
+                            .startsWith("CheckImpossible listingUnreadable")
+                            .contains("certificate");
+                });
+    }
+
+    @Test
+    void theSignatureIsJudgedBeforeTheGrant() throws Exception {
+        listed("demo", "2999-01-01", "null");
+        final byte[] form = form();
+
+        assertThat(
+                        asking(
+                                form,
+                                signed("stranger", "task:demo:fix", "-5m:+1d", form),
+                                "tool",
+                                "getPage",
+                                null))
+                .startsWith("SignatureRefused");
+    }
+
+    @Test
+    void anOperationIsNamedWhereThereIsOneAndNowhereElse() throws Exception {
+        listed("demo", "2999-01-01", "null");
+        final byte[] form = form();
+
+        assertThat(asking(form, "AAAA", null, null, null)).isEqualTo("InvalidParameter operation");
+        assertThat(asking(form, "AAAA", "tool", "", null)).isEqualTo("InvalidParameter operation");
+        assertThat(asking(form, "AAAA", "prompt", null, null))
+                .isEqualTo("InvalidParameter operation");
+        assertThat(asking(form, "AAAA", "none", "getPage", null))
+                .isEqualTo("InvalidParameter operation");
+        assertThat(asking(form, "AAAA", "sampling", "getPage", null))
+                .isEqualTo("InvalidParameter operation");
+        assertThat(asking(form, "AAAA", "none", null, "read")).isEqualTo("InvalidParameter access");
+    }
+
+    private static final String CONTAINER = "porelo-demo-fix";
+
+    /** What a test does while the task's key lies in an open vault. */
+    private interface Doing {
+        void run() throws Exception;
+    }
+
+    private void held(final Doing doing) throws Exception {
+        Assumptions.assumeTrue(KernelKeyring.available(), "no kernel keyring here");
+        final char[] passphrase = "correct horse battery staple".toCharArray();
+        final KernelKeyring keyring = new KernelKeyring(context.paths().vault().vaultKeyringKey());
+        try {
+            Files.createDirectories(context.vault().path().getParent());
+            context.vault().write(Map.<String, VaultEntry>of(), passphrase);
+            keyring.store(passphrase);
+            doing.run();
+        } finally {
+            keyring.forget();
+        }
+    }
+
+    /** The task as its start on this machine recorded it, with the key that signs in this test. */
+    private void recorded(final ToolRelease granted) throws Exception {
+        recorded(CONTAINER, null, null, granted);
+    }
+
+    /** The same for a container of another name, whose record says the task's. */
+    private void recorded(
+            final String container,
+            final @Nullable String projectShort,
+            final @Nullable String taskShort,
+            final ToolRelease granted)
+            throws Exception {
+        final Path record = context.paths().tasks().taskRecord(container);
+        final Path state = context.paths().tasks().containerState(container);
+        Sidecar.recordId(record, "a".repeat(64));
+        new Sidecar(
+                        Sidecar.VERSION,
+                        "demo",
+                        "guarded",
+                        state.resolve("ruleset.nft").toString(),
+                        state.resolve("dns.conf").toString(),
+                        "/usr/bin/porelo",
+                        state.toString(),
+                        // A container named the old way says its task by its name alone.
+                        container.equals(CONTAINER) ? null : "fix",
+                        projectShort,
+                        taskShort,
+                        LimitFactors.DEFAULT)
+                .writeTo(record.resolve("sidecar.json"));
+        RunPlace.recordParts(
+                record,
+                new TaskParts(
+                        TaskParts.Workspace.OWN,
+                        List.of(),
+                        false,
+                        java.util.Set.of(),
+                        false,
+                        Map.of(SERVICE, granted)));
+        keep(container, "task");
+    }
+
+    private void keep(final String key) throws Exception {
+        keep(CONTAINER, key);
+    }
+
+    private void keep(final String container, final String key) throws Exception {
+        assertThat(
+                        new TaskSecrets(context)
+                                .keepSigning(
+                                        container,
+                                        new TaskSecrets.Signing(
+                                                OpenSshPrivateKey.seedBase64(
+                                                        Files.readString(dir.resolve(key))),
+                                                Files.readString(dir.resolve(key + "-cert.pub"))
+                                                        .strip())))
+                .as("what kept the key from the vault")
+                .isEmpty();
+    }
+
+    /** What the file of the project releases of the service, beside listing it. */
+    private void released(final String entry) throws Exception {
+        file(
+                context.paths().projects().organizationClone("demo").resolve("project.yml"),
+                "demo",
+                "signed: [" + SERVICE + "]\ntools:\n  " + SERVICE + ":\n    " + entry + "\n");
+    }
+
+    /** The task that is answered, or the refusal with what it says. */
+    private String asking(
+            final byte[] form,
+            final String signature,
+            final @Nullable String kind,
+            final @Nullable String operation,
+            final @Nullable String access)
+            throws Exception {
+        final Map<String, Object> parameters = parameters("demo", form, signature);
+        parameters.remove("kind");
+        if (kind != null) {
+            parameters.put("kind", kind);
+        }
+        if (operation != null) {
+            parameters.put("operation", operation);
+        }
+        if (access != null) {
+            parameters.put("access", access);
+        }
+        try {
+            return String.valueOf(client.call("VerifySignature", parameters).get("task"));
+        } catch (ContractException ex) {
+            final Map<String, Object> said = ex.parameters();
+            return ex.error()
+                    + " "
+                    + switch (ex.error()) {
+                        case "ToolNotGranted" ->
+                                said.get("service")
+                                        + " "
+                                        + said.get("kind")
+                                        + " "
+                                        + said.get("operation");
+                        case "CheckImpossible" -> said.get("reason") + " " + said.get("detail");
+                        case "InvalidParameter" -> said.get("parameter");
+                        default -> said.get("reason");
+                    };
+        }
+    }
+
     private String missing(final byte[] form) throws Exception {
         return signed("person", "task:missing:fix", "-5m:+1d", form);
     }
@@ -319,7 +806,9 @@ class VerifySignatureMethodTest {
                         "bytes",
                         Base64.getEncoder().encodeToString(form),
                         "signature",
-                        signature));
+                        signature,
+                        "kind",
+                        "none"));
     }
 
     private Map<String, Object> verify(
@@ -426,7 +915,13 @@ class VerifySignatureMethodTest {
 
     private void certify(final String certifier, final String principal, final String validity)
             throws Exception {
-        Files.deleteIfExists(dir.resolve("task-cert.pub"));
+        certify("task", certifier, principal, validity);
+    }
+
+    private void certify(
+            final String key, final String certifier, final String principal, final String validity)
+            throws Exception {
+        Files.deleteIfExists(dir.resolve(key + "-cert.pub"));
         run(
                 "ssh-keygen",
                 "-q",
@@ -438,7 +933,7 @@ class VerifySignatureMethodTest {
                 principal,
                 "-V",
                 validity,
-                path("task.pub"));
+                path(key + ".pub"));
     }
 
     private void keygen(final String name) throws Exception {

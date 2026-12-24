@@ -636,7 +636,7 @@ public final class PoreloDaemon {
 
     /** The methods a task's own socket alone carries, and only where its project file allows. */
     static final java.util.Set<String> TASK_SOCKET_ONLY =
-            java.util.Set.of(org.fuin.porelo.app.task.TaskMethodRights.SIGN_FOR);
+            org.fuin.porelo.app.task.TaskMethodRights.SIGNED;
 
     /**
      * Returns the project file of the project a request names, refusing a request that names none.

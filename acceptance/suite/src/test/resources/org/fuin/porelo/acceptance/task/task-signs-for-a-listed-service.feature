@@ -1,3 +1,4 @@
+# Reads porelo's printed form: the start's refusal.
 @slow @long
 Feature: A project that lists a service under signed has its tasks' requests to that service signed as the task
 
@@ -16,6 +17,9 @@ Feature: A project that lists a service under signed has its tasks' requests to 
         Given a project called "planned" of class "guarded" whose project file also says:
             """
             signed: [ledger]
+            tools:
+              ledger:
+                tools: [getPage, setTitle]
             """
         And a daemon of this scenario's own
         And the scenario's vault is open to its daemon
@@ -52,7 +56,8 @@ Feature: A project that lists a service under signed has its tasks' requests to 
                 return open(os.path.join(work, task + "-cert.pub")).read().strip()
             for event, reply in daemon_stream("TaskControl/Start", {
                     "task": task, "project": "planned", "agent": "stub", "repository": "planned",
-                    "clearance": "deny", "mode": "AGENT", "certify": True}):
+                    "clearance": "deny", "mode": "AGENT", "certify": True,
+                    "toolGrants": [{"service": "ledger", "tools": ["getPage"]}]}):
                 if event == "error":
                     print("error:", json.dumps(reply))
                 if "certify" in reply:
@@ -86,6 +91,9 @@ Feature: A project that lists a service under signed has its tasks' requests to 
                 open(sys.argv[3] + "/form.sig", "w").write(answer["signature"])
             other = sign_for("ledger", b"tree 1\n")
             print("other bytes:", other.get("error"), json.dumps(other.get("parameters")))
+            may = daemon_ask("TaskCertificates/ToolsGranted", {"service": "ledger", "operations": [
+                {"name": name, "kind": "tool"} for name in ("getPage", "setTitle", "dropPage")]}, at=sockets[0])
+            print("may call:", [each["name"] for each in may.get("granted", [])], may.get("error", ""))
             unlisted = sign_for("other", request)
             print("unlisted service:", unlisted.get("error"), json.dumps(unlisted.get("parameters")))
             PY
@@ -114,7 +122,7 @@ Feature: A project that lists a service under signed has its tasks' requests to 
             signature = "".join(l for l in open(work + "/form.sig").read().splitlines() if "-----" not in l)
             def verify(what, bytes, project, service="ledger"):
                 answer = daemon_ask("TaskCertificates/VerifySignature", {
-                    "service": service, "project": project, "signature": signature,
+                    "service": service, "project": project, "signature": signature, "kind": "none",
                     "bytes": base64.b64encode(bytes).decode()})
                 print(what + ":", answer.get("error", ""), answer.get("parameters", {}).get("reason", ""),
                       answer.get("task", ""))
@@ -122,6 +130,21 @@ Feature: A project that lists a service under signed has its tasks' requests to 
             verify("another project", form, "unplanned")
             verify("a changed byte", form[:-1] + bytes([form[-1] ^ 1]), "planned")
             verify("an unlisted service", form, "planned", "other")
+            def call(what, kind, operation=None):
+                asked = {"service": "ledger", "project": "planned", "signature": signature, "kind": kind,
+                         "bytes": base64.b64encode(form).decode()}
+                if operation:
+                    asked["operation"] = operation
+                answer = daemon_ask("TaskCertificates/VerifySignature", asked)
+                print(what + ":", answer.get("error", "granted to " + str(answer.get("task"))))
+            call("the tool it took", "tool", "getPage")
+            call("a tool the file alone releases", "tool", "setTitle")
+            call("a resource", "resource", "getPage")
+            file = os.path.expanduser("~/planned/project.yml")
+            whole = open(file).read()
+            open(file, "w").write(whole.replace("tools: [getPage, setTitle]", "tools: [setTitle]"))
+            call("the tool once the file releases it no longer", "tool", "getPage")
+            open(file, "w").write(whole)
             print("never offered:", "VerifySignature" in daemon_ask("Machine/McpMethods", {})["never"])
             place = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state")),
                                  "porelo/organization-projects/planned.json")
@@ -137,6 +160,11 @@ Feature: A project that lists a service under signed has its tasks' requests to 
         And its output contains "principal: task:planned:signed"
         And its output contains "verified in porelo-service-ledger"
         And its output contains "refused in porelo-service-other"
+        And its output contains "may call: ['getPage']"
+        And its output contains "the tool it took: granted to signed"
+        And its output contains "a tool the file alone releases: ToolNotGranted"
+        And its output contains "a resource: ToolNotGranted"
+        And its output contains "the tool once the file releases it no longer: ToolNotGranted"
         And its output contains "refused in git"
         And its output contains "refused in porelo-message"
         And its output contains "other bytes: InvalidParameter"
@@ -227,7 +255,7 @@ Feature: A project that lists a service under signed has its tasks' requests to 
             signed: [ledger, silent]
             tools:
               ledger:
-                tools: [getStory, listStories]
+                tools: [getPage, listPages]
                 patterns: ["set.*"]
                 access: read
             mcp:
@@ -239,25 +267,21 @@ Feature: A project that lists a service under signed has its tasks' requests to 
         And the scenario's vault is open to its daemon
         When a script runs:
             """
-            for asked in "--grant-tool ledger=deleteStory" "--grant-pattern ledger=.*" "--grant-access ledger=write" \
-                "--grant-tool silent=getStory" "--grant-tool other=getStory"; do
+            for asked in "--grant-tool ledger=deletePage" "--grant-pattern ledger=.*" "--grant-access ledger=write" \
+                "--grant-tool silent=getPage" "--grant-tool other=getPage"; do
                 timeout 300 porelo task start refused --project granting -r granting --agent stub --detach --clearance deny $asked 2>&1 </dev/null
                 echo "exit of $asked: $?"
             done
             podman ps -a --format '{{.Names}}' | grep refused || echo "no container was made"
             """
-        Then its output contains "StartRuleBroken: toolNotReleased (ledger tools deleteStory)"
+        Then its output contains "StartRuleBroken: toolNotReleased (ledger tools deletePage)"
         And its output contains "StartRuleBroken: toolNotReleased (ledger patterns .*)"
         And its output contains "StartRuleBroken: toolNotReleased (ledger access write)"
-        And its output contains "StartRuleBroken: toolNotReleased (silent tools getStory)"
+        And its output contains "StartRuleBroken: toolNotReleased (silent tools getPage)"
         And its output contains "StartRuleBroken: serverNotListed (other)"
         And its output contains "no container was made"
-        # Its project offers an mcp endpoint, which a start on the command line cannot give.
-        When a task called "whole" is started in "granting" through the daemon for the stub agent with the rights "push" and left running
-        And a task called "narrow" is started in "granting" through the daemon for the stub agent and left running, its request also saying:
-            """
-            {"rights": ["push", "start"], "toolGrants": [{"service": "ledger", "tools": ["getPage"]}]}
-            """
+        When a task called "whole" is started in "granting" for the stub agent with the options "--right push" and left running
+        And a task called "narrow" is started in "granting" for the stub agent with the options "--right push --right start --grant-tool ledger=getPage" and left running
         And a script runs:
             """
             { daemon_python; cat <<'PY'; } | python3 -
@@ -272,10 +296,10 @@ Feature: A project that lists a service under signed has its tasks' requests to 
             wider = daemon_ask("TaskControl/Start", {
                 "task": "wider", "project": "granting", "repository": "granting", "agent": "stub", "prompt": "go",
                 "minutes": 5, "mode": "UNATTENDED", "rights": ["push"],
-                "toolGrants": [{"service": "ledger", "tools": ["listStories"]}]}, at=at)
+                "toolGrants": [{"service": "ledger", "tools": ["listPages"]}]}, at=at)
             print("wider:", wider.get("error"), said(wider.get("parameters")))
             PY
             """
-        Then its output contains "narrow may call [{service: ledger, tools: [getPage]}]"
-        And its output contains "whole may call [{access: read, patterns: [set.*], service: ledger, tools: [getPage, listPages]}]"
+        Then its output contains "porelo-granting_narrow may call [{service: ledger, tools: [getPage]}]"
+        And its output contains "porelo-granting_whole may call [{access: read, patterns: [set.*], service: ledger, tools: [getPage, listPages]}]"
         And its output contains "wider: StartRuleBroken {detail: toolGrants ledger tools listPages, rule: exceedsParent}"

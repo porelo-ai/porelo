@@ -583,7 +583,8 @@ class McpTaskSocketsTest {
                             }
                         });
         // The task's own: whoever holds a socket is told who answers, and a task signs as itself.
-        owners.removeAll(Set.of("Info", org.fuin.porelo.app.task.TaskMethodRights.SIGN_FOR));
+        owners.remove("Info");
+        owners.removeAll(org.fuin.porelo.app.task.TaskMethodRights.SIGNED);
         return owners;
     }
 
@@ -1062,6 +1063,173 @@ class McpTaskSocketsTest {
                 Map.of("service", "ledger", "bytes", requestForm("ledger")),
                 "MethodNotFound",
                 Map.of("method", DaemonClient.path("SignFor")));
+    }
+
+    // Harm: a task is told of a tool every call of which is refused, or not of one it may call.
+    @Test
+    void aTasksSocketAnswersWhichOperationsItMayCallNow() throws Exception {
+        final String released =
+                HEAD
+                        + "signed: [ledger, audit]\ntools:\n  ledger:\n    tools: [getPage,"
+                        + " setTitle]\n    access: read\n    prompts:\n      names: [review]\n";
+        final Path socket = opened(released);
+        final Path state = sockets.context().paths().tasks().containerState(LEAD);
+        RunPlace.recordParts(
+                state,
+                new TaskParts(
+                        TaskParts.Workspace.OWN,
+                        List.of(),
+                        false,
+                        Set.of(),
+                        false,
+                        Map.of(
+                                "ledger",
+                                org.fuin.porelo.core.project.ToolRelease.of(
+                                        Map.of(
+                                                "tools",
+                                                List.of("getPage", "dropPage"),
+                                                "access",
+                                                "read")))));
+        final Map<String, Object> read =
+                Map.of("name", "listPages", "kind", "tool", "access", "read");
+        final Map<String, Object> asked =
+                Map.of(
+                        "service",
+                        "ledger",
+                        "operations",
+                        List.of(
+                                Map.of("name", "getPage", "kind", "tool"),
+                                Map.of("name", "setTitle", "kind", "tool"),
+                                Map.of("name", "dropPage", "kind", "tool"),
+                                read,
+                                Map.of("name", "addPage", "kind", "tool", "access", "write"),
+                                Map.of("name", "review", "kind", "prompt"),
+                                Map.of("kind", "sampling")));
+
+        assertThat(granted(socket, asked)).containsExactly("getPage", "listPages");
+        assertThat(call(socket, "ToolsGranted", asked))
+                .as("each as it was asked, its kind with it")
+                .isEqualTo(
+                        Map.of(
+                                "granted",
+                                List.of(Map.of("name", "getPage", "kind", "tool"), read)));
+
+        // Fewer released: the next question is answered by the file as it reads now.
+        rewrite(released.replace("getPage, ", "").replace("    access: read\n", ""));
+        assertThat(granted(socket, asked)).isEmpty();
+        rewrite(released);
+
+        assertThat(
+                        granted(
+                                socket,
+                                Map.of(
+                                        "service",
+                                        "audit",
+                                        "operations",
+                                        List.of(Map.of("name", "getPage", "kind", "tool")))))
+                .as("a listed service without an entry")
+                .isEmpty();
+        refused(
+                socket,
+                "ToolsGranted",
+                Map.of("service", "other", "operations", List.of()),
+                "ServiceNotSigned",
+                Map.of("service", "other"));
+        refused(
+                socket,
+                "ToolsGranted",
+                Map.of("service", "ledger", "operations", List.of(Map.of("kind", "tool"))),
+                "InvalidParameter",
+                Map.of("parameter", "operations"));
+
+        refused(
+                socket,
+                "ToolsGranted",
+                Map.of(
+                        "service",
+                        "ledger",
+                        "operations",
+                        List.of(Map.of("name", "getPage", "kind", "sampling"))),
+                "InvalidParameter",
+                Map.of("parameter", "operations"));
+
+        rewrite("project: [unclosed\n");
+        refused(
+                socket,
+                "ToolsGranted",
+                asked,
+                "CheckImpossible",
+                Map.of(
+                        "reason",
+                        "listingUnreadable",
+                        "detail",
+                        "the project's file cannot be read"));
+        rewrite(released);
+        Files.writeString(state.resolve(RunPlace.FILE), "{ not a record");
+        refused(
+                socket,
+                "ToolsGranted",
+                asked,
+                "CheckImpossible",
+                Map.of(
+                        "reason",
+                        "listingUnreadable",
+                        "detail",
+                        "this task's record cannot be read"));
+    }
+
+    // Harm: a bridge offers a prompt the person granted nobody, since a tool has its name.
+    @Test
+    void aToolAndAPromptOfOneNameAreAnsweredApart() throws Exception {
+        final Path socket =
+                opened(
+                        HEAD
+                                + "signed: [ledger]\ntools:\n  ledger:\n    tools: [review]\n"
+                                + "    prompts:\n      names: [review]\n");
+        RunPlace.recordParts(
+                sockets.context().paths().tasks().containerState(LEAD),
+                new TaskParts(
+                        TaskParts.Workspace.OWN,
+                        List.of(),
+                        false,
+                        Set.of(),
+                        false,
+                        Map.of(
+                                "ledger",
+                                org.fuin.porelo.core.project.ToolRelease.of(
+                                        Map.of("tools", List.of("review"))))));
+        final Map<String, Object> tool = Map.of("name", "review", "kind", "tool");
+        final Map<String, Object> prompt = Map.of("name", "review", "kind", "prompt");
+
+        assertThat(
+                        call(
+                                socket,
+                                "ToolsGranted",
+                                Map.of("service", "ledger", "operations", List.of(prompt, tool))))
+                .as("the tool alone was granted")
+                .isEqualTo(Map.of("granted", List.of(tool)));
+    }
+
+    @Test
+    void whichOperationsATaskMayCallIsAnsweredOnlyWhereTheFileListsAService() throws Exception {
+        final Path socket = opened(HEAD + SECTION);
+
+        assertThat(offered(socket)).doesNotContain("ToolsGranted");
+        refused(
+                socket,
+                "ToolsGranted",
+                Map.of("service", "ledger", "operations", List.of()),
+                "MethodNotFound",
+                Map.of("method", DaemonClient.path("ToolsGranted")));
+        assertThat(TaskRightsPolicy.refusals(List.of("ToolsGranted")))
+                .as("no file's methods can name it")
+                .isNotEmpty();
+    }
+
+    private static List<Object> granted(final Path socket, final Map<String, Object> asked)
+            throws IOException {
+        return ((List<?>) call(socket, "ToolsGranted", asked).get("granted"))
+                .stream().<Object>map(each -> ((Map<?, ?>) each).get("name")).toList();
     }
 
     @Test

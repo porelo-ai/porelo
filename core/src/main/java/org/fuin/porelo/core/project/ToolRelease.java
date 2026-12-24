@@ -248,7 +248,7 @@ public record ToolRelease(
      *
      * @param asked The other release.
      * @return The first entry this one does not contain, as a refusal names it: its place, a blank
-     *     and its value, such as {@code tools getStory}; empty when this one contains it whole.
+     *     and its value, such as {@code tools getPage}; empty when this one contains it whole.
      */
     public Optional<String> beyond(final ToolRelease asked) {
         return tools.beyond(asked.tools, "tools", "patterns")

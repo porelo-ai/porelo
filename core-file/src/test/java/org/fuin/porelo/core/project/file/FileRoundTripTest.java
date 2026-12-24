@@ -247,11 +247,11 @@ class FileRoundTripTest {
                 signed: [svc-a]
                 tools:
                   svc-a:
-                    tools: [getStory]
+                    tools: [getPage]
                     patterns: ["set.*"]
                     access: write
                     resources:
-                      names: ["stories/1"]
+                      names: ["pages/1"]
                     prompts:
                       patterns: [".*"]
                     sampling: false

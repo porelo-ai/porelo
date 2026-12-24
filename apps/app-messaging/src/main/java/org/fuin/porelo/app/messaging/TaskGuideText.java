@@ -333,9 +333,10 @@ public final class TaskGuideText {
         if (endpoint.methods().isEmpty()) {
             part.append(
                     """
-                    It has no tools of Porelo's methods: it carries `SignFor` alone, which the endpoint's own
-                    program calls to sign this task's requests to the services its project lists, so those
-                    services know which task wrote. No tool names it, and every other method is refused.
+                    It has no tools of Porelo's methods: it carries `SignFor` and `ToolsGranted` alone, which
+                    the endpoint's own program calls: the one signs this task's requests to the services its
+                    project lists, so those services know which task wrote, the other says what this task may
+                    call of them. No tool names them, and every other method is refused.
                     """);
         } else {
             part.append("Its tools are Porelo's own methods of the same names, these alone:\n\n");

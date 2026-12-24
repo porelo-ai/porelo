@@ -1,0 +1,2 @@
+title: VerifySignature answers a service whether the task that signed may make this call, ToolNotGranted when its start's grant or the project's file does not allow it, and a task's socket answers with ToolsGranted which operations it may call
+type: added

@@ -39,8 +39,9 @@ public final class TaskSignatureCheck {
      * @param principal {@code task:<project>:<task>}.
      * @param project The project.
      * @param task The task's name in it.
+     * @param key The task's key its certificate names, {@code ssh-ed25519 AAAA...}.
      */
-    public record Answer(String principal, String project, String task) {}
+    public record Answer(String principal, String project, String task, String key) {}
 
     /** Why a signature is refused, each with the word the interface gives it. */
     public enum Reason {
@@ -120,7 +121,13 @@ public final class TaskSignatureCheck {
 
         private final Cannot reason;
 
-        Impossible(final Cannot reason, final String message) {
+        /**
+         * Says why nothing can be said.
+         *
+         * @param reason Why.
+         * @param message What a person is told.
+         */
+        public Impossible(final Cannot reason, final String message) {
             super(message);
             this.reason = reason;
         }
@@ -240,7 +247,7 @@ public final class TaskSignatureCheck {
                             + " today");
         }
         keygenVerifies(service, form, armored, principal, certifiers, verifier);
-        return new Answer(principal, project, task);
+        return new Answer(principal, project, task, certificate.key());
     }
 
     /** The keys the organization lists for the project today, every one it holds. */

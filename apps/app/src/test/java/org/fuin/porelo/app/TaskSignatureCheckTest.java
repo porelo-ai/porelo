@@ -16,6 +16,7 @@ import org.fuin.porelo.app.task.TaskSignatureCheck;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
+import org.fuin.porelo.vault.SshCertificate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -69,7 +70,12 @@ class TaskSignatureCheckTest {
                                 "demo",
                                 form,
                                 Base64.getUrlDecoder().decode(blob(armored))))
-                .isEqualTo(new TaskSignatureCheck.Answer("task:demo:fix", "demo", "fix"));
+                .isEqualTo(
+                        new TaskSignatureCheck.Answer(
+                                "task:demo:fix",
+                                "demo",
+                                "fix",
+                                SshCertificate.read(signing.certificate()).key()));
     }
 
     @Test

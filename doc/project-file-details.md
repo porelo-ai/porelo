@@ -284,7 +284,7 @@ with `AgentNotAllowed`, since the endpoint judges it before any file is read.
 
 `signed`, a top-level list of service names and empty unless the file says otherwise, names each service a task's
 porelo-mcp may have its requests signed for. It stands on its own: a file with `signed` and no `mcp` section is valid,
-and its task's socket carries `SignFor` alone, with no `List`, `Start` or other method; `mcp` is not needed for signing.
+and its task's socket carries `SignFor` and `ToolsGranted` alone, with no `List`, `Start` or other method; `mcp` is not needed for signing.
 A service not listed gets no signature. A name is `[a-z][a-z0-9-]*`, at most 32 characters, and appears once; another
 shape or a repeat is refused when the file is read, naming the entry. With a service listed, the task's own socket
 carries `SignFor(service, bytes)`, which `porelod` answers with an SSH signature over the request porelo-mcp builds,
@@ -292,15 +292,16 @@ made with the task's key in the namespace `porelo-service-<service>` and naming 
 must begin with the label `porelo-service-<service>-task-request-1` and a zero byte. Porelo checks only that the
 service is in the list: `ServiceNotSigned` answers one that is not, `InvalidParameter` names a service of another
 shape, and the service itself decides what it does with the signature. The service checks it with `porelod`'s
-`VerifySignature`, on the person's own socket alone. Where the project's file is on that machine it judges a service
+`VerifySignature`, on the person's own socket alone, which also answers whether the task may make that call
+([What a task may call of a service](#what-a-task-may-call-of-a-service)). Where the project's file is on that machine it judges a service
 only when the project lists it (`ServiceNotSigned` otherwise), and a file that is found but cannot be read answers
 `CheckImpossible`. Where there is no file the list is not consulted, since the namespace already binds the service and
 `SignFor` signs only for a listed one, and the signature is judged as always: a name that is no project of the
 organization is refused as `SignatureRefused` with `projectNotListed`, and `InvalidParameter` is for a malformed name
 alone. It so knows which task of which project wrote; where the check cannot run it answers `CheckImpossible`, never a
 task.
-`SignFor` is marked `x-mcp: false`: it is porelo-mcp's own call, never a tool the agent sees, and `methods` cannot
-name it. Without a listed service the socket has no `SignFor` and answers `MethodNotFound`, and a task without a
+`SignFor` and `ToolsGranted` are marked `x-mcp: false`: they are porelo-mcp's own calls, never tools the agent sees, and
+`methods` cannot name them. Without a listed service the socket has neither and answers `MethodNotFound`, and a task without a
 certificate is refused with `TaskUncertified`. A `signed` key inside the `mcp` section, or any former key of it that signed, is refused as an unknown
 key, naming it; `mcp.methods` and `mcp.agents` stay required, but only inside an `mcp` section.
 
@@ -333,6 +334,23 @@ read, naming it.
 - A name longer than 2,048 characters is granted by nothing, and a pattern that takes too many steps on a name does not
   match it.
 - The service still decides which of its tools a task may reach at all; the file can only take from that.
+
+**A grant is judged at every call, by the service.** The service sends `porelod` the signed request with the `kind` it
+is (`tool` when it says none, `resource`, `prompt`, `sampling`) and the `operation` it names, and for a tool the class
+it gives it itself (`access`). `VerifySignature` judges the signature first, then answers `ToolNotGranted` unless what
+the task's start recorded and what the file releases now both allow the call: a file that releases less takes effect at
+the next call of a running task. A request that is no operation, such as asking for the list of tools, goes with `kind`
+`none` and proves only who signed.
+
+- **An unknown grant is neither yes nor no.** Where the project's file or the task's record is not on the machine,
+  cannot be read, or the vault that holds the task's key is shut, the answer is `CheckImpossible` with
+  `listingUnreadable`, its `detail` saying which, and the service refuses the call. A service asks the `porelod` of the
+  machine the task runs on.
+- **The key decides, not the name.** The request must be signed with the key this machine holds for the task, so an
+  earlier task of the same name, or one on another machine, uses nobody's grant.
+- **A task's porelo-mcp shows the agent only what it may call.** `ToolsGranted(service, operations)` on the task's own
+  socket answers which of the operations it names are granted now, or `CheckImpossible` where the file or the task's
+  record cannot be read. It decides nothing: the service's check does.
 
 An empty entry, an empty list, a name given twice, an unknown key and a pattern that is no regular expression are
 refused when the file is read, naming the key.

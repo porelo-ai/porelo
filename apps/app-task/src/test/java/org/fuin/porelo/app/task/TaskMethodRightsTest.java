@@ -30,6 +30,8 @@ class TaskMethodRightsTest {
                 .as("named among the methods, it signs for no service")
                 .isFalse();
         assertThat(TaskMethodRights.fileAllows(signing, "SignFor")).isTrue();
+        assertThat(TaskMethodRights.fileAllows(signing, "ToolsGranted")).isTrue();
+        assertThat(TaskMethodRights.fileAllows(named, "ToolsGranted")).isFalse();
     }
 
     @Test

@@ -93,7 +93,7 @@ class RegisteredCallersTest {
     }
 
     private static Allowed expected(final String name, final Optional<String> marker) {
-        if (TaskMethodRights.SIGN_FOR.equals(name)) {
+        if (TaskMethodRights.SIGNED.contains(name)) {
             // A task signs as itself: the person has no part in it.
             return Allowed.TASK;
         }

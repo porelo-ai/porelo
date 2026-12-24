@@ -540,7 +540,7 @@ class TaskRequestsPinTest {
     }
 
     @Test
-    void verifySignatureRefusesInTheOrderServiceProjectThenTheBytes() throws Exception {
+    void verifySignatureRefusesInTheOrderServiceProjectTheBytesThenTheOperation() throws Exception {
         serving(
                 client -> {
                     assertThat(answer(client, "VerifySignature", fields()))
@@ -586,6 +586,21 @@ class TaskRequestsPinTest {
                                                     "signature",
                                                     "!!")))
                             .isEqualTo(invalid("signature"));
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "VerifySignature",
+                                            fields(
+                                                    "service",
+                                                    "review",
+                                                    "project",
+                                                    "uc",
+                                                    "bytes",
+                                                    "AAAA",
+                                                    "signature",
+                                                    "AAAA")))
+                            .as("both read, and nothing says what is to be called")
+                            .isEqualTo(invalid("operation"));
                 });
     }
 
