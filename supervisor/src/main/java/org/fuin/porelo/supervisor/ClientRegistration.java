@@ -2,7 +2,6 @@ package org.fuin.porelo.supervisor;
 
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
@@ -110,13 +109,13 @@ public final class ClientRegistration {
      *     registration URL that is not https, or cannot be reached.
      */
     public static Registered register(
-            HttpClient http, String registrationUrl, Map<String, Object> metadata)
+            OAuthHttp http, String registrationUrl, Map<String, Object> metadata)
             throws TokenPurchase.Refused {
         return register(http, registrationUrl, metadata, org.fuin.porelo.wire.LimitFactors.DEFAULT);
     }
 
     /**
-     * Registers a client as {@link #register(HttpClient, String, Map)} does, its request's time
+     * Registers a client as {@link #register(OAuthHttp, String, Map)} does, its request's time
      * limit under the account's factors.
      *
      * @param http How the service is reached.
@@ -124,10 +123,10 @@ public final class ClientRegistration {
      * @param metadata What to register.
      * @param limits The factors.
      * @return What the service registered.
-     * @throws TokenPurchase.Refused As {@link #register(HttpClient, String, Map)}.
+     * @throws TokenPurchase.Refused As {@link #register(OAuthHttp, String, Map)}.
      */
     public static Registered register(
-            HttpClient http,
+            OAuthHttp http,
             String registrationUrl,
             Map<String, Object> metadata,
             org.fuin.porelo.wire.LimitFactors limits)
@@ -141,6 +140,7 @@ public final class ClientRegistration {
         final HttpResponse<String> answer =
                 send(
                         http,
+                        OAuthHttp.Call.REGISTRATION,
                         HttpRequest.newBuilder(URI.create(registrationUrl))
                                 .header("Content-Type", "application/json")
                                 .POST(HttpRequest.BodyPublishers.ofString(Json.write(metadata))),
@@ -198,23 +198,23 @@ public final class ClientRegistration {
      * @param accessToken The registration access token.
      * @throws TokenPurchase.Refused If the service refuses or cannot be reached.
      */
-    public static void delete(HttpClient http, String clientUri, String accessToken)
+    public static void delete(OAuthHttp http, String clientUri, String accessToken)
             throws TokenPurchase.Refused {
         delete(http, clientUri, accessToken, org.fuin.porelo.wire.LimitFactors.DEFAULT);
     }
 
     /**
-     * Deletes a registration as {@link #delete(HttpClient, String, String)} does, its request's
-     * time limit under the account's factors.
+     * Deletes a registration as {@link #delete(OAuthHttp, String, String)} does, its request's time
+     * limit under the account's factors.
      *
      * @param http How the service is reached.
      * @param clientUri The registration's own URL.
      * @param accessToken The registration access token.
      * @param limits The factors.
-     * @throws TokenPurchase.Refused As {@link #delete(HttpClient, String, String)}.
+     * @throws TokenPurchase.Refused As {@link #delete(OAuthHttp, String, String)}.
      */
     public static void delete(
-            HttpClient http,
+            OAuthHttp http,
             String clientUri,
             String accessToken,
             org.fuin.porelo.wire.LimitFactors limits)
@@ -227,6 +227,7 @@ public final class ClientRegistration {
         final HttpResponse<String> answer =
                 send(
                         http,
+                        OAuthHttp.Call.UNREGISTRATION,
                         HttpRequest.newBuilder(URI.create(clientUri))
                                 .header("Authorization", "Bearer " + accessToken)
                                 .DELETE(),
@@ -259,17 +260,16 @@ public final class ClientRegistration {
     }
 
     private static HttpResponse<String> send(
-            HttpClient http,
+            OAuthHttp http,
+            OAuthHttp.Call call,
             HttpRequest.Builder request,
             String url,
             org.fuin.porelo.wire.LimitFactors limits)
             throws TokenPurchase.Refused {
         try {
             return http.send(
-                    request.timeout(requestLimit(limits))
-                            .header("Accept", "application/json")
-                            .build(),
-                    HttpResponse.BodyHandlers.ofString());
+                    call,
+                    request.timeout(requestLimit(limits)).header("Accept", "application/json"));
         } catch (IOException ex) {
             throw new TokenPurchase.Refused(
                     "the service at "

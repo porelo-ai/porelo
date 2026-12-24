@@ -173,7 +173,8 @@ final class CredentialRenewal {
                 new TokenPurchase(
                                 new TokenPurchase.Refresh(
                                         url, client, null, refreshToken, next -> rotated[0] = next),
-                                http(),
+                                new org.fuin.porelo.supervisor.OAuthHttp(
+                                        http(), credential.instance().adapter()),
                                 clock)
                         .limitedBy(context.limits());
         final String token;
@@ -228,11 +229,10 @@ final class CredentialRenewal {
                         + "'");
     }
 
-    private java.net.http.HttpClient http() {
-        return org.fuin.porelo.core.net.TrustedCertificates.builder(
-                        org.fuin.porelo.core.net.TrustedCertificates.file(context.paths().xdg()))
-                .connectTimeout(context.limits().services(Duration.ofSeconds(30)))
-                .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
-                .build();
+    private org.fuin.porelo.forge.http.Http http() {
+        return org.fuin.porelo.core.net.TrustedCertificates.http(
+                org.fuin.porelo.core.net.TrustedCertificates.file(context.paths().xdg()),
+                context.limits().services(Duration.ofSeconds(30)),
+                org.fuin.porelo.core.process.RunningTelemetry.observer());
     }
 }

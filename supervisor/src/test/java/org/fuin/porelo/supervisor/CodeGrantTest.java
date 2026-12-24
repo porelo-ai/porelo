@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import org.fuin.porelo.forge.http.Route;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,7 +36,7 @@ class CodeGrantTest {
 
     private final List<String> tokenBodies = new CopyOnWriteArrayList<>();
 
-    private final HttpClient http = HttpClient.newHttpClient();
+    private final Recorded recorded = new Recorded();
 
     @BeforeEach
     void start() throws IOException {
@@ -78,13 +79,15 @@ class CodeGrantTest {
         return new CodeGrant(
                 new CodeGrant.Client(
                         "https://auth.example.invalid/authorize",
-                        "http://127.0.0.1:" + service.getAddress().getPort() + "/token",
+                        "http://127.0.0.1:"
+                                + service.getAddress().getPort()
+                                + "/token/planted-segment?planted=marker",
                         "porelo-client",
                         clientSecret,
                         "repo offline_access",
                         port,
                         null),
-                http);
+                recorded.service());
     }
 
     private static Map<String, String> query(String link) {
@@ -386,5 +389,33 @@ class CodeGrantTest {
                                                 "https://a/r"))
                                 .revocationUrl())
                 .isEqualTo("https://a/r");
+    }
+
+    @Test
+    void theExchangeIsToldByItsPartInOAuthAndNeverByItsCode() throws Exception {
+        final int port = freePort();
+        final CodeGrant grant = grant(port);
+        final CodeGrant.Started started = grant.start(Duration.ofSeconds(10));
+        final var pool = Executors.newSingleThreadExecutor();
+        try {
+            final Future<DeviceGrant.Outcome> waiting = pool.submit(() -> grant.await(started));
+            answer(port, "code=planted-code&state=" + query(started.link()).get("state"));
+            waiting.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+            grant.stop();
+        }
+
+        assertThat(recorded.routes())
+                .as("each call by its part in OAuth, under the provider's name")
+                .containsExactly(new Route(Recorded.PROVIDER, "POST", "/token"));
+        assertThat(recorded.requests())
+                .as("nothing told of a call holds what is secret or the service's own")
+                .allSatisfy(
+                        request -> {
+                            assertThat(request.toString())
+                                    .doesNotContain("planted", "at-1", "rt-1");
+                            assertThat(request.closed()).as("closed").isTrue();
+                        });
     }
 }

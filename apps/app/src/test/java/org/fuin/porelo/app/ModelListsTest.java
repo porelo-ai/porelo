@@ -17,6 +17,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import org.fuin.porelo.agent.api.ProviderDefinition;
 import org.fuin.porelo.app.agents.ModelLists;
+import org.fuin.porelo.forge.http.HttpObserver;
+import org.fuin.porelo.forge.http.Route;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.AfterEach;
@@ -92,6 +94,15 @@ class ModelListsTest {
 
     private final List<Map<String, String>> headers = new CopyOnWriteArrayList<>();
 
+    /** What an observer is told of each request before it is sent. */
+    private final List<String> told = new CopyOnWriteArrayList<>();
+
+    private final HttpObserver observer =
+            (route, host, port) -> {
+                told.add(route + " " + host);
+                return HttpObserver.NONE.begin(route, host, port);
+            };
+
     private HttpServer server;
 
     /** A clock the test moves. */
@@ -165,7 +176,8 @@ class ModelListsTest {
                                                 + (uri.getRawQuery() == null
                                                         ? ""
                                                         : "?" + uri.getRawQuery())),
-                        LimitFactors.DEFAULT),
+                        LimitFactors.DEFAULT,
+                        observer),
                 clock,
                 LimitFactors.DEFAULT);
     }
@@ -217,6 +229,10 @@ class ModelListsTest {
                 .as("beside the headers the provider declares for a key")
                 .containsEntry("x-version-a", "2023-06-01")
                 .doesNotContainKey("authorization");
+        assertThat(told)
+                .as("each page told by the declared path, without its cursor or the key")
+                .hasSize(2)
+                .containsOnly(new Route("provider-a", "GET", "/v1/models") + " 127.0.0.1");
     }
 
     @Test
@@ -431,7 +447,7 @@ class ModelListsTest {
         final List<java.time.Duration> given = new CopyOnWriteArrayList<>();
         final ModelLists slow =
                 new ModelLists(
-                        (uri, sent, timeout) -> {
+                        (route, uri, sent, timeout) -> {
                             given.add(timeout);
                             return new ModelLists.Answer(200, page(null).body());
                         },

@@ -8,13 +8,19 @@ import com.sun.net.httpserver.HttpsServer;
 import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
+import java.time.Duration;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
+import org.fuin.porelo.forge.http.Http;
+import org.fuin.porelo.forge.http.HttpObserver;
+import org.fuin.porelo.forge.http.Route;
+import org.fuin.porelo.forge.http.Sent;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -122,6 +128,30 @@ class TrustedCertificatesTest {
                                             HttpResponse.BodyHandlers.ofString())
                                     .body())
                     .isEqualTo("ok");
+            final java.util.List<Route> told = new java.util.ArrayList<>();
+            final Http http =
+                    TrustedCertificates.http(
+                            file,
+                            Duration.ofSeconds(30),
+                            (route, host, port) -> {
+                                told.add(route);
+                                return HttpObserver.NONE.begin(route, host, port);
+                            });
+            try (Sent<String> sent =
+                    http.send(
+                            new Route("local", "GET", "/"),
+                            HttpRequest.newBuilder(uri),
+                            HttpResponse.BodyHandlers.ofString())) {
+                assertThat(sent.response().body())
+                        .as("trusted by what sends Porelo's calls too")
+                        .isEqualTo("ok");
+            }
+            assertThat(told)
+                    .as("the observer given is told of the call")
+                    .containsExactly(new Route("local", "GET", "/"));
+            assertThat(http.followRedirects())
+                    .as("a redirect would carry a credential to a host nobody named")
+                    .isEqualTo(HttpClient.Redirect.NEVER);
         } finally {
             server.stop(0);
         }

@@ -263,14 +263,15 @@ public final class AgentLogin {
      * @param vault Whether there is a vault, and whether an opener opens it.
      * @param opening What opens the vault.
      * @param runtime The container runtime, acquired where a sign-in starts its containers.
-     * @param tokens The token endpoint's client, made where a sign-in first asks it.
+     * @param tokens A provider's token endpoint by the provider's name, its client made where a
+     *     sign-in first asks it.
      */
     public record Parts(
             java.util.function.Supplier<Agents> agents,
             Vault vault,
             Opening opening,
             java.util.function.Supplier<org.fuin.porelo.runtime.container.ContainerRuntime> runtime,
-            java.util.function.Supplier<TokenAsking> tokens) {
+            java.util.function.Function<String, TokenAsking> tokens) {
 
         /** Refuses a missing part. */
         public Parts {
@@ -294,7 +295,10 @@ public final class AgentLogin {
                     vaultOf(context),
                     openingOf(context),
                     context::runtime,
-                    () -> over(tokenHttp(context)));
+                    provider ->
+                            over(
+                                    new org.fuin.porelo.supervisor.OAuthHttp(
+                                            VaultAuthorizing.http(context), provider)));
         }
     }
 
@@ -397,20 +401,8 @@ public final class AgentLogin {
         };
     }
 
-    /**
-     * The client a sign-in's token endpoint is asked with, trusting what the account trusts, as the
-     * broker's renewals do.
-     */
-    private static java.net.http.HttpClient tokenHttp(final PoreloContext context) {
-        return org.fuin.porelo.core.net.TrustedCertificates.builder(
-                        org.fuin.porelo.core.net.TrustedCertificates.file(context.paths().xdg()))
-                .connectTimeout(context.limits().services(java.time.Duration.ofSeconds(30)))
-                .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
-                .build();
-    }
-
     /** Asks a token endpoint over one client. */
-    private static TokenAsking over(final java.net.http.HttpClient http) {
+    private static TokenAsking over(final org.fuin.porelo.supervisor.OAuthHttp http) {
         return new TokenAsking() {
             @Override
             public Credential pick(
@@ -516,14 +508,22 @@ public final class AgentLogin {
             final @Nullable String tokenUrl,
             final java.util.Set<String> kept,
             final Path directory,
-            final java.net.http.HttpClient http) {
-        return LoginStore.keepFrom(context, way, key, found, tokenUrl, kept, directory, over(http));
+            final org.fuin.porelo.forge.http.Http http) {
+        return LoginStore.keepFrom(
+                context,
+                way,
+                key,
+                found,
+                tokenUrl,
+                kept,
+                directory,
+                over(new org.fuin.porelo.supervisor.OAuthHttp(http, key)));
     }
 
     /**
      * Keeps a sign-in as {@link #keepFrom(PoreloContext, org.fuin.porelo.vault.VaultFile.Opener,
-     * String, java.util.Optional, String, java.util.Set, Path, java.net.http.HttpClient)} does,
-     * picking its client within the time limits the account's factors make.
+     * String, java.util.Optional, String, java.util.Set, Path, org.fuin.porelo.forge.http.Http)}
+     * does, picking its client within the time limits the account's factors make.
      *
      * @param context The machine.
      * @param way How the vault is opened.
@@ -544,10 +544,18 @@ public final class AgentLogin {
             final @Nullable String tokenUrl,
             final java.util.Set<String> kept,
             final Path directory,
-            final java.net.http.HttpClient http,
+            final org.fuin.porelo.forge.http.Http http,
             final org.fuin.porelo.wire.LimitFactors limits) {
         return LoginStore.keepFrom(
-                context, way, key, found, tokenUrl, kept, directory, over(http), limits);
+                context,
+                way,
+                key,
+                found,
+                tokenUrl,
+                kept,
+                directory,
+                over(new org.fuin.porelo.supervisor.OAuthHttp(http, key)),
+                limits);
     }
 
     /**

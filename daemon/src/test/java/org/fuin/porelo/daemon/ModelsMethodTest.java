@@ -53,7 +53,9 @@ class ModelsMethodTest {
                         () ->
                                 AgentMethods.models(
                                         context(),
-                                        new ModelLists(LimitFactors.DEFAULT),
+                                        new ModelLists(
+                                                LimitFactors.DEFAULT,
+                                                org.fuin.porelo.forge.http.HttpObserver.NONE),
                                         asked(Map.of("provider", "nowhere")),
                                         Callers.PERSON))
                 .isInstanceOfSatisfying(
@@ -103,7 +105,7 @@ class ModelsMethodTest {
         final Hands clock = new Hands();
         final ModelLists models =
                 new ModelLists(
-                        (uri, headers, timeout) -> {
+                        (route, uri, headers, timeout) -> {
                             asked.incrementAndGet();
                             return new ModelLists.Answer(200, "{\"data\":[{\"id\":\"m\"}]}");
                         },
@@ -205,7 +207,7 @@ class ModelsMethodTest {
 
     private static ModelLists noAsk() {
         return new ModelLists(
-                (uri, headers, timeout) -> {
+                (route, uri, headers, timeout) -> {
                     throw new AssertionError("No provider request is possible here");
                 },
                 new Hands(),
@@ -266,7 +268,7 @@ class ModelsMethodTest {
         final AtomicInteger asked = new AtomicInteger();
         final ModelLists lists =
                 new ModelLists(
-                        (uri, headers, timeout) -> {
+                        (route, uri, headers, timeout) -> {
                             asked.incrementAndGet();
                             return new ModelLists.Answer(403, "refused");
                         },
@@ -282,7 +284,7 @@ class ModelsMethodTest {
     void aProvidersListWinsAndItsKeptListWinsWithAShutVault() {
         final ModelLists lists =
                 new ModelLists(
-                        (uri, headers, timeout) ->
+                        (route, uri, headers, timeout) ->
                                 new ModelLists.Answer(
                                         200,
                                         "{\"data\":[{\"id\":\"remote\",\"name\":\"Remote\"}]}"),
@@ -309,7 +311,8 @@ class ModelsMethodTest {
     void anEmptyProviderListStillWins() {
         final ModelLists lists =
                 new ModelLists(
-                        (uri, headers, timeout) -> new ModelLists.Answer(200, "{\"data\":[]}"),
+                        (route, uri, headers, timeout) ->
+                                new ModelLists.Answer(200, "{\"data\":[]}"),
                         new Hands(),
                         LimitFactors.DEFAULT);
         assertThat(reply(provider("listing", true), stored(), lists))
@@ -422,7 +425,7 @@ class ModelsMethodTest {
         final AtomicInteger status = new AtomicInteger(403);
         final ModelLists lists =
                 new ModelLists(
-                        (uri, headers, timeout) ->
+                        (route, uri, headers, timeout) ->
                                 new ModelLists.Answer(
                                         status.get(), "{\"data\":[{\"id\":\"remote\"}]}"),
                         clock,

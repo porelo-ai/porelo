@@ -81,7 +81,11 @@ public class VaultAuthorizeCommand implements Callable<Integer>, PoreloFactory.C
         final VaultAuthorizing.Flow grant;
         try {
             final String completed =
-                    ServiceRegistration.complete(context, name, VaultAuthorizing.http(context));
+                    ServiceRegistration.complete(
+                            context,
+                            name,
+                            org.fuin.porelo.app.model.EntryService.reached(
+                                    context, name, VaultAuthorizing.http(context)));
             if (!completed.isEmpty()) {
                 out.println("service   " + completed);
                 out.flush();

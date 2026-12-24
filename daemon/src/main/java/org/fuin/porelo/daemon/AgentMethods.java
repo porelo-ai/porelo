@@ -77,7 +77,9 @@ final class AgentMethods implements AgentsServer {
         this.context = context;
         this.known = known;
         this.signIns = signIns;
-        this.models = new ModelLists(context.limits());
+        this.models =
+                new ModelLists(
+                        context.limits(), org.fuin.porelo.core.process.RunningTelemetry.observer());
         this.firstStart = FirstStartReadings.firstStart(context);
     }
 

@@ -3,7 +3,6 @@ package org.fuin.porelo.supervisor;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -206,7 +205,7 @@ public final class TokenPurchase implements TokenSource {
 
     private @Nullable String refreshToken;
 
-    private final HttpClient http;
+    private final OAuthHttp http;
 
     private final Clock clock;
 
@@ -233,7 +232,7 @@ public final class TokenPurchase implements TokenSource {
      * @param http How the authorization server is reached.
      * @param clock What time it is.
      */
-    public TokenPurchase(Client client, HttpClient http, Clock clock) {
+    public TokenPurchase(Client client, OAuthHttp http, Clock clock) {
         this.client = client;
         this.refresh = null;
         this.http = http;
@@ -247,7 +246,7 @@ public final class TokenPurchase implements TokenSource {
      * @param http How the authorization server is reached.
      * @param clock What time it is.
      */
-    public TokenPurchase(Refresh refresh, HttpClient http, Clock clock) {
+    public TokenPurchase(Refresh refresh, OAuthHttp http, Clock clock) {
         this.client =
                 new Client(
                         refresh.tokenUrl(),
@@ -354,13 +353,12 @@ public final class TokenPurchase implements TokenSource {
         try {
             answer =
                     http.send(
+                            OAuthHttp.Call.TOKEN,
                             HttpRequest.newBuilder(URI.create(client.tokenUrl()))
                                     .timeout(requestLimit(limits))
                                     .header("Content-Type", "application/x-www-form-urlencoded")
                                     .header("Accept", "application/json")
-                                    .POST(HttpRequest.BodyPublishers.ofString(body))
-                                    .build(),
-                            HttpResponse.BodyHandlers.ofString());
+                                    .POST(HttpRequest.BodyPublishers.ofString(body)));
         } catch (IOException ex) {
             throw new Refused(
                     "the authorization server at "

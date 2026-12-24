@@ -248,7 +248,8 @@ public class VaultRepositoriesCommand implements Callable<Integer>, PoreloFactor
                                 },
                                 org.fuin.porelo.core.net.TrustedCertificates.file(
                                         context.paths().xdg()),
-                                context.limits());
+                                context.limits(),
+                                org.fuin.porelo.core.process.RunningTelemetry.observer());
                 // Closed by a signal too: a socket left behind reads as a live broker.
                 Teardown closing = Teardown.arm(proxy::close)) {
             org.fuin.porelo.wire.HelperPid.record(pidFile);

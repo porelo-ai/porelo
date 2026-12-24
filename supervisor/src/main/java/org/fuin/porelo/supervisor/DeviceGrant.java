@@ -1,7 +1,6 @@
 package org.fuin.porelo.supervisor;
 
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -162,7 +161,7 @@ public final class DeviceGrant {
 
     private final Client client;
 
-    private final HttpClient http;
+    private final OAuthHttp http;
 
     private org.fuin.porelo.wire.LimitFactors limits = org.fuin.porelo.wire.LimitFactors.DEFAULT;
 
@@ -175,7 +174,7 @@ public final class DeviceGrant {
      * @param client What is needed to ask.
      * @param http How the service is reached.
      */
-    public DeviceGrant(Client client, HttpClient http) {
+    public DeviceGrant(Client client, OAuthHttp http) {
         this.client = client;
         this.http = http;
     }
@@ -297,7 +296,13 @@ public final class DeviceGrant {
 
     private Map<?, ?> post(String url, Map<String, String> form, boolean mustSucceed)
             throws TokenPurchase.Refused {
-        final HttpResponse<String> answer = Grants.send(http, url, form, limits);
+        final HttpResponse<String> answer =
+                Grants.send(
+                        http,
+                        mustSucceed ? OAuthHttp.Call.DEVICE_AUTHORIZATION : OAuthHttp.Call.TOKEN,
+                        url,
+                        form,
+                        limits);
         final Object parsed;
         try {
             parsed = Json.parse(answer.body());

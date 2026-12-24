@@ -241,7 +241,7 @@ public class VaultRemoveCommand implements Callable<Integer>, PoreloFactory.Cont
      * @return 0 to go on removing, otherwise the exit code.
      */
     private int revoking(final String refreshToken, final PrintWriter out, final PrintWriter err) {
-        final String refused = revoke(context, context.credentials().get(name), refreshToken);
+        final String refused = revoke(context, name, context.credentials().get(name), refreshToken);
         if (refused == null) {
             out.println("revoked   " + name + " at the service");
         } else if (withoutRevoking) {
@@ -332,7 +332,10 @@ public class VaultRemoveCommand implements Callable<Integer>, PoreloFactory.Cont
         }
         final String refused =
                 ServiceRegistration.delete(
-                        registration, VaultAuthorizing.http(context), context.limits());
+                        registration,
+                        org.fuin.porelo.app.model.EntryService.reached(
+                                context, name, VaultAuthorizing.http(context)),
+                        context.limits());
         if (refused == null) {
             out.println("deleted   the client registered for " + name + " at the service");
         } else if (withoutRevoking) {
@@ -381,25 +384,21 @@ public class VaultRemoveCommand implements Callable<Integer>, PoreloFactory.Cont
      * Tells the service a grant is finished with.
      *
      * @param context Whose authorities the call trusts.
+     * @param name The entry's name.
      * @param entry The entry naming the service, or {@code null} if it is gone.
      * @param refreshToken The grant's refresh token.
      * @return {@code null} when the service revoked it, else why it could not be told.
      */
     public static @Nullable String revoke(
-            PoreloContext context, @Nullable VaultEntry entry, String refreshToken) {
+            PoreloContext context, String name, @Nullable VaultEntry entry, String refreshToken) {
         if (entry == null || !Grants.isGrant(entry.type())) {
             return "the entry that names the service is gone, so it cannot be told";
         }
         try {
             Grants.revoke(
                     Grants.service(entry.type(), entry.value(), entry.settings()),
-                    org.fuin.porelo.core.net.TrustedCertificates.builder(
-                                    org.fuin.porelo.core.net.TrustedCertificates.file(
-                                            context.paths().xdg()))
-                            .connectTimeout(
-                                    context.limits().services(java.time.Duration.ofSeconds(30)))
-                            .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
-                            .build(),
+                    org.fuin.porelo.app.model.EntryService.reached(
+                            context, name, VaultAuthorizing.http(context)),
                     refreshToken,
                     context.limits());
             return null;

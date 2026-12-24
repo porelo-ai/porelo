@@ -85,7 +85,12 @@ class VaultProxyMcpTest {
 
     private volatile Function<Asked, Said> answers = request -> json("{}");
 
+    /** Whether the server promises more than it sends and then ends the connection. */
+    private volatile boolean cut;
+
     private McpJudge judge = McpJudge.PASS;
+
+    private final Recorded observed = new Recorded();
 
     @BeforeEach
     void startTheServer() throws IOException {
@@ -118,8 +123,9 @@ class VaultProxyMcpTest {
         if (said.type() != null) {
             exchange.getResponseHeaders().set("Content-Type", said.type());
         }
-        exchange.sendResponseHeaders(said.status(), said.parts().isEmpty() ? -1 : 0);
-        try (OutputStream out = exchange.getResponseBody()) {
+        exchange.sendResponseHeaders(said.status(), cut ? 1000 : said.parts().isEmpty() ? -1 : 0);
+        try (exchange;
+                OutputStream out = exchange.getResponseBody()) {
             for (final String part : said.parts()) {
                 out.write(part.getBytes(StandardCharsets.UTF_8));
                 out.flush();
@@ -808,6 +814,70 @@ class VaultProxyMcpTest {
     }
 
     @Test
+    void theCallsSpanEndsWhenItsAnswerIsWithheld() throws Exception {
+        answers = request -> json("private");
+
+        post(gateway("one"), TOKEN, request(1, "tools/list", ""));
+
+        assertThat(observed.requests())
+                .singleElement()
+                .satisfies(
+                        call -> {
+                            assertThat(call.closed()).as("ended: %s", call).isTrue();
+                            assertThat(call.route().target()).isEqualTo("search");
+                        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"application/json", "text/event-stream"})
+    void aServerThatCutsItsAnswerEndsTheCallsSpanAsFailed(final String type) throws Exception {
+        cut = true;
+        answers = request -> new Said(200, type, List.of("data: {"));
+
+        post(gateway("one"), TOKEN, request(1, "tools/list", ""));
+
+        endedAsFailed();
+    }
+
+    @Test
+    void aJudgeThatFailsEndsTheCallsSpanAsFailed() throws Exception {
+        judge =
+                new McpJudge() {
+                    @Override
+                    public Decision fromTask(final McpMessage message) {
+                        return new Pass();
+                    }
+
+                    @Override
+                    public Decision fromServer(
+                            final McpMessage message, final @Nullable McpMessage asked) {
+                        throw new IllegalStateException("planted");
+                    }
+                };
+        answers = request -> json(list(1, TOOLS));
+
+        post(gateway("one"), TOKEN, request(1, "tools/list", ""));
+
+        endedAsFailed();
+    }
+
+    private void endedAsFailed() throws InterruptedException {
+        final long until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(30);
+        while (!observed.requests().getFirst().closed() && System.nanoTime() < until) {
+            Thread.sleep(5);
+        }
+        assertThat(observed.requests())
+                .singleElement()
+                .satisfies(
+                        call -> {
+                            assertThat(call.closed()).as("ended: %s", call).isTrue();
+                            assertThat(call.told())
+                                    .as("as failed")
+                                    .anyMatch(told -> told.startsWith("failed "));
+                        });
+    }
+
+    @Test
     void aJudgeRefusesACallCutsAListAndDropsAMessageOfTheServer() throws Exception {
         judge =
                 new McpJudge() {
@@ -999,7 +1069,8 @@ class VaultProxyMcpTest {
                 Path.of("/nonexistent"),
                 null,
                 org.fuin.porelo.wire.LimitFactors.DEFAULT,
-                journal);
+                journal,
+                observed);
     }
 
     private static String post(final Path socket, final String token, final String message) {

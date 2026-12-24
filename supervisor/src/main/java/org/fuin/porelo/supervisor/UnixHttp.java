@@ -592,8 +592,7 @@ final class UnixHttp {
     }
 
     /** The answer, in the shape the gateway already relays. */
-    private record Answer(
-            int statusCode, HttpRequest request, HttpHeaders headers, InputStream body)
+    record Answer(int statusCode, HttpRequest request, HttpHeaders headers, InputStream body)
             implements HttpResponse<InputStream> {
 
         @Override

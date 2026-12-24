@@ -42,8 +42,7 @@ class RecordRenewalTest {
 
     private static final char[] PASSPHRASE = "correct horse battery staple".toCharArray();
 
-    private static final Instant NOW =
-            Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+    private final Instant now = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
 
     @TempDir Path dir;
 
@@ -130,15 +129,16 @@ class RecordRenewalTest {
         return new RecordRenewal(
                 context,
                 credentials.held(provider, "oauth", List.of()).orElseThrow(),
-                HttpClient.newHttpClient(),
-                Clock.fixed(NOW, ZoneOffset.UTC),
+                new org.fuin.porelo.forge.http.Http(
+                        HttpClient.newHttpClient(), org.fuin.porelo.forge.http.HttpObserver.NONE),
+                Clock.fixed(now, ZoneOffset.UTC),
                 new PrintWriter(err),
                 LimitFactors.DEFAULT);
     }
 
     @Test
     void aTokenThatIsStillGoodIsUsedAndNothingIsBought() throws Exception {
-        signedIn(NOW.plusSeconds(3600));
+        signedIn(now.plusSeconds(3600));
 
         assertThat(broker().current()).isEqualTo("at-1");
         assertThat(bodies).as("nothing was asked of the service").isEmpty();
@@ -147,7 +147,7 @@ class RecordRenewalTest {
     @Test
     void aTokenThatEndsSoonIsRenewedIntoTheRecordAndASecondBrokerTakesWhatTheFirstBought()
             throws Exception {
-        signedIn(NOW.plusSeconds(10));
+        signedIn(now.plusSeconds(10));
         final RecordRenewal first = broker();
         final RecordRenewal second = broker();
 
@@ -163,14 +163,14 @@ class RecordRenewalTest {
         assertThat(credentials.lend(held.record()).orElseThrow().refreshToken())
                 .as("the rotated refresh token is kept with it")
                 .isEqualTo("rt-2");
-        assertThat(held.record().expires()).isEqualTo(NOW.plusSeconds(28800).toString());
+        assertThat(held.record().expires()).isEqualTo(now.plusSeconds(28800).toString());
         assertThat(err.toString()).contains("renewed the sign-in for 'example'");
         assertThat(err.toString()).doesNotContain("at-2", "rt-2");
     }
 
     @Test
     void aRefusedRenewalLeavesTheRecordAsItWasAndIsSaid() throws Exception {
-        signedIn(NOW.plusSeconds(10));
+        signedIn(now.plusSeconds(10));
         status.set(400);
         answer.set("{\"error\":\"invalid_grant\"}");
 

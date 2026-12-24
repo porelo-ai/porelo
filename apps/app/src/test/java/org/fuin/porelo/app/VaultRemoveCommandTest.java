@@ -83,11 +83,12 @@ class VaultRemoveCommandTest {
 
     @Test
     void aGrantWhoseServiceCannotBeToldSaysWhy(@TempDir Path dir) {
-        assertThat(VaultRemoveCommand.revoke(context(dir), null, "rt-1"))
+        assertThat(VaultRemoveCommand.revoke(context(dir), "service", null, "rt-1"))
                 .contains("cannot be told");
         assertThat(
                         VaultRemoveCommand.revoke(
                                 context(dir),
+                                "service",
                                 new VaultEntry(
                                         "-",
                                         "oauth-device",

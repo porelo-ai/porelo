@@ -6577,14 +6577,16 @@ public final class TaskLaunch {
             new org.fuin.porelo.supervisor.TokenPurchase(
                             org.fuin.porelo.supervisor.TokenPurchase.Client.of(
                                     entry.value(), entry.settings()),
-                            org.fuin.porelo.core.net.TrustedCertificates.builder(
+                            org.fuin.porelo.app.model.EntryService.reached(
+                                    context,
+                                    name,
+                                    org.fuin.porelo.core.net.TrustedCertificates.http(
                                             org.fuin.porelo.core.net.TrustedCertificates.file(
-                                                    context.paths().xdg()))
-                                    .connectTimeout(
+                                                    context.paths().xdg()),
                                             context.limits()
-                                                    .services(java.time.Duration.ofSeconds(30)))
-                                    .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
-                                    .build(),
+                                                    .services(java.time.Duration.ofSeconds(30)),
+                                            org.fuin.porelo.core.process.RunningTelemetry
+                                                    .observer())),
                             java.time.Clock.systemUTC())
                     .current();
             return null;

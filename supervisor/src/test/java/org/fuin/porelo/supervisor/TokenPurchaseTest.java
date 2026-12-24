@@ -7,7 +7,6 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -20,6 +19,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import org.fuin.porelo.forge.http.Route;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -81,7 +81,7 @@ class TokenPurchaseTest {
                         "client-secret-value",
                         "repo read:org",
                         null),
-                HttpClient.newHttpClient(),
+                Recorded.unobserved(),
                 clock);
     }
 
@@ -284,7 +284,7 @@ class TokenPurchaseTest {
                         null,
                         "rt-1",
                         rotations::add),
-                HttpClient.newHttpClient(),
+                Recorded.unobserved(),
                 Clock.systemUTC());
     }
 
@@ -315,5 +315,39 @@ class TokenPurchaseTest {
                 .isInstanceOf(TokenPurchase.Ended.class)
                 .hasMessageContaining("no longer valid")
                 .hasMessageContaining("porelo vault authorize");
+    }
+
+    @Test
+    void thePurchaseIsToldByItsPartInOAuthAndNeverByItsAddressOrSecret() throws Exception {
+        final Recorded recorded = new Recorded();
+
+        new TokenPurchase(
+                        new TokenPurchase.Client(
+                                "http://127.0.0.1:"
+                                        + server.getAddress().getPort()
+                                        + "/token/planted-segment?planted=marker-query",
+                                "porelo-client",
+                                "client-secret-value",
+                                "",
+                                null),
+                        recorded.service(),
+                        Clock.systemUTC())
+                .current();
+
+        assertThat(recorded.routes())
+                .as("each call by its part in OAuth, under the provider's name")
+                .containsExactly(new Route(Recorded.PROVIDER, "POST", "/token"));
+        assertThat(recorded.requests())
+                .as("nothing told of a call holds what is secret or the service's own")
+                .allSatisfy(
+                        request -> {
+                            assertThat(request.toString())
+                                    .doesNotContain(
+                                            "planted-segment",
+                                            "marker-query",
+                                            "client-secret-value",
+                                            "at-1");
+                            assertThat(request.closed()).as("closed").isTrue();
+                        });
     }
 }

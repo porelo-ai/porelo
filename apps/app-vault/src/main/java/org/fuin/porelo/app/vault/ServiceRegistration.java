@@ -1,6 +1,5 @@
 package org.fuin.porelo.app.vault;
 
-import java.net.http.HttpClient;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -10,6 +9,7 @@ import org.fuin.porelo.supervisor.ClientRegistration;
 import org.fuin.porelo.supervisor.CodeGrant;
 import org.fuin.porelo.supervisor.DeviceGrant;
 import org.fuin.porelo.supervisor.Grants;
+import org.fuin.porelo.supervisor.OAuthHttp;
 import org.fuin.porelo.supervisor.ServiceMetadata;
 import org.fuin.porelo.supervisor.TokenPurchase;
 import org.fuin.porelo.vault.VaultEntry;
@@ -67,7 +67,7 @@ final class ServiceRegistration {
      * @throws TokenPurchase.Refused If the metadata cannot be read, offers no endpoint for the
      *     entry's flow, or the entry has no client id and the service registers none.
      */
-    static String complete(final PoreloContext context, final String name, final HttpClient http)
+    static String complete(final PoreloContext context, final String name, final OAuthHttp http)
             throws TokenPurchase.Refused {
         final VaultEntry entry = context.credentials().get(name);
         if (!needed(entry)) {
@@ -158,7 +158,7 @@ final class ServiceRegistration {
             final ServiceMetadata.Endpoints endpoints,
             final boolean device,
             final Map<String, String> settings,
-            final HttpClient http,
+            final OAuthHttp http,
             final org.fuin.porelo.wire.LimitFactors limits) {
         final String url = endpoints.registrationUrl();
         try {
@@ -211,7 +211,7 @@ final class ServiceRegistration {
      */
     static @Nullable String delete(
             final VaultEntry registration,
-            final HttpClient http,
+            final OAuthHttp http,
             final org.fuin.porelo.wire.LimitFactors limits) {
         final String uri = registration.settings().get(CLIENT_URI);
         if (uri == null) {

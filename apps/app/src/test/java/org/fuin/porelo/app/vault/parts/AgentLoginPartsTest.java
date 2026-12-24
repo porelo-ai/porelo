@@ -83,7 +83,7 @@ class AgentLoginPartsTest {
                             asked.add("runtime");
                             return context.runtime();
                         },
-                        AgentLoginPartsTest::tokens);
+                        provider -> tokens());
         final StringWriter out = new StringWriter();
 
         final AgentLogin.Result result =

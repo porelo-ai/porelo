@@ -69,7 +69,9 @@ class AgentLoginFromDirectoryTest {
                 tokenUrl,
                 Set.of(),
                 Path.of("/run/kit/credentials"),
-                java.net.http.HttpClient.newHttpClient());
+                new org.fuin.porelo.forge.http.Http(
+                        java.net.http.HttpClient.newHttpClient(),
+                        org.fuin.porelo.forge.http.HttpObserver.NONE));
     }
 
     @Test
@@ -293,7 +295,9 @@ class AgentLoginFromDirectoryTest {
                 tokenUrl,
                 Set.of(),
                 Path.of("/run/kit/credentials"),
-                java.net.http.HttpClient.newHttpClient());
+                new org.fuin.porelo.forge.http.Http(
+                        java.net.http.HttpClient.newHttpClient(),
+                        org.fuin.porelo.forge.http.HttpObserver.NONE));
     }
 
     @Test

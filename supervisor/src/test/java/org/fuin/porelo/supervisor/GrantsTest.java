@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.net.ServerSocket;
-import java.net.http.HttpClient;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -50,7 +49,8 @@ class GrantsTest {
         assertThatThrownBy(
                         () ->
                                 Grants.send(
-                                        HttpClient.newHttpClient(),
+                                        Recorded.unobserved(),
+                                        OAuthHttp.Call.TOKEN,
                                         "http://127.0.0.1:" + port + "/token",
                                         Map.of("a", "b"),
                                         org.fuin.porelo.wire.LimitFactors.DEFAULT))
@@ -64,7 +64,8 @@ class GrantsTest {
         assertThatThrownBy(
                         () ->
                                 Grants.send(
-                                        HttpClient.newHttpClient(),
+                                        Recorded.unobserved(),
+                                        OAuthHttp.Call.TOKEN,
                                         "https://auth.invalid/token",
                                         Map.of("a", "b"),
                                         org.fuin.porelo.wire.LimitFactors.DEFAULT))

@@ -8,12 +8,12 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import org.fuin.porelo.forge.http.Route;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -93,7 +93,7 @@ class ServiceMetadataTest {
         publish(base + "/mcp", serverDocument(base, base + "/token"));
 
         final ServiceMetadata.Endpoints endpoints =
-                ServiceMetadata.discover(HttpClient.newHttpClient(), base + "/mcp");
+                ServiceMetadata.discover(Recorded.unobserved(), base + "/mcp");
 
         assertThat(endpoints)
                 .as("every endpoint, as the authorization server's metadata names it")
@@ -120,7 +120,7 @@ class ServiceMetadataTest {
         documents.put(
                 "/.well-known/oauth-authorization-server", serverDocument(base, base + "/token"));
 
-        assertThat(ServiceMetadata.discover(HttpClient.newHttpClient(), base + "/mcp").tokenUrl())
+        assertThat(ServiceMetadata.discover(Recorded.unobserved(), base + "/mcp").tokenUrl())
                 .as("found through the root's document")
                 .isEqualTo(base + "/token");
     }
@@ -129,8 +129,7 @@ class ServiceMetadataTest {
     void aDocumentForAnotherResourceIsRefused() {
         publish("https://elsewhere.example/mcp", serverDocument(base, base + "/token"));
 
-        assertThatThrownBy(
-                        () -> ServiceMetadata.discover(HttpClient.newHttpClient(), base + "/mcp"))
+        assertThatThrownBy(() -> ServiceMetadata.discover(Recorded.unobserved(), base + "/mcp"))
                 .as("a resource's metadata must name the resource asked about")
                 .isInstanceOf(TokenPurchase.Refused.class)
                 .hasMessageContaining("another resource");
@@ -140,8 +139,7 @@ class ServiceMetadataTest {
     void aServerDocumentForAnotherIssuerIsRefused() {
         publish(base + "/mcp", serverDocument("https://elsewhere.example", base + "/token"));
 
-        assertThatThrownBy(
-                        () -> ServiceMetadata.discover(HttpClient.newHttpClient(), base + "/mcp"))
+        assertThatThrownBy(() -> ServiceMetadata.discover(Recorded.unobserved(), base + "/mcp"))
                 .as("a server's metadata must name the server asked about")
                 .isInstanceOf(TokenPurchase.Refused.class)
                 .hasMessageContaining("another issuer");
@@ -151,8 +149,7 @@ class ServiceMetadataTest {
     void anEndpointInTheClearOffThisMachineIsRefused() {
         publish(base + "/mcp", serverDocument(base, "http://tokens.example/token"));
 
-        assertThatThrownBy(
-                        () -> ServiceMetadata.discover(HttpClient.newHttpClient(), base + "/mcp"))
+        assertThatThrownBy(() -> ServiceMetadata.discover(Recorded.unobserved(), base + "/mcp"))
                 .as("a refresh token is never sent in the clear to another host")
                 .isInstanceOf(TokenPurchase.Refused.class)
                 .hasMessageContaining("not https");
@@ -160,8 +157,7 @@ class ServiceMetadataTest {
 
     @Test
     void aServiceWithoutMetadataSaysToSetTheEndpoints() {
-        assertThatThrownBy(
-                        () -> ServiceMetadata.discover(HttpClient.newHttpClient(), base + "/mcp"))
+        assertThatThrownBy(() -> ServiceMetadata.discover(Recorded.unobserved(), base + "/mcp"))
                 .isInstanceOf(TokenPurchase.Refused.class)
                 .hasMessageContaining("set the endpoints on the entry");
     }
@@ -174,5 +170,38 @@ class ServiceMetadataTest {
                 .isEqualTo("https://api.example/.well-known/oauth-authorization-server/mcp/x");
         assertThat(ServiceMetadata.wellKnown("https://api.example/", ServiceMetadata.SERVER_SUFFIX))
                 .isEqualTo("https://api.example/.well-known/oauth-authorization-server");
+    }
+
+    @Test
+    void theCallsAreToldByTheirPartInOAuthAndNeverByTheirAddress() throws Exception {
+        documents.put(
+                "/.well-known/oauth-protected-resource/planted-segment",
+                "{\"resource\":\""
+                        + base
+                        + "/planted-segment\",\"authorization_servers\":[\""
+                        + base
+                        + "\"]}");
+        documents.put(
+                "/.well-known/oauth-authorization-server", serverDocument(base, base + "/token"));
+        final Recorded recorded = new Recorded();
+
+        ServiceMetadata.discover(recorded.service(), base + "/planted-segment");
+
+        assertThat(recorded.routes())
+                .as("each call by its part in OAuth, under the provider's name")
+                .containsExactly(
+                        new Route(
+                                Recorded.PROVIDER, "GET", "/.well-known/oauth-protected-resource"),
+                        new Route(
+                                Recorded.PROVIDER,
+                                "GET",
+                                "/.well-known/oauth-authorization-server"));
+        assertThat(recorded.requests())
+                .as("nothing told of a call holds what is secret or the service's own")
+                .allSatisfy(
+                        request -> {
+                            assertThat(request.toString()).doesNotContain("planted-segment");
+                            assertThat(request.closed()).as("closed").isTrue();
+                        });
     }
 }

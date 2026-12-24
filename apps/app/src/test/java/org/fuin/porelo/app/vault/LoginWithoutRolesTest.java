@@ -106,7 +106,7 @@ class LoginWithoutRolesTest {
                             }
                         },
                         () -> runtime,
-                        () -> {
+                        provider -> {
                             touched.add("tokens");
                             throw new IllegalStateException("the token endpoint was asked");
                         }));

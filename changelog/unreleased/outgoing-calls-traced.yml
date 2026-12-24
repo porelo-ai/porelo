@@ -1,0 +1,2 @@
+title: Each call `porelod`, the command line and a task's brokers make to a provider, a forge or an MCP server is a step of its trace, with how long it took, its status and its sizes, named by the provider, the host and port and the kind of call, and never by its path, its query, a key or the name of a vault entry
+type: added

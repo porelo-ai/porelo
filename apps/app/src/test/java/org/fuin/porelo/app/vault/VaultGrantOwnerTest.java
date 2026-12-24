@@ -77,7 +77,22 @@ class VaultGrantOwnerTest {
         }
     }
 
+    @Test
+    void aRenewalNamesNoEntryToAnObserver(@TempDir Path dir) throws Exception {
+        try (HostVaultOwner owner = new HostVaultOwner()) {
+            final Fixture fixture = new Fixture(dir, owner, () -> {});
+
+            fixture.source().current();
+
+            assertThat(fixture.told)
+                    .as("a person named the entry, so its name stays here")
+                    .containsExactly(
+                            new org.fuin.porelo.forge.http.Route("credential", "POST", "/token"));
+        }
+    }
+
     private static final class Fixture {
+        private final List<org.fuin.porelo.forge.http.Route> told = new java.util.ArrayList<>();
         private final byte[] share = new byte[32];
         private final PoreloContext context;
         private final ReplyingClient http;
@@ -117,7 +132,15 @@ class VaultGrantOwnerTest {
         private TokenSource source() {
             final VaultServeCommand serve = new VaultServeCommand();
             serve.setContext(context);
-            serve.tokenHttp = () -> http;
+            serve.tokenHttp =
+                    () ->
+                            new org.fuin.porelo.forge.http.Http(
+                                    http,
+                                    (route, host, port) -> {
+                                        told.add(route);
+                                        return org.fuin.porelo.forge.http.HttpObserver.NONE.begin(
+                                                route, host, port);
+                                    });
             return java.util.Objects.requireNonNull(
                     serve.granted("service", entry, new PrintWriter(new StringWriter())));
         }

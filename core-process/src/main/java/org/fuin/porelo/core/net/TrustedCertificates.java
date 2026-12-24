@@ -10,6 +10,7 @@ import java.security.KeyStore;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import javax.net.ssl.SSLContext;
@@ -17,6 +18,8 @@ import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.forge.http.Http;
+import org.fuin.porelo.forge.http.HttpObserver;
 
 /**
  * The certificate authorities Porelo trusts: the ones it was built with, and those in {@value
@@ -67,6 +70,25 @@ public final class TrustedCertificates {
      */
     public static HttpClient.Builder builder() {
         return builder(file(XdgPaths.current()));
+    }
+
+    /**
+     * Returns how a service is asked: trusting what this class says, following no redirect, since
+     * one would carry a credential to a host nobody named, and telling an observer of every call.
+     *
+     * @param file The additional authorities, as {@link #file} names them.
+     * @param connect How long a connect may take.
+     * @param observer What is told of every call, {@link HttpObserver#NONE} for nothing.
+     * @return It.
+     * @throws IllegalStateException As {@link #builder(Path)}.
+     */
+    public static Http http(final Path file, final Duration connect, final HttpObserver observer) {
+        return new Http(
+                builder(file)
+                        .connectTimeout(connect)
+                        .followRedirects(HttpClient.Redirect.NEVER)
+                        .build(),
+                observer);
     }
 
     /**

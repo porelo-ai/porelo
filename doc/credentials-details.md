@@ -19,6 +19,9 @@ For commands and examples, see [Credentials](credentials.md).
 - Per request, the proxy reads the real credential, drops every credential header the agent sent
   (`authorization`, `x-api-key`, `private-token`, `proxy-authorization`), adds the right one, and sends the
   request upstream over TLS. A leaked phantom token stops working when the task ends.
+- The task's `traceparent`, `tracestate` and `baggage` are dropped as well, whether telemetry is on or off, on every
+  route: a model provider, a forge, an MCP server and a package repository. With telemetry on, the request carries the
+  gateway's own `traceparent` instead.
 - The proxy also finds the token in the header the provider or destination declares (`auth_header`), so a key
   the service wants in a header of its own, such as `x-goog-api-key`, is recognized as this task's rather
   than refused.

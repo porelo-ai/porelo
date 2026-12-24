@@ -1,6 +1,5 @@
 package org.fuin.porelo.app.vault;
 
-import java.net.http.HttpClient;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -11,6 +10,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.agent.api.Credential;
+import org.fuin.porelo.supervisor.OAuthHttp;
 import org.fuin.porelo.supervisor.TokenPurchase;
 import org.jspecify.annotations.Nullable;
 
@@ -65,12 +65,12 @@ final class ClientPick {
      * @return The credential to keep.
      * @throws NoPair If no pair is answered with a token, naming the counts and error codes only.
      */
-    static Credential pick(final Credential value, final HttpClient http, final Clock clock) {
+    static Credential pick(final Credential value, final OAuthHttp http, final Clock clock) {
         return pick(value, http, clock, org.fuin.porelo.wire.LimitFactors.DEFAULT);
     }
 
     /**
-     * Returns the credential as {@link #pick(Credential, HttpClient, Clock)} does, each purchase's
+     * Returns the credential as {@link #pick(Credential, OAuthHttp, Clock)} does, each purchase's
      * time limits under the account's factors.
      *
      * @param value What the agent's sign-in left.
@@ -82,7 +82,7 @@ final class ClientPick {
      */
     static Credential pick(
             final Credential value,
-            final HttpClient http,
+            final OAuthHttp http,
             final Clock clock,
             final org.fuin.porelo.wire.LimitFactors limits) {
         final String ids = value.attributes().get(Credential.CLIENT_ID_CANDIDATES);

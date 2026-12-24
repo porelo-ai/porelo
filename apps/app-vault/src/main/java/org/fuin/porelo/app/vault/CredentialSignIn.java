@@ -3,7 +3,6 @@ package org.fuin.porelo.app.vault;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -101,7 +100,7 @@ final class CredentialSignIn {
 
     private final CredentialDeclarations.@Nullable AccountProbe accounts;
 
-    private final HttpClient http;
+    private final org.fuin.porelo.forge.http.Http http;
 
     /**
      * Gives the declarations that check and store the record the adapters' descriptions they read;
@@ -149,7 +148,7 @@ final class CredentialSignIn {
             final PoreloContext context,
             final Forge forge,
             final CredentialDeclarations.@Nullable AccountProbe accounts,
-            final HttpClient http) {
+            final org.fuin.porelo.forge.http.Http http) {
         this.context = context;
         this.forge = forge;
         this.accounts = accounts;
@@ -188,7 +187,7 @@ final class CredentialSignIn {
                     "this account's vault is shut or has not been made; unlock it with 'porelo vault"
                             + " unlock' (or make it with 'porelo vault init'), then sign in");
         }
-        final DeviceGrant.Outcome outcome = granted(grant, out);
+        final DeviceGrant.Outcome outcome = granted(grant, where.adapter(), out);
         final String token =
                 java.util.Objects.requireNonNull(outcome.accessToken(), "granted with a token");
         final @Nullable String refresh = outcome.refreshToken();
@@ -489,8 +488,11 @@ final class CredentialSignIn {
     }
 
     /** Runs the grant: the person is shown the code or the address, and decides. */
-    private DeviceGrant.Outcome granted(final SignInGrant grant, final PrintWriter out)
+    private DeviceGrant.Outcome granted(
+            final SignInGrant grant, final String adapter, final PrintWriter out)
             throws InterruptedException {
+        final org.fuin.porelo.supervisor.OAuthHttp service =
+                new org.fuin.porelo.supervisor.OAuthHttp(http, adapter);
         final VaultAuthorizing.Flow flow;
         try {
             final Map<String, String> settings = new LinkedHashMap<>();
@@ -499,10 +501,14 @@ final class CredentialSignIn {
             settings.put("scopes", grant.scopes());
             if (grant.kind() == SignInGrant.Kind.DEVICE) {
                 settings.put("device_authorization_url", grant.authorizationUrl());
-                flow = VaultAuthorizing.device(context, DeviceGrant.Client.of("", settings), http);
+                flow =
+                        VaultAuthorizing.device(
+                                context, DeviceGrant.Client.of("", settings), service);
             } else {
                 settings.put("authorization_url", grant.authorizationUrl());
-                flow = VaultAuthorizing.browser(context, CodeGrant.Client.of("-", settings), http);
+                flow =
+                        VaultAuthorizing.browser(
+                                context, CodeGrant.Client.of("-", settings), service);
             }
         } catch (final IllegalArgumentException ex) {
             throw new Stop(REFUSED, "the instance's sign-in cannot be used: " + ex.getMessage());

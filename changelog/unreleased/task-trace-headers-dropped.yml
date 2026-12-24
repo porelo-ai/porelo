@@ -1,0 +1,2 @@
+title: A task's own `traceparent`, `tracestate` and `baggage` no longer reach a model provider, a forge, an MCP server or a package repository
+type: security

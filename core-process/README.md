@@ -4,5 +4,5 @@ Starting, hardening and locking processes, git trust and the account's paths (`c
 `core.feature`, `core.net`, `core.config`), and the Foreign Function downcalls with their registration
 (`-Pnative,ffm-check`). Bounded helpers use a required process scope and verify their effective CPU, memory, and swap
 limits before reading untrusted input. Holds the process's one telemetry (`RunningTelemetry`), which a program's entry
-point opens. Depends on wire, porelo-contracts-http (a peer's credentials come back as its `Caller`) and porelo-telemetry
-alone. Not published.
+point opens. Depends on wire, porelo-contracts-http (a peer's credentials come back as its `Caller`), porelo-telemetry
+and porelo-forge-http (what sends Porelo's calls to other hosts) alone. Not published.

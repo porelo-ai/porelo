@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.forge.http.HttpObserver;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -59,9 +60,10 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
     public static final int REDIRECTS = 5;
 
     /**
-     * Headers dropped from the task's request beside {@link VaultProxy#CREDENTIAL_HEADERS}: a
-     * cookie is a credential too, a compressed answer is one the scan cannot read, and a range
-     * would hand out a text answer in pieces no single scan sees whole.
+     * Headers dropped from the task's request beside {@link VaultProxy#CREDENTIAL_HEADERS} and
+     * {@link VaultProxy#TRACE_HEADERS}: a cookie is a credential too, a compressed answer is one
+     * the scan cannot read, and a range would hand out a text answer in pieces no single scan sees
+     * whole.
      */
     private static final Set<String> DROPPED =
             Set.of("cookie", "accept-encoding", "range", "if-range");
@@ -126,6 +128,8 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
 
     private final HttpClient http;
 
+    private final HttpObserver observer;
+
     private volatile boolean running = true;
 
     /**
@@ -173,6 +177,28 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
             java.util.function.Consumer<String> log,
             Path authorities,
             org.fuin.porelo.wire.LimitFactors limits) {
+        this(socket, repositories, log, authorities, limits, HttpObserver.NONE);
+    }
+
+    /**
+     * Binds the socket as the constructor above does, an observer told of every request sent to a
+     * repository: the repository's name, never what the task asked there.
+     *
+     * @param socket Path to bind.
+     * @param repositories What the task reads, by name.
+     * @param log Receives one line per request, and one per answer cut off.
+     * @param authorities The account's added certificate authorities.
+     * @param limits The factors.
+     * @param observer What is told of every request.
+     */
+    public RepositoryProxy(
+            Path socket,
+            List<Repository> repositories,
+            java.util.function.Consumer<String> log,
+            Path authorities,
+            org.fuin.porelo.wire.LimitFactors limits,
+            HttpObserver observer) {
+        this.observer = observer;
         final Map<String, Repository> byName = new LinkedHashMap<>();
         repositories.forEach(repository -> byName.put(repository.name(), repository));
         this.repositories = Map.copyOf(byName);
@@ -251,12 +277,10 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
         }
         URI next = URI.create(repository.prefix() + target.rest() + target.query());
         for (int hop = 0; ; hop++) {
+            final PassedOn passed = new PassedOn(observer, destination(repository), method);
             final HttpResponse<InputStream> response;
             try {
-                response =
-                        http.send(
-                                request(head, method, next, repository),
-                                HttpResponse.BodyHandlers.ofInputStream());
+                response = passed.send(http, request(head, method, next, repository));
             } catch (IllegalArgumentException ex) {
                 // Never the exception's words: they may quote the request.
                 refuse(out, 400, "Bad Request", method, shown, "a header the client cannot send");
@@ -276,10 +300,19 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
             }
             final int status = response.statusCode();
             if (!redirect(status)) {
-                answer(out, response, method, shown, repository);
+                try {
+                    if (!answer(out, response, method, shown, repository)) {
+                        passed.brokenOff("CutOff");
+                    }
+                } catch (IOException | RuntimeException ex) {
+                    passed.brokenOff(ex.getClass().getSimpleName());
+                    throw ex;
+                } finally {
+                    passed.close();
+                }
                 return;
             }
-            response.body().close();
+            passed.close();
             final URI moved = moved(response, next, repository);
             if (moved == null) {
                 // Where it pointed is neither followed nor repeated: a signed URL is a credential.
@@ -304,6 +337,13 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
             }
             next = moved;
         }
+    }
+
+    /** The name a repository has in the trace: the one its project gives it, never an address. */
+    static String destination(Repository repository) {
+        return repository.name().matches(org.fuin.porelo.core.project.ToolRepository.NAME_PATTERN)
+                ? repository.name()
+                : "repository";
     }
 
     /**
@@ -394,6 +434,7 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
             final String lower = name.toLowerCase(Locale.ROOT);
             if (VaultProxy.HOP_BY_HOP.contains(lower)
                     || VaultProxy.CREDENTIAL_HEADERS.contains(lower)
+                    || VaultProxy.TRACE_HEADERS.contains(lower)
                     || DROPPED.contains(lower)
                     || lower.equals(own)) {
                 continue;
@@ -458,7 +499,8 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
         out.flush();
     }
 
-    private void answer(
+    /** Passes an answer on, and says whether it did so to its end or cut it off. */
+    private boolean answer(
             OutputStream out,
             HttpResponse<InputStream> response,
             String method,
@@ -481,7 +523,7 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
                     method,
                     shown,
                     "the repository answered " + status + " in a charset the broker cannot read");
-            return;
+            return true;
         }
         if (text && !"HEAD".equals(method) && !"identity".equals(coding)) {
             response.body().close();
@@ -492,7 +534,7 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
                     method,
                     shown,
                     "the repository answered " + status + " in text the broker cannot read");
-            return;
+            return true;
         }
         log.accept(method + " " + shown + " -> " + status + " from the repository");
         final StringBuilder head = new StringBuilder();
@@ -517,12 +559,14 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
                 .ifPresent(length -> head.append("Content-Length: ").append(length).append("\r\n"));
         head.append("Connection: close\r\n\r\n");
         out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
+        boolean whole = true;
         try (InputStream body = response.body()) {
             if ("HEAD".equals(method)) {
                 // Nothing follows a HEAD's head.
             } else if (!text) {
                 body.transferTo(out);
             } else if (!scanned(body, out, repository)) {
+                whole = false;
                 log.accept(
                         method
                                 + " "
@@ -532,6 +576,7 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
             }
         }
         out.flush();
+        return whole;
     }
 
     private static boolean carries(String value, Repository repository) {

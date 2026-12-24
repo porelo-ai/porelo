@@ -144,7 +144,7 @@ class ClientPickTest {
                         signIn(
                                 KNOWN_ID + "\n1071006060591-consumer.apps.googleusercontent.com",
                                 "secret-one\nsecret-two"),
-                        HttpClient.newHttpClient(),
+                        service(),
                         CLOCK);
 
         assertThat(tried)
@@ -172,7 +172,7 @@ class ClientPickTest {
                         signIn(
                                 KNOWN_ID + "\n1071006060591-consumer.apps.googleusercontent.com",
                                 "secret-two\nsecret-one"),
-                        HttpClient.newHttpClient(),
+                        service(),
                         CLOCK);
         tried.clear();
 
@@ -184,7 +184,7 @@ class ClientPickTest {
                                         picked.attributes().get(Credential.CLIENT_SECRET),
                                         picked.attributes().get(Credential.REFRESH_TOKEN),
                                         next -> {}),
-                                HttpClient.newHttpClient(),
+                                service(),
                                 CLOCK)
                         .current();
 
@@ -203,7 +203,7 @@ class ClientPickTest {
                                         signIn(
                                                 KNOWN_ID + "\n" + KNOWN_ID,
                                                 "secret-one\nsecret-two"),
-                                        HttpClient.newHttpClient(),
+                                        service(),
                                         CLOCK))
                 .isInstanceOf(ClientPick.NoPair.class)
                 .hasMessageContaining("none of the 2 clients")
@@ -222,7 +222,7 @@ class ClientPickTest {
                         signIn(
                                 GRANT_ID + "\n1071006060591-consumer.apps.googleusercontent.com",
                                 "secret-three\nsecret-one"),
-                        HttpClient.newHttpClient(),
+                        service(),
                         CLOCK);
 
         assertThat(tried).first().isEqualTo(GRANT_ID + "/secret-three");
@@ -241,7 +241,7 @@ class ClientPickTest {
                                         signIn(
                                                 KNOWN_ID + "\n" + GRANT_ID,
                                                 "secret-one\nsecret-two"),
-                                        HttpClient.newHttpClient(),
+                                        service(),
                                         CLOCK))
                 .isInstanceOf(ClientPick.NoPair.class)
                 .hasMessageContaining("answered 503 temporarily_unavailable");
@@ -259,7 +259,7 @@ class ClientPickTest {
                         () ->
                                 ClientPick.pick(
                                         new Credential("oauth", "at-1", attributes),
-                                        HttpClient.newHttpClient(),
+                                        service(),
                                         CLOCK))
                 .isInstanceOf(ClientPick.NoPair.class)
                 .hasMessageContaining("could not be asked")
@@ -276,10 +276,7 @@ class ClientPickTest {
         attributes.put(Credential.CLIENT_SECRET_CANDIDATES, "secret-one");
 
         final Credential kept =
-                ClientPick.pick(
-                        new Credential("oauth", "at-1", attributes),
-                        HttpClient.newHttpClient(),
-                        CLOCK);
+                ClientPick.pick(new Credential("oauth", "at-1", attributes), service(), CLOCK);
 
         assertThat(kept.attributes())
                 .as("kept with no client, so not renewable")
@@ -299,7 +296,7 @@ class ClientPickTest {
                         "at-1",
                         Map.of(Credential.REFRESH_TOKEN, "rt-1", Credential.CLIENT_ID, "c"));
 
-        assertThat(ClientPick.pick(plain, HttpClient.newHttpClient(), CLOCK)).isSameAs(plain);
+        assertThat(ClientPick.pick(plain, service(), CLOCK)).isSameAs(plain);
         assertThat(tried).isEmpty();
     }
 
@@ -315,10 +312,17 @@ class ClientPickTest {
                                         KNOWN_ID,
                                         Credential.CLIENT_SECRET_CANDIDATES,
                                         "secret-one")),
-                        HttpClient.newHttpClient(),
+                        service(),
                         CLOCK);
 
         assertThat(picked.attributes()).isEmpty();
         assertThat(tried).isEmpty();
+    }
+
+    private static org.fuin.porelo.supervisor.OAuthHttp service() {
+        return new org.fuin.porelo.supervisor.OAuthHttp(
+                new org.fuin.porelo.forge.http.Http(
+                        HttpClient.newHttpClient(), org.fuin.porelo.forge.http.HttpObserver.NONE),
+                "provider-a");
     }
 }

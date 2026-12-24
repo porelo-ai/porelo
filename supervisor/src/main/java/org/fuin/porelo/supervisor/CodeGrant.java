@@ -8,7 +8,6 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -183,7 +182,7 @@ public final class CodeGrant {
 
     private final Client client;
 
-    private final HttpClient http;
+    private final OAuthHttp http;
 
     private final SecureRandom random = new SecureRandom();
 
@@ -204,7 +203,7 @@ public final class CodeGrant {
      * @param client What is needed to ask.
      * @param http How the service is reached.
      */
-    public CodeGrant(Client client, HttpClient http) {
+    public CodeGrant(Client client, OAuthHttp http) {
         this.client = client;
         this.http = http;
     }
@@ -315,7 +314,8 @@ public final class CodeGrant {
         if (client.clientSecret() != null) {
             form.put("client_secret", client.clientSecret());
         }
-        final HttpResponse<String> exchanged = Grants.send(http, client.tokenUrl(), form, limits);
+        final HttpResponse<String> exchanged =
+                Grants.send(http, OAuthHttp.Call.TOKEN, client.tokenUrl(), form, limits);
         if (exchanged.statusCode() / 100 != 2) {
             throw new TokenPurchase.Refused(
                     "the service at "

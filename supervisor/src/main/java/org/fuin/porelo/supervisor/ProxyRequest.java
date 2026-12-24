@@ -7,6 +7,7 @@ import static org.fuin.porelo.supervisor.VaultProxy.BODY_LIMIT;
 import static org.fuin.porelo.supervisor.VaultProxy.CREDENTIAL_HEADERS;
 import static org.fuin.porelo.supervisor.VaultProxy.HOP_BY_HOP;
 import static org.fuin.porelo.supervisor.VaultProxy.LOCAL;
+import static org.fuin.porelo.supervisor.VaultProxy.TRACE_HEADERS;
 import static org.fuin.porelo.supervisor.VaultProxy.WHOLE_LIMIT;
 
 import java.io.IOException;
@@ -318,6 +319,7 @@ final class ProxyRequest {
                         .method(head.method(), body);
 
         final java.util.Set<String> keyHeaders = new java.util.HashSet<>(CREDENTIAL_HEADERS);
+        keyHeaders.addAll(TRACE_HEADERS);
         keyHeaders.add(authHeader.toLowerCase(Locale.ROOT));
         routes.values().forEach(each -> keyHeaders.add(each.authHeader().toLowerCase(Locale.ROOT)));
         // Set from the credential below; the container's own value would otherwise travel beside

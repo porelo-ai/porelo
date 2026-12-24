@@ -197,14 +197,8 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
 
     private PoreloContext context = PoreloContext.UNSET;
 
-    java.util.function.Supplier<java.net.http.HttpClient> tokenHttp =
-            () ->
-                    org.fuin.porelo.core.net.TrustedCertificates.builder(
-                                    org.fuin.porelo.core.net.TrustedCertificates.file(
-                                            context.paths().xdg()))
-                            .connectTimeout(context.limits().services(Duration.ofSeconds(30)))
-                            .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
-                            .build();
+    java.util.function.Supplier<org.fuin.porelo.forge.http.Http> tokenHttp =
+            () -> VaultAuthorizing.http(context);
 
     @Override
     public void setContext(PoreloContext context) {
@@ -508,15 +502,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                 new RecordRenewal(
                                         context,
                                         recorded,
-                                        org.fuin.porelo.core.net.TrustedCertificates.builder(
-                                                        org.fuin.porelo.core.net.TrustedCertificates
-                                                                .file(context.paths().xdg()))
-                                                .connectTimeout(
-                                                        context.limits()
-                                                                .services(Duration.ofSeconds(30)))
-                                                .followRedirects(
-                                                        java.net.http.HttpClient.Redirect.NEVER)
-                                                .build(),
+                                        tokenHttp.get(),
                                         java.time.Clock.systemUTC(),
                                         err,
                                         context.limits()));
@@ -531,20 +517,8 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                 new org.fuin.porelo.supervisor.TokenPurchase(
                                                 org.fuin.porelo.supervisor.TokenPurchase.Client.of(
                                                         entry.value(), entry.settings()),
-                                                org.fuin.porelo.core.net.TrustedCertificates
-                                                        .builder(
-                                                                org.fuin.porelo.core.net
-                                                                        .TrustedCertificates.file(
-                                                                        context.paths().xdg()))
-                                                        .connectTimeout(
-                                                                context.limits()
-                                                                        .services(
-                                                                                Duration.ofSeconds(
-                                                                                        30)))
-                                                        .followRedirects(
-                                                                java.net.http.HttpClient.Redirect
-                                                                        .NEVER)
-                                                        .build(),
+                                                org.fuin.porelo.app.model.EntryService.reached(
+                                                        context, name, tokenHttp.get()),
                                                 java.time.Clock.systemUTC())
                                         .limitedBy(context.limits()));
                     } catch (IllegalArgumentException ex) {
@@ -632,9 +606,8 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                 mcpJournal == null
                                         ? null
                                         : new org.fuin.porelo.supervisor.McpJournal(
-                                                mcpJournal,
-                                                java.time.Clock.systemUTC(),
-                                                requests));
+                                                mcpJournal, java.time.Clock.systemUTC(), requests),
+                                org.fuin.porelo.core.process.RunningTelemetry.observer());
                 // Closed by a signal too, not only on return: the proxy's close removes its
                 // socket, and a socket left behind reads as a live broker.
                 Teardown closing = Teardown.arm(ending(proxy::close, adapter))) {
@@ -804,7 +777,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                 entry,
                 context.vault(),
                 context::requireOpener,
-                tokenHttp.get(),
+                org.fuin.porelo.app.model.EntryService.reached(context, name, tokenHttp.get()),
                 java.time.Clock.systemUTC(),
                 err,
                 context.limits());

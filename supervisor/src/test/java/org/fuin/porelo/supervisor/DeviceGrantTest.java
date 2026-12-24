@@ -7,7 +7,6 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayDeque;
@@ -15,6 +14,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import org.fuin.porelo.forge.http.Route;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -112,7 +112,7 @@ class DeviceGrantTest {
                         null,
                         "repo offline_access",
                         base + "/revoke"),
-                HttpClient.newHttpClient());
+                Recorded.unobserved());
     }
 
     @Test
@@ -139,7 +139,7 @@ class DeviceGrantTest {
                                 null,
                                 "repo",
                                 base + "/revoke"),
-                        HttpClient.newHttpClient());
+                        Recorded.unobserved());
 
         assertThatThrownBy(grant::start)
                 .hasMessageNotContaining("the-client-secret-sent")
@@ -158,7 +158,7 @@ class DeviceGrantTest {
                                         null,
                                         "repo",
                                         base + "/revoke"),
-                                HttpClient.newHttpClient())
+                                Recorded.unobserved())
                         .limitedBy(
                                 org.fuin.porelo.wire.LimitFactors.parse(
                                         "services=10,machines=10,polling=10,retries=10"));
@@ -278,7 +278,7 @@ class DeviceGrantTest {
         final String base = "http://127.0.0.1:" + server.getAddress().getPort();
         Grants.revoke(
                 new Grants.Service(base + "/token", "porelo-client", null, base + "/revoke"),
-                HttpClient.newHttpClient(),
+                Recorded.unobserved(),
                 "rt-1");
 
         assertThat(revokeBodies)
@@ -300,7 +300,7 @@ class DeviceGrantTest {
                                 Grants.revoke(
                                         new Grants.Service(
                                                 base + "/token", "c", null, base + "/revoke"),
-                                        HttpClient.newHttpClient(),
+                                        Recorded.unobserved(),
                                         "rt-1"))
                 .isInstanceOf(TokenPurchase.Refused.class)
                 .hasMessageContaining("refused to revoke the grant (400, unsupported_token_type)")
@@ -309,7 +309,7 @@ class DeviceGrantTest {
                         () ->
                                 Grants.revoke(
                                         new Grants.Service(base + "/token", "c", null, null),
-                                        HttpClient.newHttpClient(),
+                                        Recorded.unobserved(),
                                         "rt-1"))
                 .hasMessageContaining("revocation_url");
     }
@@ -357,5 +357,49 @@ class DeviceGrantTest {
                                                 "revocation_url",
                                                 "http://a/r")))
                 .hasMessageContaining("revocation URL must be https");
+    }
+
+    @Test
+    void theCallsAreToldByTheirPartInOAuthAndNeverByTheirAddressOrToken() throws Exception {
+        tokenAnswers.add(
+                new String[] {"200", "{\"access_token\":\"at-1\",\"refresh_token\":\"rt-1\"}"});
+        final String base = "http://127.0.0.1:" + server.getAddress().getPort();
+        final Recorded recorded = new Recorded();
+        final DeviceGrant grant =
+                new DeviceGrant(
+                        new DeviceGrant.Client(
+                                base + "/device/planted-segment",
+                                base + "/token?planted=marker-query",
+                                "porelo-client",
+                                null,
+                                "repo",
+                                base + "/revoke"),
+                        recorded.service());
+
+        grant.await(grant.start(), slept::add);
+        Grants.revoke(
+                new Grants.Service(base + "/token", "porelo-client", null, base + "/revoke"),
+                recorded.service(),
+                "rt-1");
+
+        assertThat(recorded.routes())
+                .as("each call by its part in OAuth, under the provider's name")
+                .containsExactly(
+                        new Route(Recorded.PROVIDER, "POST", "/device_authorization"),
+                        new Route(Recorded.PROVIDER, "POST", "/token"),
+                        new Route(Recorded.PROVIDER, "POST", "/revocation"));
+        assertThat(recorded.requests())
+                .as("nothing told of a call holds what is secret or the service's own")
+                .allSatisfy(
+                        request -> {
+                            assertThat(request.toString())
+                                    .doesNotContain(
+                                            "planted-segment",
+                                            "marker-query",
+                                            "dc-1",
+                                            "at-1",
+                                            "rt-1");
+                            assertThat(request.closed()).as("closed").isTrue();
+                        });
     }
 }

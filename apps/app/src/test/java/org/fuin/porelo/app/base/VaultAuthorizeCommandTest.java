@@ -37,19 +37,19 @@ class VaultAuthorizeCommandTest {
                         new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
                         arguments -> 0);
 
-        assertThat(VaultAuthorizing.http(context).connectTimeout())
+        assertThat(VaultAuthorizing.connect(context.limits()))
                 .as("at the factor 1.0")
-                .contains(Duration.ofSeconds(30));
+                .isEqualTo(Duration.ofSeconds(30));
         assertThat(
-                        VaultAuthorizing.http(
-                                        context.withAccount(
+                        VaultAuthorizing.connect(
+                                context.withAccount(
                                                 AccountConfig.read(
                                                         new java.io.StringReader(
                                                                 "limits:\n  services: 2\n"),
-                                                        "t")))
-                                .connectTimeout())
+                                                        "t"))
+                                        .limits()))
                 .as("at 2.0, from the account's settings")
-                .contains(Duration.ofSeconds(60));
+                .isEqualTo(Duration.ofSeconds(60));
     }
 
     @Test

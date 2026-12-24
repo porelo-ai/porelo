@@ -32,7 +32,7 @@ final class RecordRenewal implements org.fuin.porelo.supervisor.TokenSource {
 
     private final Credential record;
 
-    private final java.net.http.HttpClient http;
+    private final org.fuin.porelo.forge.http.Http http;
 
     private final Clock clock;
 
@@ -63,7 +63,7 @@ final class RecordRenewal implements org.fuin.porelo.supervisor.TokenSource {
     RecordRenewal(
             final PoreloContext context,
             final ProviderCredentials.Held held,
-            final java.net.http.HttpClient http,
+            final org.fuin.porelo.forge.http.Http http,
             final Clock clock,
             final PrintWriter err,
             final org.fuin.porelo.wire.LimitFactors limits) {
@@ -166,7 +166,7 @@ final class RecordRenewal implements org.fuin.porelo.supervisor.TokenSource {
                                         held.clientSecret(),
                                         refresh,
                                         next -> rotated[0] = next),
-                                http,
+                                new org.fuin.porelo.supervisor.OAuthHttp(http, name),
                                 clock)
                         .limitedBy(limits);
         final String bought;

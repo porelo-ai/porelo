@@ -514,15 +514,72 @@ class VaultProxyStreamTest {
     // ---------------------------------------------------------------- helpers
 
     private static VaultProxy proxy(Path dir, String upstream) {
+        return proxy(dir, upstream, new Recorded());
+    }
+
+    private static VaultProxy proxy(Path dir, String upstream, Recorded observer) {
         final TokenExchange exchange =
                 presented ->
                         PHANTOM.equals(presented)
                                 ? new TokenExchange.Granted(REAL)
                                 : new TokenExchange.Rejected();
         final VaultProxy proxy =
-                new VaultProxy(dir.resolve("vault/v.sock"), upstream, exchange, "x-api-key", "");
+                new VaultProxy(
+                        dir.resolve("vault/v.sock"),
+                        upstream,
+                        exchange,
+                        "x-api-key",
+                        "",
+                        null,
+                        java.util.Map.of(),
+                        java.util.Map.of(),
+                        line -> {},
+                        dir.resolve("no-authorities"),
+                        null,
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                        // Observed: counting a body must not hold it.
+                        null,
+                        observer);
         Thread.ofPlatform().daemon().start(proxy);
         return proxy;
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aBodyRefusedOnItsWayEndsItsRequestAsFailed(boolean socket, @TempDir Path dir)
+            throws Exception {
+        final Recorded recorded = new Recorded();
+        try (Destination there =
+                        socket
+                                ? Destination.unix(dir, Destination.json("{}"))
+                                : Destination.tcp(Destination.json("{}"));
+                VaultProxy proxy = proxy(dir, there.address(), recorded)) {
+            final String answer =
+                    exchange(
+                            proxy.socket(),
+                            head("POST /oauth/token", "transfer-encoding: chunked"),
+                            out -> {
+                                final Chunks chunked = new Chunks(out);
+                                pattern(chunked, MIB);
+                                chunked.write(
+                                        "&grant_type=client_credentials&"
+                                                .getBytes(StandardCharsets.US_ASCII));
+                                pattern(chunked, MIB);
+                                chunked.close();
+                            });
+
+            assertThat(answer).startsWith("HTTP/1.1 403").contains("cannot be renewed");
+            assertThat(recorded.requests())
+                    .singleElement()
+                    .satisfies(
+                            request -> {
+                                assertThat(request.closed()).as("ended").isTrue();
+                                assertThat(request.told())
+                                        .as("as failed, and never answered: %s", request)
+                                        .anyMatch(told -> told.startsWith("failed "))
+                                        .noneMatch(told -> told.startsWith("answered "));
+                            });
+        }
     }
 
     /** A proxy whose agent declares one path as the one that counts usage. */

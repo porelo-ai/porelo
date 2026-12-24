@@ -111,6 +111,8 @@
         <porelo.contracts.version>0.1.0-SNAPSHOT</porelo.contracts.version>
         <!-- What records the traces of the daemon and the command line; only these programs open it. -->
         <porelo.telemetry.version>0.1.0-SNAPSHOT</porelo.telemetry.version>
+        <!-- The one place Porelo's calls to other hosts are sent and observed in. -->
+        <porelo.forge-http.version>0.1.0-SNAPSHOT</porelo.forge-http.version>
         <picocli.version>4.7.7</picocli.version>
         <!-- picocli injects these fields, so NullAway takes them as initialised; added to porelo-parent's NullAway. -->
         <nullaway.args>-XepOpt:NullAway:ExcludedFieldAnnotations=picocli.CommandLine.Option,picocli.CommandLine.Parameters,picocli.CommandLine.Spec,picocli.CommandLine.ParentCommand,picocli.CommandLine.Mixin</nullaway.args>
@@ -324,6 +326,12 @@
                 <groupId>org.fuin.porelo</groupId>
                 <artifactId>porelo-contracts-messaging</artifactId>
                 <version>${porelo.contracts.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-forge-http</artifactId>
+                <version>${porelo.forge-http.version}</version>
             </dependency>
 
             <dependency>

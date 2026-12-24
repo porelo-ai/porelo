@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.forge.http.HttpObserver;
 import org.fuin.porelo.supervisor.ProxyResponse.Reading;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.SocketContext;
@@ -80,6 +81,13 @@ public class VaultProxy implements AutoCloseable, Runnable {
      */
     public static final Set<String> CREDENTIAL_HEADERS =
             Set.of("authorization", "x-api-key", "private-token", "proxy-authorization");
+
+    /**
+     * The headers of a trace and what travels with it, dropped from a task's request: the task
+     * chooses what they hold, and passed on they would carry its text to the destination and put
+     * its work into another's trace.
+     */
+    static final Set<String> TRACE_HEADERS = Set.of("traceparent", "tracestate", "baggage");
 
     /**
      * Headers that describe one connection rather than the message, plus the ones the client
@@ -173,6 +181,11 @@ public class VaultProxy implements AutoCloseable, Runnable {
     private final Map<String, String> ownHeaders;
 
     private final HttpClient http;
+
+    private final HttpObserver observer;
+
+    /** The requests not answered to their end yet. */
+    private final Set<PassedOn> passing = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private final ServerSocketChannel server;
 
@@ -574,7 +587,8 @@ public class VaultProxy implements AutoCloseable, Runnable {
                 authorities,
                 usage,
                 org.fuin.porelo.wire.LimitFactors.DEFAULT,
-                null);
+                null,
+                HttpObserver.NONE);
     }
 
     /** How long a connect to an upstream may take. */
@@ -657,6 +671,58 @@ public class VaultProxy implements AutoCloseable, Runnable {
             @Nullable Usage usage,
             org.fuin.porelo.wire.LimitFactors limits,
             @Nullable McpJournal journal) {
+        this(
+                socket,
+                upstream,
+                exchange,
+                authHeader,
+                authPrefix,
+                authQuery,
+                headers,
+                routes,
+                log,
+                authorities,
+                usage,
+                limits,
+                journal,
+                HttpObserver.NONE);
+    }
+
+    /**
+     * Creates a broker as the constructor above does, an observer told of every request it passes
+     * on: the destination's name, never what the task asked there.
+     *
+     * @param socket Path to bind.
+     * @param upstream The agent's own destination.
+     * @param exchange Turns a presented token into a credential and the scope it stands for.
+     * @param authHeader The agent's own header.
+     * @param authPrefix The agent's own prefix.
+     * @param authQuery The agent's own URL parameter, or {@code null}.
+     * @param headers Headers set on the agent's own requests beside its key, by name.
+     * @param routes The other credentials' routes, by the credential a token is scoped to.
+     * @param log Receives one line per request.
+     * @param authorities The file of authorities the account adds, which need not exist.
+     * @param usage The task's usage observation, or {@code null}.
+     * @param limits The factors.
+     * @param journal The task's journal of MCP calls, or {@code null}, as above.
+     * @param observer What is told of every request.
+     */
+    public VaultProxy(
+            Path socket,
+            String upstream,
+            TokenExchange exchange,
+            String authHeader,
+            String authPrefix,
+            @Nullable String authQuery,
+            Map<String, String> headers,
+            Map<String, Route> routes,
+            java.util.function.Consumer<String> log,
+            Path authorities,
+            @Nullable Usage usage,
+            org.fuin.porelo.wire.LimitFactors limits,
+            @Nullable McpJournal journal,
+            HttpObserver observer) {
+        this.observer = observer;
         this.journal = journal;
         final Map<String, McpMemory> remembered = new java.util.HashMap<>();
         routes.values().stream()
@@ -804,8 +870,24 @@ public class VaultProxy implements AutoCloseable, Runnable {
             return;
         }
         // Closed whatever became of the request, so a call without an answer is journaled too.
-        try (McpExchange mcp = prepared.mcp()) {
-            pass(requests, prepared, mcp, head, out);
+        final PassedOn passed =
+                new PassedOn(observer, destination(prepared.route()), head.method());
+        passing.add(passed);
+        if (!running) {
+            // Asked after it was added: a broker that closes meanwhile may have missed it.
+            passed.brokenOff("Closed");
+            passed.close();
+        }
+        try (passed;
+                McpExchange mcp = prepared.mcp()) {
+            try {
+                pass(requests, prepared, mcp, passed, head, out);
+            } catch (IOException | RuntimeException ex) {
+                passed.brokenOff(ex.getClass().getSimpleName());
+                throw ex;
+            }
+        } finally {
+            passing.remove(passed);
         }
     }
 
@@ -814,6 +896,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
             ProxyRequest requests,
             ProxyRequest.Prepared prepared,
             @Nullable McpExchange mcp,
+            PassedOn passed,
             HttpHead head,
             OutputStream out)
             throws IOException {
@@ -859,17 +942,17 @@ public class VaultProxy implements AutoCloseable, Runnable {
         try {
             // A destination on this host is reached over its socket; HttpClient dials hosts only.
             if (!UnixUpstream.is(route.upstream())) {
-                response = http.send(outbound, HttpResponse.BodyHandlers.ofInputStream());
+                response = passed.send(http, outbound);
             } else if (streamed == null) {
                 response =
-                        UnixHttp.send(
+                        passed.send(
                                 UnixUpstream.path(route.upstream()),
                                 outbound,
                                 request.body(),
                                 idle);
             } else {
                 response =
-                        UnixHttp.send(
+                        passed.send(
                                 UnixUpstream.path(route.upstream()),
                                 outbound,
                                 streamed,
@@ -923,7 +1006,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
         if (late != null) {
             // The destination answered before it had the whole body, and the rest was refused:
             // its answer is not passed on, as the request it answers was not the agent's.
-            response.body().close();
+            passed.close();
             if (observation != null) {
                 observation.start(false, 403);
                 observation.finish(false);
@@ -943,6 +1026,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
             read = mcp == null ? response : mcp.answer(response);
         } catch (McpExchange.Refused refused) {
             log.accept("mcp answer withheld: " + refused.getMessage());
+            passed.close();
             if (observation != null) {
                 observation.withheld();
                 observation.finish(false);
@@ -959,6 +1043,21 @@ public class VaultProxy implements AutoCloseable, Runnable {
         } finally {
             if (observation != null) observation.finish(natural);
         }
+    }
+
+    /**
+     * The name a request's destination has in the trace: an MCP server's as the project file names
+     * it, a provider's, else a fixed word. Never the credential's: a person chose it, and it may
+     * say who their customer is. Never an address either, whatever stands in the server's name.
+     */
+    static String destination(final Route route) {
+        if (route.kind() != Route.Kind.OTHER) {
+            final String name = route.name();
+            return name != null && org.fuin.porelo.core.project.CredentialName.allowed(name)
+                    ? name
+                    : "mcp";
+        }
+        return route.provider() != null ? route.provider() : OAuthHttp.UNNAMED;
     }
 
     static boolean opensAsEvents(final byte[] first) {
@@ -988,6 +1087,10 @@ public class VaultProxy implements AutoCloseable, Runnable {
             // Nothing useful to do while shutting down.
         }
         http.shutdownNow();
+        for (final PassedOn each : List.copyOf(passing)) {
+            each.brokenOff("Closed");
+            each.close();
+        }
         final long deadline = System.nanoTime() + closingLimit.toNanos();
         final List<UsageObservation> finishing = List.copyOf(observations);
         finishing.forEach(observation -> observation.finish(false));

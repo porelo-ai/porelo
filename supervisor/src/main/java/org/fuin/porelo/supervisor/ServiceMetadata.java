@@ -2,7 +2,6 @@ package org.fuin.porelo.supervisor;
 
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
@@ -60,23 +59,22 @@ public final class ServiceMetadata {
      *     names no authorization server or token endpoint, names an endpoint that is not https, or
      *     the service cannot be reached.
      */
-    public static Endpoints discover(HttpClient http, String resource)
-            throws TokenPurchase.Refused {
+    public static Endpoints discover(OAuthHttp http, String resource) throws TokenPurchase.Refused {
         return discover(http, resource, org.fuin.porelo.wire.LimitFactors.DEFAULT);
     }
 
     /**
-     * Finds the endpoints as {@link #discover(HttpClient, String)} does, each request's time limit
+     * Finds the endpoints as {@link #discover(OAuthHttp, String)} does, each request's time limit
      * under the account's factors.
      *
      * @param http How the service is reached.
      * @param resource The protected resource's URL.
      * @param limits The factors.
      * @return The endpoints.
-     * @throws TokenPurchase.Refused As {@link #discover(HttpClient, String)}.
+     * @throws TokenPurchase.Refused As {@link #discover(OAuthHttp, String)}.
      */
     public static Endpoints discover(
-            HttpClient http, String resource, org.fuin.porelo.wire.LimitFactors limits)
+            OAuthHttp http, String resource, org.fuin.porelo.wire.LimitFactors limits)
             throws TokenPurchase.Refused {
         if (!Grants.secure(resource)) {
             throw new TokenPurchase.Refused(
@@ -94,7 +92,8 @@ public final class ServiceMetadata {
                             + " names no authorization server in its metadata");
         }
         final String issuerUrl = secure(issuer, "authorization server");
-        final Map<?, ?> server = fetch(http, wellKnown(issuerUrl, SERVER_SUFFIX), limits);
+        final Map<?, ?> server =
+                fetch(http, OAuthHttp.Call.SERVER, wellKnown(issuerUrl, SERVER_SUFFIX), limits);
         if (server == null) {
             throw new TokenPurchase.Refused(
                     "the authorization server at "
@@ -129,16 +128,19 @@ public final class ServiceMetadata {
      * served below a path may publish it either way.
      */
     private static Map<?, ?> resourceDocument(
-            HttpClient http, String resource, org.fuin.porelo.wire.LimitFactors limits)
+            OAuthHttp http, String resource, org.fuin.porelo.wire.LimitFactors limits)
             throws TokenPurchase.Refused {
         final String atPath = wellKnown(resource, RESOURCE_SUFFIX);
-        Map<?, ?> described = fetch(http, atPath, limits);
+        Map<?, ?> described = fetch(http, OAuthHttp.Call.RESOURCE, atPath, limits);
         String identifier = resource;
         if (described == null) {
             final URI uri = URI.create(resource);
             identifier = uri.getScheme() + "://" + uri.getRawAuthority();
             final String atRoot = identifier + RESOURCE_SUFFIX;
-            described = atRoot.equals(atPath) ? null : fetch(http, atRoot, limits);
+            described =
+                    atRoot.equals(atPath)
+                            ? null
+                            : fetch(http, OAuthHttp.Call.RESOURCE, atRoot, limits);
         }
         if (described == null) {
             throw new TokenPurchase.Refused(
@@ -222,18 +224,20 @@ public final class ServiceMetadata {
     }
 
     private static @Nullable Map<?, ?> fetch(
-            HttpClient http, String url, org.fuin.porelo.wire.LimitFactors limits)
+            OAuthHttp http,
+            OAuthHttp.Call call,
+            String url,
+            org.fuin.porelo.wire.LimitFactors limits)
             throws TokenPurchase.Refused {
         final HttpResponse<String> answer;
         try {
             answer =
                     http.send(
+                            call,
                             HttpRequest.newBuilder(URI.create(url))
                                     .timeout(requestLimit(limits))
                                     .header("Accept", "application/json")
-                                    .GET()
-                                    .build(),
-                            HttpResponse.BodyHandlers.ofString());
+                                    .GET());
         } catch (IOException ex) {
             throw new TokenPurchase.Refused(
                     "the service at "

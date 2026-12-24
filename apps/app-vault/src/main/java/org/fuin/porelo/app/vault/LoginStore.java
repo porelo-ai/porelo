@@ -299,7 +299,7 @@ final class LoginStore {
                     tokenUrl,
                     LoginCredentials.kept(selection),
                     directory,
-                    parts.tokens().get(),
+                    parts.tokens().apply(key),
                     context.limits());
         } catch (RuntimeException ex) {
             return failed(Outcome.FAILED, String.valueOf(ex.getMessage()));
@@ -704,11 +704,19 @@ final class LoginStore {
         try {
             value =
                     parts.tokens()
-                            .get()
+                            .apply(providerOf(agent, credential.get()))
                             .pick(credential.get(), java.time.Clock.systemUTC(), context.limits());
         } catch (final ClientPick.NoPair ex) {
             return failed(Outcome.FAILED, "logged in, but " + ex.getMessage());
         }
         return store(agent, value, opener);
+    }
+
+    /** The provider a sign-in is for, else the agent's own name, as {@link #store} keeps it. */
+    private String providerOf(final Signing agent, final Credential value) {
+        final SelectedProvider selection =
+                SelectedProvider.consider(context.providers(), agent.definition(), value.provider())
+                        .selection();
+        return selection == null ? agent.name() : selection.name();
     }
 }

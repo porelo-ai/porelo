@@ -3,7 +3,6 @@ package org.fuin.porelo.supervisor;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -203,24 +202,24 @@ public final class Grants {
      * @throws TokenPurchase.Refused If the service has no revocation endpoint, refuses, or cannot
      *     be reached.
      */
-    public static void revoke(Service service, HttpClient http, String refreshToken)
+    public static void revoke(Service service, OAuthHttp http, String refreshToken)
             throws TokenPurchase.Refused {
         revoke(service, http, refreshToken, org.fuin.porelo.wire.LimitFactors.DEFAULT);
     }
 
     /**
-     * Revokes a grant as {@link #revoke(Service, HttpClient, String)} does, its request's time
-     * limit under the account's factors.
+     * Revokes a grant as {@link #revoke(Service, OAuthHttp, String)} does, its request's time limit
+     * under the account's factors.
      *
      * @param service Where to revoke it.
      * @param http How the service is reached.
      * @param refreshToken The refresh token in force.
      * @param limits The factors.
-     * @throws TokenPurchase.Refused As {@link #revoke(Service, HttpClient, String)}.
+     * @throws TokenPurchase.Refused As {@link #revoke(Service, OAuthHttp, String)}.
      */
     public static void revoke(
             Service service,
-            HttpClient http,
+            OAuthHttp http,
             String refreshToken,
             org.fuin.porelo.wire.LimitFactors limits)
             throws TokenPurchase.Refused {
@@ -237,7 +236,8 @@ public final class Grants {
         if (service.clientSecret() != null) {
             form.put("client_secret", service.clientSecret());
         }
-        final HttpResponse<String> answer = send(http, url, form, limits);
+        final HttpResponse<String> answer =
+                send(http, OAuthHttp.Call.REVOCATION, url, form, limits);
         if (answer.statusCode() / 100 != 2) {
             throw new TokenPurchase.Refused(
                     "the service at "
@@ -254,6 +254,7 @@ public final class Grants {
      * Posts a form, as every OAuth endpoint takes one.
      *
      * @param http How the service is reached.
+     * @param call Which of its endpoints is asked.
      * @param url Where.
      * @param form What.
      * @param limits The factors its time limit follows.
@@ -261,7 +262,8 @@ public final class Grants {
      * @throws TokenPurchase.Refused If the service cannot be reached.
      */
     static HttpResponse<String> send(
-            HttpClient http,
+            OAuthHttp http,
+            OAuthHttp.Call call,
             String url,
             Map<String, String> form,
             org.fuin.porelo.wire.LimitFactors limits)
@@ -277,13 +279,12 @@ public final class Grants {
                         .collect(Collectors.joining("&"));
         try {
             return http.send(
+                    call,
                     HttpRequest.newBuilder(URI.create(url))
                             .timeout(requestLimit(limits))
                             .header("Content-Type", "application/x-www-form-urlencoded")
                             .header("Accept", "application/json")
-                            .POST(HttpRequest.BodyPublishers.ofString(body))
-                            .build(),
-                    HttpResponse.BodyHandlers.ofString());
+                            .POST(HttpRequest.BodyPublishers.ofString(body)));
         } catch (IOException ex) {
             throw new TokenPurchase.Refused(
                     "the service at " + host(url) + " could not be reached: " + cause(ex), ex);

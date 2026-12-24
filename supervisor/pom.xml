@@ -35,6 +35,11 @@
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-forge-http</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-contracts-base</artifactId>
         </dependency>
 
@@ -62,6 +67,14 @@
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-agent-api</artifactId>
+        </dependency>
+
+        <!-- test -->
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-telemetry</artifactId>
+            <scope>test</scope>
         </dependency>
 
     </dependencies>

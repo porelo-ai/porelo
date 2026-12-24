@@ -22,6 +22,10 @@ import java.util.function.UnaryOperator;
 import org.fuin.porelo.agent.api.ProviderDefinition;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.contracts.base.JsonException;
+import org.fuin.porelo.forge.http.Http;
+import org.fuin.porelo.forge.http.HttpObserver;
+import org.fuin.porelo.forge.http.Route;
+import org.fuin.porelo.forge.http.Sent;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
@@ -151,6 +155,7 @@ public final class ModelLists {
         /**
          * Sends a GET.
          *
+         * @param route What is asked, as a trace may name it.
          * @param uri Where.
          * @param headers The headers, the credential's among them.
          * @param timeout How long it may take.
@@ -158,7 +163,7 @@ public final class ModelLists {
          * @throws IOException If it could not be had.
          * @throws InterruptedException If interrupted while waiting.
          */
-        Answer get(URI uri, Map<String, String> headers, Duration timeout)
+        Answer get(Route route, URI uri, Map<String, String> headers, Duration timeout)
                 throws IOException, InterruptedException;
     }
 
@@ -187,9 +192,10 @@ public final class ModelLists {
      * Asks the providers at their own https addresses.
      *
      * @param limits The factors {@link #KEPT}, {@link #PATIENCE} and {@link #SPACING} follow.
+     * @param observer What is told of every request.
      */
-    public ModelLists(final LimitFactors limits) {
-        this(http(UnaryOperator.identity(), limits), Clock.systemUTC(), limits);
+    public ModelLists(final LimitFactors limits, final HttpObserver observer) {
+        this(http(UnaryOperator.identity(), limits, observer), Clock.systemUTC(), limits);
     }
 
     /**
@@ -210,24 +216,31 @@ public final class ModelLists {
      *
      * @param address The address a provider's URL is sent to: itself, except in a test.
      * @param limits The factors its connect timeout, {@link #PATIENCE}, follows.
+     * @param observer What is told of every request.
      * @return The transport.
      */
-    public static Transport http(final UnaryOperator<URI> address, final LimitFactors limits) {
+    public static Transport http(
+            final UnaryOperator<URI> address,
+            final LimitFactors limits,
+            final HttpObserver observer) {
         final HttpClient client =
                 HttpClient.newBuilder()
                         .connectTimeout(limits.services(PATIENCE))
                         // A redirect would carry the credential to wherever it points.
                         .followRedirects(HttpClient.Redirect.NEVER)
                         .build();
-        return (uri, headers, timeout) -> {
+        final Http http = new Http(client, observer);
+        return (route, uri, headers, timeout) -> {
             final HttpRequest.Builder request =
                     HttpRequest.newBuilder(address.apply(uri)).timeout(timeout).GET();
             headers.forEach(request::header);
-            final HttpResponse<String> response =
-                    client.send(
-                            request.build(),
-                            HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            return new Answer(response.statusCode(), response.body());
+            try (Sent<String> sent =
+                    http.send(
+                            route,
+                            request,
+                            HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))) {
+                return new Answer(sent.response().statusCode(), sent.response().body());
+            }
         };
     }
 
@@ -347,6 +360,7 @@ public final class ModelLists {
             throw new Failed("'" + provider.name() + "' is not reached over https");
         }
         final long deadline = System.nanoTime() + limits.services(PATIENCE).toNanos();
+        final Route route = new Route(provider.name(), "GET", listed.path());
         final List<Model> models = new ArrayList<>();
         String next = paged ? base + "?limit=1000" : base;
         for (int page = 0; next != null; page++) {
@@ -361,7 +375,7 @@ public final class ModelLists {
                 throw new Failed("'" + provider.name() + "' named a next page on another origin");
             }
             final Map<?, ?> document =
-                    page(provider, URI.create(withKey(next, key)), headers, deadline);
+                    page(provider, route, URI.create(withKey(next, key)), headers, deadline);
             next =
                     paged
                             ? lastIdPage(provider, document, models, base)
@@ -396,6 +410,7 @@ public final class ModelLists {
 
     private Map<?, ?> page(
             final ProviderDefinition provider,
+            final Route route,
             final URI uri,
             final Map<String, String> headers,
             final long deadline)
@@ -406,7 +421,7 @@ public final class ModelLists {
         }
         final Answer answer;
         try {
-            answer = transport.get(uri, headers, Duration.ofNanos(left));
+            answer = transport.get(route, uri, headers, Duration.ofNanos(left));
         } catch (HttpTimeoutException ex) {
             throw late(provider);
         } catch (IOException ex) {

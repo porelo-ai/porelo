@@ -8,12 +8,12 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.forge.http.Route;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -87,7 +87,7 @@ class ClientRegistrationTest {
     void registersAPublicClientForTheDeviceFlowAndKeepsWhatTheServiceIssued() throws Exception {
         final ClientRegistration.Registered done =
                 ClientRegistration.register(
-                        HttpClient.newHttpClient(),
+                        Recorded.unobserved(),
                         base + "/register",
                         ClientRegistration.metadata(true, null, "repo offline_access"));
 
@@ -134,7 +134,7 @@ class ClientRegistrationTest {
         assertThatThrownBy(
                         () ->
                                 ClientRegistration.register(
-                                        HttpClient.newHttpClient(),
+                                        Recorded.unobserved(),
                                         base + "/register",
                                         ClientRegistration.metadata(true, null, "")))
                 .as("the token would be sent there in the clear on removal")
@@ -144,9 +144,9 @@ class ClientRegistrationTest {
 
     @Test
     void deletesTheRegistrationWithItsOwnTokenAndAGoneOneIsDone() throws Exception {
-        ClientRegistration.delete(HttpClient.newHttpClient(), base + "/register/dyn-1", "rat-1");
+        ClientRegistration.delete(Recorded.unobserved(), base + "/register/dyn-1", "rat-1");
         deleteStatus = 404;
-        ClientRegistration.delete(HttpClient.newHttpClient(), base + "/register/dyn-1", "rat-1");
+        ClientRegistration.delete(Recorded.unobserved(), base + "/register/dyn-1", "rat-1");
 
         assertThat(deletions)
                 .as("a DELETE of the registration's own URL, with its registration access token")
@@ -160,12 +160,35 @@ class ClientRegistrationTest {
         assertThatThrownBy(
                         () ->
                                 ClientRegistration.delete(
-                                        HttpClient.newHttpClient(),
-                                        base + "/register/dyn-1",
-                                        "rat-1"))
+                                        Recorded.unobserved(), base + "/register/dyn-1", "rat-1"))
                 .as("a deletion the service refused is never taken as done")
                 .isInstanceOf(TokenPurchase.Refused.class)
                 .hasMessageContaining("refused to delete")
                 .hasMessageNotContaining("rat-1");
+    }
+
+    @Test
+    void theCallsAreToldByTheirPartInOAuthAndNeverByTheirAddressOrToken() throws Exception {
+        final Recorded recorded = new Recorded();
+
+        ClientRegistration.register(
+                recorded.service(),
+                base + "/register?planted=marker-query",
+                ClientRegistration.metadata(true, null, ""));
+        ClientRegistration.delete(recorded.service(), base + "/register/dyn-1", "rat-1");
+
+        assertThat(recorded.routes())
+                .as("each call by its part in OAuth, under the provider's name")
+                .containsExactly(
+                        new Route(Recorded.PROVIDER, "POST", "/registration"),
+                        new Route(Recorded.PROVIDER, "DELETE", "/registration"));
+        assertThat(recorded.requests())
+                .as("nothing told of a call holds what is secret or the service's own")
+                .allSatisfy(
+                        request -> {
+                            assertThat(request.toString())
+                                    .doesNotContain("marker-query", "dyn-1", "rat-1");
+                            assertThat(request.closed()).as("closed").isTrue();
+                        });
     }
 }

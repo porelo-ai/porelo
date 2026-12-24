@@ -136,12 +136,21 @@ public final class VaultAuthorizing {
      * @param context Where the account's certificates are.
      * @return The client.
      */
-    public static java.net.http.HttpClient http(PoreloContext context) {
-        return org.fuin.porelo.core.net.TrustedCertificates.builder(
-                        org.fuin.porelo.core.net.TrustedCertificates.file(context.paths().xdg()))
-                .connectTimeout(context.limits().services(java.time.Duration.ofSeconds(30)))
-                .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
-                .build();
+    public static org.fuin.porelo.forge.http.Http http(PoreloContext context) {
+        return org.fuin.porelo.core.net.TrustedCertificates.http(
+                org.fuin.porelo.core.net.TrustedCertificates.file(context.paths().xdg()),
+                connect(context.limits()),
+                org.fuin.porelo.core.process.RunningTelemetry.observer());
+    }
+
+    /**
+     * Returns how long a service has to take the connection.
+     *
+     * @param limits The factors.
+     * @return Thirty seconds under {@code services}.
+     */
+    public static java.time.Duration connect(final org.fuin.porelo.wire.LimitFactors limits) {
+        return limits.services(java.time.Duration.ofSeconds(30));
     }
 
     /**
@@ -170,7 +179,8 @@ public final class VaultAuthorizing {
         if (refusal != null) {
             throw new IllegalArgumentException(refusal);
         }
-        final java.net.http.HttpClient http = http(context);
+        final org.fuin.porelo.supervisor.OAuthHttp http =
+                org.fuin.porelo.app.model.EntryService.reached(context, name, http(context));
         ServiceRegistration.complete(context, name, http);
         final VaultEntry entry = context.credentials().get(name);
         if (entry != null && DeviceGrant.KIND.equals(entry.type())) {
@@ -207,7 +217,7 @@ public final class VaultAuthorizing {
     static Flow device(
             final PoreloContext context,
             final DeviceGrant.Client client,
-            final java.net.http.HttpClient http) {
+            final org.fuin.porelo.supervisor.OAuthHttp http) {
         final DeviceGrant grant = new DeviceGrant(client, http).limitedBy(context.limits());
         return new Flow() {
 
@@ -240,7 +250,7 @@ public final class VaultAuthorizing {
     static Flow browser(
             final PoreloContext context,
             final CodeGrant.Client client,
-            final java.net.http.HttpClient http) {
+            final org.fuin.porelo.supervisor.OAuthHttp http) {
         final CodeGrant grant = new CodeGrant(client, http).limitedBy(context.limits());
         return new Flow() {
 

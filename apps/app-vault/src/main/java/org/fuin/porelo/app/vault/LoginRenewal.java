@@ -31,7 +31,7 @@ final class LoginRenewal implements org.fuin.porelo.supervisor.TokenSource {
 
     private final java.util.function.Supplier<VaultFile.Opener> opener;
 
-    private final java.net.http.HttpClient http;
+    private final org.fuin.porelo.supervisor.OAuthHttp http;
 
     private final Clock clock;
 
@@ -74,7 +74,7 @@ final class LoginRenewal implements org.fuin.porelo.supervisor.TokenSource {
             final VaultEntry entry,
             final VaultFile vault,
             final java.util.function.Supplier<VaultFile.Opener> opener,
-            final java.net.http.HttpClient http,
+            final org.fuin.porelo.supervisor.OAuthHttp http,
             final Clock clock,
             final PrintWriter err,
             final org.fuin.porelo.wire.LimitFactors limits) {

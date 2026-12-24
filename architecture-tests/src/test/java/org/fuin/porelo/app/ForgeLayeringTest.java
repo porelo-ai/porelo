@@ -22,6 +22,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.organization.ForgeRepositoryMaker;
 import org.fuin.porelo.forge.PlantedForgeClient;
+import org.fuin.porelo.forge.http.HttpObserver;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -33,53 +34,46 @@ import org.junit.jupiter.api.Test;
  * forge client, {@code LocalForge}, is held by the host's own {@code HostForgeBoundaryTest}. Test
  * kits and build tooling are on the architecture tests' class path but left out of this import.
  *
- * <p>No class depends on a forge client ({@code org.fuin.porelo.forge..}): a forge is reached
- * through its adapter, behind the build API's versioned contracts, and a client written into the
- * core again would bring the forge's names back into it. No class calls over {@code java.net.http}
- * but the forge clients and the classes that use it for something other than a forge call, which
- * are listed below, each by name, since they share one package and no package list can approve
- * them. Each rule is shown to fail on a planted class that breaks it.
+ * <p>No class depends on a forge client ({@code org.fuin.porelo.forge..}, but for the HTTP block
+ * {@code org.fuin.porelo.forge.http}, which knows no forge): a forge is reached through its
+ * adapter, behind the build API's versioned contracts, and a client written into the core again
+ * would bring the forge's names back into it. No class calls over {@code java.net.http} but the
+ * forge clients and the classes that use it for something other than a forge call, which are listed
+ * below, each by name, since they share one package and no package list can approve them. Each rule
+ * is shown to fail on a planted class that breaks it.
  */
 class ForgeLayeringTest {
 
     private static final String FORGE_CLIENTS = "org.fuin.porelo.forge..";
 
+    /** Sends every call to another host and knows no forge, so it is no forge client. */
+    private static final String FORGE_HTTP = "org.fuin.porelo.forge.http";
+
     private static final String HTTP = "java.net.http..";
 
     /** Today's size of {@link #NOT_A_FORGE}, which it may only fall below. */
-    private static final int NOT_A_FORGE_BOUND = 24;
+    private static final int NOT_A_FORGE_BOUND = 16;
 
     /**
-     * The classes that use {@code java.net.http} for something other than a named forge call: a
-     * credential's sign-in and renewal, the vault's removal and a task's token purchase, which are
-     * generic OAuth or token exchanges that may reach a forge's host; the model lists, a task's
-     * repository proxy, the supervisor's own grants and the trust store's builder. Each is named by
-     * its outermost class, and the list is held to what is imported and to what still uses {@code
-     * java.net.http}, so it only shrinks.
+     * The classes that use {@code java.net.http} for something other than a named forge call: the
+     * supervisor's grants and token purchases, which are generic OAuth or token exchanges that may
+     * reach a forge's host; the model lists, a task's two brokers and the trust store's builder.
+     * Each is named by its outermost class, and the list is held to what is imported and to what
+     * still uses {@code java.net.http}, so it only shrinks.
      */
     private static final Set<String> NOT_A_FORGE =
             Stream.of(
                             names("org.fuin.porelo.core.net", "TrustedCertificates"),
-                            Set.of(
-                                    "org.fuin.porelo.app.agents.ModelLists",
-                                    "org.fuin.porelo.app.model.CredentialRenewal"),
-                            Set.of("org.fuin.porelo.app.task.TaskLaunch"),
-                            Set.of(
-                                    "org.fuin.porelo.app.vault.AgentLogin",
-                                    "org.fuin.porelo.app.vault.ClientPick",
-                                    "org.fuin.porelo.app.vault.CredentialSignIn",
-                                    "org.fuin.porelo.app.vault.LoginRenewal",
-                                    "org.fuin.porelo.app.vault.RecordRenewal",
-                                    "org.fuin.porelo.app.vault.ServiceRegistration",
-                                    "org.fuin.porelo.app.vault.VaultAuthorizing",
-                                    "org.fuin.porelo.app.vault.VaultRemoveCommand",
-                                    "org.fuin.porelo.app.vault.VaultServeCommand"),
+                            Set.of("org.fuin.porelo.app.agents.ModelLists"),
                             names(
                                     "org.fuin.porelo.supervisor",
                                     "ClientRegistration",
                                     "CodeGrant",
                                     "DeviceGrant",
                                     "Grants",
+                                    "McpExchange",
+                                    "OAuthHttp",
+                                    "PassedOn",
                                     "ProxyRequest",
                                     "ProxyResponse",
                                     "RepositoryProxy",
@@ -158,6 +152,11 @@ class ForgeLayeringTest {
         assertThatThrownBy(() -> clients().check(planted))
                 .as("the clients rule on a planted class that uses a forge client, imported alone")
                 .hasMessageContaining(UsesForgeClient.class.getName());
+    }
+
+    @Test
+    void theClientsRuleTakesAClassThatUsesTheHttpBlockAlone() {
+        clients().check(new ClassFileImporter().importClasses(UsesForgeHttp.class));
     }
 
     @Test
@@ -280,7 +279,12 @@ class ForgeLayeringTest {
     private static ArchRule clients() {
         return noClasses()
                 .that(DescribedPredicate.not(inPackage(FORGE_CLIENTS)))
-                .should(dependOn(FORGE_CLIENTS))
+                .should(
+                        dependOn(
+                                FORGE_CLIENTS,
+                                DescribedPredicate.and(
+                                        inPackage(FORGE_CLIENTS),
+                                        DescribedPredicate.not(inPackage(FORGE_HTTP)))))
                 .as("No class outside the forge clients depends on a forge client")
                 .because("a forge is reached through a build reader, not named in the core");
     }
@@ -289,7 +293,7 @@ class ForgeLayeringTest {
         return noClasses()
                 .that(DescribedPredicate.not(notAForge()))
                 .and(DescribedPredicate.not(inPackage(FORGE_CLIENTS)))
-                .should(dependOn(HTTP))
+                .should(dependOn(HTTP, inPackage(HTTP)))
                 .as("No class that is not named as a non-forge user calls over java.net.http")
                 .because("a forge is called by a client in its own package, not by a request");
     }
@@ -312,8 +316,8 @@ class ForgeLayeringTest {
     }
 
     /** One violation for a class, not one for each member that reaches the package. */
-    private static ArchCondition<JavaClass> dependOn(final String pattern) {
-        final DescribedPredicate<JavaClass> target = inPackage(pattern);
+    private static ArchCondition<JavaClass> dependOn(
+            final String pattern, final DescribedPredicate<JavaClass> target) {
         return new ArchCondition<>("depend on a class in " + pattern) {
             @Override
             public void check(final JavaClass type, final ConditionEvents events) {
@@ -351,6 +355,14 @@ class ForgeLayeringTest {
 
         PlantedForgeClient client() {
             return new PlantedForgeClient();
+        }
+    }
+
+    /** A class that uses the block every call to another host is sent through. */
+    static final class UsesForgeHttp {
+
+        HttpObserver observer() {
+            return HttpObserver.NONE;
         }
     }
 
