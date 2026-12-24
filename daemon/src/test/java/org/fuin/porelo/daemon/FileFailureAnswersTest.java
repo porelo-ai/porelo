@@ -20,6 +20,7 @@ import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.testing.RecordedHere;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -86,7 +87,7 @@ class FileFailureAnswersTest {
 
     @Test
     void anUnreadableHandInRecordIsAnsweredWithoutItsPath(@TempDir final Path dir)
-            throws IOException {
+            throws Exception {
         final PoreloContext context = context(dir);
         final Path record =
                 context.paths().xdg().state().resolve("hand-ins").resolve(TASK + ".jsonl");
@@ -94,7 +95,21 @@ class FileFailureAnswersTest {
         Files.writeString(record, "{}\n");
         Files.setPosixFilePermissions(record, PosixFilePermissions.fromString("---------"));
 
-        final ContractException ex = failed(dir, context, "HandIns", Map.of("task", TASK));
+        final ContractException ex;
+        try (RecordedHere recorded = new RecordedHere()) {
+            ex = failed(dir, context, "HandIns", Map.of("task", TASK));
+
+            final var served = recorded.finished(DaemonClient.path("HandIns"));
+            assertThat(recorded.lines())
+                    .as("the call's own line stands in its trace and names no path")
+                    .singleElement()
+                    .satisfies(
+                            line -> {
+                                assertThat(line.traceId()).isEqualTo(served.traceId());
+                                assertThat(line.spanId()).isNotNull();
+                                assertThat(line.text()).doesNotContain("/", TASK);
+                            });
+        }
 
         assertThat(ex.error()).isEqualTo("Failed");
         assertThat(String.valueOf(ex.parameters().get("message")))
@@ -121,11 +136,18 @@ class FileFailureAnswersTest {
                 .isEqualTo("the record is too large");
 
         final ByteArrayOutputStream log = new ByteArrayOutputStream();
-        final String said =
-                FileFailure.said(
-                        "the record cannot be read",
-                        new NoSuchFileException("/home/someone/x.log"),
-                        new PrintStream(log, true, StandardCharsets.UTF_8));
+        final String said;
+        try (RecordedHere recorded =
+                new RecordedHere(new PrintStream(log, true, StandardCharsets.UTF_8))) {
+            said =
+                    FileFailure.said(
+                            "the record cannot be read",
+                            new NoSuchFileException("/home/someone/x.log"));
+            assertThat(recorded.lines())
+                    .as("what leaves this machine names no path")
+                    .extracting(line -> line.text())
+                    .containsExactly("a file could not be read or written: NoSuchFileException");
+        }
         assertThat(said).isEqualTo("the record cannot be read: no such file");
         assertThat(log.toString(StandardCharsets.UTF_8))
                 .as("the daemon's own log keeps the path")

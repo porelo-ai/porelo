@@ -604,10 +604,10 @@ The account records each security-relevant event in `$XDG_STATE_HOME/porelo/even
 ## A transport's network
 
 Every transport verb except `setup` runs in a user and network namespace created by `pasta --config-net`.
-Before the verb starts, nftables loads an output policy that drops traffic outside namespace loopback and the
-addresses in the saved conversation's `reaches`. A reach may be a literal IPv4 or IPv6 address or a host name,
-with an optional port, or the plain absolute path of a Unix socket, which is reached through the file system and
-adds no address and no port.
+Before the verb starts, nftables loads an output policy that drops traffic outside namespace loopback, the
+addresses in the saved conversation's `reaches` and [the telemetry collector](#the-telemetry-collector). A reach
+may be a literal IPv4 or IPv6 address or a host name, with an optional port, or the plain absolute path of a Unix
+socket, which is reached through the file system and adds no address and no port.
 
 Porelo looks up each name through the host's resolver at each verb's start and allows only
 the returned addresses for that run. A failed lookup or an empty answer refuses the verb before it runs.
@@ -622,10 +622,31 @@ mapped only for a literal loopback reach or `localhost`.
 
 ### Loopback and IPv6
 
-Only the loopback TCP ports named in the saved `reaches` are mapped to the host's listeners. Automatic forwarding
+Only the loopback TCP ports named in the saved `reaches`, and the port of a telemetry collector on this machine, are
+mapped to the host's listeners. Automatic forwarding
 and host-address translations are disabled. An IPv6 destination also permits neighbor discovery, limited to
 ICMPv6 types 133–136 with a link-local source or destination and hop limit 255. An offline project's verbs keep
 their saved loopback port mappings but get no external address allowance and no DNS forwarding.
+
+### The telemetry collector
+
+A verb may also reach one address with its port: that of the collector `porelod` itself uses, which
+`OTEL_EXPORTER_OTLP_ENDPOINT` names, else `127.0.0.1:4318`. A transport cannot choose it: a secret it hands back to keep
+is refused when its name starts with `OTEL_` or is `TRACEPARENT` or `TRACESTATE`. A collector on this machine is named by
+a literal address or `localhost` and has its one port mapped; any other gets an address allowance for that TCP port
+alone. No other port of that host and no other host is opened by it. The mapping goes by the port's number, so whatever
+listens at that port on any loopback address of this machine (`127.0.0.1`, `127.0.0.2`, `::1`) is reachable, also when no
+collector runs there. A collector at another address of this same machine is not reached.
+
+Of a name with several addresses only the first is allowed. The first lookup of a name is waited for at most one second,
+times the account's factor for services; past that the verb runs without telemetry, which is said once. No later verb
+waits: it takes what the last lookup found, and a lookup older than a minute is made again beside it.
+
+Nothing is opened when `OTEL_SDK_DISABLED` is `true`, for `describe` and `settings`, which send no telemetry, for an
+offline project whose collector is not on this machine, for which no name is looked up, or for a collector that cannot
+be used: an address the fence opens to no reach, a name that does not resolve or answers loopback, or a setting that is
+not a plain `http` or `https` address. None of these refuses the verb. A collector given by name adds no DNS access, so
+a verb whose `reaches` hold no name can look it up only in the machine's hosts file.
 
 ### DNS for transport verbs
 

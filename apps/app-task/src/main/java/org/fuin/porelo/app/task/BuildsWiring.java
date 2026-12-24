@@ -226,11 +226,13 @@ public final class BuildsWiring {
         final Path state = context.paths().tasks().containerState(container);
         try {
             starter.start(
-                    new ProcessBuilder(
-                                    org.fuin.porelo.core.process.Scope.helper(
-                                            "porelo " + container + " " + HELPER, command))
-                            .redirectErrorStream(true)
-                            .redirectOutput(RunLog.into(state.resolve(HELPER + ".log"))));
+                    HelperStarts.traced(
+                            HELPER,
+                            new ProcessBuilder(
+                                            org.fuin.porelo.core.process.Scope.helper(
+                                                    "porelo " + container + " " + HELPER, command))
+                                    .redirectErrorStream(true)
+                                    .redirectOutput(RunLog.into(state.resolve(HELPER + ".log")))));
             recorder.record(HELPER, command, Map.of(), TaskHelpers.AFTER);
             said(container, builds.adapter(), "");
             out.println(

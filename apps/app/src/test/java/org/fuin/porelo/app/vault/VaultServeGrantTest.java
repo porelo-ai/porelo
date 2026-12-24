@@ -30,7 +30,6 @@ import org.fuin.porelo.telemetry.Telemetry;
 import org.fuin.porelo.telemetry.TelemetryInMemory;
 import org.fuin.porelo.telemetry.TelemetryInMemory.FinishedSpan;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -218,7 +217,6 @@ class VaultServeGrantTest {
     }
 
     @Test
-    @Disabled("The gateway is not handed its task's trace yet")
     void aCallLinksTheTraceOfItsTask() throws Exception {
         final String trace = "00-11111111111111111111111111111111-2222222222222222-01";
 
@@ -237,9 +235,12 @@ class VaultServeGrantTest {
                         environment,
                         new PrintStream(OutputStream.nullOutputStream()));
         final Telemetry before = RunningTelemetry.install(telemetry);
+        final String traced =
+                org.fuin.porelo.core.process.ServedTask.install(environment.get("TRACEPARENT"));
         try {
             aTaskWithoutARecordIsGrantedNothing();
         } finally {
+            org.fuin.porelo.core.process.ServedTask.install(traced);
             RunningTelemetry.install(before);
         }
         assertThat(telemetry.spans()).as("the call, and no request").hasSize(1);

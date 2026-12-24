@@ -44,9 +44,7 @@ public final class TracedLedgerAdapter {
                                                 }),
                         opened -> note("ended " + opened)),
                 (opened, limits) -> {
-                    if (opened.equals("on")) {
-                        note("made");
-                    }
+                    note("made " + opened);
                     return new BuildAdapter(
                             new FakeLedgerAdapter(), List.of(FakeLedgerAdapter.SERVICE));
                 },

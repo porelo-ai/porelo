@@ -24,7 +24,9 @@ import org.fuin.porelo.app.vault.CredentialChoice;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.runtime.TestRuntimes;
 import org.fuin.porelo.supervisor.McpJournal;
+import org.fuin.porelo.telemetry.Span;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.testing.RecordedHere;
 import org.fuin.porelo.wire.HelperPid;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -111,6 +113,47 @@ class McpServersAtStartTest {
                                                         TaskHelpers.BEFORE)))))
                 .as("what a task brought back is told")
                 .containsExactly("docs", "more");
+    }
+
+    @Test
+    void theBrokerIsToldItsNameAndTheTraceOfTheTasksStart() throws Exception {
+        final PoreloContext context = context();
+        final Path state = context.paths().tasks().containerState(TASK);
+        Files.createDirectories(state);
+        final Map<String, String> handed = new LinkedHashMap<>();
+        final List<Map<String, String>> recorded = new ArrayList<>();
+        final Map<String, Destination> servers = new LinkedHashMap<>();
+        servers.put("docs", OPEN);
+        servers.put("more", OTHER);
+
+        try (RecordedHere here = new RecordedHere();
+                Span start = here.span()) {
+            new CredentialWiring(
+                            context,
+                            new CredentialChoice(context, null, null, null),
+                            (name, command, environment, phase) -> recorded.add(environment),
+                            "example",
+                            8,
+                            null,
+                            builder -> {
+                                handed.putAll(builder.environment());
+                                return standIn(state);
+                            })
+                    .startVault(
+                            null,
+                            TASK,
+                            servers,
+                            null,
+                            new PrintWriter(Writer.nullWriter()),
+                            new PrintWriter(Writer.nullWriter()));
+
+            assertThat(handed)
+                    .containsEntry("OTEL_SERVICE_NAME", "porelo-vault")
+                    .containsEntry("TRACEPARENT", start.trace());
+        }
+        assertThat(recorded)
+                .as("a resume hands its own trace, so none is kept")
+                .containsExactly(Map.of());
     }
 
     @Test

@@ -5,6 +5,8 @@ import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.Teardown;
+import org.fuin.porelo.app.kernel.HelperEnvironment;
+import org.fuin.porelo.core.process.ServedTask;
 import org.fuin.porelo.wire.HelperPid;
 
 /**
@@ -71,6 +73,30 @@ final class HelperStarts implements AutoCloseable {
         final Process process = builder.start();
         started.add(process.toHandle());
         return process;
+    }
+
+    /**
+     * Hands a helper that serves the task for as long as it runs the trace of the task's start or
+     * resume and the name it records itself under. Any other helper stays as it is.
+     *
+     * @param helper The helper's name in the task's record.
+     * @param builder What starts it.
+     * @return The same builder.
+     */
+    static ProcessBuilder traced(final String helper, final ProcessBuilder builder) {
+        final String service =
+                switch (helper) {
+                    case "vault" -> ServedTask.GATEWAY;
+                    case CredentialWiring.REPOSITORY_BROKER -> ServedTask.REPOSITORIES;
+                    case "gate" -> ServedTask.GATE;
+                    case "watcher" -> ServedTask.CLEARANCE;
+                    case BuildsWiring.HELPER -> ServedTask.BUILDS;
+                    default -> null;
+                };
+        if (service != null) {
+            HelperEnvironment.trace(builder.environment(), service);
+        }
+        return builder;
     }
 
     /**

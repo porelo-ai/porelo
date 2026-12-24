@@ -1,0 +1,2 @@
+title: "With telemetry on, each command's time is measured and one that fails is marked as failed in its trace, while `--help` and `--version` no longer look for a collector"
+type: added

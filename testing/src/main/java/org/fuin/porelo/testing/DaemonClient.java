@@ -101,6 +101,34 @@ public final class DaemonClient implements AutoCloseable {
     }
 
     /**
+     * Asks once, with the trace a caller sends.
+     *
+     * @param call The call's name.
+     * @param members The request's members.
+     * @param traceparent The {@code traceparent}.
+     * @param tracestate The {@code tracestate}.
+     * @return The answer's members.
+     * @throws ContractException If the daemon answers an error.
+     * @throws CallFailedException If no whole answer came.
+     */
+    public Map<String, Object> traced(
+            final String call,
+            final Map<String, ?> members,
+            final String traceparent,
+            final String tracestate)
+            throws CallFailedException {
+        final HttpClient.PlainRequest plain = request(call, members, "application/json");
+        final List<HttpClient.Header> headers = new java.util.ArrayList<>(plain.headers());
+        headers.add(new HttpClient.Header("traceparent", traceparent));
+        headers.add(new HttpClient.Header("tracestate", tracestate));
+        return answered(
+                client.plain(
+                        new HttpClient.PlainRequest(
+                                plain.method(), plain.target(), headers, plain.body()),
+                        Limits.within(WITHIN)));
+    }
+
+    /**
      * Asks once, within a time.
      *
      * @param call The call's name.

@@ -8,6 +8,7 @@ import org.fuin.porelo.app.kernel.AccountConfig;
 import org.fuin.porelo.app.kernel.MachineName;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.kernel.VaultNames;
+import org.fuin.porelo.core.process.AdapterCalls;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.core.project.file.ProjectReader;
@@ -1152,8 +1153,11 @@ public record PoreloContext(
      * @return Installed agents.
      */
     public org.fuin.porelo.agent.api.InstalledAgents agents() {
-        return new org.fuin.porelo.agent.api.InstalledAgents(
-                new AgentDirectory(paths().adapterRoots()), paths().xdg().runtime(), limits());
+        return org.fuin.porelo.agent.api.InstalledAgents.traced(
+                new AgentDirectory(paths().adapterRoots()),
+                paths().xdg().runtime(),
+                limits(),
+                AdapterCalls::to);
     }
 
     /**

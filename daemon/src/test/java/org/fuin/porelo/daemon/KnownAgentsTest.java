@@ -19,8 +19,11 @@ import org.fuin.porelo.app.agents.KnownAgents;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.telemetry.Span;
+import org.fuin.porelo.telemetry.TelemetryInMemory;
 import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.testing.RecordedHere;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -505,6 +508,32 @@ class KnownAgentsTest {
                     });
         } finally {
             pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void aReadingIsInNoCallersTraceSinceItServesLaterCallersToo() throws Exception {
+        // Harm: the programs a later caller had started are shown as steps of the first one's call.
+        machine("polling=0.1");
+        CountedAgent.installed(context, "counted", true);
+        try (KnownAgents known = new KnownAgents(context);
+                RecordedHere recorded = new RecordedHere()) {
+            known.current();
+            final int before = recorded.spans().size();
+            final String asking;
+            try (Span span = recorded.span()) {
+                asking = String.valueOf(span.trace()).split("-")[1];
+                known.readAgain();
+            }
+            known.reading().get(1, TimeUnit.MINUTES);
+
+            assertThat(serves("counted")).as("the scan and the reading").isEqualTo(2);
+            assertThat(recorded.spans().stream().skip(before))
+                    .filteredOn(span -> !span.name().equals("work"))
+                    .as("the reading's calls to the agent")
+                    .isNotEmpty()
+                    .extracting(TelemetryInMemory.FinishedSpan::traceId)
+                    .doesNotContain(asking);
         }
     }
 

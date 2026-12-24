@@ -20,6 +20,7 @@ import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.core.process.RunningTelemetry;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationUnreachable;
@@ -129,7 +130,11 @@ public class OrgRefreshCommand extends OrgReading {
     Map<String, @Nullable Object> answer(PoreloContext machine) throws IOException {
         final var worker =
                 Executors.newSingleThreadExecutor(
-                        Thread.ofPlatform().daemon(true).name("organization-refresh").factory());
+                        RunningTelemetry.carrying(
+                                Thread.ofPlatform()
+                                        .daemon(true)
+                                        .name("organization-refresh")
+                                        .factory()));
         final var future = worker.submit(() -> refresh(machine));
         final Map<String, @Nullable Object> answer;
         try {

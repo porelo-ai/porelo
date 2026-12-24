@@ -350,19 +350,19 @@ class VerifySignatureMethodTest {
     @Test
     void aGrantedPatternCoversTheNamesItMatchesWholeAndNoOther() throws Exception {
         listed("demo", "2999-01-01", "null");
-        released("tools: [getStory]\n    patterns: [\"set.*\"]");
+        released("tools: [getPage]\n    patterns: [\"set.*\"]");
         final byte[] form = form();
         final String good = signed("person", "task:demo:fix", "-5m:+1d", form);
         held(
                 () -> {
                     recorded(ToolRelease.of(Map.of("patterns", List.of("set.*"))));
 
-                    assertThat(asking(form, good, "tool", "setIssueFields", null)).isEqualTo("fix");
-                    assertThat(asking(form, good, "tool", "getStory", null))
+                    assertThat(asking(form, good, "tool", "setPageFields", null)).isEqualTo("fix");
+                    assertThat(asking(form, good, "tool", "getPage", null))
                             .as("released by the file alone")
-                            .isEqualTo("ToolNotGranted ledger tool getStory");
+                            .isEqualTo("ToolNotGranted ledger tool getPage");
                     // No dot of a pattern matches a line's end, so this one only begins like it.
-                    for (final String other : List.of("setTitle\ndropAll", "resetIssue", "se")) {
+                    for (final String other : List.of("setTitle\ndropAll", "resetPage", "se")) {
                         assertThat(asking(form, good, "tool", other, null))
                                 .as(other)
                                 .isEqualTo("ToolNotGranted ledger tool " + other);
@@ -375,7 +375,7 @@ class VerifySignatureMethodTest {
             throws Exception {
         listed("demo", "2999-01-01", "null");
         released(
-                "tools: [review]\n    resources:\n      patterns: [\"stories/.*\"]\n"
+                "tools: [review]\n    resources:\n      patterns: [\"pages/.*\"]\n"
                         + "    prompts:\n      names: [review]");
         final byte[] form = form();
         final String good = signed("person", "task:demo:fix", "-5m:+1d", form);
@@ -387,11 +387,11 @@ class VerifySignatureMethodTest {
                                             "tools",
                                             List.of("review"),
                                             "resources",
-                                            Map.of("patterns", List.of("stories/.*")))));
+                                            Map.of("patterns", List.of("pages/.*")))));
 
                     assertThat(
                                     List.of(
-                                            asking(form, good, "resource", "stories/1", null),
+                                            asking(form, good, "resource", "pages/1", null),
                                             asking(form, good, "prompt", "review", null)))
                             .as("the resource, then the prompt")
                             .containsExactly("fix", "ToolNotGranted ledger prompt review");

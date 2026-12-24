@@ -247,14 +247,20 @@ public final class CredentialWiring {
         try {
             broker =
                     starter.start(
-                            new ProcessBuilder(
-                                            org.fuin.porelo.core.process.Scope.helper(
-                                                    "porelo " + container + " " + REPOSITORY_BROKER,
-                                                    command))
-                                    .redirectErrorStream(true)
-                                    .redirectOutput(
-                                            RunLog.into(
-                                                    state.resolve(REPOSITORY_BROKER + ".log"))));
+                            HelperStarts.traced(
+                                    REPOSITORY_BROKER,
+                                    new ProcessBuilder(
+                                                    org.fuin.porelo.core.process.Scope.helper(
+                                                            "porelo "
+                                                                    + container
+                                                                    + " "
+                                                                    + REPOSITORY_BROKER,
+                                                            command))
+                                            .redirectErrorStream(true)
+                                            .redirectOutput(
+                                                    RunLog.into(
+                                                            state.resolve(
+                                                                    REPOSITORY_BROKER + ".log")))));
             record(REPOSITORY_BROKER, command, java.util.Map.of(), TaskHelpers.BEFORE);
         } catch (java.io.IOException ex) {
             // Asked for and not there: the start went on, and the task's builds met the
@@ -905,11 +911,15 @@ public final class CredentialWiring {
             }
             broker =
                     starter.start(
-                            new ProcessBuilder(
-                                            org.fuin.porelo.core.process.Scope.helper(
-                                                    "porelo " + container + " vault", command))
-                                    .redirectErrorStream(true)
-                                    .redirectOutput(RunLog.into(state.resolve("vault.log"))));
+                            HelperStarts.traced(
+                                    "vault",
+                                    new ProcessBuilder(
+                                                    org.fuin.porelo.core.process.Scope.helper(
+                                                            "porelo " + container + " vault",
+                                                            command))
+                                            .redirectErrorStream(true)
+                                            .redirectOutput(
+                                                    RunLog.into(state.resolve("vault.log")))));
             record("vault", command, java.util.Map.of(), TaskHelpers.BEFORE);
         } catch (java.io.IOException ex) {
             // Asked for and not there: taken for "nothing brokered", the start went on with an

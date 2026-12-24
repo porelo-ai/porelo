@@ -236,6 +236,22 @@ It needs `python3` and `openssl`.
   again when the scenario ends, passed or failed.
 - **The request log** holds methods, tools and addresses, never a key, an argument or a session.
 
+## A stand-in telemetry collector
+
+`CollectorSteps` starts a collector on the machine at `127.0.0.1:4318`, where Porelo looks when nothing is configured,
+and reads what arrived. It is the script `stub-collector.py` and needs `python3`; it fails when the port is taken.
+
+| step | what it does |
+|---|---|
+| `Given a stand-in telemetry collector` | Starts it. A daemon started after it sends from its start; one that runs already, within a minute. |
+| `Then within 30 seconds the collector has the span "task list" of "porelo" in the trace "<id>"` | A span by its name and its program. |
+| `Then within 30 seconds the collector has the line "<text>" of "porelod" under "task list" of "porelo" in the trace "<id>"` | A `span` or a `line`, at any depth below a span. |
+| `Then nothing the collector received holds "marker"` | Searches every request, of measures too, and fails when none arrived. |
+| `When the stand-in collector is stopped` | Ends it; what it received can still be read. |
+
+**Name the trace yourself**, with `TRACEPARENT="00-<32 hex digits>-<16 hex digits>-01"` before the command: every
+account of the machine that runs Porelo sends to this port.
+
 ## Adding steps of your own
 
 Take the same `World` in your constructor. It is the machine, the terminal and the last script's

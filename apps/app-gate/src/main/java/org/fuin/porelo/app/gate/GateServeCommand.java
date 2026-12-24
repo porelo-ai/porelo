@@ -13,6 +13,7 @@ import org.fuin.porelo.app.model.HandIns;
 import org.fuin.porelo.app.model.TaskBuilds;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.taskstate.TaskHistory;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.GitGate;
@@ -281,7 +282,7 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
             public void refresh() {
                 final String behind = passing.refresh();
                 if (!behind.isEmpty()) {
-                    System.err.println(behind);
+                    ProgramLog.line(behind, "a gate's mirror is behind its upstream");
                 }
             }
 
@@ -586,17 +587,19 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                                                     java.util.Objects.requireNonNull(ref),
                                                     branch,
                                                     commit));
-            if (sources != null) {
-                // The task's end asks its gate to go, often right after the last push.
-                Runtime.getRuntime()
-                        .addShutdownHook(
-                                Thread.ofPlatform()
-                                        .unstarted(
-                                                () ->
-                                                        sources.finish(
-                                                                passingOnWithin(project)
-                                                                        .multipliedBy(2))));
-            }
+            // The task's end asks its gate to go, often right after the last push.
+            Runtime.getRuntime()
+                    .addShutdownHook(
+                            Thread.ofPlatform()
+                                    .unstarted(
+                                            org.fuin.porelo.core.process.ServedTask.ending(
+                                                    () -> {
+                                                        if (sources != null) {
+                                                            sources.finish(
+                                                                    passingOnWithin(project)
+                                                                            .multipliedBy(2));
+                                                        }
+                                                    })));
             try (sources;
                     GitHttpServer server =
                             pinned != null

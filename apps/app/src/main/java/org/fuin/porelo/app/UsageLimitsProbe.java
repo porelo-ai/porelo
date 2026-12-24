@@ -7,6 +7,7 @@ import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.agent.api.InstalledAgents;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.vault.Probe;
+import org.fuin.porelo.core.process.AdapterCalls;
 
 /**
  * Says which installed agents cannot tell Porelo that a usage limit is reached: those whose
@@ -29,10 +30,11 @@ public final class UsageLimitsProbe {
      */
     public static Probe of(final PoreloContext context) {
         try (InstalledAgents agents =
-                new InstalledAgents(
+                InstalledAgents.traced(
                         AgentDirectory.standard(context.paths().xdg().data()),
                         context.paths().xdg().runtime(),
-                        context.limits())) {
+                        context.limits(),
+                        AdapterCalls::to)) {
             return of(
                     agents.all().stream().map(UsageLimitsProbe::name).toList(),
                     agents.all().stream()

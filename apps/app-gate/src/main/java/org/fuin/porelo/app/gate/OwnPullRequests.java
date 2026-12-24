@@ -19,6 +19,7 @@ import org.fuin.porelo.build.api.FoundPullRequest;
 import org.fuin.porelo.build.api.InstalledBuildReader;
 import org.fuin.porelo.build.api.InstalledReviewReader;
 import org.fuin.porelo.build.api.LendingRefused;
+import org.fuin.porelo.core.process.AdapterCalls;
 import org.fuin.porelo.gate.review.ForgeCredential;
 import org.fuin.porelo.gate.review.ForgeInstance;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
@@ -106,6 +107,7 @@ public final class OwnPullRequests {
                                 catalog,
                                 directory.resolve("review.sock"),
                                 context.limits(),
+                                AdapterCalls.to(name),
                                 HostForgeLending.forReview(context))) {
                     return Optional.ofNullable(
                                     reader.pullRequestOf(

@@ -1,9 +1,9 @@
 package org.fuin.porelo.daemon;
 
 import java.io.IOException;
-import java.io.PrintStream;
 import java.nio.file.FileSystemException;
 import java.util.Locale;
+import org.fuin.porelo.core.process.ProgramLog;
 
 /**
  * Words for an answer when a file could not be read or written: what failed and the kind of error,
@@ -26,20 +26,8 @@ final class FileFailure {
      * @return The answer's words, with no path in them.
      */
     static String said(final String what, final IOException ex) {
-        return said(what, ex, System.err);
-    }
-
-    /**
-     * Returns what failed and the kind of error, and writes the whole error to a log.
-     *
-     * @param what What could not be done.
-     * @param ex The error.
-     * @param log Where the whole error goes.
-     * @return The answer's words, with no path in them.
-     */
-    static String said(final String what, final IOException ex, final PrintStream log) {
-        log.println("porelod: " + what + ": " + ex);
-        log.flush();
+        ProgramLog.failed(
+                "porelod: " + what + ": " + ex, "a file could not be read or written", ex);
         return what + ": " + kind(ex);
     }
 

@@ -31,6 +31,7 @@ import org.fuin.porelo.app.vault.AgentLogin.Outcome;
 import org.fuin.porelo.app.vault.AgentLogin.Result;
 import org.fuin.porelo.app.vault.AgentLogin.Signing;
 import org.fuin.porelo.app.vault.LoginStore.Ending;
+import org.fuin.porelo.core.process.RunningTelemetry;
 import org.fuin.porelo.core.project.Project;
 import org.jspecify.annotations.Nullable;
 
@@ -288,20 +289,21 @@ final class LoginRun {
             watcher =
                     Thread.ofVirtual()
                             .start(
-                                    () ->
-                                            store.watchFor(
-                                                    podman,
-                                                    agent,
-                                                    container,
-                                                    configDirectory,
-                                                    into,
-                                                    early,
-                                                    storedEarly,
-                                                    ended,
-                                                    ending,
-                                                    opener,
-                                                    copies.resolve("exit"),
-                                                    exited));
+                                    RunningTelemetry.carried(
+                                            () ->
+                                                    store.watchFor(
+                                                            podman,
+                                                            agent,
+                                                            container,
+                                                            configDirectory,
+                                                            into,
+                                                            early,
+                                                            storedEarly,
+                                                            ended,
+                                                            ending,
+                                                            opener,
+                                                            copies.resolve("exit"),
+                                                            exited)));
 
             final int ran;
             boolean abandoned = false;

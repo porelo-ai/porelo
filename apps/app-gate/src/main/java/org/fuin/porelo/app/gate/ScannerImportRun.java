@@ -145,7 +145,7 @@ public final class ScannerImportRun implements AutoCloseable {
         } catch (IllegalStateException ex) {
             throw new ScannerRefused("limits");
         }
-        final ProcessBuilder builder = builder(scoped);
+        final ProcessBuilder builder = worker(scoped);
         final Process child;
         synchronized (this) {
             if (closed) {
@@ -320,8 +320,11 @@ public final class ScannerImportRun implements AutoCloseable {
      * The worker's process, started from the chosen environment alone: nothing else of the
      * caller's, such as a token or a Porelo switch, reaches the process that reads the report.
      */
-    static ProcessBuilder builder(List<String> command) {
-        final Command chosen = HelperEnvironment.chosen(Command.of(command));
+    static ProcessBuilder worker(List<String> command) {
+        return builder(HelperEnvironment.traced(Command.of(command), "porelo"));
+    }
+
+    private static ProcessBuilder builder(Command chosen) {
         final ProcessBuilder builder = new ProcessBuilder(chosen.arguments());
         builder.environment().clear();
         builder.environment().putAll(chosen.environment());
@@ -336,7 +339,14 @@ public final class ScannerImportRun implements AutoCloseable {
     private static void ended(final String unit) {
         try {
             final Process stop =
-                    builder(List.of("/usr/bin/systemctl", "--user", "stop", "--no-block", unit))
+                    builder(
+                                    HelperEnvironment.chosen(
+                                            Command.of(
+                                                    "/usr/bin/systemctl",
+                                                    "--user",
+                                                    "stop",
+                                                    "--no-block",
+                                                    unit)))
                             .redirectErrorStream(true)
                             .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                             .start();

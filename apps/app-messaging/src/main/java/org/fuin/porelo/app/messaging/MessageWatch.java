@@ -20,6 +20,7 @@ import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.TrustMark;
 import org.fuin.porelo.app.taskstate.TaskReservations;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.file.ProjectReader;
@@ -661,7 +662,7 @@ public final class MessageWatch implements AutoCloseable {
             try {
                 if (MessageIntake.waiting(new Mailbox(mailbox)) > 0) {
                     saidShut = true;
-                    System.err.println("porelod: " + VAULT_WAIT);
+                    ProgramLog.line("porelod: " + VAULT_WAIT);
                     return;
                 }
             } catch (final IOException | RuntimeException ex) {
@@ -1073,7 +1074,7 @@ public final class MessageWatch implements AutoCloseable {
     private void say(final List<String> failures) {
         for (final String failure : failures) {
             if (reported.add(failure)) {
-                System.err.println("porelod: " + failure);
+                ProgramLog.line("porelod: " + failure, "messages could not be passed on");
             }
         }
         reported.retainAll(failures);

@@ -10,6 +10,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.kernel.Offer;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.vault.KernelKeyring;
 import org.fuin.porelo.vault.PassphraseSource;
 import org.fuin.porelo.vault.PassphraseTiers;
@@ -128,11 +129,12 @@ final class VaultOpening {
             try {
                 done = hook.opened(context, opener.get());
             } catch (RuntimeException ex) {
-                System.err.println(
+                ProgramLog.failed(
                         "porelo: the old forge entries in the vault were not moved ("
                                 + ex.getClass().getSimpleName()
-                                + "); they are looked at again at a later opening");
-                System.err.flush();
+                                + "); they are looked at again at a later opening",
+                        "the old forge entries in the vault were not moved",
+                        ex);
             }
             session.ran(file, done);
         } finally {

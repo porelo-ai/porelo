@@ -13,6 +13,7 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.process.ProgramSpan;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
@@ -193,7 +194,7 @@ record PodmanSettings(
         builder.redirectErrorStream(true);
         builder.redirectOutput(ProcessBuilder.Redirect.DISCARD);
         try {
-            return builder.start().waitFor();
+            return ProgramSpan.around(arguments, null, span -> builder.start().waitFor());
         } catch (java.io.IOException ex) {
             throw new ContainerException("Cannot start " + started.getFirst(), ex);
         } catch (InterruptedException ex) {

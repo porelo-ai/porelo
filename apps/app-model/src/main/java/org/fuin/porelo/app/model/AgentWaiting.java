@@ -17,6 +17,7 @@ import org.fuin.porelo.agent.api.Waiting;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.taskstate.ScreenFile;
 import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.core.process.RunningTelemetry;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -458,7 +459,11 @@ public final class AgentWaiting {
         try (java.util.concurrent.ExecutorService pool =
                 java.util.concurrent.Executors.newFixedThreadPool(
                         Math.min(AT_ONCE, due.size()),
-                        Thread.ofPlatform().daemon().name("porelo-screen-", 0).factory())) {
+                        RunningTelemetry.carrying(
+                                Thread.ofPlatform()
+                                        .daemon()
+                                        .name("porelo-screen-", 0)
+                                        .factory()))) {
             for (final Wanted task : due) {
                 final AgentDefinition definition =
                         definition(java.util.Objects.requireNonNull(task.agent()));
@@ -584,7 +589,10 @@ public final class AgentWaiting {
                 new java.util.concurrent.FutureTask<>(() -> parts.shown().apply(container));
         // A platform thread of its own, so a capture that hangs is given up, and interrupted,
         // which ends its process.
-        Thread.ofPlatform().daemon().name("porelo-capture-" + container).start(capture);
+        Thread.ofPlatform()
+                .daemon()
+                .name("porelo-capture-" + container)
+                .start(RunningTelemetry.carried(capture));
         final @Nullable String drawn;
         try {
             drawn =

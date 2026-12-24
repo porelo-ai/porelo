@@ -29,6 +29,7 @@ import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.core.credential.CredentialException;
 import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.core.process.CommandException;
+import org.fuin.porelo.core.process.RunningTelemetry;
 import org.fuin.porelo.core.project.Builds;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
@@ -664,7 +665,9 @@ public final class Subtrees {
     /** Asks every known address at once, so that the slowest alone is waited for. */
     private List<SubtreeRow> moved(final List<SubtreeRow> subtrees) {
         final List<Future<SubtreeRow>> asked = new ArrayList<>();
-        try (ExecutorService threads = Executors.newFixedThreadPool(AT_ONCE)) {
+        try (ExecutorService threads =
+                Executors.newFixedThreadPool(
+                        AT_ONCE, RunningTelemetry.carrying(Executors.defaultThreadFactory()))) {
             subtrees.forEach(each -> asked.add(threads.submit(() -> moved(each))));
         }
         final List<SubtreeRow> answered = new ArrayList<>();

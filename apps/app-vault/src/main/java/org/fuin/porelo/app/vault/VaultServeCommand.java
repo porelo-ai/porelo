@@ -625,8 +625,9 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                         ? null
                                         : new org.fuin.porelo.supervisor.McpJournal(
                                                 mcpJournal, java.time.Clock.systemUTC(), requests),
-                                org.fuin.porelo.core.process.RunningTelemetry.observer(),
-                                org.fuin.porelo.supervisor.McpSpans.of(task, null));
+                                org.fuin.porelo.core.process.ServedTask.observer(),
+                                org.fuin.porelo.supervisor.McpSpans.of(
+                                        task, org.fuin.porelo.core.process.ServedTask.trace()));
                 // Closed by a signal too, not only on return: the proxy's close removes its
                 // socket, and a socket left behind reads as a live broker.
                 Teardown closing = Teardown.arm(ending(proxy::close, adapter))) {
@@ -668,20 +669,21 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
 
     /**
      * Returns what ends the serving: the proxy first, since its last answers are still read by the
-     * adapter.
+     * adapter, and the telemetry last, which sends the spans both ended.
      *
      * @param proxy Closes the proxy.
      * @param adapter The adapter that reads the answers' usage.
      * @return What to run when this process ends, by a signal too.
      */
     static Runnable ending(Runnable proxy, UsageAdapter adapter) {
-        return () -> {
-            try {
-                proxy.run();
-            } finally {
-                adapter.close();
-            }
-        };
+        return org.fuin.porelo.core.process.ServedTask.ending(
+                () -> {
+                    try {
+                        proxy.run();
+                    } finally {
+                        adapter.close();
+                    }
+                });
     }
 
     /**

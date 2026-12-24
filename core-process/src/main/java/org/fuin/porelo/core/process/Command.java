@@ -137,6 +137,26 @@ public record Command(
     }
 
     /**
+     * Returns a copy of this command without some of its own variables.
+     *
+     * @param unwanted Tells by its name whether a variable goes.
+     * @return New command.
+     */
+    public Command without(java.util.function.Predicate<String> unwanted) {
+        final Map<String, String> kept = new java.util.LinkedHashMap<>(environment);
+        kept.keySet().removeIf(unwanted);
+        return new Command(
+                arguments,
+                workingDirectory,
+                kept,
+                input,
+                inheritsEnvironment,
+                binaryInput,
+                timeout,
+                limitInstead);
+    }
+
+    /**
      * Creates a command with no working directory, environment or input.
      *
      * @param arguments Program and its arguments.

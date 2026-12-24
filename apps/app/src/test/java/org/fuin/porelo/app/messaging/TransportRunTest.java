@@ -17,6 +17,8 @@ import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Starts only harmless local scripts to pin the moved execution and diagnostic boundary. */
 class TransportRunTest {
@@ -114,5 +116,17 @@ class TransportRunTest {
                                                     + " [withheld]");
                             assertThat(refused.cause()).doesNotContain("fixture-returned-value");
                         });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_X", "TRACEPARENT", "TRACESTATE"})
+    void aSecretThatWouldSetTelemetryIsNotKept(final String name) throws Exception {
+        // Harm: what a transport hands back to keep decides where its telemetry goes.
+        final TransportRun execution = execution("exit 0\n");
+
+        assertThatThrownBy(() -> execution.keep("chat", "account", Map.of(name, "marker-value")))
+                .isInstanceOf(TransportLifecycle.Refused.class)
+                .hasMessageContaining(name)
+                .hasMessageNotContaining("marker-value");
     }
 }

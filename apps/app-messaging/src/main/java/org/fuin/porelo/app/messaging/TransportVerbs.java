@@ -49,6 +49,7 @@ final class TransportVerbs implements CommandRunner {
     private final boolean offline;
     private final TransportFence.Resolver resolver;
     private final Path resolvConf;
+    private final CollectorNames collectors;
     private final LimitFactors limits;
 
     /** Hands every verb the factors of the account that starts it. */
@@ -65,6 +66,9 @@ final class TransportVerbs implements CommandRunner {
                 runner instanceof Programs supplied
                         ? supplied.resolvConf()
                         : Path.of("/etc/resolv.conf"),
+                runner instanceof Programs
+                        ? new CollectorNames(System::nanoTime)
+                        : CollectorNames.SHARED,
                 limits);
     }
 
@@ -75,7 +79,17 @@ final class TransportVerbs implements CommandRunner {
             final TransportFence.Resolver resolver,
             final Path resolvConf,
             final LimitFactors limits) {
-        this(runner, programs, List.of(), false, resolver, resolvConf, limits);
+        this(runner, programs, resolver, resolvConf, new CollectorNames(System::nanoTime), limits);
+    }
+
+    private TransportVerbs(
+            final CommandRunner runner,
+            final Function<String, Path> programs,
+            final TransportFence.Resolver resolver,
+            final Path resolvConf,
+            final CollectorNames collectors,
+            final LimitFactors limits) {
+        this(runner, programs, List.of(), false, resolver, resolvConf, collectors, limits);
     }
 
     private TransportVerbs(
@@ -85,6 +99,7 @@ final class TransportVerbs implements CommandRunner {
             final boolean offline,
             final TransportFence.Resolver resolver,
             final Path resolvConf,
+            final CollectorNames collectors,
             final LimitFactors limits) {
         this.runner = runner;
         this.programs = programs;
@@ -92,6 +107,7 @@ final class TransportVerbs implements CommandRunner {
         this.offline = offline;
         this.resolver = resolver;
         this.resolvConf = resolvConf;
+        this.collectors = collectors;
         this.limits = limits;
     }
 
@@ -121,7 +137,8 @@ final class TransportVerbs implements CommandRunner {
 
     /** Takes the network allowance from the setup contract, never transport-internal files. */
     TransportVerbs reaching(final List<String> reaches, final boolean offline) {
-        return new TransportVerbs(runner, programs, reaches, offline, resolver, resolvConf, limits);
+        return new TransportVerbs(
+                runner, programs, reaches, offline, resolver, resolvConf, collectors, limits);
     }
 
     /** Lifecycle verbs name their project explicitly; no container name is decoded. */
@@ -209,7 +226,16 @@ final class TransportVerbs implements CommandRunner {
         if (!offline
                 && command.arguments().size() > 1
                 && "setup".equals(command.arguments().get(1))) return chosen;
-        return new TransportFence(runner, reaches, offline, programs, resolver, resolvConf)
+        return new TransportFence(
+                        runner,
+                        reaches,
+                        offline,
+                        programs,
+                        resolver,
+                        resolvConf,
+                        host ->
+                                collectors.address(
+                                        host, resolver, limits.services(CollectorNames.WAIT)))
                 .command(chosen);
     }
 

@@ -18,6 +18,7 @@ import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
@@ -194,8 +195,10 @@ public final class EventLog {
         try {
             of(context).append(kind, project, task, detail);
         } catch (IOException | RuntimeException ex) {
-            System.err.println(
-                    "porelo: the event log could not record '" + kind + "': " + ex.getMessage());
+            ProgramLog.failed(
+                    "porelo: the event log could not record '" + kind + "': " + ex.getMessage(),
+                    "the event log could not record an event",
+                    ex);
         }
     }
 
@@ -220,8 +223,10 @@ public final class EventLog {
         try {
             of(context).append(kind, project, task, detail, by);
         } catch (IOException | RuntimeException ex) {
-            System.err.println(
-                    "porelo: the event log could not record '" + kind + "': " + ex.getMessage());
+            ProgramLog.failed(
+                    "porelo: the event log could not record '" + kind + "': " + ex.getMessage(),
+                    "the event log could not record an event",
+                    ex);
         }
     }
 

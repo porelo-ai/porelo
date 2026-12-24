@@ -71,11 +71,11 @@ class ReadingSweepTest {
         final java.io.ByteArrayOutputStream written = new java.io.ByteArrayOutputStream();
         final CountDownLatch swept = new CountDownLatch(3);
 
-        try (ReadingSweep sweep =
-                new ReadingSweep(
-                        OFTEN,
-                        new java.io.PrintStream(
-                                written, true, java.nio.charset.StandardCharsets.UTF_8))) {
+        try (org.fuin.porelo.testing.RecordedHere recorded =
+                        new org.fuin.porelo.testing.RecordedHere(
+                                new java.io.PrintStream(
+                                        written, true, java.nio.charset.StandardCharsets.UTF_8));
+                ReadingSweep sweep = new ReadingSweep(OFTEN)) {
             sweep.add(
                     () -> {
                         throw new IllegalStateException("secret-looking detail");
@@ -83,6 +83,9 @@ class ReadingSweepTest {
             sweep.add(swept::countDown);
 
             assertThat(swept.await(30, TimeUnit.SECONDS)).as("swept three times").isTrue();
+            assertThat(recorded.lines())
+                    .extracting(line -> line.text())
+                    .containsExactly("releasing kept readings failed: IllegalStateException");
         }
 
         final String text = written.toString(java.nio.charset.StandardCharsets.UTF_8);

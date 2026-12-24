@@ -24,6 +24,7 @@ import org.fuin.porelo.contracts.http.CallFailedException;
 import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.contracts.http.HttpClient;
 import org.fuin.porelo.contracts.http.Limits;
+import org.fuin.porelo.core.process.SocketClients;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
@@ -366,7 +367,7 @@ public class TaskListCommand implements Callable<Integer>, PoreloFactory.Context
     }
 
     private static HttpClient client(final Path socket, final LimitFactors limits) {
-        return HttpClient.of(new HttpClient.Settings(socket, limits.call(), null));
+        return SocketClients.of(new HttpClient.Settings(socket, limits.call(), null));
     }
 
     /** Ends the reader of a stream; there is nothing left to tell anybody. */

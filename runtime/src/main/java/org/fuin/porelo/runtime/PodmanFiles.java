@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import org.fuin.porelo.core.process.ProgramSpan;
 import org.fuin.porelo.runtime.container.FileRead;
 import org.fuin.porelo.runtime.container.TaskFiles;
 import org.jspecify.annotations.Nullable;
@@ -77,24 +78,32 @@ final class PodmanFiles implements TaskFiles {
             final String container, final String path, final long most, final Path target) {
         final List<String> arguments = new ArrayList<>(List.of(settings.executable()));
         arguments.addAll(readFileArguments(container, path, most));
+        final List<String> recorded = List.copyOf(arguments);
         final String named = System.getProperty(Podman.NAMED);
         if (named != null && !named.isBlank()) {
             arguments.set(0, named);
         }
         try {
-            final Process process =
+            final ProcessBuilder builder =
                     new ProcessBuilder(arguments)
                             .redirectOutput(target.toFile())
                             .redirectError(ProcessBuilder.Redirect.DISCARD)
                             .redirectInput(
-                                    ProcessBuilder.Redirect.from(new java.io.File("/dev/null")))
-                            .start();
-            if (!process.waitFor(
-                    Podman.READ_TIMEOUT.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                process.destroyForcibly();
-                throw new RunTimedOut(Podman.READ_TIMEOUT);
-            }
-            return process.exitValue();
+                                    ProcessBuilder.Redirect.from(new java.io.File("/dev/null")));
+            return ProgramSpan.around(
+                    recorded,
+                    container,
+                    span -> {
+                        final Process process = builder.start();
+                        if (!process.waitFor(
+                                Podman.READ_TIMEOUT.toMillis(),
+                                java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                            process.destroyForcibly();
+                            span.failed("TimedOut");
+                            throw new RunTimedOut(Podman.READ_TIMEOUT);
+                        }
+                        return process.exitValue();
+                    });
         } catch (IOException ex) {
             throw new ContainerException("Cannot read " + path + " in " + container, ex);
         } catch (InterruptedException ex) {

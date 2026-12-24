@@ -29,6 +29,7 @@ import org.fuin.porelo.build.api.ForgeContracts;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialException;
 import org.fuin.porelo.core.credential.CredentialRegistry;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.core.project.AddressInstance;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultException;
@@ -99,10 +100,7 @@ public final class OldForgeEntries {
                 () -> pushedTo(context),
                 () -> ForgeAdapters.of(context).names(),
                 () -> OrganizationForge.here(context),
-                line -> {
-                    System.err.println("porelo: " + line);
-                    System.err.flush();
-                });
+                ProgramLog.lines("porelo: ", "an old forge entry in the vault was not moved"));
     }
 
     /**

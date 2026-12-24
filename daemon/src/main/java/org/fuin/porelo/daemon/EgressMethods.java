@@ -59,6 +59,7 @@ import org.fuin.porelo.contracts.http.Answers;
 import org.fuin.porelo.contracts.http.Call;
 import org.fuin.porelo.contracts.http.HttpClient;
 import org.fuin.porelo.contracts.http.Limits;
+import org.fuin.porelo.core.process.SocketClients;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -305,7 +306,8 @@ final class EgressMethods implements EgressServer {
         }
         final VerdictAnswer answer;
         try (HttpClient client =
-                HttpClient.of(new HttpClient.Settings(clearance, context.limits().call(), null))) {
+                SocketClients.of(
+                        new HttpClient.Settings(clearance, context.limits().call(), null))) {
             answer =
                     new ClearanceClient(client)
                             .verdict(

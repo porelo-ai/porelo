@@ -30,9 +30,10 @@ of the caller's. Where the account sets none of `LANG`, `LC_ALL` and `LC_CTYPE`,
 or a path holding non-ASCII characters reaches it whole; a locale the account sets, even `C`, passes unchanged.
 
 **For telemetry it gets four variables more, each only where there is a value**: `OTEL_EXPORTER_OTLP_ENDPOINT` and
-`OTEL_SDK_DISABLED` as the caller has them, `OTEL_SERVICE_NAME`, `porelo-transport-<name>` by the adapter's directory
+`OTEL_SDK_DISABLED` as the caller has them, or `OTEL_SDK_DISABLED=true` alone when the address has a user, a key or a
+query, `OTEL_SERVICE_NAME`, `porelo-transport-<name>` by the adapter's directory
 (`porelo-<name>` for the filter), and `TRACEPARENT`, the trace of the work that started the verb. A header setting of the
-collector never passes, since it may hold a key.
+collector never passes, since it may hold a key. [Traces, measures and log lines](telemetry.md) says what is sent.
 
 ### Time limits
 
@@ -195,6 +196,8 @@ and none named, the start is refused.
 object, `{"settings": {...}, "secrets": {...}}`, and nothing secret in its environment: `settings` for a lifecycle
 verb (`{}` when the project names none), `secrets` wherever Porelo kept some - for `poll`, `read`, `receipt` and
 `send` too - as the whole map the transport printed, key for key.
+A name that starts with `OTEL_` or is `TRACEPARENT` or `TRACESTATE` is refused and nothing of that map is kept, since
+Porelo alone sets those.
 
 Standard input is closed once written. Once its
 input holds `secrets`, the transport reads no secret from its environment. A transport that does not say so gets
@@ -290,7 +293,11 @@ under `secrets` or `account` is dropped, and it stays where the person put it.
   A name with no addresses refuses the verb. Optional reach ports are stripped for the address allowance;
   loopback ports are mapped individually to the host's listeners.
 
-  An offline project gets loopback alone.
+  One address with its port is allowed beside the reaches: the collector `porelod` itself sends its telemetry to,
+  so that a transport's own telemetry reaches the same place.
+  [The telemetry collector](security.md#the-telemetry-collector) says when it is open.
+
+  An offline project gets loopback alone, for the collector too.
   [The transport's network fence](security.md#a-transports-network) describes DNS access, neighbor discovery,
   failure handling and the accepted limits: unfenced `setup`, DNS as a side channel, and address rotation within
   a run. Every verb retains the account's files and user bus; the fence catches mistakes in a trusted transport.

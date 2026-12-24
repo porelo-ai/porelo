@@ -11,6 +11,7 @@ import org.fuin.porelo.contracts.daemon.clearance.ClearanceClient;
 import org.fuin.porelo.contracts.daemon.clearance.SubscribeRequest;
 import org.fuin.porelo.contracts.http.HttpClient;
 import org.fuin.porelo.contracts.http.Limits;
+import org.fuin.porelo.core.process.SocketClients;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
@@ -58,7 +59,8 @@ public class ShieldSubscribeCommand implements Callable<Integer>, PoreloFactory.
         final int[] seen = {0};
 
         try (HttpClient client =
-                HttpClient.of(new HttpClient.Settings(socket, context.limits().call(), null))) {
+                SocketClients.unrecorded(
+                        new HttpClient.Settings(socket, context.limits().call(), null))) {
             // Quiet until a connection is blocked, for hours if need be.
             new ClearanceClient(client)
                     .subscribe(

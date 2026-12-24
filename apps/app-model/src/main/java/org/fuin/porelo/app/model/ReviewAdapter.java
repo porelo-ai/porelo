@@ -9,6 +9,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.InstalledAdminWriter;
 import org.fuin.porelo.build.api.InstalledReviewReader;
+import org.fuin.porelo.core.process.AdapterCalls;
 import org.fuin.porelo.wire.Directories;
 
 /**
@@ -59,6 +60,7 @@ public final class ReviewAdapter {
                 ForgeAdapters.of(context).catalog(),
                 socket(context, adapter),
                 context.limits(),
+                AdapterCalls.to(adapter),
                 HostForgeLending.forReview(context));
     }
 
@@ -78,6 +80,7 @@ public final class ReviewAdapter {
                 ForgeAdapters.of(context).catalog(),
                 socket(context, adapter),
                 context.limits(),
+                AdapterCalls.to(adapter),
                 HostForgeLending.forReview(context));
     }
 

@@ -25,6 +25,7 @@ import org.fuin.porelo.contracts.http.ContractOperation;
 import org.fuin.porelo.contracts.http.HttpServer;
 import org.fuin.porelo.contracts.http.Limits;
 import org.fuin.porelo.contracts.http.PeerReader;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.core.project.McpEndpoint;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.file.ProjectReader;
@@ -572,13 +573,16 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                     HttpServer.bind(
                             new HttpServer.Settings(
                                     socket,
-                                    contracts.routes(),
+                                    TracedRoutes.ofTask(
+                                            contracts.routes(), callers.caller().task()),
                                     callers,
                                     SocketContext::openUnixSocket,
                                     () -> DaemonDocument.of(contracts.routes(), callers.caller()),
                                     Limits.LARGEST_ANSWER,
                                     Limits.LARGEST_ANSWER,
-                                    line -> System.err.println("porelod: " + line)));
+                                    ProgramLog.lines(
+                                            "porelod: ",
+                                            "the server of a task's socket wrote a line")));
         }
 
         /** Serves the socket on a thread of its own. */

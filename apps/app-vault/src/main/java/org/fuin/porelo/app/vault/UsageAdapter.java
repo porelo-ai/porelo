@@ -9,6 +9,7 @@ import org.fuin.porelo.agent.api.AnswerUsage;
 import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.agent.api.UsageDeclaration;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.core.process.AdapterCalls;
 import org.fuin.porelo.supervisor.UsageReader;
 import org.jspecify.annotations.Nullable;
 
@@ -129,7 +130,8 @@ final class UsageAdapter implements AutoCloseable {
                         new InstalledAgent(
                                 found.executable(),
                                 context.paths().xdg().runtime(),
-                                context.limits());
+                                context.limits(),
+                                AdapterCalls.to(name));
                 return new Started() {
                     @Override
                     public @Nullable UsageDeclaration declaration() {

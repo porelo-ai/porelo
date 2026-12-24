@@ -7,6 +7,8 @@ import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.core.process.RunningTelemetry;
+import org.fuin.porelo.core.process.SocketClients;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Spec;
@@ -275,28 +277,31 @@ public class LiftCommand implements Callable<Integer> {
                     .daemon()
                     .name("porelo-lift-start")
                     .start(
-                            () -> {
-                                final int code;
-                                try {
-                                    code =
-                                            start.execute(
-                                                    "task",
-                                                    "start",
-                                                    shortName,
-                                                    "-p",
-                                                    project,
-                                                    "-r",
-                                                    repository,
-                                                    "--detach",
-                                                    "--no-input");
-                                } catch (RuntimeException ex) {
-                                    outcome.complete(
-                                            new RestartReturns.Outcome(
-                                                    false, "its start failed: " + ex.getMessage()));
-                                    return;
-                                }
-                                outcome.complete(ended(code, said.toString()));
-                            });
+                            RunningTelemetry.carried(
+                                    () -> {
+                                        final int code;
+                                        try {
+                                            code =
+                                                    start.execute(
+                                                            "task",
+                                                            "start",
+                                                            shortName,
+                                                            "-p",
+                                                            project,
+                                                            "-r",
+                                                            repository,
+                                                            "--detach",
+                                                            "--no-input");
+                                        } catch (RuntimeException ex) {
+                                            outcome.complete(
+                                                    new RestartReturns.Outcome(
+                                                            false,
+                                                            "its start failed: "
+                                                                    + ex.getMessage()));
+                                            return;
+                                        }
+                                        outcome.complete(ended(code, said.toString()));
+                                    }));
             try {
                 return outcome.get();
             } catch (InterruptedException ex) {
@@ -315,7 +320,7 @@ public class LiftCommand implements Callable<Integer> {
                 return null;
             }
             try {
-                return org.fuin.porelo.contracts.http.HttpClient.of(
+                return SocketClients.of(
                                 new org.fuin.porelo.contracts.http.HttpClient.Settings(
                                         socket, java.time.Duration.ofSeconds(2), null))
                         .connect();

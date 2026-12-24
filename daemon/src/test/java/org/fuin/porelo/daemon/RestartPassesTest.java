@@ -20,7 +20,15 @@ import org.fuin.porelo.contracts.daemon.common.VaultLocked;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartsHeld;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.process.RunningTelemetry;
+import org.fuin.porelo.telemetry.Span;
+import org.fuin.porelo.telemetry.TelemetryInMemory;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.testing.RecordedHere;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -231,6 +239,16 @@ class RestartPassesTest {
         }
     }
 
+    /** A closed porelod lets its pass finish, which writes in the folder that goes next. */
+    @AfterEach
+    void noPassWritesAnyMore() throws InterruptedException {
+        for (final Thread thread : Thread.getAllStackTraces().keySet()) {
+            if ("porelod-restart-returns".equals(thread.getName())) {
+                thread.join(java.time.Duration.ofSeconds(10));
+            }
+        }
+    }
+
     @Test
     void aRestartsLiftOverTheDaemonStartsThePass() throws Exception {
         final PoreloContext context = context();
@@ -276,6 +294,170 @@ class RestartPassesTest {
 
         assertThat(lift(contracts, StartsHolds.RESTART, restart)).hasSize(1);
         assertThat(passes).as("passes after the restart's lift").hasValue(1);
+    }
+
+    @Test
+    void whatPorelodDoesForACommandIsInTheCommandsTrace() throws Exception {
+        // Harm: a person who looks up a command that took long finds nothing of what porelod did.
+        final PoreloContext context = context();
+        try (RecordedHere recorded = new RecordedHere();
+                DaemonSocket server =
+                        PoreloDaemon.serving(context, context.paths().daemonSocket())) {
+            Thread.ofVirtual().start(server);
+            final String asking;
+            try (Span span = recorded.span()) {
+                asking = traceId(span.trace());
+                assertThat(liftRestart(context)).isZero();
+            }
+
+            assertThat(
+                            recorded.finished(
+                                            "TaskCare/LiftStartsHold",
+                                            TelemetryInMemory.Kind.SERVER)
+                                    .traceId())
+                    .as("the trace of porelod's own span of the call")
+                    .isEqualTo(asking);
+        }
+    }
+
+    @Test
+    void aCallStillAnsweredWhenPorelodStopsKeepsItsSpan() throws Exception {
+        // Harm: each restart of porelod loses the open lists, and what they ran hangs under
+        // nothing.
+        final PoreloContext context = context();
+        final CountDownLatch shown = new CountDownLatch(1);
+        try (RecordedHere recorded = new RecordedHere();
+                DaemonSocket server =
+                        PoreloDaemon.serving(context, context.paths().daemonSocket())) {
+            Thread.ofVirtual().start(server);
+            final Thread watching =
+                    Thread.ofVirtual().start(() -> watch(context.paths().daemonSocket(), shown));
+            assertThat(shown.await(30, TimeUnit.SECONDS)).as("the list is open").isTrue();
+
+            final long since = System.nanoTime();
+            PoreloDaemon.closed(server);
+
+            assertThat(java.time.Duration.ofNanos(System.nanoTime() - since))
+                    .as("the stop, which waits for no open call")
+                    .isLessThan(java.time.Duration.ofSeconds(5));
+            final TelemetryInMemory.FinishedSpan call =
+                    recorded.finished("TaskControl/Watch", TelemetryInMemory.Kind.SERVER);
+            assertThat(call).as("porelod's span of the open call").isNotNull();
+            assertThat(call.attributes()).containsEntry("porelo.call.outcome", "Cancelled");
+            assertThat(call.failed()).as("a stop is no failure").isFalse();
+            watching.interrupt();
+        }
+    }
+
+    @Test
+    void aCallThatEndsAfterPorelodEndedItsSpanHasOneSpan() throws Exception {
+        final PoreloContext context = context();
+        final CountDownLatch shown = new CountDownLatch(1);
+        final CountDownLatch goOn = new CountDownLatch(1);
+        final ContractCalls.Sent<org.fuin.porelo.contracts.base.WireRecord> sent =
+                new ContractCalls.Sent<>(true) {
+                    @Override
+                    public void more(final org.fuin.porelo.contracts.base.WireRecord answer) {
+                        shown.countDown();
+                        try {
+                            goOn.await(30, TimeUnit.SECONDS);
+                        } catch (final InterruptedException ex) {
+                            Thread.currentThread().interrupt();
+                        }
+                        open = false;
+                    }
+                };
+        try (RecordedHere recorded = new RecordedHere()) {
+            final var route =
+                    TracedRoutes.ofPerson(
+                                    registered(
+                                                    context,
+                                                    new ReadingSweep(
+                                                            java.time.Duration.ofMinutes(10)))
+                                            .routes(),
+                                    context)
+                            .stream()
+                            .flatMap(each -> each.route("Watch").stream())
+                            .findFirst()
+                            .orElseThrow();
+            final var call = ContractCalls.call(Callers.PERSON, route.reader(), Map.of());
+            final Thread answering =
+                    Thread.ofVirtual()
+                            .start(
+                                    () -> {
+                                        try {
+                                            route.handler().handle(call, sent);
+                                        } catch (final IOException ex) {
+                                            throw new java.io.UncheckedIOException(ex);
+                                        }
+                                    });
+            assertThat(shown.await(30, TimeUnit.SECONDS)).as("the call is answered").isTrue();
+
+            TracedRoutes.endOpen();
+            goOn.countDown();
+
+            assertThat(answering.join(java.time.Duration.ofSeconds(30))).as("it ended").isTrue();
+            assertThat(recorded.spans())
+                    .filteredOn(span -> span.name().equals("TaskControl/Watch"))
+                    .hasSize(1);
+        }
+    }
+
+    /** Keeps a list open until this thread is interrupted. */
+    private static void watch(final Path socket, final CountDownLatch shown) {
+        try (org.fuin.porelo.contracts.http.HttpClient client =
+                org.fuin.porelo.core.process.SocketClients.of(
+                        new org.fuin.porelo.contracts.http.HttpClient.Settings(
+                                socket, java.time.Duration.ofSeconds(30), null))) {
+            new org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlClient(client)
+                    .watch(
+                            new org.fuin.porelo.contracts.daemon.taskcontrol.WatchRequest(),
+                            org.fuin.porelo.contracts.http.Limits.none(),
+                            answer -> {
+                                shown.countDown();
+                                return true;
+                            });
+        } catch (final Exception ex) {
+            // The server went away, which is what the test does.
+        }
+    }
+
+    @Test
+    void aTaskALiftBringsBackItselfStartsInTheCommandsTrace() throws Exception {
+        // Harm: with no porelod, the programs a brought back task's start runs are in no trace.
+        final List<String> started = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final PoreloContext context =
+                context(
+                        dir,
+                        new FakeCommandRunner() {
+                            @Override
+                            public CommandResult run(final Command command) {
+                                if ("porelo-lift-start".equals(Thread.currentThread().getName())) {
+                                    started.add(traceId(RunningTelemetry.trace()));
+                                }
+                                return super.run(command);
+                            }
+                        });
+        try (RecordedHere recorded = new RecordedHere();
+                Span span = recorded.span()) {
+            liftRestart(context);
+
+            assertThat(started)
+                    .as("the traces of the start's programs")
+                    .isNotEmpty()
+                    .containsOnly(traceId(span.trace()));
+        }
+    }
+
+    private static String traceId(final @Nullable String trace) {
+        return trace == null ? "none" : trace.split("-")[1];
+    }
+
+    private static int liftRestart(final PoreloContext context) {
+        final var line = org.fuin.porelo.app.PoreloCli.commandLine(context);
+        line.setOut(new java.io.PrintWriter(new java.io.StringWriter()));
+        line.setErr(new java.io.PrintWriter(new java.io.StringWriter()));
+        return line.execute("lift", "restart");
     }
 
     /** What the person's server adds for a task. */
@@ -377,6 +559,11 @@ class RestartPassesTest {
     }
 
     private static PoreloContext context(final Path root) throws IOException {
+        return context(root, new FakeCommandRunner());
+    }
+
+    private static PoreloContext context(final Path root, final FakeCommandRunner runner)
+            throws IOException {
         Files.createDirectories(root);
         final XdgPaths xdg =
                 XdgPaths.of(
@@ -389,14 +576,8 @@ class RestartPassesTest {
                                     default -> null;
                                 },
                         root);
-        final FakeCommandRunner runner =
-                new FakeCommandRunner()
-                        .answering(
-                                "ps",
-                                NIGHT
-                                        + "\tExited (137)\t\t\tp\tguarded\tr\t\t"
-                                        + "1".repeat(12)
-                                        + "\n");
+        runner.answering(
+                "ps", NIGHT + "\tExited (137)\t\t\tp\tguarded\tr\t\t" + "1".repeat(12) + "\n");
         final PoreloContext context =
                 new PoreloContext(runner, new PoreloPaths(xdg, root.resolve("bin")), args -> 0)
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)

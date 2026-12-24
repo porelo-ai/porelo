@@ -11,6 +11,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.ProviderViews;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.process.AdapterCalls;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
@@ -102,7 +103,8 @@ public class AgentsCommand implements Callable<Integer>, PoreloFactory.ContextAw
                 org.fuin.porelo.agent.api.ProviderDirectory.standard(xdg.data()).all();
 
         try (InstalledAgents agents =
-                new InstalledAgents(locations, xdg.runtime(), context.limits())) {
+                InstalledAgents.traced(
+                        locations, xdg.runtime(), context.limits(), AdapterCalls::to)) {
 
             if (json) {
                 out.println(

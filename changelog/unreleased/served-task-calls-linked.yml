@@ -1,0 +1,2 @@
+title: "A task's calls through its gateway and its repository broker are traced, each linked to the trace of the task's start or resume"
+type: added

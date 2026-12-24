@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.fuin.porelo.core.process.AdapterCalls;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.Extension;
 import org.fuin.porelo.ecosystem.api.File;
@@ -50,7 +51,13 @@ public interface EcosystemDetector {
                 final InstalledEcosystems.Description plugin, final Path checkout, final Path home)
                 throws IOException {
             final Path temporary = Files.createTempDirectory("porelo-detect-");
-            try (var installed = new InstalledEcosystem(plugin.executable(), temporary, limits)) {
+            try (var installed =
+                    new InstalledEcosystem(
+                            plugin.executable(),
+                            temporary,
+                            limits,
+                            System.getenv(),
+                            AdapterCalls.to(plugin.executable()))) {
                 return installed.detect(checkout, home);
             } finally {
                 Files.deleteIfExists(temporary);
@@ -69,7 +76,12 @@ public interface EcosystemDetector {
             final Path temporary = Files.createTempDirectory("porelo-resolve-");
             try (var installed =
                     InstalledEcosystem.forResolve(
-                            plugin.executable(), temporary, proxies, limits)) {
+                            plugin.executable(),
+                            temporary,
+                            proxies,
+                            limits,
+                            System.getenv(),
+                            AdapterCalls.to(plugin.executable()))) {
                 return Optional.of(installed.resolve(checkout, home, detected));
             } finally {
                 Files.deleteIfExists(temporary);
@@ -133,7 +145,13 @@ public interface EcosystemDetector {
             final org.fuin.porelo.wire.LimitFactors limits)
             throws IOException {
         final Path temporary = Files.createTempDirectory("porelo-configure-");
-        try (var installed = new InstalledEcosystem(plugin.executable(), temporary, limits)) {
+        try (var installed =
+                new InstalledEcosystem(
+                        plugin.executable(),
+                        temporary,
+                        limits,
+                        System.getenv(),
+                        AdapterCalls.to(plugin.executable()))) {
             return installed.configure(repositories, extension);
         } finally {
             Files.deleteIfExists(temporary);
@@ -160,7 +178,13 @@ public interface EcosystemDetector {
             final org.fuin.porelo.wire.LimitFactors limits)
             throws IOException {
         final Path temporary = Files.createTempDirectory("porelo-offers-");
-        try (var installed = new InstalledEcosystem(plugin.executable(), temporary, limits)) {
+        try (var installed =
+                new InstalledEcosystem(
+                        plugin.executable(),
+                        temporary,
+                        limits,
+                        System.getenv(),
+                        AdapterCalls.to(plugin.executable()))) {
             return installed.offeredCredentials(checkout, home);
         } finally {
             Files.deleteIfExists(temporary);
@@ -191,7 +215,13 @@ public interface EcosystemDetector {
             final org.fuin.porelo.wire.LimitFactors limits)
             throws IOException {
         final Path temporary = Files.createTempDirectory("porelo-offer-");
-        try (var installed = new InstalledEcosystem(plugin.executable(), temporary, limits)) {
+        try (var installed =
+                new InstalledEcosystem(
+                        plugin.executable(),
+                        temporary,
+                        limits,
+                        System.getenv(),
+                        AdapterCalls.to(plugin.executable()))) {
             return installed.offeredSecret(checkout, home, id);
         } finally {
             Files.deleteIfExists(temporary);

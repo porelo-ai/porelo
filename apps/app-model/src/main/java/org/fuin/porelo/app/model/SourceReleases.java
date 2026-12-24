@@ -17,6 +17,7 @@ import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.GatePaths;
 import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.gate.HeldGit;
@@ -445,11 +446,13 @@ public final class SourceReleases {
         try {
             pushed.accept(task, source);
         } catch (final RuntimeException ex) {
-            System.err.println(
+            ProgramLog.failed(
                     "porelo: the builds of a source of "
                             + task
                             + " are not followed: "
-                            + ex.getClass().getSimpleName());
+                            + ex.getClass().getSimpleName(),
+                    "the builds of a released source are not followed",
+                    ex);
         }
     }
 
@@ -494,11 +497,13 @@ public final class SourceReleases {
             throw ex;
         } catch (final RuntimeException ex) {
             // Its message can hold what the other side said; the kind of failure cannot.
-            System.err.println(
+            ProgramLog.failed(
                     "porelo: releasing a source of "
                             + task
                             + " failed: "
-                            + ex.getClass().getSimpleName());
+                            + ex.getClass().getSimpleName(),
+                    "releasing a source failed",
+                    ex);
             result =
                     sent.size() > already
                             ? new SubtreeRelease.Result(

@@ -45,7 +45,7 @@ class TransportFenceTest {
                                         + "Usage: pasta [OPTION]... [COMMAND] [ARG]...\n"
                                         + "  --config-net  Configure networking in namespace\n");
         final TransportFence fenced = fence(runner, List.of(), false);
-        final Command verb = Command.of("/transport", "members");
+        final Command verb = verb("/transport", "members");
 
         assertThatThrownBy(
                         () -> {
@@ -75,7 +75,7 @@ class TransportFenceTest {
         final FakeCommandRunner runner =
                 new FakeCommandRunner().answering("/usr/bin/pasta --help", help);
 
-        fence(runner, List.of(), false).run(Command.of("/transport", "members"));
+        fence(runner, List.of(), false).run(verb("/transport", "members"));
 
         assertThat(runner.invocations()).hasSize(2);
         assertThat(runner.invocations().getFirst().arguments())
@@ -107,7 +107,7 @@ class TransportFenceTest {
                         },
                         resolvConf("nameserver 192.0.2.53\n"));
 
-        fenced.run(Command.of("/transport", "members"));
+        fenced.run(verb("/transport", "members"));
 
         assertThat(asked)
                 .as("each distinct host is resolved once, without its port")
@@ -145,7 +145,7 @@ class TransportFenceTest {
                         },
                         resolvConf("nameserver 192.0.2.53\n"));
 
-        assertThatThrownBy(() -> fenced.run(Command.of("/transport", "members")))
+        assertThatThrownBy(() -> fenced.run(verb("/transport", "members")))
                 .as("an empty answer and a failed lookup both refuse the launch")
                 .isInstanceOf(CommandException.class)
                 .hasMessageContaining("missing.example.org")
@@ -166,8 +166,8 @@ class TransportFenceTest {
                         name -> new InetAddress[] {InetAddress.ofLiteral(answers.removeFirst())},
                         resolvConf("nameserver 127.0.0.53\n"));
 
-        fenced.run(Command.of("/transport", "poll"));
-        fenced.run(Command.of("/transport", "send"), line -> {});
+        fenced.run(verb("/transport", "poll"));
+        fenced.run(verb("/transport", "send"), line -> {});
 
         assertThat(scriptOf(launches(runner).getFirst()))
                 .as("the first run permits its own answer only")
@@ -193,7 +193,7 @@ class TransportFenceTest {
                         false,
                         name -> new InetAddress[] {InetAddress.ofLiteral("192.0.2.10")},
                         resolvConf("# resolver fixture\n  nameserver " + resolvers + " # DNS\n"))
-                .run(Command.of("/transport", "poll"));
+                .run(verb("/transport", "poll"));
 
         final Command command = launches(runner).getFirst();
         assertThat(forwardedPorts(command))
@@ -219,7 +219,7 @@ class TransportFenceTest {
                         false,
                         name -> new InetAddress[] {InetAddress.ofLiteral("192.0.2.10")},
                         resolvConf("nameserver 127.0.0.53\n"))
-                .run(Command.of("/transport", "poll"));
+                .run(verb("/transport", "poll"));
 
         assertThat(forwardedPorts(launches(runner).getFirst()))
                 .as("the saved and DNS forwarding requirements share one TCP mapping")
@@ -243,7 +243,7 @@ class TransportFenceTest {
                                         + "nameserver 192.0.2.53\n"
                                         + "nameserver 2001:db8::53\n"
                                         + "nameserver 192.0.2.53\n"))
-                .run(Command.of("/transport", "poll"));
+                .run(verb("/transport", "poll"));
 
         final Command command = launches(runner).getFirst();
         assertThat(forwardedPorts(command))
@@ -277,7 +277,7 @@ class TransportFenceTest {
         final FakeCommandRunner runner = new FakeCommandRunner();
 
         fence(runner, List.of(), false, name -> new InetAddress[0], resolvConf(configuration))
-                .run(Command.of("/transport", "send"));
+                .run(verb("/transport", "send"));
 
         final Command command = launches(runner).getFirst();
         assertThat(command.arguments())
@@ -294,7 +294,7 @@ class TransportFenceTest {
         // every poll that succeeded was journaled as if the transport had said something wrong.
         final FakeCommandRunner runner = new FakeCommandRunner();
 
-        fence(runner, List.of("127.0.0.1:8008"), true).run(Command.of("/transport", "poll"));
+        fence(runner, List.of("127.0.0.1:8008"), true).run(verb("/transport", "poll"));
 
         final List<String> arguments = launches(runner).getFirst().arguments();
         assertThat(arguments.subList(0, arguments.indexOf("--")))
@@ -308,7 +308,7 @@ class TransportFenceTest {
         final FakeCommandRunner runner = new FakeCommandRunner();
 
         fence(runner, List.of("127.0.0.1:8008", "server.example.org"), true)
-                .run(Command.of("/transport", "poll"));
+                .run(verb("/transport", "poll"));
 
         final Command command = launches(runner).getFirst();
         assertThat(forwardedPorts(command))
@@ -343,7 +343,7 @@ class TransportFenceTest {
                         name -> new InetAddress[] {InetAddress.ofLiteral("192.0.2.10")},
                         resolvConf(configuration));
 
-        assertThatThrownBy(() -> fenced.run(Command.of("/transport", "members")))
+        assertThatThrownBy(() -> fenced.run(verb("/transport", "members")))
                 .as("DNS configuration must provide usable literal nameserver addresses")
                 .isInstanceOf(CommandException.class)
                 .hasMessageContaining("nameserver");
@@ -362,7 +362,7 @@ class TransportFenceTest {
                         name -> new InetAddress[] {InetAddress.ofLiteral("192.0.2.10")},
                         dir.resolve("absent-resolv.conf"));
 
-        assertThatThrownBy(() -> fenced.run(Command.of("/transport", "members")))
+        assertThatThrownBy(() -> fenced.run(verb("/transport", "members")))
                 .as("a resolver file read failure refuses before launching")
                 .isInstanceOf(CommandException.class)
                 .hasMessageContaining("resolver");
@@ -383,7 +383,7 @@ class TransportFenceTest {
                         },
                         resolvConf("nameserver 192.0.2.53\n"));
 
-        assertThatThrownBy(() -> fenced.run(Command.of("/transport", "members")))
+        assertThatThrownBy(() -> fenced.run(verb("/transport", "members")))
                 .as("all reach syntax is checked before any lookup")
                 .isInstanceOf(CommandException.class);
         assertThat(runner.invocations()).as("invalid reaches start nothing").isEmpty();
@@ -407,7 +407,7 @@ class TransportFenceTest {
         assertThatThrownBy(
                         () ->
                                 fence(runner, List.of(reach), false)
-                                        .run(Command.of("/transport", "members")))
+                                        .run(verb("/transport", "members")))
                 .as("such a reach refuses before any process starts")
                 .isInstanceOf(CommandException.class)
                 .hasMessageContaining("cannot be reached");
@@ -433,7 +433,7 @@ class TransportFenceTest {
                                 },
                         resolvConf("nameserver 192.0.2.53\n"));
 
-        assertThatThrownBy(() -> fenced.run(Command.of("/transport", "members")))
+        assertThatThrownBy(() -> fenced.run(verb("/transport", "members")))
                 .as("the answer is refused before a port is mapped or a rule rendered")
                 .isInstanceOf(CommandException.class)
                 .hasMessageContaining("server.example.org")
@@ -458,7 +458,7 @@ class TransportFenceTest {
                                 },
                         resolvConf("nameserver 192.0.2.53\n"));
 
-        assertThatThrownBy(() -> fenced.run(Command.of("/transport", "members")))
+        assertThatThrownBy(() -> fenced.run(verb("/transport", "members")))
                 .as("scoped answers are refused before being rendered")
                 .isInstanceOf(CommandException.class)
                 .hasMessageContaining("scoped");
@@ -469,7 +469,7 @@ class TransportFenceTest {
     void aVerbCannotStartBeforeItsNamespaceRulesAreLoaded() {
         // Harm: a transport reaches another host before its fence exists.
         final FakeCommandRunner runner = new FakeCommandRunner();
-        final Command verb = Command.of("/transport", "members", "--project", "p");
+        final Command verb = verb("/transport", "members", "--project", "p");
 
         fence(runner, List.of("192.0.2.10:443", "[2001:db8::10]:8448"), false).run(verb);
 
@@ -534,7 +534,7 @@ class TransportFenceTest {
                                 "localhost:8008",
                                 "192.0.2.10:8448"),
                         false)
-                .run(Command.of("/transport", "send"));
+                .run(verb("/transport", "send"));
 
         assertThat(forwardedPorts(launches(runner).getFirst()))
                 .as("each saved loopback port is mapped once, with no automatic forwarding")
@@ -547,7 +547,7 @@ class TransportFenceTest {
         final FakeCommandRunner runner = new FakeCommandRunner();
 
         fence(runner, List.of("127.0.0.1:8008", "192.0.2.10:443", "server.example.org"), true)
-                .run(Command.of("/transport", "poll"));
+                .run(verb("/transport", "poll"));
 
         final Command command = launches(runner).getFirst();
         assertThat(forwardedPorts(command))
@@ -568,11 +568,210 @@ class TransportFenceTest {
         final FakeCommandRunner runner = new FakeCommandRunner();
 
         fence(runner, List.of("127.0.0.1", "[::1]", "localhost", "192.0.2.10:8008"), true)
-                .run(Command.of("/transport", "receipt"));
+                .run(verb("/transport", "receipt"));
 
         assertThat(forwardedPorts(launches(runner).getFirst()))
                 .as("no explicit loopback port means no host mapping")
                 .containsExactly("none");
+    }
+
+    /** A verb with telemetry off, so that only what the case opens is open. */
+    private static Command verb(final String... arguments) {
+        return Command.of(arguments).withEnvironment(Map.of("OTEL_SDK_DISABLED", "true"));
+    }
+
+    private static Command sending(final Map<String, String> settings, final String... arguments) {
+        return Command.of(arguments).withChosenEnvironment(settings);
+    }
+
+    @Test
+    void theCollectorOnThisMachineIsReachedAtItsOnePort() {
+        // Harm: nothing a transport records arrives, or its fence opens more of this machine.
+        final FakeCommandRunner runner = new FakeCommandRunner();
+
+        for (final Map<String, String> settings :
+                List.of(
+                        Map.<String, String>of(),
+                        Map.of("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:14318/"),
+                        Map.of("OTEL_EXPORTER_OTLP_ENDPOINT", "http://[::1]:14319"))) {
+            fence(runner, List.of(), false).run(sending(settings, "/transport", "poll"));
+        }
+
+        assertThat(launches(runner))
+                .as("the collector's port and no other, with no address outside opened")
+                .extracting(command -> forwardedPorts(command) + " " + accepts(command))
+                .containsExactly(
+                        "[4318] [oifname \"lo\" accept]",
+                        "[14318] [oifname \"lo\" accept]",
+                        "[14319] [oifname \"lo\" accept]");
+    }
+
+    @Test
+    void anotherPortOfTheCollectorsHostStaysRefused() {
+        // Harm: a collector's setting opens every service of the machine it runs on.
+        final FakeCommandRunner runner = new FakeCommandRunner();
+
+        fence(runner, List.of(), false)
+                .run(
+                        sending(
+                                Map.of("OTEL_EXPORTER_OTLP_ENDPOINT", "http://192.0.2.40:4318"),
+                                "/transport",
+                                "poll"));
+        fence(
+                        runner,
+                        List.of(),
+                        false,
+                        name ->
+                                new InetAddress[] {
+                                    InetAddress.ofLiteral("192.0.2.41"),
+                                    InetAddress.ofLiteral("192.0.2.42")
+                                },
+                        dir.resolve("absent-resolv.conf"))
+                .run(
+                        sending(
+                                Map.of("OTEL_EXPORTER_OTLP_ENDPOINT", "https://otel.example.org"),
+                                "/transport",
+                                "poll"));
+
+        assertThat(launches(runner))
+                .as("one address with its one port, and no port of this machine")
+                .extracting(command -> forwardedPorts(command) + " " + accepts(command))
+                .containsExactly(
+                        "[none] [oifname \"lo\" accept, ip daddr 192.0.2.40 tcp dport 4318 accept]",
+                        "[none] [oifname \"lo\" accept, ip daddr 192.0.2.41 tcp dport 443 accept]");
+    }
+
+    @Test
+    void withTelemetryOffTheCollectorIsRefusedToo() {
+        // Harm: switched off, telemetry still leaves an opening in every transport's fence.
+        final FakeCommandRunner runner = new FakeCommandRunner();
+
+        for (final String endpoint : List.of("", "http://192.0.2.40:4318")) {
+            fence(runner, List.of(), false)
+                    .run(
+                            sending(
+                                    Map.of(
+                                            "OTEL_SDK_DISABLED",
+                                            " TRUE",
+                                            "OTEL_EXPORTER_OTLP_ENDPOINT",
+                                            endpoint),
+                                    "/transport",
+                                    "poll"));
+        }
+
+        assertThat(launches(runner)).hasSize(2).allSatisfy(TransportFenceTest::opensNothing);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"settings", "describe"})
+    void aRunThatSendsNoTelemetryGetsNoCollector(final String verb) {
+        // Harm: a check of settings, which reaches nobody, can talk to a listener of this machine.
+        final FakeCommandRunner runner = new FakeCommandRunner();
+
+        fence(runner, List.of(), true).run(sending(Map.of(), "/transport", verb));
+        fence(runner, List.of(), true)
+                .run(sending(Map.of(), "/transport", "--limits", "services=1.0", verb));
+
+        assertThat(launches(runner)).hasSize(2).allSatisfy(TransportFenceTest::opensNothing);
+    }
+
+    @Test
+    void anOfflineProjectReachesACollectorOnThisMachineOnly() {
+        // Harm: a collector elsewhere gives an offline project a way out.
+        final FakeCommandRunner runner = new FakeCommandRunner();
+
+        fence(runner, List.of(), true).run(sending(Map.of(), "/transport", "poll"));
+        fence(runner, List.of(), true)
+                .run(
+                        sending(
+                                Map.of("OTEL_EXPORTER_OTLP_ENDPOINT", "http://192.0.2.40:4318"),
+                                "/transport",
+                                "poll"));
+
+        assertThat(forwardedPorts(launches(runner).getFirst())).containsExactly("4318");
+        assertThat(launches(runner).getLast()).satisfies(TransportFenceTest::opensNothing);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "http://user@192.0.2.40:4318",
+                "ftp://192.0.2.40:4318",
+                "http://192.0.2.40:0",
+                "http://169.254.169.254",
+                "http://missing.example.org:4318",
+                "192.0.2.40; accept"
+            })
+    void aCollectorOfNoUseOpensNothingAndStopsNoVerb(final String endpoint) {
+        // Harm: a mistyped collector ends every message, or widens the fence.
+        final FakeCommandRunner runner = new FakeCommandRunner();
+
+        fence(
+                        runner,
+                        List.of(),
+                        false,
+                        name -> {
+                            throw new UnknownHostException(name);
+                        },
+                        dir.resolve("absent-resolv.conf"))
+                .run(
+                        sending(
+                                Map.of("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint),
+                                "/transport",
+                                "poll"));
+
+        assertThat(launches(runner)).singleElement().satisfies(TransportFenceTest::opensNothing);
+    }
+
+    @Test
+    void anOfflineProjectAsksNoResolverForTheCollector() {
+        // Harm: each verb of an offline project sends the collector's name out of the machine.
+        final FakeCommandRunner runner = new FakeCommandRunner();
+        final List<String> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        fence(
+                        runner,
+                        List.of(),
+                        true,
+                        name -> {
+                            asked.add(name);
+                            return new InetAddress[] {InetAddress.ofLiteral("192.0.2.41")};
+                        },
+                        dir.resolve("absent-resolv.conf"))
+                .run(
+                        sending(
+                                Map.of("OTEL_EXPORTER_OTLP_ENDPOINT", "http://otel.example.org"),
+                                "/transport",
+                                "poll"));
+
+        assertThat(asked).as("names asked for").isEmpty();
+        assertThat(launches(runner)).singleElement().satisfies(TransportFenceTest::opensNothing);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"127.0.0.1", "127.0.0.2", "::1"})
+    void aCollectorsNameThatAnswersLoopbackMapsNoPort(final String answer) {
+        // Harm: whoever answers for the name opens a port of this machine.
+        final FakeCommandRunner runner = new FakeCommandRunner();
+
+        fence(
+                        runner,
+                        List.of(),
+                        false,
+                        name -> new InetAddress[] {InetAddress.ofLiteral(answer)},
+                        dir.resolve("absent-resolv.conf"))
+                .run(
+                        sending(
+                                Map.of("OTEL_EXPORTER_OTLP_ENDPOINT", "http://otel.example.org"),
+                                "/transport",
+                                "poll"));
+
+        assertThat(launches(runner)).singleElement().satisfies(TransportFenceTest::opensNothing);
+    }
+
+    private static void opensNothing(final Command command) {
+        assertThat(forwardedPorts(command)).as("ports of this machine").containsExactly("none");
+        assertThat(accepts(command)).as("addresses").containsExactly("oifname \"lo\" accept");
     }
 
     private static List<String> forwardedPorts(final Command command) {
@@ -589,7 +788,7 @@ class TransportFenceTest {
         // Harm: allowing a gateway literal accidentally grants the account's local services.
         final FakeCommandRunner runner = new FakeCommandRunner();
 
-        fence(runner, List.of("192.0.2.1"), false).run(Command.of("/transport", "members"));
+        fence(runner, List.of("192.0.2.1"), false).run(verb("/transport", "members"));
 
         assertThat(launches(runner).getFirst().arguments())
                 .as("a declared address must keep its destination on the host side of pasta")
@@ -602,7 +801,7 @@ class TransportFenceTest {
         final FakeCommandRunner runner = new FakeCommandRunner();
 
         fence(runner, List.of("192.0.2.10", "2001:db8::10", "server.example.org"), true)
-                .run(Command.of("/transport", "members"));
+                .run(verb("/transport", "members"));
 
         assertThat(scriptOf(launches(runner).getFirst()))
                 .as("offline rules have one accept, for namespace loopback alone")
@@ -622,7 +821,7 @@ class TransportFenceTest {
         // reaches.
         final FakeCommandRunner runner = new FakeCommandRunner();
 
-        fence(runner, List.of("2001:db8::10"), false).run(Command.of("/transport", "members"));
+        fence(runner, List.of("2001:db8::10"), false).run(verb("/transport", "members"));
 
         final String script = scriptOf(launches(runner).getFirst());
         assertThat(script.lines().map(String::strip).filter(line -> line.endsWith(" accept")))
@@ -661,7 +860,7 @@ class TransportFenceTest {
         assertThatThrownBy(
                         () ->
                                 fence(runner, List.of(reach), false)
-                                        .run(Command.of("/transport", "members")))
+                                        .run(verb("/transport", "members")))
                 .as("unsupported reaches refuse before any process starts")
                 .isInstanceOf(CommandException.class)
                 .hasMessageContaining("literal");
@@ -683,7 +882,7 @@ class TransportFenceTest {
                             return Path.of("/usr/bin", name);
                         });
 
-        assertThatThrownBy(() -> fenced.run(Command.of("/transport", "members")))
+        assertThatThrownBy(() -> fenced.run(verb("/transport", "members")))
                 .as("the refusal names the missing dependency")
                 .isInstanceOf(CommandException.class)
                 .hasMessageContaining("pasta");
@@ -706,7 +905,7 @@ class TransportFenceTest {
                             return Path.of("/usr/bin", name);
                         });
 
-        assertThatThrownBy(() -> fenced.run(Command.of("/transport", "members")))
+        assertThatThrownBy(() -> fenced.run(verb("/transport", "members")))
                 .as("the refusal names the missing dependency")
                 .isInstanceOf(CommandException.class)
                 .hasMessageContaining("setpriv");
@@ -720,7 +919,7 @@ class TransportFenceTest {
                 new FakeCommandRunner().failing("/usr/bin/pasta", 1, "namespace refused");
 
         final CommandResult result =
-                fence(runner, List.of(), false).run(Command.of("/transport", "members"));
+                fence(runner, List.of(), false).run(verb("/transport", "members"));
 
         assertThat(result.exitCode()).as("the namespace failure is returned").isEqualTo(1);
         assertThat(launches(runner)).as("only the fenced launch was attempted").hasSize(1);
@@ -755,7 +954,7 @@ class TransportFenceTest {
                 };
         final byte[] input = "fixture input".getBytes(java.nio.charset.StandardCharsets.UTF_8);
         final Command verb =
-                Command.of("/transport", "members", "a 'quoted' $(argument)")
+                verb("/transport", "members", "a 'quoted' $(argument)")
                         .withChosenEnvironment(Map.of("LANG", "C.UTF-8"))
                         .withEnvironment(Map.of("TRANSPORT_CREDENTIAL", "fixture value"))
                         .withBinaryInput(input)
@@ -794,7 +993,7 @@ class TransportFenceTest {
     void absentBinaryInputCannotReplaceTextOrBecomeAnEmptyByteInput(final @Nullable String input) {
         // Harm: wrapping loses stdin credentials or turns absent input into a different input mode.
         final FakeCommandRunner runner = new FakeCommandRunner();
-        final Command verb = Command.of("/transport", "members");
+        final Command verb = verb("/transport", "members");
         final Command given = input == null ? verb : verb.withInput(input);
 
         fence(runner, List.of(), false).run(given);
@@ -890,8 +1089,15 @@ class TransportFenceTest {
             final boolean offline,
             final TransportFence.Resolver resolver,
             final Path resolvConf) {
+        final CollectorNames names = new CollectorNames(System::nanoTime);
         return new TransportFence(
-                runner, reaches, offline, name -> Path.of("/usr/bin", name), resolver, resolvConf);
+                runner,
+                reaches,
+                offline,
+                name -> Path.of("/usr/bin", name),
+                resolver,
+                resolvConf,
+                host -> names.address(host, resolver, java.time.Duration.ofSeconds(10)));
     }
 
     private Path resolvConf(final String configuration) throws IOException {

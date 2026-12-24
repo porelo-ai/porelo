@@ -252,11 +252,15 @@ public final class ClearanceWiring {
         java.nio.file.Files.deleteIfExists(state.resolve("watcher.pid"));
         final Process watcher =
                 starter.start(
-                        new ProcessBuilder(
-                                        org.fuin.porelo.core.process.Scope.helper(
-                                                "porelo " + container + " watcher", command))
-                                .redirectErrorStream(true)
-                                .redirectOutput(RunLog.into(state.resolve("clearance.log"))));
+                        HelperStarts.traced(
+                                "watcher",
+                                new ProcessBuilder(
+                                                org.fuin.porelo.core.process.Scope.helper(
+                                                        "porelo " + container + " watcher",
+                                                        command))
+                                        .redirectErrorStream(true)
+                                        .redirectOutput(
+                                                RunLog.into(state.resolve("clearance.log")))));
         // A connection made before it listens is dropped without the watcher seeing it. Its pid
         // record also has to be there before anything that cleans up by pid files can find it.
         final org.fuin.porelo.wire.LimitFactors limits = context.limits();

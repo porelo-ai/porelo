@@ -10,6 +10,7 @@ import org.fuin.porelo.build.api.BuildReader;
 import org.fuin.porelo.build.api.InstalledBuildReader;
 import org.fuin.porelo.build.api.Target;
 import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.core.process.AdapterCalls;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.ArgGroup;
@@ -155,6 +156,7 @@ public class BuildStatusCommand implements Callable<Integer>, PoreloFactory.Cont
                         new AdapterDirectory(context.paths().adapterRoots()),
                         socket,
                         context.limits(),
+                        AdapterCalls.to(forge),
                         HostForgeLending.forReview(context)));
     }
 

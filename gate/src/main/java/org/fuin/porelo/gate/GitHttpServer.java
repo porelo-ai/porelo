@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.Base64;
 import java.util.List;
 import java.util.Set;
+import org.fuin.porelo.core.process.ProgramLog;
 
 /**
  * The git smart-HTTP endpoint an agent pushes to.
@@ -438,7 +439,7 @@ public class GitHttpServer implements AutoCloseable {
 
     void handle(HttpExchange exchange) throws IOException {
         if (!serving.tryAcquire()) {
-            System.err.println("refused: more than " + AT_ONCE + " requests at once");
+            ProgramLog.line("refused: more than " + AT_ONCE + " requests at once");
             exchange.getResponseHeaders().add("Retry-After", "1");
             exchange.sendResponseHeaders(503, -1);
             exchange.close();
@@ -464,7 +465,9 @@ public class GitHttpServer implements AutoCloseable {
             if ("POST".equals(exchange.getRequestMethod()) && "/porelo/sign".equals(path)) {
                 if (noPush != null) {
                     // Nothing is signed for a task that may push nothing.
-                    System.err.println("refused: " + noPush);
+                    ProgramLog.line(
+                            "refused: " + noPush,
+                            "a gate refused a push: the task may push nothing");
                     exchange.sendResponseHeaders(403, -1);
                     return;
                 }
@@ -478,7 +481,7 @@ public class GitHttpServer implements AutoCloseable {
             }
         } catch (GateException ex) {
             // To the gate's log, which the operator reads; the pushing agent sees only the 403.
-            System.err.println("refused: " + ex.getMessage());
+            ProgramLog.failed("refused: " + ex.getMessage(), "a gate refused a request", ex);
             exchange.sendResponseHeaders(403, -1);
         } finally {
             exchange.close();
@@ -599,11 +602,12 @@ public class GitHttpServer implements AutoCloseable {
                 // on. Answered this way, git prints the reason as 'remote:' and '! [remote
                 // rejected]', and an agent corrects its push.
                 final String where = ref == null ? GitGate.INCOMING + "<name>" : ref;
-                System.err.println(
+                ProgramLog.line(
                         "refused: this gate takes a push to "
                                 + where
                                 + " only, not to "
-                                + printable(refused));
+                                + printable(refused),
+                        "a gate refused a push to a ref that is not the task's");
                 exchange.getResponseHeaders()
                         .add("Content-Type", "application/x-" + service + "-result");
                 exchange.getResponseHeaders().add("Cache-Control", "no-cache");
@@ -618,7 +622,9 @@ public class GitHttpServer implements AutoCloseable {
                                 .findFirst()
                                 .orElse(null);
                 if (deleted != null) {
-                    System.err.println("refused: a push that deletes " + printable(deleted));
+                    ProgramLog.line(
+                            "refused: a push that deletes " + printable(deleted),
+                            "a gate refused a push that deletes a ref");
                     exchange.getResponseHeaders()
                             .add("Content-Type", "application/x-" + service + "-result");
                     exchange.getResponseHeaders().add("Cache-Control", "no-cache");
@@ -704,7 +710,10 @@ public class GitHttpServer implements AutoCloseable {
                 java.util.Objects.requireNonNull(upstream).refresh();
             } catch (GateException ex) {
                 // The agent still gets what the mirror holds; the operator reads why it is behind.
-                System.err.println("could not fetch from the upstream: " + ex.getMessage());
+                ProgramLog.failed(
+                        "could not fetch from the upstream: " + ex.getMessage(),
+                        "a gate could not fetch from its upstream",
+                        ex);
             }
             refreshedAt = System.nanoTime();
         }
@@ -732,13 +741,13 @@ public class GitHttpServer implements AutoCloseable {
         }
         final String said = noPush;
         if (said != null) {
-            System.err.println("refused: " + said);
+            ProgramLog.line("refused: " + said, "a gate refused a push: the task may push nothing");
             return true;
         }
         if (pinned == null) {
             return false;
         }
-        System.err.println("refused: a reviewer's gate takes no push");
+        ProgramLog.line("refused: a reviewer's gate takes no push");
         return true;
     }
 

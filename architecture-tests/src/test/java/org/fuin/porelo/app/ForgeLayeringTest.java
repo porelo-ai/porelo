@@ -32,7 +32,8 @@ import org.junit.jupiter.api.Test;
  * and what lies below them. The host tool and the hooks are out of this rule: this module's class
  * path holds them, and they are left out of the import by where they were loaded from. The host's
  * forge client, {@code LocalForge}, is held by the host's own {@code HostForgeBoundaryTest}. Test
- * kits and build tooling are on the architecture tests' class path but left out of this import.
+ * kits, build tooling and the telemetry library are on the architecture tests' class path but left
+ * out of this import.
  *
  * <p>No class depends on a forge client ({@code org.fuin.porelo.forge..}, but for the HTTP block
  * {@code org.fuin.porelo.forge.http}, which knows no forge): a forge is reached through its
@@ -52,12 +53,13 @@ class ForgeLayeringTest {
     private static final String HTTP = "java.net.http..";
 
     /** Today's size of {@link #NOT_A_FORGE}, which it may only fall below. */
-    private static final int NOT_A_FORGE_BOUND = 16;
+    private static final int NOT_A_FORGE_BOUND = 17;
 
     /**
      * The classes that use {@code java.net.http} for something other than a named forge call: the
      * supervisor's grants and token purchases, which are generic OAuth or token exchanges that may
-     * reach a forge's host; the model lists, a task's two brokers and the trust store's builder.
+     * reach a forge's host; the model lists, a task's two brokers, the trust store's builder and
+     * the observer of a broker's calls, which is only told an answer's headers and sends nothing.
      * Each is named by its outermost class, and the list is held to what is imported and to what
      * still uses {@code java.net.http}, so it only shrinks.
      */
@@ -65,6 +67,7 @@ class ForgeLayeringTest {
             Stream.of(
                             names("org.fuin.porelo.core.net", "TrustedCertificates"),
                             Set.of("org.fuin.porelo.app.agents.ModelLists"),
+                            Set.of("org.fuin.porelo.core.process.ServedTask"),
                             names(
                                     "org.fuin.porelo.supervisor",
                                     "ClientRegistration",
@@ -233,13 +236,21 @@ class ForgeLayeringTest {
         return new ClassFileImporter()
                 .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
                 .withImportOption(notTheHostToolOrTheHooks())
-                .withImportOption(notBuildTooling())
+                .withImportOption(notBuildToolingOrTelemetry())
                 .importPackages("org.fuin.porelo");
     }
 
-    private static ImportOption notBuildTooling() {
+    /** The telemetry library is another repository's; it sends to the collector, never a forge. */
+    private static ImportOption notBuildToolingOrTelemetry() {
         final List<String> packages =
-                List.of("acceptance", "legs", "packagecheck", "machines", "json", "pinned");
+                List.of(
+                        "acceptance",
+                        "legs",
+                        "packagecheck",
+                        "machines",
+                        "json",
+                        "pinned",
+                        "telemetry");
         return location ->
                 packages.stream()
                         .noneMatch(name -> location.contains("/org/fuin/porelo/" + name + "/"));

@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.gate;
 
 import org.fuin.porelo.app.model.TaskBase;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.gate.GitHttpServer;
 import org.jspecify.annotations.Nullable;
@@ -82,7 +83,10 @@ final class GoingOnPassing implements GitHttpServer.Upstream {
 
     /** A failed git's words hold this machine's paths and the upstream's: never the agent's. */
     private void said(final RuntimeException ex) {
-        System.err.println("porelo: pushing the work of " + task + ": " + ex.getMessage());
+        ProgramLog.failed(
+                "porelo: pushing the work of " + task + ": " + ex.getMessage(),
+                "pushing the work of a task failed",
+                ex);
     }
 
     private boolean goesOn() {
@@ -95,7 +99,10 @@ final class GoingOnPassing implements GitHttpServer.Upstream {
             gate.dropRefusedIn(task, commit);
         } catch (final RuntimeException ex) {
             // It went; what still waits is said by the gate and can be rejected.
-            System.err.println("porelo: work of " + task + " still waits: " + ex.getMessage());
+            ProgramLog.failed(
+                    "porelo: work of " + task + " still waits: " + ex.getMessage(),
+                    "work that went on still waits at the gate",
+                    ex);
         }
     }
 }

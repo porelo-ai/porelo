@@ -20,6 +20,8 @@ import org.fuin.porelo.contracts.http.HttpServer;
 import org.fuin.porelo.contracts.http.Limits;
 import org.fuin.porelo.contracts.http.PeerCallerSource;
 import org.fuin.porelo.contracts.http.PeerReader;
+import org.fuin.porelo.core.process.ProgramLog;
+import org.fuin.porelo.core.process.SocketClients;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.wire.SocketContext;
 import org.jspecify.annotations.Nullable;
@@ -392,13 +394,14 @@ public final class PoreloDaemon {
         return DaemonSocket.bind(
                 new HttpServer.Settings(
                         socket,
-                        contracts.routes(),
+                        TracedRoutes.ofPerson(contracts.routes(), context),
                         new PeerCallerSource(peers, person),
                         SocketContext::openUnixSocket,
                         () -> DaemonDocument.of(contracts.routes(), person),
                         Limits.LARGEST_ANSWER,
                         Limits.LARGEST_ANSWER,
-                        line -> System.err.println("porelod: " + line)),
+                        ProgramLog.lines(
+                                "porelod: ", "the server of the person's socket wrote a line")),
                 sweep,
                 owner);
     }
@@ -686,7 +689,7 @@ public final class PoreloDaemon {
                             .start(
                                     () -> {
                                         try (org.fuin.porelo.contracts.http.HttpClient client =
-                                                org.fuin.porelo.contracts.http.HttpClient.of(
+                                                SocketClients.unrecorded(
                                                         new org.fuin.porelo.contracts.http
                                                                 .HttpClient.Settings(
                                                                 socket,
@@ -1003,8 +1006,9 @@ public final class PoreloDaemon {
 
     /** Says why the daemon stops, and stops with the code. */
     private static void exitWith(final int code, final RuntimeException ex) {
-        System.err.println("porelod: " + ex.getMessage());
-        System.err.flush();
+        ProgramLog.failed("porelod: " + ex.getMessage(), "porelod stops", ex);
+        // The process ends here, so what it said last is sent before it does.
+        org.fuin.porelo.core.process.RunningTelemetry.current().close();
         System.exit(code);
     }
 
@@ -1037,10 +1041,8 @@ public final class PoreloDaemon {
         try (org.fuin.porelo.app.agents.KnownAgents known =
                         new org.fuin.porelo.app.agents.KnownAgents(
                                 owned,
-                                line -> {
-                                    System.err.println("porelod: " + line);
-                                    System.err.flush();
-                                });
+                                ProgramLog.lines(
+                                        "porelod: ", "the agents could not be read at the start"));
                 DaemonSocket server =
                         serving(
                                 owned,
@@ -1099,10 +1101,11 @@ public final class PoreloDaemon {
     }
 
     /** Closes the server, then sends what is still recorded, within the library's bound. */
-    private static void closed(final DaemonSocket server) {
+    static void closed(final DaemonSocket server) {
         try {
             server.close();
         } finally {
+            TracedRoutes.endOpen();
             org.fuin.porelo.core.process.RunningTelemetry.current().close();
         }
     }

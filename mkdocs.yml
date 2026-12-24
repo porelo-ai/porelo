@@ -37,6 +37,7 @@ nav:
     - Time limits: limits.md
     - Account settings: configuration.md
     - Account settings in detail: configuration-details.md
+    - Traces, measures and log lines: telemetry.md
     - A host a playbook brings up: hosts.md
     - Who may do what in an organization: roles.md
     - Who may do what in an organization, in detail: roles-details.md

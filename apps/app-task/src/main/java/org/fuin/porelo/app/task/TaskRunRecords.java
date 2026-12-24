@@ -25,6 +25,7 @@ import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.gate.review.HoldJournal;
 import org.fuin.porelo.gate.review.ReviewHolds;
 import org.jspecify.annotations.Nullable;
@@ -761,7 +762,11 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
             final Map<String, Object> record, final String task, final ReviewHolds holds) {
         record.put("totals", totals(task));
         // A journal that cannot be read leaves this record's count out, never the record.
-        final Integer held = TaskInventory.held(holds, task, System.err::println);
+        final Integer held =
+                TaskInventory.held(
+                        holds,
+                        task,
+                        ProgramLog.lines("", "the hold journal of a task cannot be read"));
         if (held != null) {
             record.put("held", Long.valueOf(held));
         } else {

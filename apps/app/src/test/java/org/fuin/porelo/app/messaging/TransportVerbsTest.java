@@ -69,6 +69,46 @@ class TransportVerbsTest {
     }
 
     @Test
+    void aSecretATransportKeepsChangesNeitherTheFenceNorItsTelemetry() {
+        // Harm: a transport opens an address of its choice in its own fence.
+        final FakeCommandRunner runner = new FakeCommandRunner();
+        final TransportVerbs verbs =
+                new TransportVerbs(
+                        runner,
+                        name -> Path.of("/usr/bin", name),
+                        name -> {
+                            throw new AssertionError("Unexpected DNS lookup: " + name);
+                        },
+                        dir.resolve("absent-resolv.conf"),
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT);
+
+        verbs.run(Command.of("/transport", "poll").withEnvironment(Map.of("TOKEN", "kept")));
+        verbs.run(
+                Command.of("/transport", "poll")
+                        .withEnvironment(
+                                Map.of(
+                                        "TOKEN",
+                                        "kept",
+                                        "OTEL_EXPORTER_OTLP_ENDPOINT",
+                                        "http://192.0.2.99:9",
+                                        "OTEL_SERVICE_NAME",
+                                        "marker-value",
+                                        "TRACEPARENT",
+                                        "marker-value",
+                                        "TRACESTATE",
+                                        "marker-value")));
+
+        assertThat(launches(runner)).hasSize(2);
+        assertThat(launches(runner).getLast().arguments())
+                .as("the fence")
+                .isEqualTo(launches(runner).getFirst().arguments());
+        assertThat(launches(runner).getLast().environment())
+                .as("what the verb is started with")
+                .containsEntry("TOKEN", "kept")
+                .isEqualTo(launches(runner).getFirst().environment());
+    }
+
+    @Test
     void setupDoesNotReadDnsInputsOrResolveSavedNames() {
         // Harm: the accepted setup exception accidentally depends on the endpoint it establishes.
         final FakeCommandRunner runner = new FakeCommandRunner();
@@ -201,8 +241,9 @@ class TransportVerbsTest {
                 .as("mailbox polling enters pasta too")
                 .isEqualTo("/usr/bin/pasta");
         assertThat(command.arguments())
-                .as("absent saved ports disable forwarding")
-                .containsSubsequence("-T", "none");
+                .as("without saved ports the telemetry collector's is the one mapping")
+                .containsOnlyOnce("-T")
+                .containsSubsequence("-T", "4318");
         assertThat(script(command))
                 .as("absent reaches leave only namespace loopback")
                 .contains("policy drop;", "oifname \"lo\" accept")

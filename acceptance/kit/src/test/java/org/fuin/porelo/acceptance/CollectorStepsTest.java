@@ -1,0 +1,92 @@
+package org.fuin.porelo.acceptance;
+
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.PrintStream;
+import java.nio.file.Path;
+import java.util.Map;
+import org.fuin.porelo.telemetry.Span;
+import org.fuin.porelo.telemetry.Telemetry;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The stand-in collector, started here by the published steps and sent to by the library Porelo
+ * sends with. Harm: one that loses what it is sent lets a scenario pass that looks for a secret.
+ */
+@Timeout(120)
+class CollectorStepsTest {
+
+    private static final String TRACE = "5".repeat(32);
+
+    @TempDir Path home;
+
+    private StubCollector collector;
+
+    private CollectorSteps steps;
+
+    @BeforeEach
+    void start() throws IOException {
+        collector = new StubCollector(new LocalScript(home), 0);
+        steps = new CollectorSteps(collector);
+        steps.aCollector();
+    }
+
+    @AfterEach
+    void remove() throws IOException {
+        steps.remove();
+    }
+
+    private void send() {
+        try (Telemetry telemetry =
+                        Telemetry.process(
+                                "sender",
+                                "1",
+                                Map.of(
+                                        "OTEL_EXPORTER_OTLP_ENDPOINT",
+                                        "http://127.0.0.1:" + collector.port(),
+                                        "TRACEPARENT",
+                                        "00-" + TRACE + "-" + "6".repeat(16) + "-01"),
+                                new PrintStream(OutputStream.nullOutputStream()));
+                Span work = telemetry.span("work").start()) {
+            work.put("porelo.command", "marker-value");
+            try (Span inner = telemetry.span("inner").start()) {
+                inner.put("porelo.command", "inner");
+                telemetry.logger("test").line("printed", "a line");
+            }
+        }
+    }
+
+    @Test
+    void whatTheLibrarySendsIsFoundInItsTraceAndUnderItsSpan() throws Exception {
+        send();
+
+        steps.hasSpan(10, "work", "sender", TRACE);
+        steps.hasUnder(1, "span", "inner", "sender", "work", "sender", TRACE);
+        steps.hasUnder(1, "line", "a line", "sender", "work", "sender", TRACE);
+        assertThatThrownBy(
+                        () -> steps.hasUnder(0, "span", "work", "sender", "inner", "sender", TRACE))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("inner");
+        assertThatThrownBy(() -> steps.hasSpan(0, "work", "sender", "7".repeat(32)))
+                .isInstanceOf(AssertionError.class);
+    }
+
+    @Test
+    void aTextThatArrivedIsFoundAlsoAfterTheEndAndSilenceIsNoProof() throws Exception {
+        assertThatThrownBy(() -> steps.holdsNot("marker-value"))
+                .as("nothing has arrived yet")
+                .isInstanceOf(AssertionError.class);
+        send();
+        steps.hasSpan(10, "work", "sender", TRACE);
+        steps.stopped();
+
+        steps.holdsNot("printed");
+        assertThatThrownBy(() -> steps.holdsNot("marker-value")).isInstanceOf(AssertionError.class);
+    }
+}

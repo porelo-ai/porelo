@@ -21,6 +21,7 @@ import org.fuin.porelo.build.api.InstalledBuildReader;
 import org.fuin.porelo.build.api.InstalledReviewReader;
 import org.fuin.porelo.build.api.LendingRefused;
 import org.fuin.porelo.build.api.ReviewFacts;
+import org.fuin.porelo.core.process.AdapterCalls;
 import org.fuin.porelo.gate.review.ForgeAccount;
 import org.fuin.porelo.gate.review.ForgeCredential;
 import org.fuin.porelo.gate.review.ForgePages;
@@ -390,6 +391,7 @@ public final class AdapterForgeReview implements ForgeReview {
                             adapters.catalog(),
                             directory.resolve("review.sock"),
                             context.limits(),
+                            AdapterCalls.to(adapter),
                             HostForgeLending.forReview(context));
         } catch (RuntimeException ex) {
             removed(directory);

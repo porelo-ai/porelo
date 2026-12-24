@@ -50,6 +50,33 @@ class AgentMainLimitsTest {
 
     private final ByteArrayOutputStream err = new ByteArrayOutputStream();
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"describe", "definition"})
+    void onlyServingOpensTheTelemetry(final String mode) {
+        // Harm: a listing that asks each agent what it is waits for a collector once per agent.
+        final List<String> made = new ArrayList<>();
+
+        final int code =
+                AgentMain.execute(
+                        new org.fuin.porelo.wire.adapter.AdapterTelemetry<>(
+                                "off",
+                                () -> {
+                                    throw new AssertionError(mode + " asks no collector");
+                                },
+                                (opened, routes) -> routes,
+                                opened -> {}),
+                        opened -> {
+                            made.add(opened);
+                            return agent;
+                        },
+                        new String[] {mode},
+                        new PrintStream(out, true, StandardCharsets.UTF_8),
+                        new PrintStream(err, true, StandardCharsets.UTF_8));
+
+        assertThat(code).as("%s", err).isZero();
+        assertThat(made).containsExactly("off");
+    }
+
     private int run(String... arguments) {
         return AgentMain.execute(
                 agent,

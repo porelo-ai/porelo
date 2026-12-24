@@ -190,7 +190,11 @@ class ClearanceWiringTest {
                         (name, command, environment, phase) -> recorded.add(command),
                         "example",
                         "deny",
-                        ProcessBuilder::start);
+                        builder -> {
+                            assertThat(builder.environment())
+                                    .containsEntry("OTEL_SERVICE_NAME", "porelo-clearance");
+                            return builder.start();
+                        });
         final var project =
                 ProjectReader.read(
                         new StringReader(

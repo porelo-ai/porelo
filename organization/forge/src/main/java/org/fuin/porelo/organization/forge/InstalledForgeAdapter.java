@@ -9,12 +9,30 @@ import org.fuin.porelo.build.api.InstalledAdminWriter;
 import org.fuin.porelo.build.api.InstalledDirectoryReader;
 import org.fuin.porelo.build.api.InstalledReviewReader;
 import org.fuin.porelo.build.api.Lending;
+import org.fuin.porelo.contracts.http.ClientCall;
+import org.fuin.porelo.contracts.http.ClientTracer;
+import org.fuin.porelo.contracts.http.TraceContext;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
+import org.jspecify.annotations.Nullable;
 
 /** An installed adapter found in the catalog, started on an owner-only socket for each call. */
 public final class InstalledForgeAdapter implements ForgeAdapter {
+
+    private static final ClientTracer UNTRACED =
+            operation ->
+                    new ClientCall() {
+                        @Override
+                        public @Nullable TraceContext trace() {
+                            return null;
+                        }
+
+                        @Override
+                        public void ended(final @Nullable String error) {
+                            // Nothing is recorded.
+                        }
+                    };
 
     private final AdapterDirectory catalog;
 
@@ -25,6 +43,8 @@ public final class InstalledForgeAdapter implements ForgeAdapter {
     private final LimitFactors limits;
 
     private final Lending lending;
+
+    private final ClientTracer tracer;
 
     private final Predicate<AdapterDescription> covering;
 
@@ -64,12 +84,36 @@ public final class InstalledForgeAdapter implements ForgeAdapter {
             final LimitFactors limits,
             final Predicate<AdapterDescription> covering,
             final Lending lending) {
+        this(catalog, name, socketFolder, limits, covering, lending, UNTRACED);
+    }
+
+    /**
+     * Constructor of one whose every call is traced.
+     *
+     * @param catalog Where the installed adapters are found.
+     * @param name The adapter's name, which is the forge kind it serves.
+     * @param socketFolder An owner-only folder its sockets are made in.
+     * @param limits The factors its time limits follow.
+     * @param covering Whether the describe the adapter gives at its handshake still covers what it
+     *     was chosen for.
+     * @param lending What holds each call while its token is lent.
+     * @param tracer Asked at each call, and gives the trace the adapter's spans continue.
+     */
+    public InstalledForgeAdapter(
+            final AdapterDirectory catalog,
+            final String name,
+            final Path socketFolder,
+            final LimitFactors limits,
+            final Predicate<AdapterDescription> covering,
+            final Lending lending,
+            final ClientTracer tracer) {
         this.catalog = catalog;
         this.name = name;
         this.socketFolder = socketFolder;
         this.limits = limits;
         this.covering = covering;
         this.lending = java.util.Objects.requireNonNull(lending);
+        this.tracer = java.util.Objects.requireNonNull(tracer);
     }
 
     private void cover(final AdapterDescription described) {
@@ -82,7 +126,7 @@ public final class InstalledForgeAdapter implements ForgeAdapter {
     @Override
     public <T> T directory(final Function<InstalledDirectoryReader, T> ask) {
         try (InstalledDirectoryReader reader =
-                new InstalledDirectoryReader(name, catalog, socket(), limits, lending)) {
+                new InstalledDirectoryReader(name, catalog, socket(), limits, tracer, lending)) {
             cover(reader.description());
             return ask.apply(reader);
         }
@@ -91,7 +135,7 @@ public final class InstalledForgeAdapter implements ForgeAdapter {
     @Override
     public <T> T review(final Function<InstalledReviewReader, T> ask) {
         try (InstalledReviewReader reader =
-                new InstalledReviewReader(name, catalog, socket(), limits, lending)) {
+                new InstalledReviewReader(name, catalog, socket(), limits, tracer, lending)) {
             cover(reader.description());
             return ask.apply(reader);
         }
@@ -100,7 +144,7 @@ public final class InstalledForgeAdapter implements ForgeAdapter {
     @Override
     public <T> T admin(final Function<InstalledAdminWriter, T> ask) {
         try (InstalledAdminWriter writer =
-                new InstalledAdminWriter(name, catalog, socket(), limits, lending)) {
+                new InstalledAdminWriter(name, catalog, socket(), limits, tracer, lending)) {
             cover(writer.description());
             return ask.apply(writer);
         }

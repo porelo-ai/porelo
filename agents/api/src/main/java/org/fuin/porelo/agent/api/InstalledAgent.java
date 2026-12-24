@@ -36,6 +36,7 @@ import org.fuin.porelo.contracts.http.HttpClient;
 import org.fuin.porelo.contracts.http.Limits;
 import org.fuin.porelo.contracts.http.MethodNotFound;
 import org.fuin.porelo.wire.AdapterWords;
+import org.fuin.porelo.wire.ChosenEnvironment;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterHttp;
@@ -292,7 +293,7 @@ public class InstalledAgent implements AutoCloseable {
             final ProcessBuilder builder =
                     new ProcessBuilder(command(executable, socket, limits))
                             .redirectErrorStream(true);
-            dropCollectorHeaders(builder.environment());
+            ChosenEnvironment.handOnTelemetry(builder.environment());
             this.process = builder.start();
         } catch (IOException ex) {
             throw new AgentException("Cannot start " + executable, ex);
@@ -539,14 +540,6 @@ public class InstalledAgent implements AutoCloseable {
             final java.time.Duration within,
             final @Nullable ClientTracer tracer) {
         return AdapterHttp.client(new HttpClient.Settings(socket, within, null), tracer);
-    }
-
-    /** Takes the collector's header settings out of an agent's environment: one may hold a key. */
-    static void dropCollectorHeaders(final Map<String, String> environment) {
-        environment
-                .keySet()
-                .removeIf(
-                        name -> name.startsWith("OTEL_EXPORTER_OTLP_") && name.endsWith("HEADERS"));
     }
 
     /** Opens a connection to an agent. */

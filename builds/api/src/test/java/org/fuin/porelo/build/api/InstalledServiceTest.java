@@ -366,8 +366,10 @@ class InstalledServiceTest {
         }
 
         assertThat(Files.readAllLines(journal))
-                .as("opened before the adapter is made, once each, and ended when it is stopped")
-                .containsExactly("opened", "made", "Tally " + trace, "ended on");
+                .as(
+                        "asked to describe itself it opens none; serving, it is opened before the"
+                                + " adapter is made, once each, and ended when it is stopped")
+                .containsExactly("made off", "opened", "made on", "Tally " + trace, "ended on");
         assertThat(asked).containsExactly("Describe", "Tally");
     }
 

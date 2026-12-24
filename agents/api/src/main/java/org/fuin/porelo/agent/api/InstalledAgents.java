@@ -6,6 +6,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
+import org.fuin.porelo.contracts.http.ClientTracer;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The agents installed on this machine, started and handshaken.
@@ -48,6 +51,32 @@ public class InstalledAgents implements AutoCloseable {
             AgentDirectory directory,
             Path socketDirectory,
             org.fuin.porelo.wire.LimitFactors limits) {
+        this(directory, socketDirectory, limits, null);
+    }
+
+    /**
+     * Starts every agent found in a directory, every call to one traced.
+     *
+     * @param directory Where to look.
+     * @param socketDirectory Where to create sockets.
+     * @param limits The factors their time limits follow.
+     * @param tracers Gives what traces the calls to an agent, by the name it is installed under.
+     * @return The agents, to be closed by the caller.
+     */
+    public static InstalledAgents traced(
+            AgentDirectory directory,
+            Path socketDirectory,
+            org.fuin.porelo.wire.LimitFactors limits,
+            Function<String, ClientTracer> tracers) {
+        return new InstalledAgents(
+                directory, socketDirectory, limits, java.util.Objects.requireNonNull(tracers));
+    }
+
+    private InstalledAgents(
+            AgentDirectory directory,
+            Path socketDirectory,
+            org.fuin.porelo.wire.LimitFactors limits,
+            @Nullable Function<String, ClientTracer> tracers) {
         for (final org.fuin.porelo.wire.adapter.AdapterDirectory.Found found : directory.found()) {
             final Path executable = found.executable();
             if (!found.usable()) {
@@ -56,7 +85,13 @@ public class InstalledAgents implements AutoCloseable {
             }
             try {
                 final InstalledAgent agent =
-                        new InstalledAgent(executable, socketDirectory, limits);
+                        tracers == null
+                                ? new InstalledAgent(executable, socketDirectory, limits)
+                                : new InstalledAgent(
+                                        executable,
+                                        socketDirectory,
+                                        limits,
+                                        tracers.apply(found.name()));
                 final InstalledAgent winner = agents.putIfAbsent(agent.name(), agent);
                 if (winner != null) {
                     // What a program says in its handshake is its own, whatever its directory is

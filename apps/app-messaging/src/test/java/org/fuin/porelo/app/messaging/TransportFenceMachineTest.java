@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
@@ -106,6 +107,45 @@ class TransportFenceMachineTest {
                     .isEqualTo(23);
             assertThat(refused.standardOutput())
                     .as("the fenced verb observed the refusal")
+                    .isEqualTo("refused\n");
+        }
+    }
+
+    @Test
+    void theCollectorIsReachableOnlyAtItsPortAndOnlyWithTelemetryOn() throws IOException {
+        // Harm: a transport's telemetry never arrives, or its opening is wider than one port.
+        requirePasta();
+        final InetAddress loopback = InetAddress.ofLiteral("127.0.0.1");
+        try (final ServerSocket collector = new ServerSocket(0, 8, loopback);
+                final ServerSocket other = new ServerSocket(0, 8, loopback)) {
+            final ProcessCommandRunner runner = new ProcessCommandRunner(Duration.ofSeconds(20));
+            final TransportFence fence = new TransportFence(runner, List.of(), true);
+            final Map<String, String> on =
+                    Map.of(
+                            "OTEL_EXPORTER_OTLP_ENDPOINT",
+                            "http://127.0.0.1:" + collector.getLocalPort());
+            final Command asking = probe("127.0.0.1", collector.getLocalPort()).withEnvironment(on);
+
+            final CommandResult reached = fence.run(asking);
+            final CommandResult elsewhere =
+                    fence.run(probe("127.0.0.1", other.getLocalPort()).withEnvironment(on));
+            final CommandResult off =
+                    fence.run(
+                            asking.withEnvironment(
+                                    Map.of(
+                                            "OTEL_EXPORTER_OTLP_ENDPOINT",
+                                            "http://127.0.0.1:" + collector.getLocalPort(),
+                                            "OTEL_SDK_DISABLED",
+                                            "true")));
+
+            assertThat(reached.standardOutput())
+                    .as("the collector's port; stderr: %s", reached.standardError())
+                    .isEqualTo("connected\n");
+            assertThat(elsewhere.standardOutput())
+                    .as("another port of the same host; stderr: %s", elsewhere.standardError())
+                    .isEqualTo("refused\n");
+            assertThat(off.standardOutput())
+                    .as("the same port with telemetry off; stderr: %s", off.standardError())
                     .isEqualTo("refused\n");
         }
     }

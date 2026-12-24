@@ -193,6 +193,27 @@ public abstract class InstalledService implements AutoCloseable {
                 null);
     }
 
+    /** As with what holds each address, every call traced. */
+    InstalledService(
+            final String service,
+            final @Nullable String implementation,
+            final AdapterDirectory catalog,
+            final Path socket,
+            final LimitFactors limits,
+            final ClientTracer tracer,
+            final Lending lending) {
+        this(
+                service,
+                implementation,
+                catalog,
+                socket,
+                limits,
+                null,
+                ForgeContracts.HELD,
+                lending,
+                Objects.requireNonNull(tracer, "tracer"));
+    }
+
     /** As {@link #InstalledService(String, String, LimitFactors)}, with what holds each address. */
     InstalledService(
             final String service,

@@ -19,8 +19,10 @@ import org.fuin.porelo.ecosystem.api.File;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.api.Repository;
 import org.fuin.porelo.ecosystem.api.Unplaced;
+import org.fuin.porelo.telemetry.TelemetryInMemory;
 import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.testing.RecordedHere;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -196,6 +198,50 @@ class EcosystemsMethodTest {
                             .as("a settings file's content never crosses the socket")
                             .doesNotContain("hunter2");
                 });
+    }
+
+    @Test
+    void aCallAndWhatItAsksOfAPluginAreInTheTraceTheCallerSent() throws Exception {
+        final String sent = "00-%s-%s-01".formatted("5".repeat(32), "6".repeat(16));
+        try (RecordedHere recorded = new RecordedHere()) {
+            serving(
+                    client ->
+                            client.traced(
+                                    "Ecosystems",
+                                    Map.of("checkout", checkout.toString()),
+                                    sent,
+                                    "vendor=marker-value"));
+
+            final var served = recorded.finished(DaemonClient.path("Ecosystems"));
+            assertThat(served.kind()).isEqualTo(TelemetryInMemory.Kind.SERVER);
+            assertThat(served.traceId()).isEqualTo("5".repeat(32));
+            assertThat(served.parentId()).isEqualTo("6".repeat(16));
+            assertThat(served.attributes()).containsEntry("porelo.call.outcome", "ok");
+            final var asked = recorded.finished("Ecosystem/Detect");
+            assertThat(asked.kind()).isEqualTo(TelemetryInMemory.Kind.CLIENT);
+            assertThat(asked.parentId()).as("a call of the served call").isEqualTo(served.spanId());
+            assertThat(asked.attributes())
+                    .containsEntry("process.executable.name", "maven")
+                    .containsEntry("porelo.call.outcome", "ok");
+            assertThat(recorded.measures())
+                    .as("both sides are counted, the adapter's by its name")
+                    .anySatisfy(
+                            each -> {
+                                assertThat(each.name()).isEqualTo("rpc.server.call.duration");
+                                assertThat(each.attributes())
+                                        .containsEntry("rpc.method", "Ecosystems");
+                            })
+                    .anySatisfy(
+                            each -> {
+                                assertThat(each.name()).isEqualTo("rpc.client.call.duration");
+                                assertThat(each.attributes())
+                                        .containsEntry("rpc.method", "Detect")
+                                        .containsEntry("process.executable.name", "maven");
+                            });
+            assertThat(recorded.spans() + " " + recorded.measures())
+                    .as("neither what the caller added to its trace nor a path it named")
+                    .doesNotContain("marker-value", checkout.toString());
+        }
     }
 
     @Test

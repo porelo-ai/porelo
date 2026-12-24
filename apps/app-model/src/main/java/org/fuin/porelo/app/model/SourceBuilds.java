@@ -14,11 +14,13 @@ import java.util.Locale;
 import java.util.Map;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.kernel.HelperEnvironment;
 import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.taskstate.TaskHistory;
 import org.fuin.porelo.build.api.InstalledBuildReader;
 import org.fuin.porelo.core.process.Scope;
+import org.fuin.porelo.core.process.ServedTask;
 import org.fuin.porelo.core.project.Builds;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
@@ -288,6 +290,7 @@ public final class SourceBuilds {
                         .redirectErrorStream(true)
                         .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
         withoutTheGates(builder.environment());
+        HelperEnvironment.trace(builder.environment(), ServedTask.BUILDS);
         final Process process = builder.start();
         // Here and not only by the helper: the next release, and what ends the task, find it before
         // it has come up.

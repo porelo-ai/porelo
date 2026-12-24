@@ -28,6 +28,8 @@ import org.fuin.porelo.build.api.InstalledReviewReader;
 import org.fuin.porelo.build.api.Lending;
 import org.fuin.porelo.build.api.PullRequest;
 import org.fuin.porelo.build.api.Target;
+import org.fuin.porelo.core.process.AdapterCalls;
+import org.fuin.porelo.core.process.ServedTask;
 import org.fuin.porelo.core.project.Builds;
 import org.fuin.porelo.runtime.RuntimeUnreachable;
 import org.fuin.porelo.runtime.container.RunAnswer;
@@ -302,14 +304,16 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
                                 catalog,
                                 state.resolve(name + ".sock"),
                                 context.limits(),
+                                AdapterCalls.to(forge),
                                 lending);
                 ReviewSide closingReview = review;
                 Teardown closing =
                         Teardown.arm(
-                                () -> {
-                                    reader.close();
-                                    review.close();
-                                })) {
+                                ServedTask.ending(
+                                        () -> {
+                                            reader.close();
+                                            review.close();
+                                        }))) {
             final BuildWatch.Forge asked =
                     new BuildWatch.Forge() {
                         @Override
@@ -497,7 +501,12 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
                 final ReviewAdapter adapter = adapters.get();
                 started =
                         new InstalledReviewReader(
-                                adapter.name(), adapter.catalog(), socket, limits, lending);
+                                adapter.name(),
+                                adapter.catalog(),
+                                socket,
+                                limits,
+                                AdapterCalls.to(adapter.name()),
+                                lending);
             }
             final InstalledReviewReader reader = started;
             return new Opening() {

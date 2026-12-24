@@ -27,11 +27,15 @@ import org.fuin.porelo.contracts.daemon.taskcontrol.StartAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
 import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.process.RunningTelemetry;
 import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.TaskParts;
+import org.fuin.porelo.telemetry.Telemetry;
 import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.testing.KeptConnection;
+import org.fuin.porelo.testing.RecordedHere;
+import org.fuin.porelo.testing.TestCollector;
 import org.fuin.porelo.wire.TaskMode;
 import org.fuin.porelo.wire.TaskProfile;
 import org.jspecify.annotations.Nullable;
@@ -474,6 +478,57 @@ class McpTaskSocketsTest {
 
         assertThat(call(socket, "ProjectFileSchema", Map.of())).containsKey("sections");
         assertThat(offered(socket)).contains("ProjectFileSchema");
+    }
+
+    @Test
+    void aTasksCallHasATraceOfItsOwnThatOnlyLinksTheOneTheTaskSent() throws Exception {
+        final String sent = "00-%s-%s-01".formatted("5".repeat(32), "6".repeat(16));
+        try (RecordedHere recorded = new RecordedHere()) {
+            final Path socket = opened(HEAD + SECTION);
+            try (DaemonClient client = new DaemonClient(socket)) {
+                client.traced("Info", Map.of(), sent, "vendor=marker-value");
+            }
+
+            final var served = recorded.finished(DaemonClient.path("Info"));
+            assertThat(served.traceId())
+                    .as("a task chooses what it sends, so it joins no trace with it")
+                    .isNotEqualTo("5".repeat(32));
+            assertThat(served.parentId()).isNull();
+            assertThat(served.links()).containsExactly(sent);
+            assertThat(served.attributes()).containsEntry("porelo.task", LEAD);
+            assertThat(recorded.measures())
+                    .as("no measure names a task")
+                    .isNotEmpty()
+                    .allSatisfy(
+                            each -> assertThat(each.attributes()).doesNotContainKey("porelo.task"));
+            assertThat(recorded.spans() + " " + recorded.measures()).doesNotContain("marker-value");
+        }
+    }
+
+    @Test
+    void aTasksTracestateReachesNoCollector() throws Exception {
+        // Read from the bytes sent: a recorded link shows its traceparent alone.
+        final String sent = "00-%s-%s-01".formatted("5".repeat(32), "6".repeat(16));
+        try (TestCollector collector = new TestCollector();
+                Telemetry telemetry = Telemetry.service("porelod", "1", collector.settings())) {
+            final Telemetry before = RunningTelemetry.install(telemetry);
+            try {
+                final Path socket = opened(HEAD + SECTION);
+                try (DaemonClient client = new DaemonClient(socket)) {
+                    client.traced("Info", Map.of(), sent, "vendor=marker-value");
+                }
+                // A served call's span ends after its answer was sent.
+                sockets.close();
+            } finally {
+                RunningTelemetry.install(before);
+            }
+            telemetry.close();
+
+            assertThat(collector.received())
+                    .as("the call was sent, with the link and without the rest")
+                    .contains(DaemonClient.path("Info"), "U".repeat(16))
+                    .doesNotContain("marker-value", "vendor");
+        }
     }
 
     @Test

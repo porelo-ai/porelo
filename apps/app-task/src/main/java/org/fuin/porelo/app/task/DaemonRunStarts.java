@@ -13,6 +13,7 @@ import org.fuin.porelo.contracts.http.CallFailedException;
 import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.contracts.http.HttpClient;
 import org.fuin.porelo.contracts.http.Limits;
+import org.fuin.porelo.core.process.SocketClients;
 import org.fuin.porelo.wire.LimitFactors;
 
 /**
@@ -53,7 +54,7 @@ public final class DaemonRunStarts implements TaskLaunch.RunStarts {
             return;
         }
         try (HttpClient client =
-                HttpClient.of(new HttpClient.Settings(socket, limits.call(), null))) {
+                SocketClients.of(new HttpClient.Settings(socket, limits.call(), null))) {
             connected(client);
             new GateClient(client)
                     .beginRun(new BeginRunRequest(container), Limits.within(limits.call()));

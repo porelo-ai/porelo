@@ -673,7 +673,7 @@ final class GateWiring {
             if (upstream != null) {
                 builder.environment().put("PORELO_GATE_UPSTREAM", upstream);
             }
-            final Process started = starter.start(builder);
+            final Process started = starter.start(HelperStarts.traced("gate", builder));
             recorder.record(
                     "gate",
                     command,

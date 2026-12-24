@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.kernel.HelperEnvironment;
 import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.jspecify.annotations.Nullable;
@@ -106,6 +107,7 @@ public abstract class OrgReading implements Callable<Integer>, PoreloFactory.Con
                         repository,
                         "--after",
                         reading.checkedAt() == null ? "" : reading.checkedAt().toString());
+        HelperEnvironment.trace(process.environment(), "porelo");
         process.directory(java.nio.file.Path.of("/").toFile());
         process.redirectInput(java.nio.file.Path.of("/dev/null").toFile());
         process.redirectOutput(ProcessBuilder.Redirect.DISCARD);

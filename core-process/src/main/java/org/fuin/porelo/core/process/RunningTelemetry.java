@@ -1,6 +1,11 @@
 package org.fuin.porelo.core.process;
 
+import java.io.OutputStream;
+import java.io.PrintStream;
+import java.net.URI;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.forge.http.HttpObserver;
 import org.fuin.porelo.telemetry.Telemetry;
@@ -15,10 +20,37 @@ import org.jspecify.annotations.Nullable;
  */
 public final class RunningTelemetry {
 
-    private static final AtomicReference<Telemetry> CURRENT =
-            new AtomicReference<>(Telemetry.off());
+    private static final AtomicReference<Telemetry> CURRENT = new AtomicReference<>(unopened());
 
     private RunningTelemetry() {}
+
+    /** Records nothing, and prints its lines to what standard error is when each is said. */
+    private static Telemetry unopened() {
+        return Telemetry.service(
+                "unopened",
+                "",
+                Map.of("OTEL_SDK_DISABLED", "true"),
+                new PrintStream(new StandardError(), true, System.err.charset()));
+    }
+
+    /** Standard error as it is now: a stream taken once would miss one set later. */
+    private static final class StandardError extends OutputStream {
+
+        @Override
+        public void write(final int one) {
+            System.err.write(one);
+        }
+
+        @Override
+        public void write(final byte[] text, final int offset, final int length) {
+            System.err.write(text, offset, length);
+        }
+
+        @Override
+        public void flush() {
+            System.err.flush();
+        }
+    }
 
     /**
      * Returns the telemetry in use.
@@ -70,6 +102,16 @@ public final class RunningTelemetry {
      */
     public static HttpObserver observer() {
         return current().observer();
+    }
+
+    /**
+     * Returns the address a program with these settings sends its telemetry to.
+     *
+     * @param environment The program's environment.
+     * @return The address, or {@code null} when telemetry is off or the address is refused.
+     */
+    public static @Nullable URI collector(final Map<String, String> environment) {
+        return Telemetry.collector(environment);
     }
 
     /**

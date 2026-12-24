@@ -15,12 +15,16 @@ import org.fuin.porelo.app.gate.RecordedTaskRights;
 import org.fuin.porelo.app.gate.RunPlaceCheck;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.task.PullRequestPins;
+import org.fuin.porelo.core.process.RunningTelemetry;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
 import org.fuin.porelo.gate.review.PullRequestFacts;
 import org.fuin.porelo.gate.review.PullRequestRef;
 import org.fuin.porelo.gate.review.PullRequestState;
 import org.fuin.porelo.gate.review.Push;
 import org.fuin.porelo.gate.review.TaskParts;
+import org.fuin.porelo.telemetry.Span;
+import org.fuin.porelo.testing.RecordedHere;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -221,5 +225,33 @@ class ReviewPartsTest {
                 .as("nothing to ask the gate about")
                 .isInstanceOf(PlaceUnreadable.class);
         assertThat(asked).as("its gate not asked").isEmpty();
+    }
+
+    @Test
+    void aTasksPassAndAPersonsAreEachInTheirOwnTraceOnTheOneSendingThread() throws Exception {
+        // Harm: what a task sent is shown as a step of the person whose decision came before it.
+        final List<String> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final List<String> asking = new ArrayList<>();
+        final Runnable send = () -> seen.add(traceId(RunningTelemetry.trace()));
+        try (RecordedHere recorded = new RecordedHere();
+                var sending = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            for (int caller = 0; caller < 2; caller++) {
+                try (Span span = recorded.span()) {
+                    asking.add(traceId(span.trace()));
+                    ReviewParts.pass(sending, send);
+                }
+            }
+            ReviewParts.pass(sending, send);
+            sending.submit(send).get();
+        }
+
+        assertThat(asking).doesNotHaveDuplicates().doesNotContain("none");
+        assertThat(seen)
+                .as("the person's, the task's, one nobody asked for, and what the thread keeps")
+                .containsExactly(asking.getFirst(), asking.getLast(), "none", "none");
+    }
+
+    private static String traceId(final @Nullable String trace) {
+        return trace == null ? "none" : trace.split("-")[1];
     }
 }

@@ -25,6 +25,7 @@ import org.fuin.porelo.app.taskstate.TaskLifecycle;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.app.taskstate.TaskRunner;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.runtime.RuntimeUnreachable;
 import org.fuin.porelo.runtime.container.RunAnswer;
@@ -525,7 +526,9 @@ final class TaskResumer {
             final List<String> left = new ArrayList<>();
             try {
                 if (!unwind(container, state, own, containerStarted, left)) {
-                    left.forEach(problem -> System.err.println("porelo: " + problem));
+                    left.forEach(
+                            ProgramLog.lines(
+                                    "porelo: ", "a failed return of a task left something behind"));
                 }
             } catch (RuntimeException rollback) {
                 // The start's own failure is what the caller must hear; the rollback's goes with
@@ -1068,6 +1071,7 @@ final class TaskResumer {
                                         ProcessBuilder.Redirect.appendTo(
                                                 state.resolve(helper.name() + ".log").toFile()));
                 builder.environment().putAll(helper.environment());
+                HelperStarts.traced(helper.name(), builder);
                 // Asked before the start as a cheap refusal; a helper that enters the network is
                 // released below only once the run it joined is confirmed.
                 if (process != null && process.ask() != RunAnswer.RUNS) {

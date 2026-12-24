@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import org.fuin.porelo.core.process.ProgramLog;
 
 /**
  * What a page position is a position in: a task log, or the recording of a terminal session.
@@ -67,10 +68,11 @@ final class LogIdentity {
                 makePrivate(directory);
                 found.putIfAbsent(Files.getFileStore(directory), directory);
             } catch (IOException ex) {
-                System.err.println(
+                ProgramLog.failed(
                         "porelod: no probe directory for a file store's birth time: "
-                                + ex.getMessage());
-                System.err.flush();
+                                + ex.getMessage(),
+                        "no probe directory for a file store's birth time",
+                        ex);
             }
         }
         probeDirectories = Map.copyOf(found);
@@ -166,12 +168,13 @@ final class LogIdentity {
                     try {
                         return probe.kept(directory);
                     } catch (IOException | RuntimeException ex) {
-                        System.err.println(
+                        ProgramLog.failed(
                                 "porelod: birth time of file store "
                                         + known
                                         + " not probed, files there are named by their key: "
-                                        + ex.getMessage());
-                        System.err.flush();
+                                        + ex.getMessage(),
+                                "the birth time of a file store was not probed",
+                                ex);
                         return false;
                     }
                 });
@@ -200,7 +203,10 @@ final class LogIdentity {
             } catch (IOException ex) {
                 // The answer stands: a probe file left behind is only clutter in a private
                 // directory.
-                System.err.println("porelod: probe file not removed: " + ex.getMessage());
+                ProgramLog.failed(
+                        "porelod: probe file not removed: " + ex.getMessage(),
+                        "a probe file was not removed",
+                        ex);
             }
         }
     }

@@ -129,21 +129,6 @@ class InstalledAgentTest {
     }
 
     @Test
-    void aCollectorsHeaderSettingsNeverReachAnAgent() {
-        final Map<String, String> environment =
-                new java.util.HashMap<>(
-                        Map.of(
-                                "OTEL_EXPORTER_OTLP_HEADERS", "marker",
-                                "OTEL_EXPORTER_OTLP_TRACES_HEADERS", "marker",
-                                "OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:9",
-                                "PATH", "/usr/bin"));
-
-        InstalledAgent.dropCollectorHeaders(environment);
-
-        assertThat(environment).containsOnlyKeys("OTEL_EXPORTER_OTLP_ENDPOINT", "PATH");
-    }
-
-    @Test
     void aHigherMinorIsRefusedBeforeTheDefinitionIsAsked() throws Exception {
         final Map<String, Object> answer = agentAtMinor(3);
         final Path executable = speaking(directory, "example", answer, definition());

@@ -24,6 +24,7 @@ import org.fuin.porelo.app.taskstate.TaskRepositories;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.GateMode;
@@ -1288,7 +1289,7 @@ public final class TaskInventory {
     private final Parts parts;
 
     private final StartStepFile startSteps =
-            new StartStepFile(new java.io.PrintWriter(System.err, true));
+            new StartStepFile(ProgramLog.writer("the step of a start could not be recorded"));
 
     private final @Nullable AgentWaiting agentWaiting;
 
@@ -1498,7 +1499,7 @@ public final class TaskInventory {
      * @return One row each, in the same order.
      */
     public List<Map<String, Object>> rows(List<Task> tasks) {
-        return rows(tasks, System.err::println);
+        return rows(tasks, ProgramLog.lines("", "the hold journal of a task cannot be read"));
     }
 
     /**

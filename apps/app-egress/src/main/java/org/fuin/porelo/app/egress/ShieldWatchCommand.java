@@ -520,7 +520,10 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
             // Closed by a signal too, not only on return: a socket left behind reads as a live
             // watcher.
             try (ClearanceService service = new ClearanceService(socketPath(), hub);
-                    Teardown closing = Teardown.arm(service::close)) {
+                    Teardown closing =
+                            Teardown.arm(
+                                    org.fuin.porelo.core.process.ServedTask.ending(
+                                            service::close))) {
 
                 service.start();
                 out.println("clearance " + service.socketPath());

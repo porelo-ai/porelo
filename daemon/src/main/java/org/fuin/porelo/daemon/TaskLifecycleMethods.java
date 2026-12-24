@@ -47,6 +47,7 @@ import org.fuin.porelo.contracts.daemon.taskcontrol.WatchAnswer;
 import org.fuin.porelo.contracts.http.Answers;
 import org.fuin.porelo.contracts.http.Call;
 import org.fuin.porelo.contracts.http.Caller;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.core.project.Limits;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.runtime.ContainerException;
@@ -123,10 +124,9 @@ final class TaskLifecycleMethods {
         UsageStanding.put(context, answer, skipped);
     }
 
-    /** Writes a line to the daemon's log. */
+    /** Writes a line about a record that was left out of an answer to the daemon's log. */
     static void logged(final String line) {
-        System.err.println("porelod: " + line);
-        System.err.flush();
+        ProgramLog.line("porelod: " + line, "a hold or limit record cannot be read");
     }
 
     /**

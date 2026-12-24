@@ -4,6 +4,7 @@ import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.util.function.Consumer;
 import org.fuin.porelo.app.taskstate.TaskRunner;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.jspecify.annotations.Nullable;
 
 /** The words and transitions of a task's start, shared by every surface. */
@@ -25,7 +26,7 @@ public final class StartSteps implements TaskRunner.StartProgress {
      * @param consumer Where transitions go.
      */
     public StartSteps(Consumer<StartStep> consumer) {
-        this(consumer, new PrintWriter(System.err, true));
+        this(consumer, ProgramLog.writer("the step of a start could not be recorded"));
     }
 
     /**

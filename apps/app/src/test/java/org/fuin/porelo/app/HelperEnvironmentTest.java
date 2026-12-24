@@ -8,6 +8,7 @@ import org.fuin.porelo.app.kernel.HelperEnvironment;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.telemetry.Span;
+import org.fuin.porelo.testing.RecordedHere;
 import org.fuin.porelo.wire.ChosenEnvironment;
 import org.junit.jupiter.api.Test;
 
@@ -89,7 +90,7 @@ class HelperEnvironmentTest {
     }
 
     @Test
-    void aProgramThatAnswersNoCallsFindsItsNameAndTheCurrentTraceInItsEnvironment() {
+    void aProgramThatAnswersNoCallsFindsItsNameAndTheTraceOfItsRunInItsEnvironment() {
         try (RecordedHere recorded = new RecordedHere();
                 Span span = recorded.span()) {
             final String printed =
@@ -97,9 +98,19 @@ class HelperEnvironmentTest {
                             .runOrFail(HelperEnvironment.traced(Command.of("env"), "porelo-probe"))
                             .standardOutput();
 
+            final var run = recorded.spans().getFirst();
+            assertThat(span.trace()).as("the run is part of the work").contains(run.traceId());
             assertThat(printed.lines())
-                    .as("what the started program reads")
-                    .contains("OTEL_SERVICE_NAME=porelo-probe", "TRACEPARENT=" + span.trace());
+                    .as("what the started program reads names its own run")
+                    .contains("OTEL_SERVICE_NAME=porelo-probe")
+                    .anyMatch(
+                            line ->
+                                    line.startsWith(
+                                            "TRACEPARENT=00-"
+                                                    + run.traceId()
+                                                    + "-"
+                                                    + run.spanId()
+                                                    + "-"));
         }
     }
 

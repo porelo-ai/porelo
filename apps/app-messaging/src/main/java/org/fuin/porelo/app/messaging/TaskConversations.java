@@ -19,6 +19,7 @@ import org.fuin.porelo.contracts.base.Reading;
 import org.fuin.porelo.contracts.messaging.transport.JoinAnswer;
 import org.fuin.porelo.contracts.messaging.transport.PartAnswer;
 import org.fuin.porelo.contracts.messaging.transport.Where;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
 import org.jspecify.annotations.Nullable;
@@ -452,16 +453,23 @@ public final class TaskConversations {
                     owner = retained.project();
                 }
             } catch (java.io.IOException | RuntimeException ex) {
-                System.err.println(
+                ProgramLog.failed(
                         "porelo: cannot retire "
                                 + container
                                 + " from its conversations: "
-                                + ex.getMessage());
+                                + ex.getMessage(),
+                        "a task could not be retired from its conversations",
+                        ex);
                 return;
             }
         }
         final Project found = owner == null ? null : projectNamed(context, owner);
-        if (found != null) retire(found, container, new PrintWriter(System.err, true), true);
+        if (found != null)
+            retire(
+                    found,
+                    container,
+                    ProgramLog.writer("a removed task did not leave a conversation as it should"),
+                    true);
     }
 
     /**

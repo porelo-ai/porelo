@@ -28,6 +28,7 @@ import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.gate.review.HoldJournal;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.runtime.ContainerSummary;
@@ -681,11 +682,13 @@ final class TaskStopper {
                     try {
                         RunLimit.closed(state);
                     } catch (java.io.IOException ex) {
-                        System.err.println(
+                        ProgramLog.failed(
                                 "porelo: "
                                         + container
                                         + "'s time limit was not closed: "
-                                        + ex.getMessage());
+                                        + ex.getMessage(),
+                                "the time limit of a task was not closed",
+                                ex);
                     }
                     new TaskState(context).save(container);
                 }
@@ -716,11 +719,13 @@ final class TaskStopper {
                         // at its start found the file missing; a file once handed stays as handed.
                         new TaskResult(context.paths()).take(container);
                     } catch (java.io.IOException ex) {
-                        System.err.println(
+                        ProgramLog.failed(
                                 "porelo: "
                                         + container
                                         + "'s result was not taken: "
-                                        + ex.getMessage());
+                                        + ex.getMessage(),
+                                "the result of a task was not taken",
+                                ex);
                     }
                 }
             }
@@ -736,7 +741,8 @@ final class TaskStopper {
                             context,
                             container,
                             identity.project(),
-                            new java.io.PrintWriter(System.err, true));
+                            ProgramLog.writer(
+                                    "a stopped task did not leave a conversation as it should"));
         }
         final boolean removed = purge && gone;
         if (removed) {
@@ -768,11 +774,12 @@ final class TaskStopper {
                     // certificate expires, and its words say what the next start of the name meets.
                     final String words = String.valueOf(ex.getMessage());
                     if (ex.code() != 65 || !words.contains(" is not recorded for ")) {
-                        System.err.println(
+                        ProgramLog.line(
                                 "porelo: the host still records task "
                                         + identity.task()
                                         + ": "
-                                        + words);
+                                        + words,
+                                "the host still records a task that ended");
                     }
                 }
             }
@@ -783,11 +790,13 @@ final class TaskStopper {
             try {
                 new TaskResult(context.paths()).ended(container);
             } catch (final java.io.IOException ex) {
-                System.err.println(
+                ProgramLog.failed(
                         "porelo: the file "
                                 + container
                                 + " hands back could not be kept: "
-                                + ex.getMessage());
+                                + ex.getMessage(),
+                        "the file a task hands back could not be kept",
+                        ex);
             }
             // The mailbox outlives the container on purpose, so this is the one place it ends.
             retireDeleting(container, () -> {});
@@ -949,14 +958,16 @@ final class TaskStopper {
         try {
             return host.present();
         } catch (final HostPerson.Refused ex) {
-            System.err.println(
+            ProgramLog.failed(
                     "porelo: no host was told that task "
                             + task
                             + " ended: "
                             + ex.getMessage()
                             + "; if this machine is a host, the host keeps the task's record, and"
                             + " the next start of that name is refused until the installation kind"
-                            + " can be read and the task is removed again");
+                            + " can be read and the task is removed again",
+                    "no host was told that a task ended",
+                    ex);
             return false;
         }
     }

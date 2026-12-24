@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -296,11 +297,13 @@ final class GatePush {
                 // git's exit says whether the ref still held what was judged from.
                 git.runOrFail(move, new byte[0]);
             } catch (IOException ex) {
-                System.err.println(
+                ProgramLog.failed(
                         "could not move "
                                 + GitHttpServer.printable(command[2])
                                 + ": "
-                                + GitHttpServer.printable(String.valueOf(ex.getMessage())));
+                                + GitHttpServer.printable(String.valueOf(ex.getMessage())),
+                        "a gate could not move a task's ref",
+                        ex);
                 return "the task's ref moved while this push was judged; nothing was taken - push"
                         + " again";
             }
@@ -373,11 +376,12 @@ final class GatePush {
             if (said == null) {
                 continue;
             }
-            System.err.println(
+            ProgramLog.line(
                     "the upstream did not take "
                             + GitHttpServer.printable(command[2])
                             + ": "
-                            + said);
+                            + said,
+                    "the upstream did not take a push");
             // As it comes: a forge that refused says so in it, and one that did not answer is not
             // said to have refused.
             return said.strip().replace('\n', ' ');
@@ -469,20 +473,23 @@ final class GatePush {
 
     /** Logs why a push could not be judged, and returns what the agent is told. */
     private static String notJudged(final String[] command, final Throwable failure) {
-        System.err.println(
+        ProgramLog.failed(
                 "could not judge "
                         + GitHttpServer.printable(command[1])
                         + ": "
-                        + GitHttpServer.printable(String.valueOf(failure.getMessage())));
+                        + GitHttpServer.printable(String.valueOf(failure.getMessage())),
+                "a gate could not judge a push",
+                failure);
         return "commit " + command[1] + " could not be judged; push again";
     }
 
     private static void logRefusal(final String[] command, final String said) {
-        System.err.println(
+        ProgramLog.line(
                 "refused "
                         + GitHttpServer.printable(command[2])
                         + ": "
-                        + GitHttpServer.printable(said));
+                        + GitHttpServer.printable(said),
+                "a gate refused a push");
     }
 
     /**
@@ -543,11 +550,13 @@ final class GatePush {
             try {
                 listener.taken(command[1]);
             } catch (RuntimeException ex) {
-                System.err.println(
+                ProgramLog.failed(
                         "could not tell the task of "
                                 + GitHttpServer.printable(command[1])
                                 + ": "
-                                + GitHttpServer.printable(String.valueOf(ex.getMessage())));
+                                + GitHttpServer.printable(String.valueOf(ex.getMessage())),
+                        "a gate could not tell a task of its push",
+                        ex);
             }
         }
     }

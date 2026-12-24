@@ -6,6 +6,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.model.SourceReleases;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.gate.GitHttpServer;
 import org.jspecify.annotations.Nullable;
 
@@ -131,7 +132,10 @@ final class SourcePassing implements GitHttpServer.Upstream, AutoCloseable {
 
     /** For the gate's log, which a person reads: the kind of failure, never its words. */
     private static void said(final String what, final RuntimeException ex) {
-        System.err.println("porelo: " + what + ": " + ex.getClass().getSimpleName());
+        ProgramLog.failed(
+                "porelo: " + what + ": " + ex.getClass().getSimpleName(),
+                "the push of a task's source could not be recorded",
+                ex);
     }
 
     /**

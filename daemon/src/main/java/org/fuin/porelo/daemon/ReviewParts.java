@@ -36,6 +36,8 @@ import org.fuin.porelo.app.task.WaitingPushPins;
 import org.fuin.porelo.contracts.daemon.gate.BeginRunAnswer;
 import org.fuin.porelo.contracts.http.InvalidParameter;
 import org.fuin.porelo.core.net.GitCertificates;
+import org.fuin.porelo.core.process.ProgramLog;
+import org.fuin.porelo.core.process.RunningTelemetry;
 import org.fuin.porelo.gate.review.ForgeReview;
 import org.fuin.porelo.gate.review.HoldJournal;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
@@ -177,7 +179,7 @@ final class ReviewParts {
                                 new UnheldWrites(
                                         comments.intake(),
                                         holds,
-                                        () -> pass(sending, sender),
+                                        () -> pass(sending, sender::send),
                                         // The only trace of an item that goes unheld: none goes
                                         // untraced.
                                         (kind, project, task, detail, by) ->
@@ -377,24 +379,27 @@ final class ReviewParts {
      * could not mark is said in the daemon's journal.
      */
     void send() {
-        pass(sending, sender);
+        pass(sending, sender::send);
     }
 
     /**
      * Starts one pass of the released items' sending on the one sending thread; a failure is marked
-     * on its hold, and one the pass could not mark is said in the daemon's journal.
+     * on its hold, and one the pass could not mark is said in the daemon's journal. The thread
+     * serves tasks and persons in turn, so each pass is in the trace of whoever asked for it.
      */
-    private static void pass(
-            final java.util.concurrent.ExecutorService sending, final ReleasedSender sender) {
+    static void pass(final java.util.concurrent.ExecutorService sending, final Runnable send) {
         sending.execute(
-                () -> {
-                    try {
-                        sender.send();
-                    } catch (IllegalStateException ex) {
-                        System.err.println("porelod: " + ex.getMessage());
-                        System.err.flush();
-                    }
-                });
+                RunningTelemetry.carried(
+                        () -> {
+                            try {
+                                send.run();
+                            } catch (IllegalStateException ex) {
+                                ProgramLog.failed(
+                                        "porelod: " + ex.getMessage(),
+                                        "the sending of released reviews failed",
+                                        ex);
+                            }
+                        }));
     }
 
     /**

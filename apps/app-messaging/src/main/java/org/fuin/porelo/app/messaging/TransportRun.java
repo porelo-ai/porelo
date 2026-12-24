@@ -30,6 +30,7 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
+import org.fuin.porelo.wire.ChosenEnvironment;
 import org.jspecify.annotations.Nullable;
 
 /** Runs lifecycle verbs and keeps their secrets out of what is said. */
@@ -582,6 +583,17 @@ final class TransportRun {
     void keep(String scheme, String scope, Map<?, ?> secrets) throws Refused {
         final Map<String, String> kept = new LinkedHashMap<>();
         secrets.forEach((name, value) -> kept.put(String.valueOf(name), String.valueOf(value)));
+        for (final String name : kept.keySet()) {
+            if (ChosenEnvironment.ofTelemetry(name)) {
+                throw new Refused(
+                        "the "
+                                + scheme
+                                + " transport hands back "
+                                + name
+                                + " to keep, which Porelo alone sets; nothing of it is kept",
+                        76);
+            }
+        }
         final VaultEntry entry =
                 new VaultEntry(Json.write(kept), "transport-secrets", Map.of("transport", scheme));
         update(scheme, all -> all.put(entry(scheme, scope), entry));

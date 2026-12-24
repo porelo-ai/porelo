@@ -17,9 +17,10 @@ import org.xml.sax.InputSource;
  * Keeps the statically linked hooks on porelo-wire and porelo-contracts-base alone of Porelo's
  * artifacts, porelo-wire on porelo-contracts-base alone and porelo-wire-adapter on porelo-wire and
  * the contracts alone outside tests, profiles included, and the stub agent on what an agent may
- * build against; a group named through a property counts as Porelo's, since the project's own group
- * is the usual one. Harm: the hooks take a module that may use the Foreign Function API, or
- * porelo-wire takes a dependency every agent then resolves.
+ * build against, and telemetry out of the published adapter modules; a group named through a
+ * property counts as Porelo's, since the project's own group is the usual one. Harm: the hooks take
+ * a module that may use the Foreign Function API, or porelo-wire takes a dependency every agent
+ * then resolves.
  */
 class HooksAndWirePomsTest {
 
@@ -41,6 +42,30 @@ class HooksAndWirePomsTest {
                 "org.fuin.porelo:porelo-contracts-base",
                 "org.fuin.porelo:porelo-contracts-http",
                 "org.fuin.porelo:porelo-wire");
+    }
+
+    @Test
+    void thePublishedAdapterModulesNameNoTelemetryLibrary() throws Exception {
+        // Harm: every adapter of another repository resolves OpenTelemetry with Porelo's API.
+        for (final String module : List.of("builds/api", "ecosystems/api", "agents/api")) {
+            assertNoTelemetry(project(module + "/pom.xml"));
+        }
+    }
+
+    @Test
+    void aTelemetryLibraryInAnAdapterModulesPomFails() throws Exception {
+        final Element planted =
+                parse(
+                        "<project><dependencies>"
+                                + dependency("io.opentelemetry", "opentelemetry-api", "")
+                                + dependency("org.fuin.porelo", "porelo-wire", "")
+                                + "</dependencies><profiles><profile><dependencies>"
+                                + dependency("${project.groupId}", "porelo-telemetry", "")
+                                + "</dependencies></profile></profiles></project>");
+        assertThatThrownBy(() -> assertNoTelemetry(planted))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("io.opentelemetry:opentelemetry-api")
+                .hasMessageContaining("porelo-telemetry");
     }
 
     @Test
@@ -151,6 +176,15 @@ class HooksAndWirePomsTest {
         assertThat(outsideTests(project))
                 .as("dependencies %s names outside tests", text(project, "artifactId", "the pom"))
                 .containsExactlyInAnyOrder(expected);
+    }
+
+    /** An adapter's module names neither OpenTelemetry nor Porelo's library over it. */
+    private static void assertNoTelemetry(final Element project) {
+        assertThat(outsideTests(project))
+                .as("dependencies %s names outside tests", text(project, "artifactId", "the pom"))
+                .isNotEmpty()
+                .filteredOn(id -> id.contains("opentelemetry") || id.contains("porelo-telemetry"))
+                .isEmpty();
     }
 
     private static void assertWire(final Element project) {

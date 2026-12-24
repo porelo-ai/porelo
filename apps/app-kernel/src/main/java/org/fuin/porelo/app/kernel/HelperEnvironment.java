@@ -3,6 +3,7 @@ package org.fuin.porelo.app.kernel;
 import java.util.HashMap;
 import java.util.Map;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.ProgramSpan;
 import org.fuin.porelo.core.process.RunningTelemetry;
 import org.fuin.porelo.wire.ChosenEnvironment;
 
@@ -19,10 +20,10 @@ import org.fuin.porelo.wire.ChosenEnvironment;
 public final class HelperEnvironment {
 
     /** The name a started program records itself under. */
-    static final String SERVICE = "OTEL_SERVICE_NAME";
+    static final String SERVICE = ProgramSpan.SERVICE;
 
     /** The trace a started program belongs to, which Porelo alone sets. */
-    static final String TRACE = "TRACEPARENT";
+    static final String TRACE = ProgramSpan.TRACE;
 
     private HelperEnvironment() {}
 
@@ -38,7 +39,8 @@ public final class HelperEnvironment {
 
     /**
      * Returns the command of a program that answers no calls, such as a transport or the filter,
-     * starting from the chosen environment with the current trace, which no call can hand it.
+     * starting from the chosen environment with the current trace, which no call can hand it. What
+     * the command itself carries, such as a transport's secrets, sets nothing of telemetry.
      *
      * @param command What runs the program, with what Porelo hands it.
      * @param service The name it records itself under.
@@ -47,21 +49,18 @@ public final class HelperEnvironment {
     public static Command traced(Command command, String service) {
         final Map<String, String> base = new HashMap<>(ChosenEnvironment.base(System.getenv()));
         trace(base, service);
-        return command.withChosenEnvironment(base);
+        return command.without(ChosenEnvironment::ofTelemetry).withChosenEnvironment(base);
     }
 
     /**
      * Puts the service's name and the current trace into the environment of a program to start, and
-     * takes the collector's header settings out of it: one may hold a key.
+     * keeps only the collector's settings that may be handed on.
      *
      * @param environment The environment, such as this process's whole one, changed in place.
      * @param service The name it records itself under.
      */
     public static void trace(Map<String, String> environment, String service) {
-        environment
-                .keySet()
-                .removeIf(
-                        name -> name.startsWith("OTEL_EXPORTER_OTLP_") && name.endsWith("HEADERS"));
+        ChosenEnvironment.handOnTelemetry(environment);
         environment.put(SERVICE, service);
         final String trace = RunningTelemetry.trace();
         if (trace == null) {

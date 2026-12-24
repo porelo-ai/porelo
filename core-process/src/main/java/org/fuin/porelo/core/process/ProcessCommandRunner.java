@@ -52,6 +52,26 @@ public class ProcessCommandRunner implements CommandRunner {
             final Command command,
             final java.util.function.@org.jspecify.annotations.Nullable Consumer<String> lines,
             final java.util.function.@org.jspecify.annotations.Nullable Consumer<String> output) {
+        try (ProgramSpan span = ProgramSpan.of(command.arguments())) {
+            try {
+                final CommandResult result = running(command, lines, output, span);
+                span.ended(result.exitCode());
+                return result;
+            } catch (final CommandException ex) {
+                span.failed(ex.timedOut() ? "TimedOut" : ex.cancelled() ? "Cancelled" : "NotRun");
+                throw ex;
+            } catch (final RuntimeException ex) {
+                span.failed("OutputRefused");
+                throw ex;
+            }
+        }
+    }
+
+    private CommandResult running(
+            final Command command,
+            final java.util.function.@org.jspecify.annotations.Nullable Consumer<String> lines,
+            final java.util.function.@org.jspecify.annotations.Nullable Consumer<String> output,
+            final ProgramSpan span) {
 
         final ProcessBuilder builder = new ProcessBuilder(command.arguments());
         if (command.workingDirectory() != null) {
@@ -62,6 +82,9 @@ public class ProcessCommandRunner implements CommandRunner {
             builder.environment().clear();
         }
         builder.environment().putAll(command.environment());
+        if (command.environment().containsKey(ProgramSpan.SERVICE)) {
+            span.handTo(builder.environment());
+        }
 
         try {
 

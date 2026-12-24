@@ -155,13 +155,26 @@ class ScannerImportRunTest {
 
     @Test
     void theWorkerStartsWithNoPoreloOrTokenVariableOfTheCaller() {
-        final var environment = ScannerImportRun.builder(List.of("/usr/bin/true")).environment();
+        final var environment = ScannerImportRun.worker(List.of("/usr/bin/true")).environment();
         final var passed = new java.util.HashSet<>(org.fuin.porelo.wire.ChosenEnvironment.PASSED);
         passed.add("LANG");
+        passed.addAll(org.fuin.porelo.wire.ChosenEnvironment.TELEMETRY);
+        passed.add("OTEL_SERVICE_NAME");
         assertThat(environment.keySet())
                 .as("only the chosen variables, whatever the caller's process holds")
                 .isSubsetOf(passed)
                 .noneMatch(name -> name.startsWith("PORELO_") || name.endsWith("_TOKEN"));
+    }
+
+    @Test
+    void theWorkerIsInTheTraceOfTheImport() {
+        // Harm: an import that took long shows nothing of the worker that read the report.
+        try (var recorded = new org.fuin.porelo.testing.RecordedHere();
+                var span = recorded.span()) {
+            assertThat(ScannerImportRun.worker(List.of("/usr/bin/true")).environment())
+                    .containsEntry("OTEL_SERVICE_NAME", "porelo")
+                    .containsEntry("TRACEPARENT", span.trace());
+        }
     }
 
     @Test

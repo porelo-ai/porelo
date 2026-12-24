@@ -17,6 +17,7 @@ import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.contracts.http.HttpClient;
 import org.fuin.porelo.contracts.http.HttpServer;
 import org.fuin.porelo.contracts.http.Limits;
+import org.fuin.porelo.core.process.SocketClients;
 import org.fuin.porelo.vault.VaultException;
 
 /** Asks the owner over the account's owner-only daemon socket. */
@@ -196,7 +197,7 @@ public final class HostVaultConnection implements HostVaultAccess {
         refuseLinks();
         final java.time.Duration most = timeout();
         try (HttpClient http =
-                HttpClient.of(new HttpClient.Settings(socket, most, this::requireOwnUid))) {
+                SocketClients.of(new HttpClient.Settings(socket, most, this::requireOwnUid))) {
             return call.ask(new VaultClient(http), Limits.within(most));
         } catch (final NotAHostVault ex) {
             throw new org.fuin.porelo.vault.NotAHostVaultException();

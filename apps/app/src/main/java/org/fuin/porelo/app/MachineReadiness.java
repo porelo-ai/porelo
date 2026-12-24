@@ -33,6 +33,7 @@ import org.fuin.porelo.app.taskstate.StateScan.UnrecognizedState;
 import org.fuin.porelo.app.vault.KeePassXcNeeds;
 import org.fuin.porelo.app.vault.Probe;
 import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.process.SocketClients;
 import org.fuin.porelo.shield.DnsmasqProbe;
 import org.fuin.porelo.wire.SocketContext;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
@@ -1381,7 +1382,7 @@ public final class MachineReadiness {
             final DaemonCall<T> call) {
         // The connect bounded too: a daemon whose backlog is full holds it until somebody accepts.
         try (org.fuin.porelo.contracts.http.HttpClient http =
-                org.fuin.porelo.contracts.http.HttpClient.of(
+                SocketClients.of(
                         new org.fuin.porelo.contracts.http.HttpClient.Settings(
                                 socket, java.time.Duration.ofSeconds(5), null))) {
             return call.ask(

@@ -304,6 +304,7 @@ class OrgDisplayTest {
                 """
                 #!/bin/sh
                 root=$(dirname "$0")
+                printf '%s %s' "$OTEL_SERVICE_NAME" "$TRACEPARENT" > "$root/refresh-told"
                 printf '%s' "$$" > "$root/refresh-started"
                 printf 'helper output must not join the display\\n'
                 left=100
@@ -316,15 +317,23 @@ class OrgDisplayTest {
         final String before = System.getProperty(PoreloBinary.NAMED);
         try {
             System.setProperty(PoreloBinary.NAMED, helper.toString());
-            assertThat(run("org", "--json"))
-                    .as("the display does not await refresh completion")
-                    .isZero();
+            final String trace;
+            try (var recorded = new org.fuin.porelo.testing.RecordedHere();
+                    var span = recorded.span()) {
+                trace = String.valueOf(span.trace());
+                assertThat(run("org", "--json"))
+                        .as("the display does not await refresh completion")
+                        .isZero();
+            }
             assertThat(answer().get("stale"))
                     .as("the one output object is still the kept answer")
                     .isEqualTo(true);
             final long until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
             while (!Files.exists(started) && System.nanoTime() < until) Thread.sleep(10);
             assertThat(started).as("a separate process was scheduled").exists();
+            assertThat(started.resolveSibling("refresh-told"))
+                    .as("the name it records under and the display's trace")
+                    .hasContent("porelo " + trace);
             final ProcessHandle child =
                     ProcessHandle.of(Long.parseLong(Files.readString(started))).orElseThrow();
             assertThat(child.isAlive())

@@ -31,6 +31,7 @@ import org.fuin.porelo.build.api.LendingRefused;
 import org.fuin.porelo.build.api.ReachablePage;
 import org.fuin.porelo.build.api.ReachableRepository;
 import org.fuin.porelo.core.process.CommandException;
+import org.fuin.porelo.core.process.RunningTelemetry;
 import org.fuin.porelo.gate.SourceInputs;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
@@ -331,18 +332,22 @@ public final class ForgeRepositories {
         mine.completeOnTimeout(Answer.of(late), parts.limit().toMillis(), TimeUnit.MILLISECONDS);
         Thread.ofVirtual()
                 .start(
-                        () -> {
-                            Asked asked = new Asked(Answer.of(broken(instance.address())), null);
-                            try {
-                                asked = asked(instance, asking, mine::isDone);
-                            } finally {
-                                // Past its deadline, what came is no longer what was answered.
-                                remember(key, mine.isDone() ? Asked.refused(late) : asked);
-                                // Until here it stays in flight, so a stuck one is not read twice.
-                                flights.remove(key, mine);
-                                mine.complete(asked.answer());
-                            }
-                        });
+                        RunningTelemetry.carried(
+                                () -> {
+                                    Asked asked =
+                                            new Asked(Answer.of(broken(instance.address())), null);
+                                    try {
+                                        asked = asked(instance, asking, mine::isDone);
+                                    } finally {
+                                        // Past its deadline, what came is no longer what
+                                        // was answered.
+                                        remember(key, mine.isDone() ? Asked.refused(late) : asked);
+                                        // Until here it stays in flight, so a stuck one is
+                                        // not read twice.
+                                        flights.remove(key, mine);
+                                        mine.complete(asked.answer());
+                                    }
+                                }));
         return mine;
     }
 

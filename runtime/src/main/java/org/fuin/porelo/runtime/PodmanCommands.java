@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.process.ProgramSpan;
 import org.fuin.porelo.runtime.container.RunClient;
 import org.fuin.porelo.runtime.container.TaskCommands;
 import org.jspecify.annotations.Nullable;
@@ -222,6 +223,7 @@ final class PodmanCommands implements TaskCommands {
         // log growing. A test asserts this flag stays absent.
         final List<String> arguments =
                 new ArrayList<>(executeArguments(container, environment, command));
+        final List<String> recorded = List.copyOf(arguments);
         final String named = System.getProperty(Podman.NAMED);
         if (named != null && !named.isBlank()) {
             arguments.set(0, named);
@@ -238,26 +240,37 @@ final class PodmanCommands implements TaskCommands {
                             .redirectOutput(output.toFile());
             // Where the values go, since the arguments above carry only the names.
             builder.environment().putAll(environment);
-            final Process process = builder.start();
-            if (client != null) {
-                client.started().accept(process.toHandle());
-            }
-            if (!process.waitFor(timeout.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                // Only the client: the agent in the container goes on until the caller stops it.
-                // The shell goes first, so it keeps no exit code of a client ended here; what it
-                // started would go on without it.
-                final List<ProcessHandle> started = process.children().toList();
-                process.destroyForcibly();
-                started.forEach(ProcessHandle::destroyForcibly);
-                throw new RunTimedOut(timeout);
-            }
-            return process.exitValue();
+            return ProgramSpan.around(
+                    recorded, container, span -> exited(builder, timeout, client, span));
         } catch (IOException ex) {
             throw new ContainerException("Cannot run the agent in " + container, ex);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new ContainerException("Interrupted while running the agent", ex);
         }
+    }
+
+    private static int exited(
+            final ProcessBuilder builder,
+            final Duration timeout,
+            final @Nullable RunClient client,
+            final ProgramSpan span)
+            throws IOException, InterruptedException {
+        final Process process = builder.start();
+        if (client != null) {
+            client.started().accept(process.toHandle());
+        }
+        if (!process.waitFor(timeout.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS)) {
+            // Only the client: the agent in the container goes on until the caller stops it.
+            // The shell goes first, so it keeps no exit code of a client ended here; what it
+            // started would go on without it.
+            final List<ProcessHandle> started = process.children().toList();
+            process.destroyForcibly();
+            started.forEach(ProcessHandle::destroyForcibly);
+            span.failed("TimedOut");
+            throw new RunTimedOut(timeout);
+        }
+        return process.exitValue();
     }
 
     /**

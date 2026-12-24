@@ -29,6 +29,7 @@ import org.fuin.porelo.app.model.TaskSources;
 import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.core.credential.CredentialNeed;
 import org.fuin.porelo.core.credential.CredentialRefusal;
+import org.fuin.porelo.core.process.RunningTelemetry;
 import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.SourceInputs;
 import org.fuin.porelo.gate.SourceRemote;
@@ -619,7 +620,9 @@ public final class SourceChecks {
     /** Asks every source at once, so that the slowest alone is waited for. */
     private Map<String, Check> answered(final Asked asked, final Map<String, Source> sources) {
         final Map<String, Future<Check>> running = new LinkedHashMap<>();
-        try (ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor()) {
+        try (ExecutorService threads =
+                Executors.newThreadPerTaskExecutor(
+                        RunningTelemetry.carrying(Thread.ofVirtual().factory()))) {
             sources.forEach(
                     (directory, source) ->
                             running.put(directory, threads.submit(() -> answered(asked, source))));

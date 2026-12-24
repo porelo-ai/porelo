@@ -39,6 +39,7 @@ final class TransportFence implements CommandRunner {
     private final boolean offline;
     private final Function<String, Path> programs;
     private final Resolver resolver;
+    private final TransportCollector.Names collectors;
     private final Path resolvConf;
 
     /** Uses checked distribution programs, never infrastructure from the caller's PATH. */
@@ -58,7 +59,10 @@ final class TransportFence implements CommandRunner {
                 offline,
                 programs,
                 InetAddress::getAllByName,
-                Path.of("/etc/resolv.conf"));
+                Path.of("/etc/resolv.conf"),
+                host ->
+                        CollectorNames.SHARED.address(
+                                host, InetAddress::getAllByName, CollectorNames.WAIT));
     }
 
     /** Takes both host DNS inputs explicitly so tests never consult the real machine. */
@@ -68,13 +72,15 @@ final class TransportFence implements CommandRunner {
             final boolean offline,
             final Function<String, Path> programs,
             final Resolver resolver,
-            final Path resolvConf) {
+            final Path resolvConf,
+            final TransportCollector.Names collectors) {
         this.runner = runner;
         this.reaches = List.copyOf(reaches);
         this.offline = offline;
         this.programs = programs;
         this.resolver = resolver;
         this.resolvConf = resolvConf;
+        this.collectors = collectors;
     }
 
     /** Runs only after pasta creates a namespace and nft successfully loads its fence. */
@@ -97,9 +103,10 @@ final class TransportFence implements CommandRunner {
      *     cannot read or use, or a missing program; {@link #refusal} tells it apart.
      */
     Command command(final Command verb) {
+        final Command chosen = verb.inheritsEnvironment() ? HelperEnvironment.chosen(verb) : verb;
         final Planned planned;
         try {
-            planned = planned();
+            planned = planned(chosen);
         } catch (final IllegalArgumentException | UncheckedIOException ex) {
             throw new CommandException(verb, new Unfenced(ex));
         }
@@ -160,7 +167,6 @@ final class TransportFence implements CommandRunner {
             throw new CommandException(verb, new Unfenced(old.refusal(), null));
         }
         arguments.addAll(verb.arguments());
-        final Command chosen = verb.inheritsEnvironment() ? HelperEnvironment.chosen(verb) : verb;
         final Command fenced =
                 new Command(
                         arguments,
@@ -178,7 +184,7 @@ final class TransportFence implements CommandRunner {
     /** What the fence loads and which loopback ports it maps, read before any program is found. */
     private record Planned(String rules, Set<String> ports, boolean loopbackDns, boolean dns) {}
 
-    private Planned planned() {
+    private Planned planned(final Command verb) {
         // A socket file is reached through the file system, which the namespace does not fence: it
         // adds no address and maps no port, and only a plain absolute path is one.
         final List<Reach> parsed =
@@ -203,8 +209,16 @@ final class TransportFence implements CommandRunner {
                         && nameservers.stream().allMatch(InetAddress::isLoopbackAddress);
         final Set<String> ports = loopbackPorts(parsed, resolved);
         if (loopbackDns) ports.add("53");
+        final @Nullable TransportCollector collector =
+                TransportCollector.of(verb, offline, collectors);
+        if (collector != null && collector.address().isLoopbackAddress()) {
+            ports.add(Integer.toString(collector.port()));
+        }
         return new Planned(
-                rules(resolved, nameservers), ports, loopbackDns, !nameservers.isEmpty());
+                rules(resolved, nameservers, collector),
+                ports,
+                loopbackDns,
+                !nameservers.isEmpty());
     }
 
     /**
@@ -285,7 +299,7 @@ final class TransportFence implements CommandRunner {
     }
 
     /** An address no reach may open: every host's, a group's, a link's own, or everyone's. */
-    private static boolean unreachable(final InetAddress address) {
+    static boolean unreachable(final InetAddress address) {
         return address.isAnyLocalAddress()
                 || address.isMulticastAddress()
                 || address.isLinkLocalAddress()
@@ -341,7 +355,9 @@ final class TransportFence implements CommandRunner {
     }
 
     private String rules(
-            final Map<String, List<InetAddress>> resolved, final List<InetAddress> nameservers) {
+            final Map<String, List<InetAddress>> resolved,
+            final List<InetAddress> nameservers,
+            final @Nullable TransportCollector collector) {
         final Set<String> allowed = new LinkedHashSet<>();
         if (!offline) {
             for (final List<InetAddress> addresses : resolved.values()) {
@@ -353,6 +369,13 @@ final class TransportFence implements CommandRunner {
                 if (address.isLoopbackAddress()) continue;
                 allowed.add(destination(address) + " udp dport 53 accept");
                 allowed.add(destination(address) + " tcp dport 53 accept");
+            }
+            if (collector != null && !collector.address().isLoopbackAddress()) {
+                allowed.add(
+                        destination(collector.address())
+                                + " tcp dport "
+                                + collector.port()
+                                + " accept");
             }
         }
         final List<String> lines =
@@ -428,7 +451,7 @@ final class TransportFence implements CommandRunner {
                 suffix.isEmpty() ? "" : Integer.toString(Integer.parseInt(suffix.substring(1))));
     }
 
-    private static @Nullable InetAddress literal(final String host) {
+    static @Nullable InetAddress literal(final String host) {
         try {
             return InetAddress.ofLiteral(host);
         } catch (final IllegalArgumentException ex) {

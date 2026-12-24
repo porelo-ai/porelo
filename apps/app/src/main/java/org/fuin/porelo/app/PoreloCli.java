@@ -230,6 +230,20 @@ public class PoreloCli implements Callable<Integer> {
     }
 
     /**
+     * Executes a command and records it.
+     *
+     * @param started The context and the arguments.
+     * @param telemetry Opens the telemetry of a command that records itself.
+     * @return The exit code.
+     */
+    static int executed(
+            final Started started,
+            final java.util.function.Supplier<org.fuin.porelo.telemetry.Telemetry> telemetry) {
+        return CommandTelemetry.recording(commandLine(started.context()), telemetry)
+                .execute(started.arguments());
+    }
+
+    /**
      * Runs the command line.
      *
      * @param args Command line arguments.
@@ -279,10 +293,7 @@ public class PoreloCli implements Callable<Integer> {
             return;
         }
         try {
-            System.exit(
-                    CommandTelemetry.recording(
-                                    commandLine(started.context()), CommandTelemetry::opened)
-                            .execute(started.arguments()));
+            System.exit(executed(started, CommandTelemetry::opened));
         } catch (final Error ex) {
             // Anything else is rethrown untouched.
             if (!missingWorkingDirectory(ex)) {

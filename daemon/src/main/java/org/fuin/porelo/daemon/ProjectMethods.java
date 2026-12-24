@@ -140,6 +140,7 @@ import org.fuin.porelo.contracts.daemon.projects.WatchProjectsRequest;
 import org.fuin.porelo.contracts.http.Allowed;
 import org.fuin.porelo.contracts.http.Answers;
 import org.fuin.porelo.contracts.http.Call;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.ProjectKey;
 import org.fuin.porelo.core.project.Repository;
@@ -709,8 +710,10 @@ final class ProjectMethods implements ProjectsServer {
     private static void notRemoved(final String what, final Exception ex) {
         final StringWriter trace = new StringWriter();
         ex.printStackTrace(new PrintWriter(trace, true));
-        System.err.println("porelod: Clear could not remove " + what + ": " + trace);
-        System.err.flush();
+        ProgramLog.failed(
+                "porelod: Clear could not remove " + what + ": " + trace,
+                "Clear could not remove something",
+                ex);
     }
 
     @Override

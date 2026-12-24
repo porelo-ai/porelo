@@ -8,6 +8,7 @@ import java.util.List;
 import org.fuin.porelo.agent.api.AgentException;
 import org.fuin.porelo.agent.api.AnswerUsage;
 import org.fuin.porelo.agent.api.UsageDeclaration;
+import org.fuin.porelo.testing.RecordedHere;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -144,6 +145,22 @@ class UsageAdapterTest {
 
         assertThat(proxy).as("the last answers are still read").containsExactly("first");
         assertThat(fake.closed).isTrue();
+    }
+
+    @Test
+    void aHelperEndedByASignalSendsWhatItsProxyRecordedLast() {
+        // A signal ends the process once the teardown ran: nothing sends the last spans after it.
+        try (RecordedHere here = new RecordedHere()) {
+            VaultServeCommand.ending(
+                            () -> here.span().close(),
+                            UsageAdapter.open(name -> new Fake(true), "some-agent", err))
+                    .run();
+            here.span().close();
+
+            assertThat(here.spans())
+                    .as("the proxy's own, and none once the telemetry is closed")
+                    .hasSize(1);
+        }
     }
 
     @Test

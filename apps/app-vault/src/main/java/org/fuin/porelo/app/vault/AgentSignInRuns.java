@@ -16,6 +16,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProviderViews;
 import org.fuin.porelo.app.kernel.CredentialHeaders;
 import org.fuin.porelo.app.kernel.SelectedProvider;
+import org.fuin.porelo.core.process.RunningTelemetry;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -334,7 +335,7 @@ public final class AgentSignInRuns {
         Thread.ofPlatform()
                 .name("sign-in " + agent)
                 .daemon(true)
-                .start(() -> run(agent, force, remote, mine));
+                .start(RunningTelemetry.carried(() -> run(agent, force, remote, mine)));
         if (!settled(mine, deadline)) {
             throw new Refused(AgentLogin.Outcome.FAILED, "the sign-in did not start in time");
         }

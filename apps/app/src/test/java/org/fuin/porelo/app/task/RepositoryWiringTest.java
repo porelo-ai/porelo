@@ -22,7 +22,9 @@ import org.fuin.porelo.app.vault.CredentialChoice;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.project.ToolRepository;
+import org.fuin.porelo.telemetry.Span;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.testing.RecordedHere;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -30,6 +32,10 @@ import org.junit.jupiter.api.io.TempDir;
 class RepositoryWiringTest {
 
     private final List<String> recorded = new ArrayList<>();
+
+    private final List<String> services = new ArrayList<>();
+
+    private final List<String> traces = new ArrayList<>();
 
     private static XdgPaths xdg(final Path dir) {
         return XdgPaths.of(
@@ -193,6 +199,18 @@ class RepositoryWiringTest {
         brokerStarts(dir.resolve("up"), true);
     }
 
+    @Test
+    void theRepositoryBrokerIsToldItsNameAndTheTraceOfTheTasksStart(@TempDir final Path dir)
+            throws Exception {
+        try (RecordedHere here = new RecordedHere();
+                Span start = here.span()) {
+            brokerStarts(dir, true);
+
+            assertThat(services).containsExactly("porelo-repositories");
+            assertThat(traces).containsExactly(start.trace());
+        }
+    }
+
     private void brokerStarts(final Path dir, final boolean recordsItsPid) throws Exception {
         recorded.clear();
         final PoreloContext context = vaulted(dir);
@@ -206,6 +224,9 @@ class RepositoryWiringTest {
                         8,
                         null,
                         builder -> {
+                            services.add(
+                                    String.valueOf(builder.environment().get("OTEL_SERVICE_NAME")));
+                            traces.add(String.valueOf(builder.environment().get("TRACEPARENT")));
                             final Process started = builder.start();
                             owned.add(started.toHandle());
                             return started;

@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.List;
 import org.fuin.porelo.app.kernel.BackgroundPass;
 import org.fuin.porelo.app.mailbox.Mailbox;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
@@ -252,11 +253,13 @@ final class MailboxWatcher implements AutoCloseable {
                 return;
             }
             lastSaid = what;
-            System.err.println(
+            ProgramLog.failed(
                     "porelod: "
                             + Thread.currentThread().getName()
                             + ": a round failed and the next one goes on: "
-                            + what);
+                            + what,
+                    "a round of a mailbox watcher failed and the next one goes on",
+                    ex);
         }
 
         /** A round went through: the next failure is said again. */

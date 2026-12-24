@@ -20,6 +20,8 @@ import org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.runtime.container.TaskPid;
 import org.fuin.porelo.shield.recording.RecordingEnforcement;
+import org.fuin.porelo.telemetry.Span;
+import org.fuin.porelo.testing.RecordedHere;
 import org.fuin.porelo.wire.Sidecar;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -775,6 +777,54 @@ class TaskResumerTest {
         assertThat(probed).as("outcome %s", resumed.outcome()).containsExactly(CONTAINER);
         assertThat(resumed.outcome())
                 .isIn(TaskControl.Outcome.RESUMED, TaskControl.Outcome.NO_HELPERS_RECORDED);
+    }
+
+    @Test
+    void aResumedTasksBrokersAreToldTheTraceOfTheResumeAndNoRecordedOne() throws Exception {
+        final PoreloContext context = task("Exited (0)");
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        final Path helpers = dir.resolve("helpers");
+        final List<TaskHelpers.Helper> brokers = new java.util.ArrayList<>();
+        for (final String name : List.of("vault", "repository")) {
+            final Path program = dir.resolve("broker-" + name);
+            Files.writeString(
+                    program,
+                    "#!/bin/sh\nenv > '"
+                            + dir.resolve(name + ".env")
+                            + "'\n"
+                            + HelperStandIn.lines(HelperStandIn.registry(helpers), true));
+            assertThat(program.toFile().setExecutable(true)).isTrue();
+            brokers.add(
+                    new TaskHelpers.Helper(
+                            name,
+                            List.of(
+                                    program.toString(),
+                                    "--pid-file",
+                                    state.resolve(name + ".pid").toString()),
+                            Map.of(
+                                    "TRACEPARENT",
+                                    "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+                                    "OTEL_EXPORTER_OTLP_HEADERS",
+                                    "marker-value"),
+                            TaskHelpers.BEFORE));
+        }
+        new TaskHelpers(brokers).writeTo(state);
+
+        try (RecordedHere here = new RecordedHere();
+                Span resume = here.span()) {
+            new TaskResumer(context).resume(CONTAINER);
+
+            for (final String name : List.of("vault", "repository")) {
+                assertThat(Files.readAllLines(dir.resolve(name + ".env")))
+                        .as(name)
+                        .contains("TRACEPARENT=" + resume.trace())
+                        .anyMatch(line -> line.startsWith("OTEL_SERVICE_NAME=porelo-"))
+                        .as("a collector's header may hold a key")
+                        .noneMatch(line -> line.contains("marker-value"));
+            }
+        } finally {
+            HelperStandIn.stop(helpers);
+        }
     }
 
     @Test

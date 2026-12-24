@@ -21,6 +21,7 @@ import org.fuin.porelo.contracts.adapter.directory.RepositoriesAnswer;
 import org.fuin.porelo.contracts.adapter.directory.RepositoriesRequest;
 import org.fuin.porelo.contracts.adapter.directory.RevisionRequest;
 import org.fuin.porelo.contracts.base.Contract;
+import org.fuin.porelo.contracts.http.ClientTracer;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
@@ -110,6 +111,29 @@ public final class InstalledDirectoryReader extends InstalledService {
             final Lending lending) {
         Objects.requireNonNull(lending);
         super(SERVICE, forge, catalog, socket, limits, ForgeContracts.HELD, lending);
+    }
+
+    /**
+     * Finds, starts and checks the installed adapter of a forge in a catalog, every call to it
+     * traced.
+     *
+     * @param forge The adapter that must serve the forge, by name.
+     * @param catalog Where the installed adapters are found.
+     * @param socket Where it creates its socket; owner-only, since every call carries the token.
+     * @param limits The factors its time limits follow.
+     * @param tracer Asked at each call, and gives the trace the adapter's spans continue.
+     * @param lending What holds each destination while its token is lent.
+     * @throws BuildReaderException As without a tracer.
+     */
+    public InstalledDirectoryReader(
+            final String forge,
+            final AdapterDirectory catalog,
+            final Path socket,
+            final LimitFactors limits,
+            final ClientTracer tracer,
+            final Lending lending) {
+        Objects.requireNonNull(lending);
+        super(SERVICE, forge, catalog, socket, limits, tracer, lending);
     }
 
     /** Starts with the contracts held by the caller, used by contract compatibility tests. */

@@ -173,6 +173,26 @@ class SourceBuildsTest {
     }
 
     @Test
+    void eachHelperIsToldTheNameItRecordsItselfUnderAndNoTraceOfAnother() throws Exception {
+        final Path told = dir.resolve("told");
+        final Path helper = Path.of(System.getProperty(PoreloBinary.NAMED));
+        Files.writeString(
+                helper,
+                Files.readString(helper).replace("exec sleep", "env > '" + told + "'\nexec sleep"));
+
+        release();
+
+        final long until = System.nanoTime() + java.time.Duration.ofSeconds(10).toNanos();
+        while (System.nanoTime() < until
+                && !(Files.exists(told) && Files.readString(told).contains("OTEL_SERVICE_NAME"))) {
+            Thread.sleep(20);
+        }
+        assertThat(Files.readAllLines(told))
+                .contains("OTEL_SERVICE_NAME=porelo-builds")
+                .noneMatch(line -> line.startsWith("TRACEPARENT="));
+    }
+
+    @Test
     void theCredentialsValueIsInNoCommandAndNoFile() throws Exception {
         release();
 

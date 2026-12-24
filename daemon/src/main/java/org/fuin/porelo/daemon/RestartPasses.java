@@ -19,6 +19,7 @@ import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartsHeld;
 import org.fuin.porelo.contracts.http.Answers;
 import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -93,10 +94,12 @@ final class RestartPasses {
                                 try {
                                     new RestartReturns(context).bringBack(this::started);
                                 } catch (IOException | RuntimeException ex) {
-                                    System.err.println(
+                                    ProgramLog.failed(
                                             "porelod: what a restart interrupted was not brought"
                                                     + " back: "
-                                                    + ex.getMessage());
+                                                    + ex.getMessage(),
+                                            "what a restart interrupted was not brought back",
+                                            ex);
                                 } finally {
                                     passing.set(false);
                                 }

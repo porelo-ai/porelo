@@ -7,6 +7,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.fuin.porelo.core.process.ProgramLog;
 
 /**
  * Releases a server's kept readings once their keep time has passed, on a timer.
@@ -31,7 +32,6 @@ final class ReadingSweep implements AutoCloseable {
     private record Release(Runnable run, AtomicBoolean told) {}
 
     private final List<Release> releases = new CopyOnWriteArrayList<>();
-    private final java.io.PrintStream errors;
     private final ScheduledFuture<?> scheduled;
     private final List<Runnable> closings = new CopyOnWriteArrayList<>();
     private boolean closed;
@@ -42,17 +42,6 @@ final class ReadingSweep implements AutoCloseable {
      * @param every How often to sweep.
      */
     ReadingSweep(final Duration every) {
-        this(every, System.err);
-    }
-
-    /**
-     * Starts sweeping, writing a failed release where given.
-     *
-     * @param every How often to sweep.
-     * @param errors Where a kind whose release failed is named, once.
-     */
-    ReadingSweep(final Duration every, final java.io.PrintStream errors) {
-        this.errors = errors;
         final long millis = Math.max(1, every.toMillis());
         this.scheduled =
                 TIMER.scheduleWithFixedDelay(this::sweep, millis, millis, TimeUnit.MILLISECONDS);
@@ -99,9 +88,10 @@ final class ReadingSweep implements AutoCloseable {
             } catch (final RuntimeException ex) {
                 // The next sweep tries it again: a timer entry that throws is never run again.
                 if (release.told().compareAndSet(false, true)) {
-                    errors.println(
-                            "porelod: releasing kept readings failed: " + ex.getClass().getName());
-                    errors.flush();
+                    ProgramLog.failed(
+                            "porelod: releasing kept readings failed: " + ex.getClass().getName(),
+                            "releasing kept readings failed",
+                            ex);
                 }
             }
         }

@@ -24,6 +24,8 @@ import org.fuin.porelo.agent.api.AgentException;
 import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.agent.api.InstalledAgents;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.core.process.AdapterCalls;
+import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
@@ -209,7 +211,7 @@ public final class KnownAgents implements AutoCloseable {
      * @param context The machine.
      */
     public KnownAgents(final PoreloContext context) {
-        this(context, line -> System.err.println("porelo: " + line));
+        this(context, ProgramLog.lines("porelo: ", "the agents could not be read at the start"));
     }
 
     /**
@@ -306,6 +308,7 @@ public final class KnownAgents implements AutoCloseable {
             final Thread thread =
                     Thread.ofVirtual()
                             .name("porelo-known-agents-reading")
+                            // In no trace: it waits, and then reads for later callers as well.
                             .unstarted(() -> readings(mine));
             reader = thread;
             thread.start();
@@ -466,7 +469,11 @@ public final class KnownAgents implements AutoCloseable {
         // Each agent is a process, closed again once it answered: one left running per change
         // would leak.
         try (InstalledAgent agent =
-                new InstalledAgent(executable, context.paths().xdg().runtime(), context.limits())) {
+                new InstalledAgent(
+                        executable,
+                        context.paths().xdg().runtime(),
+                        context.limits(),
+                        AdapterCalls.to(executable))) {
             final AgentChoice.Found found = AgentChoice.found(context, agent, stored);
             return new Outcome(
                     new Agent(
@@ -560,7 +567,8 @@ public final class KnownAgents implements AutoCloseable {
                         new InstalledAgent(
                                 agent.executable(),
                                 context.paths().xdg().runtime(),
-                                context.limits())) {
+                                context.limits(),
+                                AdapterCalls.to(agent.executable()))) {
                     found = AgentChoice.found(context, started, stored);
                 } catch (AgentException ex) {
                     // What it found before stays; a program that no longer starts is the next

@@ -5,14 +5,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.fuin.porelo.core.process.RunningTelemetry;
+import org.fuin.porelo.core.process.ServedTask;
 import org.fuin.porelo.telemetry.Telemetry;
 import org.fuin.porelo.telemetry.TelemetryInMemory;
 import org.fuin.porelo.telemetry.TelemetryInMemory.FinishedSpan;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import picocli.CommandLine;
 import picocli.CommandLine.Model.CommandSpec;
@@ -28,7 +32,19 @@ class CommandTelemetryTest {
 
     private final List<String> traces = new ArrayList<>();
 
+    private final List<String> tasks = new ArrayList<>();
+
+    private final List<String> services = new ArrayList<>();
+
     private int opened;
+
+    private Ending ends = Ending.NON_ZERO;
+
+    private enum Ending {
+        WELL,
+        NON_ZERO,
+        THROWS
+    }
 
     private final TelemetryInMemory telemetry =
             TelemetryInMemory.process(
@@ -53,6 +69,90 @@ class CommandTelemetryTest {
     }
 
     @Test
+    void aCommandThatEndsNonZeroIsAFailedSpanAndItsTimeIsMeasured() {
+        line("task", "list").execute("task", "list", "marker-value");
+
+        final FinishedSpan span = telemetry.spans().getFirst();
+        assertThat(span.failed()).isTrue();
+        assertThat(span.attributes())
+                .containsEntry("process.exit.code", 3L)
+                .containsEntry("error.type", "NonZeroExit");
+        assertThat(telemetry.measures())
+                .singleElement()
+                .satisfies(
+                        measure -> {
+                            assertThat(measure.name()).isEqualTo("porelo.command.duration");
+                            assertThat(measure.attributes())
+                                    .containsEntry("porelo.command", "task list")
+                                    .containsEntry("process.exit.code", 3L)
+                                    .containsEntry("error.type", "NonZeroExit");
+                        });
+        assertThat(telemetry.measures().toString()).doesNotContain("marker-value");
+    }
+
+    @Test
+    void aCommandThatThrowsIsAFailedSpanByTheExceptionsClassAlone() {
+        ends = Ending.THROWS;
+
+        assertThat(line("task", "list").execute("task", "list")).isEqualTo(1);
+
+        final FinishedSpan span = telemetry.spans().getFirst();
+        assertThat(span.failed()).isTrue();
+        assertThat(span.attributes()).containsEntry("error.type", "IllegalStateException");
+        assertThat(telemetry.measures())
+                .singleElement()
+                .satisfies(
+                        measure ->
+                                assertThat(measure.attributes())
+                                        .containsEntry("error.type", "IllegalStateException"));
+        assertThat(telemetry.spans() + " " + telemetry.measures())
+                .as("an exception's message may hold anything")
+                .doesNotContain("marker-value");
+    }
+
+    @Test
+    void aCommandThatEndsWellIsNoFailure() {
+        ends = Ending.WELL;
+
+        assertThat(line("task", "list").execute("task", "list")).isZero();
+
+        assertThat(telemetry.spans().getFirst().failed()).isFalse();
+        assertThat(telemetry.measures().getFirst().attributes())
+                .containsEntry("process.exit.code", 0L)
+                .doesNotContainKey("error.type");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "--help",
+                "--version",
+                "task --help",
+                "task list --help",
+                "task list --version",
+                "vault serve --help",
+                "help task"
+            })
+    void helpAndVersionAtAnyLevelLookForNoCollector(final String typed) {
+        final CommandLine porelo =
+                CommandTelemetry.recording(
+                        new CommandLine(new PoreloCli())
+                                .addSubcommand(new CommandLine.HelpCommand()),
+                        () -> {
+                            throw new AssertionError("a command's telemetry is opened");
+                        },
+                        service -> {
+                            throw new AssertionError("a service's telemetry is opened");
+                        },
+                        null);
+        final java.io.StringWriter said = new java.io.StringWriter();
+        porelo.setOut(new java.io.PrintWriter(said));
+        porelo.setErr(new java.io.PrintWriter(said));
+
+        assertThat(porelo.execute(typed.split(" "))).as("%s", said).isZero();
+    }
+
+    @Test
     void theProcessRecordsNothingAnyMoreOnceTheCommandEnded() {
         final Telemetry before = RunningTelemetry.current();
 
@@ -62,15 +162,8 @@ class CommandTelemetryTest {
     }
 
     @ParameterizedTest
-    @ValueSource(
-            strings = {
-                "vault relay",
-                "shield read",
-                "task port-relay",
-                "vault serve",
-                "vault repositories"
-            })
-    void aCommandInATasksNetworkOrServingATaskOpensNone(final String name) {
+    @ValueSource(strings = {"vault relay", "shield read", "task port-relay"})
+    void aCommandInATasksNetworkOpensNone(final String name) {
         final String[] words = name.split(" ");
 
         assertThat(line(words[0], words[1]).execute(words)).isEqualTo(3);
@@ -79,11 +172,35 @@ class CommandTelemetryTest {
         assertThat(traces).as("the command ran").hasSize(1);
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "vault serve, porelo-vault",
+        "vault repositories, porelo-repositories",
+        "gate serve, porelo-gate",
+        "shield watch, porelo-clearance",
+        "task watch-builds, porelo-builds"
+    })
+    void aCommandThatServesATaskOpensItsServicesTelemetryAndNoSpanForItsWholeLife(
+            final String name, final String service) {
+        final String[] words = name.split(" ");
+
+        assertThat(line(words[0], words[1]).execute(words)).isEqualTo(3);
+
+        assertThat(services).containsExactly(service);
+        assertThat(opened).as("the telemetry of a command").isZero();
+        assertThat(telemetry.spans()).isEmpty();
+        assertThat(traces).as("a trace current while it serves").containsExactly("null");
+        assertThat(tasks).as("the trace its calls link").containsExactly(STARTED);
+        assertThat(ServedTask.trace()).as("put back").isNull();
+    }
+
     @Test
-    void everyCommandThatOpensNoneIsOneOfTheCommandLine() {
+    void everyCommandNamedHereIsOneOfTheCommandLine() {
         final CommandLine porelo = new CommandLine(PoreloCli.class);
 
-        assertThat(CommandTelemetry.UNOPENED)
+        final Set<String> named = new HashSet<>(CommandTelemetry.UNOPENED);
+        named.addAll(CommandTelemetry.SERVING.keySet());
+        assertThat(named)
                 .as("a renamed command would open one unseen")
                 .allSatisfy(
                         name -> {
@@ -99,7 +216,13 @@ class CommandTelemetryTest {
                         (java.util.concurrent.Callable<Integer>)
                                 () -> {
                                     traces.add(String.valueOf(RunningTelemetry.trace()));
-                                    return 3;
+                                    tasks.add(String.valueOf(ServedTask.trace()));
+                                    return switch (ends) {
+                                        case WELL -> 0;
+                                        case NON_ZERO -> 3;
+                                        case THROWS ->
+                                                throw new IllegalStateException("marker-value");
+                                    };
                                 });
         asked.addPositional(PositionalParamSpec.builder().arity("0..1").type(String.class).build());
         final CommandSpec root = CommandSpec.create().name("porelo");
@@ -109,6 +232,11 @@ class CommandTelemetryTest {
                 () -> {
                     opened++;
                     return telemetry;
-                });
+                },
+                service -> {
+                    services.add(service);
+                    return telemetry;
+                },
+                STARTED);
     }
 }

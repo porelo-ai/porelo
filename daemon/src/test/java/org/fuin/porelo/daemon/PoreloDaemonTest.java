@@ -6103,7 +6103,7 @@ class PoreloDaemonTest {
                 signed: [ledger]
                 tools:
                   ledger:
-                    tools: [getStory]
+                    tools: [getPage]
                 """,
                 java.nio.file.StandardOpenOption.APPEND);
         return context;
@@ -6118,14 +6118,14 @@ class PoreloDaemonTest {
                 dir,
                 socket -> {
                     try (DaemonClient client = new DaemonClient(socket)) {
-                        assertThat(startRule(client, granting("ledger", "deleteStory")))
+                        assertThat(startRule(client, granting("ledger", "deletePage")))
                                 .isEqualTo(
                                         Map.of(
                                                 "rule",
                                                 "toolNotReleased",
                                                 "detail",
-                                                "ledger tools deleteStory"));
-                        assertThat(startRule(client, granting("other", "getStory")))
+                                                "ledger tools deletePage"));
+                        assertThat(startRule(client, granting("other", "getPage")))
                                 .isEqualTo(Map.of("rule", "serverNotListed", "detail", "other"));
                     }
                 });
@@ -6140,7 +6140,7 @@ class PoreloDaemonTest {
                 dir,
                 socket -> {
                     try (DaemonClient client = new DaemonClient(socket)) {
-                        assertThat(client.call("CanStart", granting("ledger", "getStory")))
+                        assertThat(client.call("CanStart", granting("ledger", "getPage")))
                                 .containsEntry("ready", false)
                                 .containsEntry("outcome", outcome)
                                 .as("as without a grant")

@@ -754,6 +754,7 @@ class ModuleRelationsTest {
                                     "porelo-organization-forge",
                                     "porelo-organization-api",
                                     "porelo-build-api",
+                                    "porelo-contracts-http",
                                     "porelo-wire",
                                     "porelo-wire-adapter")),
                     Map.entry(
@@ -811,6 +812,7 @@ class ModuleRelationsTest {
                                     "porelo-contracts-http",
                                     "porelo-contracts-daemon",
                                     "porelo-core-process",
+                                    "porelo-telemetry",
                                     "porelo-wire-adapter")),
                     Map.entry(
                             "org.fuin.porelo.vault..",
