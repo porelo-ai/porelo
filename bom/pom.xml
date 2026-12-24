@@ -22,8 +22,9 @@
     <dependencyManagement>
         <dependencies>
 
-            <!-- What this repository publishes for others to build against, released together with it - and
-                 nothing else: JUnit, the build tools and third-party versions are porelo-parent's. -->
+            <!-- What this repository publishes for others to build against, released together with it, and the
+                 telemetry library it builds against - and nothing else: JUnit, the build tools and third-party
+                 versions are porelo-parent's. -->
             <dependency>
                 <groupId>org.fuin.porelo</groupId>
                 <artifactId>porelo-agent-api</artifactId>
@@ -65,6 +66,11 @@
                 <groupId>org.fuin.porelo</groupId>
                 <artifactId>porelo-acceptance-kit</artifactId>
                 <version>${porelo.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-telemetry</artifactId>
+                <version>${porelo.telemetry.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
