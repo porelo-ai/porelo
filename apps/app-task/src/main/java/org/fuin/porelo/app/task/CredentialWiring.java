@@ -824,6 +824,7 @@ public final class CredentialWiring {
                 java.util.List.of(
                         "--credential", primaryName,
                         "--task", task,
+                        "--container", container,
                         "--upstream", primary.upstream(),
                         "--auth-header", primary.authHeader(),
                         "--auth-prefix", primary.authPrefix(),
@@ -873,11 +874,7 @@ public final class CredentialWiring {
                 });
         if (command.contains(MCP_SERVER)) {
             command.addAll(
-                    java.util.List.of(
-                            "--mcp-journal",
-                            mcpJournal(context, container).toString(),
-                            "--container",
-                            container));
+                    java.util.List.of("--mcp-journal", mcpJournal(context, container).toString()));
         }
         if (!routes.isEmpty()) {
             command.add("--route-tokens");

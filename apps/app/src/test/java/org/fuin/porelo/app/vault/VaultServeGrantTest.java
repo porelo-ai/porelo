@@ -206,13 +206,14 @@ class VaultServeGrantTest {
         assertThat(dir.resolve("t")).as("no token is published").doesNotExist();
     }
 
+    /** Harm: who searches for a task by the name every other part writes misses its refusals. */
     @Test
-    void aCallIsASpanWithTheTasksNameTheRefusedOneToo() throws Exception {
+    void aCallIsASpanWithTheContainersNameTheRefusedOneToo() throws Exception {
         assertThat(recorded(Map.of()).attributes())
                 .containsEntry("mcp.method.name", "tools/call")
                 .containsEntry("gen_ai.tool.name", "unknown")
                 .containsEntry("porelo.target", "docs")
-                .containsEntry("porelo.task", "shell")
+                .containsEntry("porelo.task", TASK)
                 .containsEntry("error.type", "-32602");
     }
 
@@ -274,7 +275,7 @@ class VaultServeGrantTest {
             throw new java.io.UncheckedIOException(ex);
         }
         final List<String> arguments = new ArrayList<>(List.of("vault", "serve"));
-        arguments.addAll(List.of("--socket", dir.resolve("s").toString()));
+        arguments.addAll(List.of("--socket", dir.resolve("s").toString(), "--task", "example"));
         arguments.addAll(List.of("--credential", "docs", "--auth-header", ""));
         arguments.addAll(List.of("--upstream", "https://127.0.0.1:1/mcp"));
         arguments.addAll(List.of("--token-file", dir.resolve("t").toString()));

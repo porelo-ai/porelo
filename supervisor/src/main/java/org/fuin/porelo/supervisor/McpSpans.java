@@ -97,7 +97,8 @@ public final class McpSpans {
     /**
      * Records the calls of one task with this process's telemetry.
      *
-     * @param task The task's name.
+     * @param task The task's container name, as every other part of Porelo records it; empty for
+     *     none.
      * @param trace The task's own trace as the text of a {@code traceparent}, linked by each call;
      *     {@code null} when the gateway was handed none.
      * @return The spans.

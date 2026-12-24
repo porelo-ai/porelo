@@ -157,8 +157,9 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
             names = "--container",
             paramLabel = "<name>",
             description =
-                    "The task's container, whose start recorded what the task was granted of each"
-                            + " --mcp-server. A server without a grant there grants nothing.")
+                    "The task's container, the name its calls are recorded under. Its start recorded"
+                            + " what the task was granted of each --mcp-server; a server without a"
+                            + " grant there grants nothing.")
     private @Nullable String container;
 
     @Option(
@@ -627,7 +628,8 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                                 mcpJournal, java.time.Clock.systemUTC(), requests),
                                 org.fuin.porelo.core.process.ServedTask.observer(),
                                 org.fuin.porelo.supervisor.McpSpans.of(
-                                        task, org.fuin.porelo.core.process.ServedTask.trace()));
+                                        container == null ? "" : container,
+                                        org.fuin.porelo.core.process.ServedTask.trace()));
                 // Closed by a signal too, not only on return: the proxy's close removes its
                 // socket, and a socket left behind reads as a live broker.
                 Teardown closing = Teardown.arm(ending(proxy::close, adapter))) {

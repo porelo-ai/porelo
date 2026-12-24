@@ -17,6 +17,7 @@ import org.fuin.porelo.app.base.Destination;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.TaskGuideText;
+import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.taskstate.TaskGuide;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskWiring;
@@ -113,6 +114,46 @@ class McpServersAtStartTest {
                                                         TaskHelpers.BEFORE)))))
                 .as("what a task brought back is told")
                 .containsExactly("docs", "more");
+    }
+
+    /** Harm: the calls to the task's own endpoint are recorded without the task's name. */
+    @Test
+    void theBrokerIsToldTheContainerWithoutAnOutsideServerToo() throws Exception {
+        final PoreloContext context = context();
+        final Path state = context.paths().tasks().containerState(TASK);
+        Files.createDirectories(state);
+        final List<List<String>> recorded = new ArrayList<>();
+        Files.createDirectories(state.resolve("routes"));
+        final Destination own =
+                new Destination(
+                        McpWiring.DESTINATION,
+                        "stand-in",
+                        "https://mcp.example",
+                        "Authorization",
+                        "Bearer ",
+                        null);
+
+        new CredentialWiring(
+                        context,
+                        new CredentialChoice(context, null, null, null),
+                        (name, command, environment, phase) -> recorded.add(command),
+                        "example",
+                        8,
+                        null,
+                        builder -> standIn(state))
+                .startVault(
+                        null,
+                        TASK,
+                        Map.of(),
+                        new CredentialWiring.McpRoute(own, TaskSecrets.mcpKeyEntry(TASK)),
+                        new PrintWriter(Writer.nullWriter()),
+                        new PrintWriter(Writer.nullWriter()));
+
+        assertThat(recorded).hasSize(1);
+        assertThat(recorded.getFirst())
+                .doesNotContain("--mcp-server", "--mcp-journal")
+                .containsSequence("--task", "example")
+                .containsSequence("--container", TASK);
     }
 
     @Test
