@@ -380,4 +380,20 @@ class AdapterDirectoryTest {
                                                 "describes Review 2.3; this Porelo serves Review 2.0"
                                                         + " to 2.2"));
     }
+
+    // Harm: an adapter that is only asked what it is takes the machine's memory.
+    @Test
+    void an_adapter_describes_itself_under_a_bound_of_memory() throws IOException {
+        final Path root = temp.resolve("adapters");
+        script(
+                root,
+                "acme",
+                "[ \"$(ulimit -d)\" = 1048576 ] || exit 3\ncat <<'EOF'\n"
+                        + describing("acme", service(REVIEW))
+                        + "\nEOF\n");
+
+        assertThat(new AdapterDirectory(List.of(root)).serving("review", List.of(REVIEW), WAIT))
+                .hasSize(1)
+                .allMatch(AdapterDirectory.Found::usable);
+    }
 }

@@ -212,7 +212,7 @@ class CommitSignatureCheckTest {
     @Test
     void aVerifierThatFailsOtherwiseThanByRefusingIsImpossible() throws Exception {
         final byte[] commit = signedCommit("person");
-        final Path failing = dir.resolve("failing-keygen");
+        final Path failing = Files.createDirectory(dir.resolve("failing")).resolve("ssh-keygen");
         Files.writeString(failing, "#!/bin/sh\necho usage >&2\nexit 1\n");
         failing.toFile().setExecutable(true);
 
@@ -278,7 +278,7 @@ class CommitSignatureCheckTest {
                                 CommitSignatureCheck.check(
                                         commit,
                                         List.of(signer("person@example.org", "person")),
-                                        dir.resolve("no-such-keygen").toString()));
+                                        dir.resolve("absent").resolve("ssh-keygen").toString()));
 
         assertThat(impossible.reason()).isEqualTo(TaskSignatureCheck.Cannot.VERIFIER_FAILED);
     }

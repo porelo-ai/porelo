@@ -9,8 +9,8 @@ import org.fuin.porelo.app.kernel.MachineName;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.kernel.VaultNames;
 import org.fuin.porelo.core.process.AdapterCalls;
+import org.fuin.porelo.core.process.BoundedCommandRunner;
 import org.fuin.porelo.core.process.CommandRunner;
-import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.runtime.HookInstaller;
 import org.fuin.porelo.runtime.container.RuntimeFactory;
@@ -792,6 +792,14 @@ public record PoreloContext(
         return real(VaultSession.opening(hook), runtimes, projectReader);
     }
 
+    /**
+     * What runs the real machine's programs. The gathered push takes a runner of its own in place
+     * of a {@link org.fuin.porelo.core.process.ProcessCommandRunner} only, so it stays one.
+     */
+    static org.fuin.porelo.core.process.ProcessCommandRunner programs() {
+        return new BoundedCommandRunner();
+    }
+
     private static PoreloContext real(
             final VaultSession session,
             final RuntimeFactory runtimes,
@@ -801,7 +809,7 @@ public record PoreloContext(
         }
         final PoreloPaths paths = PoreloPaths.current();
         return new PoreloContext(
-                        new ProcessCommandRunner(),
+                        programs(),
                         paths,
                         PoreloContext::runInTerminal,
                         System::getenv,

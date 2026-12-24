@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.wire.BoundedCommand;
 import org.fuin.porelo.wire.LimitFactors;
 
 /**
@@ -130,9 +131,14 @@ public final class FilterScreen {
             }
             final CommandResult result;
             try {
-                result = runner.run(InboundFilterRun.traced(filter, command));
+                result =
+                        runner.run(
+                                InboundFilterRun.traced(filter, command, BoundedCommand.ADAPTER));
             } catch (final RuntimeException ex) {
                 throw new Failed("the message filter could not be run: " + ex.getMessage());
+            }
+            if (!InboundFilterRun.ran(result)) {
+                throw new Failed("the message filter " + InboundFilterRun.stopped(result));
             }
             return decided(names, result.exitCode(), result.standardOutput());
         } catch (final IOException ex) {

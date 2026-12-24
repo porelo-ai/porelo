@@ -250,12 +250,11 @@ public final class CredentialWiring {
                             HelperStarts.traced(
                                     REPOSITORY_BROKER,
                                     new ProcessBuilder(
-                                                    org.fuin.porelo.core.process.Scope.helper(
-                                                            "porelo "
-                                                                    + container
-                                                                    + " "
-                                                                    + REPOSITORY_BROKER,
-                                                            command))
+                                                    org.fuin.porelo.core.process.HelperScope
+                                                            .command(
+                                                                    container,
+                                                                    REPOSITORY_BROKER,
+                                                                    command))
                                             .redirectErrorStream(true)
                                             .redirectOutput(
                                                     RunLog.into(
@@ -439,8 +438,8 @@ public final class CredentialWiring {
             final java.util.List<String> command = entered.get();
             final ProcessBuilder builder =
                     new ProcessBuilder(
-                                    org.fuin.porelo.core.process.Scope.helper(
-                                            "porelo " + container + " " + helper, command))
+                                    org.fuin.porelo.core.process.HelperScope.command(
+                                            container, helper, command))
                             .redirectErrorStream(true)
                             .redirectOutput(RunLog.into(state.resolve(helper + ".log")));
             final java.util.function.BooleanSupplier joined =
@@ -911,9 +910,8 @@ public final class CredentialWiring {
                             HelperStarts.traced(
                                     "vault",
                                     new ProcessBuilder(
-                                                    org.fuin.porelo.core.process.Scope.helper(
-                                                            "porelo " + container + " vault",
-                                                            command))
+                                                    org.fuin.porelo.core.process.HelperScope
+                                                            .command(container, "vault", command))
                                             .redirectErrorStream(true)
                                             .redirectOutput(
                                                     RunLog.into(state.resolve("vault.log")))));

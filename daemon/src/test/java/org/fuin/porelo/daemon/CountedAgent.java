@@ -194,7 +194,7 @@ public final class CountedAgent {
                 + ".hang-once'; sleep 15; fi ;; esac"
                 + "\nexec '"
                 + Path.of(System.getProperty("java.home"), "bin", "java")
-                + "' -cp '"
+                + "' -Xmx256m -cp '"
                 + System.getProperty("java.class.path")
                 + "' '"
                 + CountedAgent.class.getName()

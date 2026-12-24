@@ -19,6 +19,7 @@ import org.fuin.porelo.app.model.TaskTarget;
 import org.fuin.porelo.app.model.UnhandedWork;
 import org.fuin.porelo.app.taskstate.MemoryEnding;
 import org.fuin.porelo.app.taskstate.TaskResult;
+import org.fuin.porelo.core.process.HelperScope;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Parameters;
@@ -213,7 +214,7 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
                 out,
                 "mcp",
                 ended.contains(McpWiring.HELPER)
-                        ? mcp + HelperMemory.said(GateWiring.LIMITS)
+                        ? mcp + HelperMemory.said(HelperScope.bounds(McpWiring.HELPER))
                         : mcp);
         // Each MCP server outside of Porelo whose tools are no longer the ones it first listed.
         toolChanges(CredentialWiring.mcpJournal(context, task.name()))
@@ -287,7 +288,8 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
                                             + " - "
                                             + builds.problem()
                                             + (ended.contains(TaskBuilds.HELPER)
-                                                    ? HelperMemory.said(java.util.List.of())
+                                                    ? HelperMemory.said(
+                                                            HelperScope.bounds(TaskBuilds.HELPER))
                                                     : "")));
         }
         if (!builds.pullRequest().isEmpty()) {

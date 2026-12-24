@@ -73,7 +73,7 @@ class StartCredentialEffectsTest {
                         + dir.resolve("adapter-called")
                         + "'\nexec '"
                         + Path.of(System.getProperty("java.home"), "bin", "java")
-                        + "' -cp '"
+                        + "' -Xmx256m -cp '"
                         + System.getProperty("java.class.path")
                         + "' '"
                         + TaskRunCommandTest.PreviewAgent.class.getName()

@@ -19,6 +19,7 @@ import java.util.regex.Pattern;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.FollowCredential;
 import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.core.process.BoundedPrograms;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -311,7 +312,7 @@ final class RemoteStart {
             throws IOException {
         final List<String> command = new ArrayList<>(connection);
         command.add(remoteCommand(arguments));
-        final ProcessBuilder builder = new ProcessBuilder(command);
+        final ProcessBuilder builder = new ProcessBuilder(BoundedPrograms.held(command));
         // A desktop never asks: a start's ssh takes the agent's keys or none.
         builder.environment().put("SSH_ASKPASS_REQUIRE", "never");
         final Process process = builder.start();

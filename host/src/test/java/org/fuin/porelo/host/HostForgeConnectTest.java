@@ -85,7 +85,7 @@ class HostForgeConnectTest {
                         directory.resolve("adapter"),
                         "#!/bin/sh\nexec '"
                                 + Path.of(System.getProperty("java.home"), "bin/java")
-                                + "' -cp '"
+                                + "' -Xmx256m -cp '"
                                 + System.getProperty(
                                         "surefire.test.class.path",
                                         System.getProperty("java.class.path"))

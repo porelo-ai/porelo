@@ -553,4 +553,18 @@ class InstalledBuildReaderTest {
                 .isInstanceOf(BuildReaderException.class)
                 .hasMessageContaining("Cannot list " + root);
     }
+
+    // Harm: an adapter takes the machine's memory, or one that met its bound fails mutely.
+    @Test
+    void aReaderRunsUnderABoundOfMemoryAndIsNamedWithItWhenItMeetsIt() throws IOException {
+        final Path held = describing("grep 'Max data size' /proc/self/limits; exit 1");
+        final Path met = describing("echo 'java.lang.OutOfMemoryError: heap'; exit 1");
+
+        assertThatThrownBy(
+                        () -> new InstalledBuildReader("fake", Catalogs.of(held, "fake"), socket()))
+                .hasMessageContaining("1073741824");
+        assertThatThrownBy(
+                        () -> new InstalledBuildReader("fake", Catalogs.of(met, "fake"), socket()))
+                .hasMessageContaining("reached its memory bound of 1 GiB");
+    }
 }

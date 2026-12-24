@@ -137,6 +137,31 @@ class TransportVerbsTest {
                         "setup");
     }
 
+    // Harm: a transport takes the machine's memory with what a chat server sent it.
+    @ParameterizedTest
+    @ValueSource(strings = {"setup", "poll", "send", "describe"})
+    void everyVerbRunsUnderABoundOfMemoryInsideItsFence(final String verb) throws Exception {
+        final Path transport = Files.writeString(dir.resolve("transport"), "#!/bin/sh\n");
+        Files.setPosixFilePermissions(
+                transport, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        final FakeCommandRunner runner = new FakeCommandRunner();
+
+        new TransportVerbs(
+                        runner,
+                        name -> Path.of("/usr/bin", name),
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                .run(Command.of(transport.toString(), verb));
+
+        assertThat(launches(runner).getFirst().arguments())
+                .as("the words right before the transport")
+                .containsSequence(
+                        "/usr/bin/prlimit",
+                        "--data=1073741824",
+                        "--",
+                        transport.toString(),
+                        "--limits");
+    }
+
     @ParameterizedTest
     @ValueSource(
             strings = {

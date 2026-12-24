@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.wire.BoundedCommand;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -315,12 +316,13 @@ public record Command(
 
     /**
      * Returns the command as a single line, for log and error messages. Not shell-quoted, and not
-     * meant to be executed.
+     * meant to be executed. A bound of memory before the program is left out.
      *
      * @return Readable form.
      */
     public String describe() {
-        return String.join(" ", arguments);
+        return String.join(
+                " ", arguments.subList(BoundedCommand.programIn(arguments), arguments.size()));
     }
 
     /**

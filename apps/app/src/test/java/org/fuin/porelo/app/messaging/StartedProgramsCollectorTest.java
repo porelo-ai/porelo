@@ -198,7 +198,9 @@ class StartedProgramsCollectorTest {
             }
             final ProcessCommandRunner runner = new ProcessCommandRunner();
             final Path filter = program(adapters, "filter");
-            runner.run(InboundFilterRun.traced(filter, List.of(filter.toString())));
+            runner.run(
+                    InboundFilterRun.traced(
+                            filter, List.of(filter.toString()), InboundFilterRun.PASS));
             runner.run(
                     HelperEnvironment.traced(
                             Command.of(program(adapters, "transport").toString()),

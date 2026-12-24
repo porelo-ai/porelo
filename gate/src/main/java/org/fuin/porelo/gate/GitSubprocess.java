@@ -9,8 +9,10 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.fuin.porelo.core.process.BoundedPrograms;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.wire.BoundedCommand;
 
 /**
  * Runs {@code git} for one smart-HTTP request, in bytes.
@@ -136,7 +138,8 @@ public class GitSubprocess implements GitHttpServer.GitProcess {
         // memory whole.
         transfer(
                 arguments,
-                configured(new ProcessBuilder(command)).redirectInput(input.toFile()),
+                configured(new ProcessBuilder(BoundedPrograms.held(command)))
+                        .redirectInput(input.toFile()),
                 output,
                 false,
                 false);
@@ -150,7 +153,8 @@ public class GitSubprocess implements GitHttpServer.GitProcess {
         command.addAll(arguments);
         return transfer(
                 arguments,
-                configured(new ProcessBuilder(command)).redirectInput(input.toFile()),
+                configured(new ProcessBuilder(BoundedPrograms.held(command)))
+                        .redirectInput(input.toFile()),
                 output,
                 false,
                 true);
@@ -168,7 +172,12 @@ public class GitSubprocess implements GitHttpServer.GitProcess {
     public void streamOrFail(List<String> arguments, OutputStream output) throws IOException {
         final List<String> command = new ArrayList<>(program);
         command.addAll(arguments);
-        transfer(arguments, configured(new ProcessBuilder(command)), output, true, false);
+        transfer(
+                arguments,
+                configured(new ProcessBuilder(BoundedPrograms.held(command))),
+                output,
+                true,
+                false);
     }
 
     /** A git that exited other than 0, with what ended it. */
@@ -259,14 +268,9 @@ public class GitSubprocess implements GitHttpServer.GitProcess {
             boolean mustSucceed,
             boolean heard)
             throws IOException {
-        if (!mustSucceed && !heard) {
-            builder.redirectError(ProcessBuilder.Redirect.DISCARD);
-        }
         final Process process = builder.start();
         final FutureTask<String> said = new FutureTask<>(() -> words(process));
-        if (mustSucceed || heard) {
-            Thread.ofVirtual().start(said);
-        }
+        Thread.ofVirtual().start(said);
         final AtomicBoolean timedOut = new AtomicBoolean();
         // The limit runs from the start, on a thread of its own: a git that hangs is ended, and the
         // copy below with it.
@@ -306,12 +310,17 @@ public class GitSubprocess implements GitHttpServer.GitProcess {
                                 + timeoutSeconds
                                 + " s");
             }
-            if (mustSucceed && process.exitValue() != 0) {
-                throw new Failed(
-                        "git " + arguments.getFirst() + " exited " + process.exitValue(),
-                        timedOut.get(),
-                        timedOut.get() ? "" : said.get(timeoutSeconds, TimeUnit.SECONDS),
-                        process.exitValue());
+            if (process.exitValue() != 0) {
+                final String error =
+                        timedOut.get() ? "" : said.get(timeoutSeconds, TimeUnit.SECONDS);
+                refuseOutOfMemory(arguments, builder, error, process.exitValue());
+                if (mustSucceed) {
+                    throw new Failed(
+                            "git " + arguments.getFirst() + " exited " + process.exitValue(),
+                            timedOut.get(),
+                            error,
+                            process.exitValue());
+                }
             }
             return heard
                     && !timedOut.get()
@@ -325,6 +334,25 @@ public class GitSubprocess implements GitHttpServer.GitProcess {
         } finally {
             process.destroyForcibly();
             watch.interrupt();
+        }
+    }
+
+    /** A git that met its bound is told as that, also where a git that fails is an answer. */
+    private static void refuseOutOfMemory(
+            final List<String> arguments,
+            final ProcessBuilder builder,
+            final String error,
+            final int code)
+            throws Failed {
+        if (BoundedPrograms.exhaustedAtEitherEnd(error)) {
+            throw new Failed(
+                    "git "
+                            + arguments.getFirst()
+                            + " "
+                            + BoundedCommand.reached(BoundedCommand.boundIn(builder.command())),
+                    false,
+                    error,
+                    code);
         }
     }
 
@@ -344,10 +372,11 @@ public class GitSubprocess implements GitHttpServer.GitProcess {
         final List<String> command = new ArrayList<>(program);
         command.addAll(arguments);
 
-        final Process process =
-                configured(new ProcessBuilder(command))
-                        .redirectError(ProcessBuilder.Redirect.DISCARD)
-                        .start();
+        final ProcessBuilder builder =
+                configured(new ProcessBuilder(BoundedPrograms.held(command)));
+        final Process process = builder.start();
+        final FutureTask<String> error = new FutureTask<>(() -> words(process));
+        Thread.ofVirtual().start(error);
 
         // Written on a separate thread: receive-pack answers while it is still reading, so writing
         // the whole request first can fill both pipe buffers and deadlock.
@@ -386,6 +415,13 @@ public class GitSubprocess implements GitHttpServer.GitProcess {
             }
             writer.join();
             final byte[] said = output.get(timeoutSeconds, TimeUnit.SECONDS);
+            if (process.exitValue() != 0) {
+                refuseOutOfMemory(
+                        arguments,
+                        builder,
+                        error.get(timeoutSeconds, TimeUnit.SECONDS),
+                        process.exitValue());
+            }
             if (mustSucceed && process.exitValue() != 0) {
                 throw new Failed(
                         "git " + arguments.getFirst() + " exited " + process.exitValue(),

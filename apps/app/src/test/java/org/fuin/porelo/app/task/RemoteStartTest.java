@@ -112,7 +112,7 @@ class RemoteStartTest {
     void theHostsOutputReachesTheTerminalWithoutItsControlsAndCutToALine() throws Exception {
         // What the host prints is the host's: an escape sequence printed raw writes the person's
         // clipboard, and a line that never ends would take this machine's memory.
-        final Path script = dir.resolve("noisy.sh");
+        final Path script = dir.resolve("ssh");
         Files.writeString(
                 script,
                 "#!/bin/sh\n"
@@ -287,7 +287,7 @@ class RemoteStartTest {
 
     @Test
     void aRefusalStaysOneWhenTheHostHasGoneBeforeItsAnswer() throws Exception {
-        final Path script = dir.resolve("gone.sh");
+        final Path script = dir.resolve("ssh");
         Files.writeString(
                 script,
                 "#!/bin/sh\nprintf '%s\\n' '"
@@ -309,7 +309,7 @@ class RemoteStartTest {
 
     @Test
     void aLineIsNeverCutBetweenTheHalvesOfACharacter() throws Exception {
-        final Path script = dir.resolve("wide.sh");
+        final Path script = dir.resolve("ssh");
         Files.writeString(
                 script,
                 "#!/bin/sh\nhead -c 16383 /dev/zero | tr '\\0' x\nprintf '\\360\\237\\230\\200tail\\n'\n");
@@ -330,7 +330,7 @@ class RemoteStartTest {
     /** A stand-in for ssh: asks once, keeps the answer, then says it started. */
     @Test
     void anotherKeyThanTheOrganizationPinsIsRefusedNamingItsAdmins() throws Exception {
-        final Path ssh = dir.resolve("mismatch.sh");
+        final Path ssh = dir.resolve("ssh");
         Files.writeString(
                 ssh,
                 "#!/bin/sh\n"
@@ -370,7 +370,7 @@ class RemoteStartTest {
     @Test
     void underJsonAnotherKeyThanTheOrganizationPinsIsAnsweredAsThisMachinesRefusal()
             throws Exception {
-        final Path ssh = dir.resolve("mismatch.sh");
+        final Path ssh = dir.resolve("ssh");
         Files.writeString(ssh, "#!/bin/sh\necho 'Host key verification failed.' >&2\nexit 255\n");
         ssh.toFile().setExecutable(true);
         final StringWriter out = new StringWriter();
@@ -403,7 +403,7 @@ class RemoteStartTest {
 
     @Test
     void anUnpinnedHostsVerificationFailureStaysSshsOwn() throws Exception {
-        final Path ssh = dir.resolve("unknown.sh");
+        final Path ssh = dir.resolve("ssh");
         Files.writeString(ssh, "#!/bin/sh\necho 'Host key verification failed.' >&2\nexit 255\n");
         ssh.toFile().setExecutable(true);
 
@@ -635,7 +635,7 @@ class RemoteStartTest {
      * A host that asks for each request in turn, as filling a stock does, and says what is left.
      */
     private Path stockHost(String... requests) throws Exception {
-        final Path script = dir.resolve("stock-host.sh");
+        final Path script = dir.resolve("ssh");
         final StringBuilder body =
                 new StringBuilder("#!/bin/sh\nprintf '%s\\n' \"$1\" > '")
                         .append(dir.resolve("command"))
@@ -657,7 +657,7 @@ class RemoteStartTest {
 
     /** A host that asks once, then prints the lines given and exits with the code given. */
     private Path answeringHost(String request, int exit, String... lines) throws Exception {
-        final Path script = dir.resolve("answering-host.sh");
+        final Path script = dir.resolve("ssh");
         final StringBuilder body =
                 new StringBuilder("#!/bin/sh\nprintf '%s\\n' '")
                         .append(request)
@@ -781,7 +781,7 @@ class RemoteStartTest {
     }
 
     private Path host(String request) throws Exception {
-        final Path script = dir.resolve("host.sh");
+        final Path script = dir.resolve("ssh");
         Files.writeString(
                 script,
                 "#!/bin/sh\n"

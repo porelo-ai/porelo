@@ -69,6 +69,9 @@ final class Launcher {
                                 quoted(
                                         Path.of(System.getProperty("java.home"), "bin", "java")
                                                 .toString()),
+                                // An adapter runs under a bound of memory a JVM's own heap would
+                                // pass at once.
+                                "-Xmx256m",
                                 "-cp",
                                 quoted(classPath),
                                 quoted(main),

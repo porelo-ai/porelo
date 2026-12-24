@@ -36,6 +36,7 @@ import org.fuin.porelo.contracts.http.HttpClient;
 import org.fuin.porelo.contracts.http.Limits;
 import org.fuin.porelo.contracts.http.MethodNotFound;
 import org.fuin.porelo.wire.AdapterWords;
+import org.fuin.porelo.wire.BoundedCommand;
 import org.fuin.porelo.wire.ChosenEnvironment;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
@@ -291,12 +292,15 @@ public class InstalledAgent implements AutoCloseable {
             Directories.create(socketDirectory);
             Files.deleteIfExists(socket);
             final ProcessBuilder builder =
-                    new ProcessBuilder(command(executable, socket, limits))
+                    new ProcessBuilder(
+                                    BoundedCommand.of(
+                                            BoundedCommand.ADAPTER,
+                                            command(executable, socket, limits)))
                             .redirectErrorStream(true);
             ChosenEnvironment.handOnTelemetry(builder.environment());
             this.process = builder.start();
         } catch (IOException ex) {
-            throw new AgentException("Cannot start " + executable, ex);
+            throw new AgentException("Cannot start " + executable + ": " + ex.getMessage(), ex);
         }
 
         HttpClient opened = null;
@@ -488,7 +492,9 @@ public class InstalledAgent implements AutoCloseable {
         if (exited) {
             throw new AgentException(
                     executable
-                            + " exited without becoming ready"
+                            + (BoundedCommand.exhausted(said.toString())
+                                    ? " " + BoundedCommand.reached(BoundedCommand.ADAPTER)
+                                    : " exited without becoming ready")
                             + (said.isEmpty() ? "" : ", saying: " + said));
         }
         throw new AgentException(
@@ -529,7 +535,11 @@ public class InstalledAgent implements AutoCloseable {
      */
     static String diagnosis(boolean alive, String said) {
         final String last = said.strip();
-        return (alive ? " (still running" : " (it had exited")
+        return (alive
+                        ? " (still running"
+                        : BoundedCommand.exhausted(last)
+                                ? " (it " + BoundedCommand.reached(BoundedCommand.ADAPTER)
+                                : " (it had exited")
                 + "; since it was ready it wrote "
                 + (last.isEmpty() ? "nothing" : "'" + last.replaceAll("\\p{Cntrl}+", " ") + "'")
                 + ")";

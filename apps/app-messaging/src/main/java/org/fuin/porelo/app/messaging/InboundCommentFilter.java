@@ -143,8 +143,8 @@ public final class InboundCommentFilter implements InboundFilter {
             } catch (final RuntimeException e) {
                 throw new IOException("the message filter could not be run: " + e.getMessage(), e);
             }
-            if (!InboundFilterRun.ran(result.exitCode())) {
-                throw new IOException("the message filter stopped with " + result.exitCode());
+            if (!InboundFilterRun.ran(result)) {
+                throw new IOException("the message filter " + InboundFilterRun.stopped(result));
             }
             if (Files.isRegularFile(mailbox.checkAccepted().resolve(name))) {
                 return Optional.empty();

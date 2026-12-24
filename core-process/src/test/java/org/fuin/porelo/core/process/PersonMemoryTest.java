@@ -42,6 +42,18 @@ class PersonMemoryTest {
                 .isNull();
     }
 
+    // Harm: a git may take all of what the person has, and the kernel ends one of their tasks.
+    @Test
+    void theBoundIsTheSlicesOwnAndUnknownWhereThereIsNone() throws IOException {
+        assertThat(new PersonMemory(slice).bound()).hasValue(BOUND);
+
+        bound("max");
+        assertThat(new PersonMemory(slice).bound()).as("a person's own computer").isEmpty();
+
+        Files.delete(slice.resolve("memory.max"));
+        assertThat(new PersonMemory(slice).bound()).as("a machine without the file").isEmpty();
+    }
+
     @Test
     void lessFreeThanATaskAtRestTakesIsRefusedNamingBoundUseAndFree() throws IOException {
         inUse(BOUND - PersonMemory.AT_REST, 0, 0, 0);

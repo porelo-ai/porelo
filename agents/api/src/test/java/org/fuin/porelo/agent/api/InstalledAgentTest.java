@@ -879,4 +879,18 @@ class InstalledAgentTest {
                 .as("before its first call")
                 .containsExactly("Describe");
     }
+
+    // Harm: an agent's program takes the machine's memory, or one that met its bound fails mutely.
+    @Test
+    void anAgentRunsUnderABoundOfMemoryAndIsNamedWithItWhenItMeetsIt() throws Exception {
+        final Path held =
+                adapter(directory, "held", "grep 'Max data size' /proc/self/limits; exit 1");
+        final Path met =
+                adapter(directory, "met", "echo 'java.lang.OutOfMemoryError: heap'; exit 1");
+
+        assertThatThrownBy(() -> new InstalledAgent(held, directory.resolve("run")))
+                .hasMessageContaining("1073741824");
+        assertThatThrownBy(() -> new InstalledAgent(met, directory.resolve("run")))
+                .hasMessageContaining(met + " reached its memory bound of 1 GiB");
+    }
 }

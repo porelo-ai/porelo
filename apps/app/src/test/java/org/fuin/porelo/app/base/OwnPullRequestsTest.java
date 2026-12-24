@@ -198,7 +198,7 @@ class OwnPullRequestsTest {
                         + answers
                         + "' exec '"
                         + Path.of(System.getProperty("java.home"), "bin", "java")
-                        + "' -cp '"
+                        + "' -Xmx256m -cp '"
                         + System.getProperty("java.class.path")
                         + "' '"
                         + org.fuin.porelo.build.stub.StubReader.class.getName()

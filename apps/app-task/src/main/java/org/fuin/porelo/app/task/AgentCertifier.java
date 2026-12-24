@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.concurrent.TimeUnit;
+import org.fuin.porelo.core.process.BoundedPrograms;
 
 /**
  * Certifies a task's key with the person's key through their own agent, as {@code ssh-keygen -s
@@ -141,7 +142,8 @@ final class AgentCertifier implements TaskCertification.Certifier {
                 command.add("extension:" + KeyRelease.EXTENSION + "=" + release.value());
             }
             command.add(task.toString());
-            final ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
+            final ProcessBuilder builder =
+                    new ProcessBuilder(BoundedPrograms.held(command)).redirectErrorStream(true);
             builder.environment().put("SSH_AUTH_SOCK", agent.toString());
             builder.environment().put("TZ", "UTC");
             final Process process = builder.start();

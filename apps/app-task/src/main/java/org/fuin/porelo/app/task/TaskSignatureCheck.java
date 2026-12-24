@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.OrganizationProjects;
+import org.fuin.porelo.core.process.BoundedPrograms;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.vault.SshCertificate;
 import org.fuin.porelo.vault.SshSignature;
@@ -337,17 +338,19 @@ public final class TaskSignatureCheck {
             final Path said = dir.resolve("said");
             final Process keygen =
                     new ProcessBuilder(
-                                    verifier,
-                                    "-Y",
-                                    "verify",
-                                    "-f",
-                                    signers.toString(),
-                                    "-I",
-                                    principal,
-                                    "-n",
-                                    ServiceSigner.namespace(service),
-                                    "-s",
-                                    signature.toString())
+                                    BoundedPrograms.held(
+                                            List.of(
+                                                    verifier,
+                                                    "-Y",
+                                                    "verify",
+                                                    "-f",
+                                                    signers.toString(),
+                                                    "-I",
+                                                    principal,
+                                                    "-n",
+                                                    ServiceSigner.namespace(service),
+                                                    "-s",
+                                                    signature.toString())))
                             .redirectInput(message.toFile())
                             .redirectErrorStream(true)
                             .redirectOutput(said.toFile())

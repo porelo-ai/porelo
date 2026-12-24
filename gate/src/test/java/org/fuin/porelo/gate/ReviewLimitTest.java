@@ -10,8 +10,13 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.fuin.porelo.core.process.BoundedCommandRunner;
+import org.fuin.porelo.core.process.BoundedPrograms;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandException;
+import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.wire.BoundedCommand;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -241,5 +246,78 @@ class ReviewLimitTest extends GitGateFixture {
                 .filteredOn(each -> each.contains("push"))
                 .isNotEmpty()
                 .allMatch(each -> each.contains("--data=" + SMALL));
+    }
+
+    // Harm: a crafted repository takes the machine's memory while its main is written for a task.
+    @Test
+    void aReadingCopyOfMainPastTheLimitIsRefused() throws Exception {
+        pushAs("plain");
+        Files.writeString(work.resolve("wide.txt"), "a line of a file\n".repeat(8_000_000));
+        git(work, "add", "wide.txt");
+        git(work, "commit", "-q", "-m", "a wide file");
+        git(work, "push", "-q", mirror.toString(), "HEAD:refs/heads/main");
+        final GitGate gate = gate(SMALL);
+
+        assertThat(catchThrowable(() -> gate.readMain(root.resolve("read"))))
+                .isInstanceOf(GateException.class)
+                .hasMessageContaining("git " + BoundedCommand.reached(SMALL));
+        assertThat(asked)
+                .filteredOn(each -> each.contains("porelo-read-main"))
+                .singleElement()
+                .satisfies(each -> assertThat(each).contains("--data=" + SMALL));
+    }
+
+    // Harm: over a runner with a bound of its own a review's refusal turns into a failed command.
+    @Test
+    void aHeldGitOverABoundedRunnerRefusesInItsOwnWords() throws Exception {
+        pushAs("plain");
+        final String commit = heavy("large");
+        final BoundedGit small =
+                new BoundedGit(
+                        new BoundedCommandRunner(),
+                        new BoundedGit.Limit(
+                                SMALL, Duration.ofMinutes(1), BoundedGit.Limit.PRLIMIT));
+
+        assertThat(
+                        catchThrowable(
+                                () ->
+                                        small.run(
+                                                Command.of(
+                                                        "git",
+                                                        "--git-dir",
+                                                        mirror.toString(),
+                                                        "log",
+                                                        "-1",
+                                                        commit))))
+                .isInstanceOf(BoundedGit.Exceeded.class);
+    }
+
+    // Harm: one project whose git met its bound is measured as nothing, and nobody hears why.
+    @Test
+    void aMeasureWhoseGitMetItsBoundIsRecordedAsFailedWithTheReason() throws Exception {
+        final Path upstream = root.resolve("central.git");
+        pushAs("plain");
+        git(root, "init", "-q", "--bare", "-b", "main", upstream.toString());
+        git(work, "push", "-q", upstream.toString(), "HEAD:refs/heads/main");
+        git(root, "--git-dir", mirror.toString(), "remote", "add", "origin", upstream.toString());
+        final CommandRunner exhausted =
+                command -> {
+                    if (command.arguments().contains("rev-list")) {
+                        throw CommandException.outOfMemory(
+                                new CommandResult(command, 128, "", ""), BoundedPrograms.GIT);
+                    }
+                    return runner.run(command);
+                };
+
+        final UpstreamDistance.Distance measured =
+                UpstreamDistance.measure(
+                        exhausted,
+                        mirror,
+                        GateMode.GATEKEEPING,
+                        GitCredentials.NONE,
+                        LimitFactors.DEFAULT);
+
+        assertThat(measured.reason()).isEqualTo(UpstreamDistance.Reason.FAILED);
+        assertThat(measured.detail()).endsWith(BoundedCommand.reached(BoundedPrograms.GIT));
     }
 }

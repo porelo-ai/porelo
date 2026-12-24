@@ -9,6 +9,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import org.fuin.porelo.core.process.BoundedPrograms;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -194,18 +195,20 @@ public final class SignedArrivals {
             Files.write(payload, signed.payload());
             final ProcessBuilder verifying =
                     new ProcessBuilder(
-                                    keygen,
-                                    "-Y",
-                                    "verify",
-                                    "-n",
-                                    "git",
-                                    "-I",
-                                    principal,
-                                    "-f",
-                                    allowedSigners.toString(),
-                                    "-s",
-                                    signature.toString(),
-                                    "-Overify-time=" + arrived)
+                                    BoundedPrograms.held(
+                                            List.of(
+                                                    keygen,
+                                                    "-Y",
+                                                    "verify",
+                                                    "-n",
+                                                    "git",
+                                                    "-I",
+                                                    principal,
+                                                    "-f",
+                                                    allowedSigners.toString(),
+                                                    "-s",
+                                                    signature.toString(),
+                                                    "-Overify-time=" + arrived)))
                             .redirectInput(payload.toFile())
                             .redirectErrorStream(true);
             // The arrival in UTC by the environment: a time ending in Z fails before OpenSSH 9.1.

@@ -20,6 +20,8 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.core.process.BoundedPrograms;
+import org.fuin.porelo.wire.BoundedCommand;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -248,6 +250,7 @@ final class MirrorTree implements AutoCloseable {
             return;
         }
         final Process process = start(mirror, "cat-file", "--batch");
+        final BoundedPrograms.Said said = BoundedPrograms.reading(process);
         try {
             final StringBuilder requests = new StringBuilder();
             for (final Blob blob : blobs) {
@@ -270,6 +273,10 @@ final class MirrorTree implements AutoCloseable {
                 for (final Blob blob : blobs) {
                     writeOne(output, blob);
                 }
+            } catch (IOException ex) {
+                // A git that ended for want of memory leaves its answer short.
+                process.destroy();
+                throw said.outOfMemory() ? outOfMemory(mirror) : ex;
             }
             writer.join();
             if (!process.waitFor(bound.toMillis(), TimeUnit.MILLISECONDS)
@@ -328,18 +335,27 @@ final class MirrorTree implements AutoCloseable {
         return line.toString(StandardCharsets.UTF_8);
     }
 
+    private static IOException outOfMemory(final Path mirror) {
+        return new IOException(
+                "git " + BoundedCommand.reached(BoundedPrograms.git()) + " reading " + mirror);
+    }
+
     /** What one git call said, and how it ended. */
     private record Git(int exit, String text) {}
 
     private static Git git(final Path mirror, final Duration bound, final String... arguments)
             throws IOException {
         final Process process = start(mirror, arguments);
+        final BoundedPrograms.Said said = BoundedPrograms.reading(process);
         try {
             process.getOutputStream().close();
             final String text =
                     new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             if (!process.waitFor(bound.toMillis(), TimeUnit.MILLISECONDS)) {
                 throw new IOException("git " + arguments[0] + " did not end in " + mirror);
+            }
+            if (process.exitValue() != 0 && said.outOfMemory()) {
+                throw outOfMemory(mirror);
             }
             return new Git(process.exitValue(), text);
         } catch (InterruptedException ex) {
@@ -364,13 +380,12 @@ final class MirrorTree implements AutoCloseable {
                                 "-c",
                                 "core.hooksPath=/dev/null"));
         command.addAll(List.of(arguments));
-        final ProcessBuilder builder = new ProcessBuilder(command);
+        final ProcessBuilder builder = new ProcessBuilder(BoundedPrograms.held(command));
         builder.environment().keySet().removeIf(name -> name.startsWith("GIT_"));
         builder.environment().put("GIT_CONFIG_GLOBAL", "/dev/null");
         builder.environment().put("GIT_CONFIG_NOSYSTEM", "1");
         builder.environment().put("GIT_TERMINAL_PROMPT", "0");
         builder.directory(mirror.toFile());
-        builder.redirectError(ProcessBuilder.Redirect.DISCARD);
         return builder.start();
     }
 }

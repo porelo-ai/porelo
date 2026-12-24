@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
 import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.wire.BoundedCommand;
 import org.fuin.porelo.wire.ChosenEnvironment;
 
 /**
@@ -60,8 +61,17 @@ final class Describe {
      */
     static AdapterDescription run(
             final Path executable, final Duration wait, final Starter starter) {
-        final ProcessBuilder builder =
-                new ProcessBuilder(DescribeOutput.inOwnSession(executable.toString(), "describe"));
+        final ProcessBuilder builder;
+        try {
+            builder =
+                    new ProcessBuilder(
+                            BoundedCommand.of(
+                                    BoundedCommand.ADAPTER,
+                                    DescribeOutput.inOwnSession(
+                                            executable.toString(), "describe")));
+        } catch (IOException ex) {
+            throw new Failed(executable + " does not start: " + ex.getMessage());
+        }
         builder.environment().clear();
         builder.environment().putAll(ChosenEnvironment.base(System.getenv()));
         builder.redirectError(ProcessBuilder.Redirect.DISCARD)

@@ -5,33 +5,19 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
+import org.fuin.porelo.core.process.BoundedPrograms;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.wire.BoundedCommand;
 
 /**
  * Runs git on another machine's content under a limit of memory and of time, both the system's to
  * keep. Work that takes more is refused, never read on.
  */
 final class BoundedGit {
-
-    /** Git's own options under a limit of memory: a large repository's packs are read in parts. */
-    private static final List<String> FRUGAL =
-            List.of(
-                    "-c",
-                    "pack.threads=2",
-                    "-c",
-                    "core.packedGitWindowSize=32m",
-                    "-c",
-                    "core.packedGitLimit=256m");
-
-    /** What git says, in lower case, where the system gave it no more memory. */
-    private static final List<String> EXHAUSTED =
-            List.of("out of memory", "malloc failed", "mmap failed", "cannot allocate memory");
 
     /**
      * What one git may take.
@@ -43,10 +29,10 @@ final class BoundedGit {
     record Limit(long memory, Duration time, Path prlimit) {
 
         /** The most bytes of memory where nothing else is said. */
-        static final long MEMORY = 2_000_000_000L;
+        static final long MEMORY = BoundedPrograms.READING_GIT;
 
         /** The program, as util-linux installs it. */
-        static final Path PRLIMIT = Path.of("/usr/bin/prlimit");
+        static final Path PRLIMIT = BoundedCommand.PRLIMIT;
     }
 
     /** The work takes more than the limit. */
@@ -87,10 +73,7 @@ final class BoundedGit {
 
     BoundedGit(final CommandRunner runner, final Limit limit) {
         if (!Files.isExecutable(limit.prlimit())) {
-            throw new GateException(
-                    "git is not run on this work without "
-                            + limit.prlimit()
-                            + ", which holds it to its memory: install util-linux");
+            throw new GateException(BoundedCommand.missing(limit.prlimit()));
         }
         this.runner = runner;
         this.limit = limit;
@@ -117,14 +100,16 @@ final class BoundedGit {
      * @return The words before git's arguments, to be added to.
      */
     List<String> program() {
+        // No core of a git that is ended for its file.
         final List<String> program =
-                new ArrayList<>(List.of(limit.prlimit().toString(), "--data=" + limit.memory()));
-        if (mostWritten >= 0) {
-            // No core of a git that is ended for its file.
-            program.addAll(List.of("--fsize=" + mostWritten, "--core=0"));
-        }
-        program.addAll(List.of("--", "git"));
-        program.addAll(FRUGAL);
+                BoundedCommand.prefix(
+                        limit.prlimit(),
+                        limit.memory(),
+                        mostWritten < 0
+                                ? List.of()
+                                : List.of("--fsize=" + mostWritten, "--core=0"));
+        program.add("git");
+        program.addAll(BoundedPrograms.FRUGAL);
         return program;
     }
 
@@ -153,6 +138,23 @@ final class BoundedGit {
         return timed(held(command));
     }
 
+    /**
+     * Runs a program that starts git itself, the whole of it under the limit of memory: each
+     * program it starts has the limit for itself.
+     *
+     * @param command The command, any program.
+     * @return How it ended.
+     * @throws Exceeded When a git in it took more than the limit.
+     */
+    CommandResult runWhole(final Command command) {
+        final List<String> words =
+                BoundedCommand.prefix(limit.prlimit(), limit.memory(), List.of());
+        words.addAll(command.arguments());
+        final CommandResult result = runner.run(command.withArguments(words));
+        judge(result);
+        return result;
+    }
+
     private CommandResult timed(final Command held) {
         final CommandResult result;
         try {
@@ -171,17 +173,8 @@ final class BoundedGit {
      * Where a command names git, by itself or behind the limit; -1 when it runs another program.
      */
     static int gitIn(final Command command) {
-        final List<String> words = command.arguments();
-        if (command.program().equals("git")) {
-            return 0;
-        }
-        final int end = words.indexOf("--");
-        return command.program().equals(Limit.PRLIMIT.toString())
-                        && end >= 0
-                        && end + 1 < words.size()
-                        && words.get(end + 1).equals("git")
-                ? end + 1
-                : -1;
+        final int at = BoundedCommand.programIn(command.arguments());
+        return command.arguments().get(at).equals("git") ? at : -1;
     }
 
     private Command held(final Command command) {
@@ -215,14 +208,10 @@ final class BoundedGit {
      */
     void judge(final CommandResult result) {
         if (result.exitCode() == FILE_TOO_LARGE
-                || !result.successful() && exhausted(result.standardError())) {
+                || !result.successful()
+                        && BoundedPrograms.exhaustedAtEitherEnd(result.standardError())) {
             throw exceeded();
         }
-    }
-
-    static boolean exhausted(final String said) {
-        final String lower = said.toLowerCase(Locale.ROOT);
-        return EXHAUSTED.stream().anyMatch(lower::contains);
     }
 
     /** The refusal of work that met the limit of memory or of time. */
@@ -257,7 +246,7 @@ final class BoundedGit {
         } catch (final PastLimit ex) {
             throw new Exceeded(most + 1, most);
         } catch (final GitSubprocess.Failed ex) {
-            if (ex.timedOut() || exhausted(ex.said())) {
+            if (ex.timedOut() || BoundedPrograms.exhaustedAtEitherEnd(ex.said())) {
                 throw exceeded();
             }
             throw ex;

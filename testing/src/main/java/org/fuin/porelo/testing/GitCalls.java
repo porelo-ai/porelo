@@ -15,14 +15,20 @@ public final class GitCalls {
      * @return Whether git is what it runs.
      */
     public static boolean isGit(final Command command) {
-        if (command.program().equals("git")) {
-            return true;
-        }
+        return programOf(command).equals("git");
+    }
+
+    /**
+     * Returns the program a command runs, by itself or held to a limit by {@code prlimit}.
+     *
+     * @param command The command.
+     * @return The program's name.
+     */
+    public static String programOf(final Command command) {
         final List<String> words = command.arguments();
         final int end = words.indexOf("--");
-        return command.program().endsWith("/prlimit")
-                && end >= 0
-                && end + 1 < words.size()
-                && words.get(end + 1).equals("git");
+        return command.program().endsWith("/prlimit") && end >= 0 && end + 1 < words.size()
+                ? words.get(end + 1)
+                : command.program();
     }
 }

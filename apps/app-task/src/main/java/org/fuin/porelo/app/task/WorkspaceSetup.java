@@ -648,7 +648,7 @@ final class WorkspaceSetup {
             final ProjectReader projectReader, String project, java.nio.file.Path here) {
         final java.nio.file.Path local =
                 org.fuin.porelo.gate.LocalRepository.topLevel(
-                        new org.fuin.porelo.core.process.ProcessCommandRunner(), here);
+                        new org.fuin.porelo.core.process.BoundedCommandRunner(), here);
         if (local == null) {
             return null;
         }

@@ -32,6 +32,7 @@ import org.fuin.porelo.contracts.http.ClientTracer;
 import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.contracts.http.HttpClient;
 import org.fuin.porelo.contracts.http.Limits;
+import org.fuin.porelo.wire.BoundedCommand;
 import org.fuin.porelo.wire.ChosenEnvironment;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterHttp;
@@ -565,7 +566,10 @@ public final class InstalledEcosystem implements AutoCloseable {
         final Process process;
         try {
             final ProcessBuilder builder =
-                    new ProcessBuilder(command(executable, socket, limits))
+                    new ProcessBuilder(
+                                    BoundedCommand.of(
+                                            BoundedCommand.ADAPTER,
+                                            command(executable, socket, limits)))
                             .redirectErrorStream(true);
             // Nothing of Porelo's, whose environment may hold a secret. A native executable needs
             // none of it, a non-ASCII path included. A plugin for Resolve gets the proxy settings,

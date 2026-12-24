@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Set;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.RunningTelemetry;
+import org.fuin.porelo.wire.BoundedCommand;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
@@ -57,8 +58,9 @@ record TransportCollector(InetAddress address, int port) {
         return address == null ? null : new TransportCollector(address, port(uri));
     }
 
-    /** The verb's name: the first argument after the program and the limits. */
-    private static String name(final List<String> arguments) {
+    /** The verb's name: the first argument after the bound, the program and the limits. */
+    private static String name(final List<String> all) {
+        final List<String> arguments = all.subList(BoundedCommand.programIn(all), all.size());
         final int at = arguments.size() > 1 && LimitFactors.OPTION.equals(arguments.get(1)) ? 3 : 1;
         return at < arguments.size() ? arguments.get(at) : "";
     }

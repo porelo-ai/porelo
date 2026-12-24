@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.telemetry.Span;
+import org.fuin.porelo.wire.BoundedCommand;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -68,10 +69,11 @@ public final class ProgramSpan implements AutoCloseable {
      * @return The span, to be closed on this thread once the program ended.
      */
     public static ProgramSpan of(final List<String> arguments) {
-        final String path = arguments.getFirst();
+        final int at = BoundedCommand.programIn(arguments);
+        final String path = arguments.get(at);
         final String program = path.substring(path.lastIndexOf('/') + 1);
         return new ProgramSpan(
-                program, Subcommands.of(program, arguments.subList(1, arguments.size())));
+                program, Subcommands.of(program, arguments.subList(at + 1, arguments.size())));
     }
 
     /**

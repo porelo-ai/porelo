@@ -12,7 +12,7 @@ import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectRepositorySummary;
 import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.UpstreamRecords;
-import org.fuin.porelo.core.process.ProcessCommandRunner;
+import org.fuin.porelo.core.process.BoundedCommandRunner;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.gate.GateMode;
 import org.fuin.porelo.gate.UpstreamDistance;
@@ -126,7 +126,7 @@ public final class UpstreamWatch implements AutoCloseable {
                     records.putMeasured(
                             UpstreamRecords.key(summary.name(), repository.name()),
                             UpstreamDistance.measure(
-                                    new ProcessCommandRunner(),
+                                    new BoundedCommandRunner(),
                                     Path.of(repository.mirror()),
                                     GateMode.of(project.securityClass()),
                                     GateSupport.credentials(

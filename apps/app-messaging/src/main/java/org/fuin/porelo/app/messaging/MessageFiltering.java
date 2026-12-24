@@ -92,19 +92,21 @@ public final class MessageFiltering {
             // whose answer is missing is held, so a receipt switched off must never be what holds
             // them all.
             command.addAll(java.util.List.of("--receiptOnApproval", "true"));
-            result = runner.run(InboundFilterRun.traced(filter, command));
+            result = runner.run(InboundFilterRun.traced(filter, command, InboundFilterRun.PASS));
         } catch (final RuntimeException e) {
             return new Outcome(false, -1, "the message filter could not be run: " + e.getMessage());
         }
-        if (result.exitCode() == ALL_ACCEPTED || result.exitCode() == SOMETHING_REFUSED) {
+        if (InboundFilterRun.ran(result)) {
             return new Outcome(true, result.exitCode(), "");
         }
         return new Outcome(
                 true,
                 result.exitCode(),
-                "the message filter stopped with "
-                        + result.exitCode()
-                        + ": "
-                        + result.standardError().strip());
+                "the message filter "
+                        + InboundFilterRun.stopped(result)
+                        // A native program that aborts prints hundreds of lines of its own state.
+                        + (InboundFilterRun.exhausted(result)
+                                ? ""
+                                : ": " + result.standardError().strip()));
     }
 }

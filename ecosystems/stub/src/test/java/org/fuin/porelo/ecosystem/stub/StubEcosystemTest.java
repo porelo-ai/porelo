@@ -218,7 +218,7 @@ class StubEcosystemTest {
                         + directory.resolve("stub.json")
                         + "'\nexec '"
                         + Path.of(System.getProperty("java.home"), "bin", "java")
-                        + "' -cp '"
+                        + "' -Xmx256m -cp '"
                         + System.getProperty("java.class.path")
                         + "' "
                         + StubEcosystem.class.getName()

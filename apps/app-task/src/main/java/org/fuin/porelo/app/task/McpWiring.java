@@ -30,7 +30,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * The one {@code porelo-mcp} a task gets when its project allows it an MCP endpoint: started,
  * resumed and stopped as the task's gate is, as the same user and in a scope with {@link
- * GateWiring#LIMITS}.
+ * org.fuin.porelo.core.process.HelperScope}.
  *
  * <p>Whether a task gets one is the daemon's, from the project's signed file, asked through {@link
  * McpDaemonSockets}: an empty answer starts nothing and changes nothing. What it is told follows
@@ -416,10 +416,8 @@ public final class McpWiring {
             Files.deleteIfExists(state.resolve(OUT));
             final ProcessBuilder builder =
                     new ProcessBuilder(
-                                    org.fuin.porelo.core.process.Scope.helper(
-                                            "porelo " + endpoint.container() + " " + HELPER,
-                                            command,
-                                            GateWiring.LIMITS))
+                                    org.fuin.porelo.core.process.HelperScope.command(
+                                            endpoint.container(), HELPER, command))
                             .redirectOutput(state.resolve(OUT).toFile())
                             .redirectError(
                                     ProcessBuilder.Redirect.appendTo(state.resolve(LOG).toFile()));

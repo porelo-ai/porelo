@@ -1,5 +1,6 @@
 package org.fuin.porelo.app.messaging;
 
+import java.io.IOException;
 import java.net.InetAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,9 +13,11 @@ import org.fuin.porelo.app.kernel.HelperEnvironment;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.project.SecurityClass;
+import org.fuin.porelo.wire.BoundedCommand;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.SystemProgram;
 import org.jspecify.annotations.Nullable;
@@ -252,9 +255,16 @@ final class TransportVerbs implements CommandRunner {
         arguments.add(LimitFactors.OPTION);
         arguments.add(limits.line());
         arguments.addAll(command.arguments().subList(1, command.arguments().size()));
+        final List<String> bounded;
+        try {
+            // Innermost, so that the fence around it runs as it is.
+            bounded = BoundedCommand.of(BoundedCommand.ADAPTER, arguments);
+        } catch (final IOException ex) {
+            throw new CommandException(command, ex);
+        }
         final Command handed =
                 new Command(
-                        arguments,
+                        bounded,
                         command.workingDirectory(),
                         command.environment(),
                         command.input(),

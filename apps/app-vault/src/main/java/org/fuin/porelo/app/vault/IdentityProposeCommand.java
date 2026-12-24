@@ -376,6 +376,9 @@ public class IdentityProposeCommand implements Callable<Integer>, PoreloFactory.
             final var match = Pattern.compile("Hi (?:there, )?([^!\\s]+)!").matcher(said);
             return match.find() ? match.group(1) : null;
         } catch (CommandException ex) {
+            if (ex.outOfMemory()) {
+                notes.add("The login at " + address.name() + " was not read: " + ex.getMessage());
+            }
             return null;
         }
     }

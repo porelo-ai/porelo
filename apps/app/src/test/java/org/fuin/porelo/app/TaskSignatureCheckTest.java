@@ -88,12 +88,7 @@ class TaskSignatureCheckTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(
                         () ->
                                 TaskSignatureCheck.check(
-                                        context,
-                                        SERVICE,
-                                        "demo",
-                                        form,
-                                        blob,
-                                        path("no-such-program")))
+                                        context, SERVICE, "demo", form, blob, path("ssh-keygen")))
                 .isInstanceOfSatisfying(
                         TaskSignatureCheck.Impossible.class,
                         ex ->
@@ -105,7 +100,7 @@ class TaskSignatureCheckTest {
     @Test
     void aVerifierThatIsKilledIsNeitherARefusalNorAnAnswer() throws Exception {
         PlacedFixture.record(context, "demo", PlacedFixture.key("alice", person));
-        final Path killed = dir.resolve("killed");
+        final Path killed = dir.resolve("ssh-keygen");
         Files.writeString(killed, "#!/bin/sh\nkill -9 $$\n");
         Files.setPosixFilePermissions(
                 killed, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));

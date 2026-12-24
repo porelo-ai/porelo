@@ -5,8 +5,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import org.fuin.porelo.app.kernel.HelperEnvironment;
+import org.fuin.porelo.core.process.BoundedCommandRunner;
 import org.fuin.porelo.core.process.Command;
-import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.gate.review.ScannerTarget;
 
 /** Verifies a caller's host-selected root against the pinned commit, outside request threads. */
@@ -31,7 +31,7 @@ public final class ScannerTargets {
             throw new IOException("scanner root is unavailable");
         }
         try {
-            final var runner = new ProcessCommandRunner(Duration.ofSeconds(5));
+            final var runner = new BoundedCommandRunner(Duration.ofSeconds(5));
             final Command base =
                     HelperEnvironment.chosen(
                                     Command.of(

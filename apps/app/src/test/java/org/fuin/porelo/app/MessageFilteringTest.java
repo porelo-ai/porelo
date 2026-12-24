@@ -66,12 +66,18 @@ class MessageFilteringTest {
                 .singleElement()
                 .satisfies(
                         command ->
-                                assertThat(command.arguments().subList(0, 4))
+                                assertThat(unbounded(command.arguments()).subList(0, 4))
                                         .containsExactly(
                                                 filter.toString(),
                                                 "--limits",
                                                 "services=2.0,machines=1.0,polling=1.0,retries=1.0",
                                                 "--mail"));
+    }
+
+    /** The words behind the filter's bound of memory. */
+    private static java.util.List<String> unbounded(final java.util.List<String> command) {
+        return command.subList(
+                org.fuin.porelo.wire.BoundedCommand.programIn(command), command.size());
     }
 
     @Test

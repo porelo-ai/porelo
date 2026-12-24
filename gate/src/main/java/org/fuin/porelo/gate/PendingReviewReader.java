@@ -16,6 +16,7 @@ import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.gate.GitGate.Blobs;
 import org.fuin.porelo.gate.GitGate.Made;
 import org.fuin.porelo.gate.GitGate.Waiting;
+import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
 /** Reads what waits at the gate: the pending pushes, what they changed and who made them. */
@@ -62,6 +63,12 @@ final class PendingReviewReader {
 
     private MirrorAccess held(final @Nullable BoundedGit git) {
         return git == null ? direct : new MirrorAccess(git::run, mirror);
+    }
+
+    /** A git held to the limit, or to the usual one where the runner's git is held already. */
+    BoundedGit always() {
+        final BoundedGit git = bounded();
+        return git == null ? new BoundedGit(runner, HeldGit.limit(LimitFactors.DEFAULT)) : git;
     }
 
     private @Nullable BoundedGit bounded() {

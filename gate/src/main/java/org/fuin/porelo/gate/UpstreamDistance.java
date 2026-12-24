@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.jspecify.annotations.Nullable;
@@ -193,7 +194,12 @@ public final class UpstreamDistance {
             GateMode mode,
             GitCredentials credentials,
             org.fuin.porelo.wire.LimitFactors limits) {
-        return measure(runner, () -> HeldGit.of(runner, limits), mirror, mode, credentials);
+        try {
+            return measure(runner, () -> HeldGit.of(runner, limits), mirror, mode, credentials);
+        } catch (CommandException ex) {
+            // One that met its bound of memory is this project's alone.
+            return new Distance(0, null, Reason.FAILED, ex.getMessage());
+        }
     }
 
     /** Measures with the git that reads what waits, for a test that holds it to less. */

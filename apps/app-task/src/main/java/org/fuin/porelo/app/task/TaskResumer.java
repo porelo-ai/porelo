@@ -1131,11 +1131,9 @@ final class TaskResumer {
                 // not hand its helpers to the daemon's control group.
                 final ProcessBuilder builder =
                         new ProcessBuilder(
-                                        org.fuin.porelo.core.process.Scope.helper(
-                                                "porelo "
-                                                        + state.getFileName()
-                                                        + " "
-                                                        + helper.name(),
+                                        org.fuin.porelo.core.process.HelperScope.command(
+                                                String.valueOf(state.getFileName()),
+                                                helper.name(),
                                                 command))
                                 .redirectErrorStream(true)
                                 .redirectOutput(

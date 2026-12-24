@@ -1240,7 +1240,11 @@ class InstalledEcosystemTest {
         final Path arguments =
                 Files.writeString(
                         bin.resolve("arguments"),
-                        "-cp\n" + inArgumentFile(classPath) + "\n" + inArgumentFile(main) + "\n");
+                        "-Xmx256m\n-cp\n"
+                                + inArgumentFile(classPath)
+                                + "\n"
+                                + inArgumentFile(main)
+                                + "\n");
         final Path file = bin.resolve("adapter");
         Files.writeString(
                 file,
@@ -1298,5 +1302,17 @@ class InstalledEcosystemTest {
         Files.writeString(file, "#!/bin/sh\n" + body + "\n");
         Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
         return file;
+    }
+
+    // Harm: an ecosystem's program takes the machine's memory.
+    @Test
+    void aPluginRunsUnderABoundOfMemory() throws IOException {
+        final Path held =
+                executable(
+                        directory.resolve("held").resolve("adapter"),
+                        "grep 'Max data size' /proc/self/limits; exit 1");
+
+        assertThatThrownBy(() -> new InstalledEcosystem(held, directory))
+                .hasMessageContaining("1073741824");
     }
 }

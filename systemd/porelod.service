@@ -11,6 +11,8 @@ RestartSec=2
 SuccessExitStatus=143
 # The lowest value an account's own manager may give: a task's process is ended for memory first.
 OOMScoreAdjust=100
+# A program below the daemon that the kernel ends for memory ends alone, never the daemon with it.
+OOMPolicy=continue
 
 # No NoNewPrivileges: the first rootless podman after a boot needs the setuid newuidmap and
 # newgidmap. Everything else it uses is what the user already has - it drives podman, git and an

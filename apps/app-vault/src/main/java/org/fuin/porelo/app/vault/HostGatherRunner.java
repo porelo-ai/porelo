@@ -16,9 +16,11 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.core.process.BoundedPrograms;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.wire.BoundedCommand;
 import org.jspecify.annotations.Nullable;
 
 /** A gathered transfer owns its Git processes and accepts only complete captured output. */
@@ -84,7 +86,8 @@ public class HostGatherRunner implements CommandRunner, AutoCloseable {
         final Process process;
         try {
             final var builder =
-                    new ProcessBuilder(command.arguments()).directory(Path.of("/").toFile());
+                    new ProcessBuilder(BoundedPrograms.heldIfNamed(command.arguments()))
+                            .directory(Path.of("/").toFile());
             builder.environment().clear();
             builder.environment().putAll(command.environment());
             process = start(builder);
@@ -151,6 +154,12 @@ public class HostGatherRunner implements CommandRunner, AutoCloseable {
             final String stderr =
                     errors.get(Math.max(1, readEnd - System.nanoTime()), TimeUnit.NANOSECONDS);
             if (closing()) throw new HostGatherRefusal(130, "");
+            if (process.exitValue() != 0
+                    && BoundedPrograms.bound(command.arguments()) > 0
+                    && BoundedPrograms.exhausted(stderr)) {
+                throw HostGatherRefusal.host(
+                        "run", 1, "Git " + BoundedCommand.reached(BoundedPrograms.git()));
+            }
             return new CommandResult(command, process.exitValue(), stdout, stderr);
         } catch (ExecutionException | TimeoutException ex) {
             if (closing()) throw new HostGatherRefusal(130, "");

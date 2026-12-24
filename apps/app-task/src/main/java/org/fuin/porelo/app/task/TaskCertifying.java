@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.ProjectMembers;
+import org.fuin.porelo.core.process.BoundedPrograms;
 import org.fuin.porelo.core.project.Project;
 import org.jspecify.annotations.Nullable;
 
@@ -191,7 +192,8 @@ final class TaskCertifying {
             Path agent, @Nullable List<String> keys, org.fuin.porelo.wire.LimitFactors limits) {
         try {
             final ProcessBuilder builder =
-                    new ProcessBuilder("ssh-add", "-L").redirectErrorStream(false);
+                    new ProcessBuilder(BoundedPrograms.held(List.of("ssh-add", "-L")))
+                            .redirectErrorStream(false);
             builder.environment().put("SSH_AUTH_SOCK", agent.toString());
             builder.redirectError(ProcessBuilder.Redirect.DISCARD);
             final Process process = builder.start();

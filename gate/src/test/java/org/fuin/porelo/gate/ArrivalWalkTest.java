@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -96,6 +97,8 @@ class ArrivalWalkTest {
     private SignedArrivals signed(FakeMirror mirror) throws Exception {
         final Path allowed = dir.resolve("allowed");
         Files.writeString(allowed, "");
+        final Path keygen = Files.writeString(dir.resolve("ssh-keygen"), "#!/bin/sh\nexit 0\n");
+        Files.setPosixFilePermissions(keygen, PosixFilePermissions.fromString("rwx------"));
         // ssh-keygen's stand-in accepts every signature, so only what is walked decides.
         return new SignedArrivals(
                 dir.resolve("mirror.git"),
@@ -103,6 +106,6 @@ class ArrivalWalkTest {
                 allowed,
                 mirror,
                 Clock.systemUTC(),
-                "true");
+                keygen.toString());
     }
 }

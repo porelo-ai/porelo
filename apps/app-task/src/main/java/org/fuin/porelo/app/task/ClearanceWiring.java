@@ -255,9 +255,8 @@ public final class ClearanceWiring {
                         HelperStarts.traced(
                                 "watcher",
                                 new ProcessBuilder(
-                                                org.fuin.porelo.core.process.Scope.helper(
-                                                        "porelo " + container + " watcher",
-                                                        command))
+                                                org.fuin.porelo.core.process.HelperScope.command(
+                                                        container, "watcher", command))
                                         .redirectErrorStream(true)
                                         .redirectOutput(
                                                 RunLog.into(state.resolve("clearance.log")))));

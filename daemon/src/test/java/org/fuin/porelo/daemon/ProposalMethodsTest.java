@@ -147,7 +147,7 @@ class ProposalMethodsTest {
                     plugin,
                     "#!/bin/sh\nexec '"
                             + Path.of(System.getProperty("java.home"), "bin/java")
-                            + "' -Dstub.name="
+                            + "' -Xmx256m -Dstub.name="
                             + name
                             + " -cp '"
                             + System.getProperty("java.class.path")

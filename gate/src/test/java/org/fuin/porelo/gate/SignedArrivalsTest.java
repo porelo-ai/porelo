@@ -79,7 +79,7 @@ class SignedArrivalsTest {
     void an_openssh_older_than_nine_one_reads_the_arrival_time_in_utc() throws Exception {
         certify("person", PRINCIPAL, "+1d");
         final String signed = commit("work", "task-cert.pub", null);
-        final Path older = dir.resolve("older-ssh-keygen");
+        final Path older = Files.createDirectory(dir.resolve("older")).resolve("ssh-keygen");
         Files.writeString(
                 older,
                 """

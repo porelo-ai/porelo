@@ -26,6 +26,7 @@ import org.fuin.porelo.contracts.http.CallFailedException;
 import org.fuin.porelo.contracts.http.ClientTracer;
 import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.contracts.http.HttpClient;
+import org.fuin.porelo.wire.BoundedCommand;
 import org.fuin.porelo.wire.ChosenEnvironment;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterHttp;
@@ -623,7 +624,10 @@ final class AdapterProcess implements AutoCloseable {
         try {
             Files.deleteIfExists(socket);
             final ProcessBuilder builder =
-                    new ProcessBuilder(InstalledBuildReader.command(executable, socket, limits));
+                    new ProcessBuilder(
+                            BoundedCommand.of(
+                                    BoundedCommand.ADAPTER,
+                                    InstalledBuildReader.command(executable, socket, limits)));
             builder.environment().clear();
             builder.environment().putAll(ChosenEnvironment.base(System.getenv()));
             process = builder.redirectErrorStream(true).start();
@@ -691,7 +695,9 @@ final class AdapterProcess implements AutoCloseable {
         if (said != null) {
             throw new BuildReaderException(
                     executable
-                            + " exited without becoming ready"
+                            + (BoundedCommand.exhausted(said)
+                                    ? " " + BoundedCommand.reached(BoundedCommand.ADAPTER)
+                                    : " exited without becoming ready")
                             + (said.isEmpty() ? "" : ", saying: " + said));
         }
     }

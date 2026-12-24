@@ -11,6 +11,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.task.TaskSignatureCheck.Cannot;
 import org.fuin.porelo.app.task.TaskSignatureCheck.Impossible;
+import org.fuin.porelo.core.process.BoundedPrograms;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -377,7 +378,9 @@ public final class CommitSignatureCheck {
             throws IOException, InterruptedException, Impossible {
         final Path said = Files.createTempFile(dir, "said-", "");
         final ProcessBuilder builder =
-                new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(said.toFile());
+                new ProcessBuilder(BoundedPrograms.held(List.of(command)))
+                        .redirectErrorStream(true)
+                        .redirectOutput(said.toFile());
         builder.redirectInput(
                 input == null
                         ? ProcessBuilder.Redirect.from(new java.io.File("/dev/null"))

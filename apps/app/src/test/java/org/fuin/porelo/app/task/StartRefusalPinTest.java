@@ -1277,7 +1277,7 @@ class StartRefusalPinTest {
                 "#!/bin/sh\nexec "
                         + shellArgument(
                                 Path.of(System.getProperty("java.home"), "bin", "java").toString())
-                        + " -cp "
+                        + " -Xmx256m -cp "
                         + shellArgument(System.getProperty("java.class.path"))
                         + " "
                         + shellArgument(TaskRunCommandTest.PreviewAgent.class.getName())

@@ -69,7 +69,10 @@ class WorkspaceSetupTest {
                                                         + " from remote repository.")
                                         : org.fuin.porelo.testing.GitCalls.isGit(command)
                                                         || List.of("tar", "sh")
-                                                                .contains(command.program())
+                                                                .contains(
+                                                                        org.fuin.porelo.testing
+                                                                                .GitCalls.programOf(
+                                                                                command))
                                                 ? gitRun(command)
                                                 : other.run(command),
                         new PoreloPaths(xdg, dir.resolve("bin")),

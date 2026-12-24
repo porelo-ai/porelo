@@ -245,7 +245,7 @@ class StubForgeTest {
                         + answers
                         + "' exec '"
                         + Path.of(System.getProperty("java.home"), "bin", "java")
-                        + "' -cp '"
+                        + "' -Xmx256m -cp '"
                         + System.getProperty("java.class.path")
                         + "' '"
                         + StubReader.class.getName()

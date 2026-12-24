@@ -212,8 +212,8 @@ token - and the agent holds that token. What it can make the gate do is bounded:
   writes it. Neither is ever in memory whole.
 
 - **A scope of its own.** The gate and every `git` it starts run in a systemd scope with
-  `MemoryMax=1G`, `TasksMax=256` and half the default CPU weight. Exceeding one ends what exceeded
-  it, never `porelod` or another task.
+  `MemoryMax=1G`, `TasksMax=256` and half the default CPU weight, after a resume as at the first start.
+  Exceeding one ends what exceeded it, never `porelod` or another task.
 
 - **Arguments byte for byte.** Every program Porelo or porelo-host starts through `systemd-run`
   gets its arguments unchanged: `systemd-run` is told not to replace `$NAME` and `$$` in them, and
@@ -221,6 +221,33 @@ token - and the agent holds that token. What it can make the gate do is bounded:
 
 An agent that sends requests in a loop or pushes as much as it can slows down its own gate and
 nothing else.
+
+### What a program on the host can take
+
+Every program below works on content somebody else made, so each has a bound of memory. One that meets it
+ends alone, and the daemon, the other tasks and the next command go on.
+
+| Program | Bound | Set by |
+|---|---|---|
+| Each `git` that reads what a task pushed | 2 GB for one process | `prlimit --data` |
+| Every other `git` | 3 GB for one process, and at most half of what the host lets the person use | `prlimit --data` |
+| Each `ssh`, `ssh-add`, `ssh-keygen` and `ssh-keyscan` | 1 GiB for one process | `prlimit --data` |
+| Each adapter of an agent, an ecosystem, a forge or a provider, the message filter on one message or on the files given to a start, and each verb of a transport | 1 GiB for one process | `prlimit --data` |
+| The message filter on all that waits in a task's mailbox | 2 GiB for one process | `prlimit --data` |
+| Each helper of a task: its gate, credential broker, clearance watcher, MCP endpoint, relays, and the ones for builds and sources | 1 GiB and 256 processes and threads together | its systemd scope |
+
+- **A refusal says so.** The command, or the daemon's answer, names the program and that it `reached its
+  memory bound of 3 GB`. A project whose upstream cannot be measured for it is recorded with that reason, and
+  the others are measured.
+- **What the message filter could not judge is not passed on.** A message stays where it is or is held, a
+  forge's comment and a file given to a start are not taken, each with the filter's bound as the reason.
+- **Only the process that took too much ends.** A helper's scope and `porelod.service` have
+  `OOMPolicy=continue`; by default systemd ends the whole scope or service with it.
+- **`prlimit` is required.** Without `/usr/bin/prlimit`, from util-linux, none of these programs starts.
+- **What `prlimit` sets counts for one process.** Several at once can take more together.
+- **Without a systemd user manager** a task's helpers run without a scope, and so without its bounds.
+- **`podman` is not held**, since a container would inherit the bound: the project's `limits.memory` holds a
+  task and an image build.
 
 ### What a shown SVG can hold
 

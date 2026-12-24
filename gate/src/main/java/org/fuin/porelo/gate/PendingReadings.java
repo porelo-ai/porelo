@@ -10,6 +10,7 @@ import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.gate.GitGate.Waiting;
+import org.fuin.porelo.wire.BoundedCommand;
 import org.fuin.porelo.wire.Directories;
 
 /** Hands out what waits at the gate as files: a checkout, the main branch and a bundle. */
@@ -84,17 +85,28 @@ final class PendingReadings {
             // has no pipefail: git's own status comes back on descriptor 3. A tree git holds never
             // names '.git'; refused here too, so a crafted one cannot put a repository where the
             // host might run git.
-            runner.runOrFail(
-                    Command.of(
-                                    "sh",
-                                    "-c",
-                                    READ_MAIN,
-                                    "porelo-read-main",
-                                    mirror.toString(),
-                                    commit,
-                                    into.toString())
-                            .withEnvironment(OWN_CONFIGURATION_ONLY));
+            reader.always()
+                    .runWhole(
+                            Command.of(
+                                            "sh",
+                                            "-c",
+                                            READ_MAIN,
+                                            "porelo-read-main",
+                                            mirror.toString(),
+                                            commit,
+                                            into.toString())
+                                    .withEnvironment(OWN_CONFIGURATION_ONLY))
+                    .orFail();
             return commit;
+        } catch (final BoundedGit.Exceeded ex) {
+            throw new GateException(
+                    "git "
+                            + BoundedCommand.reached(ex.limit())
+                            + " reading "
+                            + commit
+                            + " of "
+                            + mirror,
+                    ex);
         } catch (java.io.IOException ex) {
             throw new GateException("Cannot make " + into, ex);
         } catch (CommandException ex) {

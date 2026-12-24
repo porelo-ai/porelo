@@ -229,8 +229,8 @@ public final class BuildsWiring {
                     HelperStarts.traced(
                             HELPER,
                             new ProcessBuilder(
-                                            org.fuin.porelo.core.process.Scope.helper(
-                                                    "porelo " + container + " " + HELPER, command))
+                                            org.fuin.porelo.core.process.HelperScope.command(
+                                                    container, HELPER, command))
                                     .redirectErrorStream(true)
                                     .redirectOutput(RunLog.into(state.resolve(HELPER + ".log")))));
             recorder.record(HELPER, command, Map.of(), TaskHelpers.AFTER);

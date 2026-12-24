@@ -30,6 +30,7 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
+import org.fuin.porelo.wire.BoundedCommand;
 import org.fuin.porelo.wire.ChosenEnvironment;
 import org.jspecify.annotations.Nullable;
 
@@ -378,6 +379,9 @@ final class TransportRun {
                             + verb[0]
                             + " (exit "
                             + result.exitCode()
+                            + (BoundedCommand.exhausted(result.standardError())
+                                    ? ", it " + BoundedCommand.reached(BoundedCommand.ADAPTER)
+                                    : "")
                             + ")"
                             + (said.isEmpty() ? "" : ": " + said),
                     result.exitCode(),

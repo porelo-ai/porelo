@@ -202,15 +202,6 @@ final class GateWiring {
     }
 
     /**
-     * What a task's gate and every git it starts may take together on the host. The agent holds the
-     * gate's token and can send it as much as it likes; beyond these the scope ends what exceeded
-     * them, never {@code porelod} or another task. Half the default CPU weight, so the daemon and
-     * the rest of the machine come first.
-     */
-    static final java.util.List<String> LIMITS =
-            java.util.List.of("MemoryMax=1G", "TasksMax=256", "CPUWeight=50");
-
-    /**
      * Returns the command that serves a task's gate: apart from starting it, so what it is told is
      * checked without a {@code porelo} on the machine to start.
      *
@@ -660,8 +651,8 @@ final class GateWiring {
         try {
             final ProcessBuilder builder =
                     new ProcessBuilder(
-                                    org.fuin.porelo.core.process.Scope.helper(
-                                            "porelo " + container + " gate", command, LIMITS))
+                                    org.fuin.porelo.core.process.HelperScope.command(
+                                            container, "gate", command))
                             .redirectErrorStream(true)
                             .redirectOutput(RunLog.into(state.resolve("gate.log")));
             builder.environment()

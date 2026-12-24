@@ -42,7 +42,7 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class ProcessStartScanTest {
 
-    private static final String MAIN = "/src/main/java/";
+    private static final String MAIN = MainSources.MAIN;
 
     /** The programs, by name. */
     private static final String NAMES =
@@ -53,12 +53,6 @@ class ProcessStartScanTest {
 
     /** A program's literal; its first group is the program's name. */
     private static final Pattern LITERAL = Pattern.compile("\"" + FOLDERS + NAMES + "\"");
-
-    private static final Pattern START =
-            Pattern.compile(
-                    "ProcessBuilder|CommandRunner|Command\\.of|\\.exec\\(|HostPrograms"
-                            + "|SystemProgram|checked\\(|GitSubprocess|new Command"
-                            + "|\\.run\\(|\\.command\\(|runner\\(");
 
     /** A shell given {@code -c} and a script literal; its first group is the script. */
     private static final Pattern SHELL =
@@ -84,10 +78,6 @@ class ProcessStartScanTest {
                             + FOLDERS
                             + NAMES
                             + "\",?\\s*\\n");
-
-    /** Folders whose main code is test or acceptance tooling, not the product. */
-    private static final List<String> OUT_OF_SCOPE =
-            List.of("acceptance/", "apps/app-test-support/");
 
     private static final String GATE =
             "the gate is the one place Porelo reads and serves repositories";
@@ -161,9 +151,18 @@ class ProcessStartScanTest {
             "ssh-keygen makes the person's own backup key at their terminal: it asks the passphrase"
                     + " itself and writes the file the person named";
 
+    private static final String BOUNDS =
+            "the one place that says how much memory git and the ssh tools get and puts the bound"
+                    + " before them; it starts nothing itself";
+
     /** The files that may start one of the programs, each with its reason. */
     private static final Map<String, String> DESIGNATED =
             Map.ofEntries(
+                    Map.entry(
+                            "core-process"
+                                    + MAIN
+                                    + "org/fuin/porelo/core/process/BoundedPrograms.java",
+                            BOUNDS),
                     gate("Forwarder"),
                     gate("GitSubprocess"),
                     gate("BoundedGit"),
@@ -719,8 +718,7 @@ class ProcessStartScanTest {
         try {
             final Map<String, Scanned> found = new HashMap<>();
             final List<Constant> constants = constants(root);
-            RepositoryFiles.of(root).stream()
-                    .filter(file -> isMainSource(root, file))
+            MainSources.of(root).stream()
                     .forEach(
                             file -> {
                                 final Scanned scanned = scanned(file, constants);
@@ -780,7 +778,7 @@ class ProcessStartScanTest {
                 .forEach(
                         file -> {
                             final String owner = file.getFileName().toString().replace(".java", "");
-                            final Matcher declared = CONSTANT.matcher(code(file));
+                            final Matcher declared = CONSTANT.matcher(MainSources.code(file));
                             while (declared.find()) {
                                 if (!"private ".equals(declared.group(1))) {
                                     constants.add(
@@ -792,29 +790,13 @@ class ProcessStartScanTest {
         return constants;
     }
 
-    private static String code(final Path file) {
-        try {
-            return JavaSource.withoutComments(Files.readString(file, StandardCharsets.UTF_8));
-        } catch (IOException ex) {
-            throw new UncheckedIOException(ex);
-        }
-    }
-
-    private static boolean isMainSource(final Path root, final Path file) {
-        final String path = root.relativize(file).toString().replace('\\', '/');
-        return Files.isRegularFile(file)
-                && path.endsWith(".java")
-                && ("/" + path).contains(MAIN)
-                && OUT_OF_SCOPE.stream().noneMatch(path::startsWith);
-    }
-
     /**
      * What a file starts, with comments stripped first; no programs when it starts none. A
      * program's name that another class declares as a constant counts as named where the file reads
      * that constant, qualified or by static import.
      */
     private static Scanned scanned(final Path file, final List<Constant> constants) {
-        final String code = code(file);
+        final String code = MainSources.code(file);
         final String own = file.getFileName().toString().replace(".java", "");
         final Set<String> named = new TreeSet<>();
         final Matcher literal = LITERAL.matcher(code);
@@ -840,7 +822,7 @@ class ProcessStartScanTest {
             }
         }
         final boolean starts =
-                !named.isEmpty() && START.matcher(code).find()
+                !named.isEmpty() && MainSources.START.matcher(code).find()
                         || FIRST_ARGUMENT.matcher(code).find();
         final Set<String> programs = new TreeSet<>(scripted);
         if (starts) {
@@ -853,7 +835,7 @@ class ProcessStartScanTest {
             if ((LITERAL.matcher(line).find()
                                     || references.stream()
                                             .anyMatch(ref -> ref.matcher(line).find()))
-                            && START.matcher(line).find()
+                            && MainSources.START.matcher(line).find()
                     || SHELL.matcher(line).find()) {
                 lines.add(index + 1);
             }

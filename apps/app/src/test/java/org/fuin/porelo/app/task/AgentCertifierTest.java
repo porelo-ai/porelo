@@ -35,7 +35,7 @@ class AgentCertifierTest {
                 dir.resolve("person").toString());
         final String person = keyOnly(Files.readString(dir.resolve("person.pub")));
         final Path said = dir.resolve("said");
-        final Path older = dir.resolve("older-ssh-keygen");
+        final Path older = Files.createDirectory(dir.resolve("older")).resolve("ssh-keygen");
         Files.writeString(
                 older,
                 """
@@ -75,7 +75,7 @@ class AgentCertifierTest {
     void aCertificateStartsAMinuteBackAtEveryMachinesFactor() throws Exception {
         // The side that checks runs under another account's factors, so the backdating is fixed.
         final Path said = dir.resolve("window");
-        final Path older = dir.resolve("window-ssh-keygen");
+        final Path older = Files.createDirectory(dir.resolve("backdated")).resolve("ssh-keygen");
         Files.writeString(
                 older,
                 """

@@ -19,7 +19,7 @@ import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.taskstate.TaskHistory;
 import org.fuin.porelo.build.api.InstalledBuildReader;
-import org.fuin.porelo.core.process.Scope;
+import org.fuin.porelo.core.process.HelperScope;
 import org.fuin.porelo.core.process.ServedTask;
 import org.fuin.porelo.core.project.Builds;
 import org.fuin.porelo.core.project.Project;
@@ -286,7 +286,7 @@ public final class SourceBuilds {
         // Begun anew, as each helper's log is.
         Files.deleteIfExists(log);
         final ProcessBuilder builder =
-                new ProcessBuilder(Scope.helper("porelo " + container + " " + name, command))
+                new ProcessBuilder(HelperScope.command(container, name, command))
                         .redirectErrorStream(true)
                         .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
         withoutTheGates(builder.environment());

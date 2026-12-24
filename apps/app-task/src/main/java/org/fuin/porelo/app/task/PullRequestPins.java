@@ -19,6 +19,7 @@ import org.fuin.porelo.app.model.HostGitTransport;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.build.api.ReviewAddress;
+import org.fuin.porelo.core.process.BoundedPrograms;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
@@ -35,6 +36,7 @@ import org.fuin.porelo.gate.review.PullRequestRef;
 import org.fuin.porelo.gate.review.Push;
 import org.fuin.porelo.gate.review.ReviewNeed;
 import org.fuin.porelo.runtime.ContainerSummary;
+import org.fuin.porelo.wire.BoundedCommand;
 
 /**
  * Pins a pull request for one reviewer's run: asks the forge's adapter for its facts, fetches its
@@ -342,6 +344,12 @@ public final class PullRequestPins implements PullRequestPinning {
             } else if (ex.cancelled()) {
                 Thread.currentThread().interrupt();
                 why = "the fetch from " + host + " was called off";
+            } else if (ex.outOfMemory()) {
+                why =
+                        "the fetch from "
+                                + host
+                                + " "
+                                + BoundedCommand.reached(BoundedPrograms.git());
             } else {
                 why = "git could not be started for the fetch from " + host;
             }

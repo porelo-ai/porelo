@@ -17,6 +17,8 @@ import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.build.api.Lending;
 import org.fuin.porelo.build.api.LendingRefused;
 import org.fuin.porelo.build.api.ReviewAddress;
+import org.fuin.porelo.core.process.BoundedPrograms;
+import org.fuin.porelo.wire.BoundedCommand;
 import org.fuin.porelo.wire.LimitFactors;
 
 /** Fetches a review head into a store owned by the reader, never the gate's mirror. */
@@ -190,7 +192,7 @@ final class HostReviewHeads {
                                 "-c",
                                 "gc.auto=0"));
         command.addAll(List.of(arguments));
-        final ProcessBuilder builder = new ProcessBuilder(command);
+        final ProcessBuilder builder = new ProcessBuilder(BoundedPrograms.held(command));
         builder.environment().clear();
         builder.environment()
                 .putAll(
@@ -210,8 +212,8 @@ final class HostReviewHeads {
                                 "GIT_ALLOW_PROTOCOL",
                                 "http"));
         builder.environment().putAll(variables);
-        builder.redirectError(ProcessBuilder.Redirect.DISCARD);
         final Process process = starter.start(builder);
+        final BoundedPrograms.Said said = BoundedPrograms.reading(process);
         process.getOutputStream().close();
         try (var readers = Executors.newVirtualThreadPerTaskExecutor()) {
             final long deadline = System.nanoTime() + bound.toNanos();
@@ -220,9 +222,12 @@ final class HostReviewHeads {
                 final byte[] bytes = output.get(bound.toNanos(), TimeUnit.NANOSECONDS);
                 if (bytes.length > 1024
                         || !process.waitFor(
-                                Math.max(1, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)
-                        || process.exitValue() != 0)
+                                Math.max(1, deadline - System.nanoTime()), TimeUnit.NANOSECONDS))
                     throw new IOException("the bounded review fetch failed");
+                if (process.exitValue() != 0) {
+                    if (said.outOfMemory()) throw new OutOfMemory("fetches the review");
+                    throw new IOException("the bounded review fetch failed");
+                }
                 return new String(bytes, StandardCharsets.UTF_8);
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
@@ -234,6 +239,17 @@ final class HostReviewHeads {
                 process.destroyForcibly();
                 process.getInputStream().close();
             }
+        }
+    }
+
+    /** A git on a review's head ended for want of memory, which its bound refused it. */
+    static final class OutOfMemory extends IOException {
+
+        private static final long serialVersionUID = 1L;
+
+        /** Names what the git did. */
+        OutOfMemory(final String what) {
+            super("the git that " + what + " " + BoundedCommand.reached(BoundedPrograms.git()));
         }
     }
 }

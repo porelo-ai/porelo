@@ -1,5 +1,6 @@
 package org.fuin.porelo.core.process;
 
+import org.fuin.porelo.wire.BoundedCommand;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -19,6 +20,8 @@ public class CommandException extends RuntimeException {
     /** The limit the program was ended at, or {@code null} when it ended by itself. */
     private final java.time.@Nullable Duration limit;
 
+    private final boolean outOfMemory;
+
     /**
      * Constructor for a program that ran and failed.
      *
@@ -31,6 +34,7 @@ public class CommandException extends RuntimeException {
         this.result = result;
         this.standardError = result.standardError();
         this.limit = null;
+        this.outOfMemory = false;
     }
 
     /**
@@ -69,6 +73,7 @@ public class CommandException extends RuntimeException {
         this.result = null;
         this.standardError = standardError;
         this.limit = limit;
+        this.outOfMemory = false;
     }
 
     /**
@@ -140,11 +145,43 @@ public class CommandException extends RuntimeException {
         return limit;
     }
 
+    private CommandException(CommandResult result, String message) {
+        super(message);
+        this.outOfMemory = true;
+        this.command = result.command();
+        this.result = result;
+        this.standardError = result.standardError();
+        this.limit = null;
+    }
+
+    /**
+     * Creates the failure of a program that ended because it met its bound of memory.
+     *
+     * @param result What it left behind.
+     * @param bound The most bytes it might take.
+     * @return The failure, which names the program and the bound.
+     */
+    public static CommandException outOfMemory(CommandResult result, long bound) {
+        return new CommandException(
+                result, "'" + result.command().describe() + "' " + BoundedCommand.reached(bound));
+    }
+
+    /**
+     * Returns whether the program ended because it met its bound of memory, so a caller need not
+     * read the message to tell.
+     *
+     * @return Whether it did.
+     */
+    public boolean outOfMemory() {
+        return outOfMemory;
+    }
+
     private CommandException(CommandException original, String standardError) {
         super(original.getMessage(), original.getCause());
         this.command = original.command;
         this.standardError = standardError;
         this.limit = original.limit;
+        this.outOfMemory = original.outOfMemory;
         final CommandResult previous = original.result;
         this.result =
                 previous == null

@@ -1523,7 +1523,8 @@ For a task on [a checkout made of several repositories](how-it-works-details.md#
 
 All but `protect`, `check`, `held` and `decide` take `-p PROJECT` and `-r REPOSITORY`.
 
-Git reads what waits under a limit of memory and time. A push past it is said to be too large to review: no part of it
+Every git Porelo runs has a [bound of memory](security.md#what-a-program-on-the-host-can-take), and one that
+meets it is refused in words that name it. Git reads what waits under a limit of memory and time. A push past it is said to be too large to review: no part of it
 is shown, checked out, bundled or approved. It stays waiting, `gate pending` goes on listing it with every other, and
 `gate reject` discards it. A comment is refused as too large where git cannot read its place within that limit, and
 work that cannot be compared with the upstream within it goes on waiting.

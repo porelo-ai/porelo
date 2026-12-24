@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
+import org.fuin.porelo.wire.BoundedCommand;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -18,7 +19,11 @@ class GitSubprocessLanguageTest {
     void aGitWithoutTheAccountsSettingsSpeaksTheLanguageItsWordsAreMatchedIn() throws IOException {
         final ByteArrayOutputStream output = new ByteArrayOutputStream();
 
-        GitSubprocess.withoutConfig(List.of("printenv"), Duration.ofSeconds(30))
+        final List<String> program =
+                BoundedCommand.prefix(BoundedCommand.PRLIMIT, 1L << 30, List.of());
+        program.add("printenv");
+
+        GitSubprocess.withoutConfig(program, Duration.ofSeconds(30))
                 .streamOrFail(List.of("GIT_CONFIG_NOSYSTEM", "LC_ALL"), output);
 
         assertThat(output).hasToString("1\nC\n");

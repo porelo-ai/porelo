@@ -20,6 +20,7 @@ import org.fuin.porelo.build.api.LendingRefused;
 import org.fuin.porelo.build.api.PullRequestRow;
 import org.fuin.porelo.build.api.ReviewFacts;
 import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.core.process.BoundedPrograms;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.wire.LimitFactors;
@@ -584,6 +585,8 @@ public final class HostPullRequestReader {
             return makers(GateSupport.mirror(context, project, repository), commit, limits);
         } catch (Refused ex) {
             // The gate alone writes its mirror. Review reads keep missing heads in their own store.
+        } catch (HostReviewHeads.OutOfMemory ex) {
+            throw new Refused("makers", String.valueOf(ex.getMessage()));
         }
         final Path store =
                 context.paths()
@@ -619,6 +622,8 @@ public final class HostPullRequestReader {
             throw translated(ex, true);
         } catch (LendingRefused ex) {
             throw new Refused("forge", String.valueOf(ex.getMessage()));
+        } catch (HostReviewHeads.OutOfMemory ex) {
+            throw new Refused("makers", String.valueOf(ex.getMessage()));
         } catch (IOException ex) {
             throw noMakers();
         }
@@ -645,25 +650,28 @@ public final class HostPullRequestReader {
         return limits.machines(Duration.ofSeconds(75));
     }
 
-    private static String[] makers(Path mirror, String commit, LimitFactors limits) {
+    private static String[] makers(Path mirror, String commit, LimitFactors limits)
+            throws HostReviewHeads.OutOfMemory {
         final Process process;
         try {
             final ProcessBuilder builder =
                     new ProcessBuilder(
-                            "git",
-                            "--no-pager",
-                            "--no-replace-objects",
-                            "--git-dir=" + mirror,
-                            "-c",
-                            "log.showSignature=false",
-                            "log",
-                            "-1",
-                            "--no-walk",
-                            "--no-notes",
-                            "--no-show-signature",
-                            "--format=%H%n%an <%ae>%n%cn <%ce>%n%(trailers:only,unfold)",
-                            commit,
-                            "--");
+                            BoundedPrograms.held(
+                                    List.of(
+                                            "git",
+                                            "--no-pager",
+                                            "--no-replace-objects",
+                                            "--git-dir=" + mirror,
+                                            "-c",
+                                            "log.showSignature=false",
+                                            "log",
+                                            "-1",
+                                            "--no-walk",
+                                            "--no-notes",
+                                            "--no-show-signature",
+                                            "--format=%H%n%an <%ae>%n%cn <%ce>%n%(trailers:only,unfold)",
+                                            commit,
+                                            "--")));
             builder.environment().clear();
             builder.environment()
                     .putAll(
@@ -680,12 +688,12 @@ public final class HostPullRequestReader {
                                     "0",
                                     "GIT_NO_REPLACE_OBJECTS",
                                     "1"));
-            builder.redirectError(ProcessBuilder.Redirect.DISCARD);
             process = builder.start();
             process.getOutputStream().close();
         } catch (IOException ex) {
             throw noMakers();
         }
+        final BoundedPrograms.Said said = BoundedPrograms.reading(process);
         // Reading and waiting share a deadline: neither a full pipe nor a stuck git may hold the
         // daemon.
         try (var readers = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -697,8 +705,14 @@ public final class HostPullRequestReader {
                 final byte[] bytes = read.get(bound.toNanos(), TimeUnit.NANOSECONDS);
                 if (bytes.length > 64 * 1024
                         || !process.waitFor(
-                                Math.max(1, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)
-                        || process.exitValue() != 0) throw noMakers();
+                                Math.max(1, deadline - System.nanoTime()), TimeUnit.NANOSECONDS))
+                    throw noMakers();
+                if (process.exitValue() != 0) {
+                    if (said.outOfMemory()) {
+                        throw new HostReviewHeads.OutOfMemory("reads the review's makers");
+                    }
+                    throw noMakers();
+                }
                 final String[] lines = new String(bytes, StandardCharsets.UTF_8).split("\n", -1);
                 if (lines.length < 3 || !lines[0].equals(commit)) throw noMakers();
                 return lines;

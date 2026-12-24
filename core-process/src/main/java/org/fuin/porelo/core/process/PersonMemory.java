@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.OptionalLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -51,6 +52,22 @@ public final class PersonMemory {
         return new PersonMemory(
                 MemoryGroup.machine(xdg)
                         .resolve("sys/fs/cgroup/user.slice/user-" + XdgPaths.uid() + ".slice"));
+    }
+
+    /**
+     * Returns the bound.
+     *
+     * @return The most bytes the person may use, or empty when there is none or it cannot be read.
+     */
+    public OptionalLong bound() {
+        try {
+            final String max = read("memory.max");
+            return "max".equals(max)
+                    ? OptionalLong.empty()
+                    : OptionalLong.of(number("memory.max", max));
+        } catch (final IOException ex) {
+            return OptionalLong.empty();
+        }
     }
 
     /**

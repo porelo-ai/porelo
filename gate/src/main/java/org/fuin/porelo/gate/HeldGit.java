@@ -1,6 +1,7 @@
 package org.fuin.porelo.gate;
 
 import java.io.IOException;
+import org.fuin.porelo.core.process.BoundedPrograms;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
@@ -54,7 +55,7 @@ public final class HeldGit {
      */
     public static boolean exceeded(final IOException failure) {
         return failure instanceof GitSubprocess.Failed ex
-                && (ex.timedOut() || BoundedGit.exhausted(ex.said()));
+                && (ex.timedOut() || BoundedPrograms.exhaustedAtEitherEnd(ex.said()));
     }
 
     static BoundedGit.Limit limit(final LimitFactors limits) {

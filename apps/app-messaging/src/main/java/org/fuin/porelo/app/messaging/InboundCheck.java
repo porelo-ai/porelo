@@ -107,8 +107,8 @@ public final class InboundCheck {
         } catch (final RuntimeException e) {
             return "it is from an external peer and the filter could not be run: " + e.getMessage();
         }
-        if (!InboundFilterRun.ran(result.exitCode())) {
-            return "it is from an external peer and the filter stopped with " + result.exitCode();
+        if (!InboundFilterRun.ran(result)) {
+            return "it is from an external peer and the filter " + InboundFilterRun.stopped(result);
         }
         if (Files.isRegularFile(mailbox.checkAccepted().resolve(name))) {
             InboundFilterRun.clear(mailbox);

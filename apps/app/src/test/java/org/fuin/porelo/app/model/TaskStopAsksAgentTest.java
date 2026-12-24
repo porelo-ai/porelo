@@ -90,7 +90,7 @@ class TaskStopAsksAgentTest {
                 executable,
                 "#!/bin/sh\nexec '"
                         + Path.of(System.getProperty("java.home"), "bin", "java")
-                        + "' -cp '"
+                        + "' -Xmx256m -cp '"
                         + System.getProperty("java.class.path")
                         + "' '"
                         + Program.class.getName()
