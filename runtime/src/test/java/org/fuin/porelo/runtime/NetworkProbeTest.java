@@ -500,61 +500,6 @@ class NetworkProbeTest {
     }
 
     @Test
-    void aGateOnEveryInterfaceLeavesTheListenerOnTheAddressTheTaskReachesNeverOnEveryInterface() {
-        // Bound to every interface, any machine of the network could reach the listener and be
-        // taken for the task.
-        final List<String> bound = new ArrayList<>();
-        final NetworkProbe probe =
-                new NetworkProbe(
-                        answering(0, HOLDING),
-                        name -> true,
-                        Duration.ofSeconds(5),
-                        (bind, avoided) -> {
-                            bound.add(bind);
-                            return new Fake(41235, List.of());
-                        });
-
-        probe.probe(
-                "porelo-uc-1",
-                new TaskNetwork.Target(
-                        "192.0.2.5", "0.0.0.0", 41000, List.of("example.org"), List.of(UPSTREAM)),
-                (at, canary) -> {});
-
-        assertThat(bound).containsExactly("192.0.2.5");
-    }
-
-    @Test
-    void anAddressTheTaskReachesThatIsNoneOfThisHostsIsListenedForOnTheLoopback() {
-        final List<String> bound = new ArrayList<>();
-        final NetworkProbe probe =
-                new NetworkProbe(
-                        answering(0, HOLDING),
-                        name -> true,
-                        Duration.ofSeconds(5),
-                        (bind, avoided) -> {
-                            bound.add(bind);
-                            if (!bind.equals("127.0.0.1")) {
-                                throw new java.net.BindException("Cannot assign requested address");
-                            }
-                            return new Fake(41235, List.of());
-                        });
-
-        final ProbeResult result =
-                probe.probe(
-                        "porelo-uc-1",
-                        new TaskNetwork.Target(
-                                "10.0.2.2",
-                                "0.0.0.0",
-                                41000,
-                                List.of("example.org"),
-                                List.of(UPSTREAM)),
-                        (at, canary) -> {});
-
-        assertThat(result).isEqualTo(new ProbeResult.Holds());
-        assertThat(bound).containsExactly("10.0.2.2", "127.0.0.1").doesNotContain("0.0.0.0");
-    }
-
-    @Test
     void aTaskWithoutAnyUpstreamResolverNamedIsUnreadableAndNothingRuns() {
         final ProbeResult result =
                 new NetworkProbe(

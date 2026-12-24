@@ -632,8 +632,8 @@ public class TaskWorkspace {
      * threw {@link java.net.UnknownHostException} on every run, the gate rule was silently left out
      * of the ruleset, and every push from a task hung until it timed out.
      *
-     * <p>Because this is assumed rather than discovered, {@link #verify(String, String)} checks the
-     * address that was actually used against what the container sees, once the container is up.
+     * <p>{@link HostNetwork} refuses a start where podman answers another one, and {@link
+     * #verify(String)} checks it against what the container sees, once the container is up.
      *
      * @return Address of the host as seen from inside a task container.
      */
@@ -644,17 +644,12 @@ public class TaskWorkspace {
     /**
      * Checks the address the firewall was opened for against what a running container sees.
      *
-     * <p>The expected address is passed in rather than read from {@link #gateAddress()}: that is
-     * only the fallback for a podman that cannot be asked, and comparing against it reported a gate
-     * as firewalled off on every machine where podman answers something else - while the push it
-     * warned about worked.
-     *
      * @param hosts Content of the container's {@code /etc/hosts}.
-     * @param expected Address the ruleset was told to open.
      * @return {@code null} if the mapping is as expected, otherwise a message naming the
      *     difference.
      */
-    public static @Nullable String verify(String hosts, String expected) {
+    public static @Nullable String verify(String hosts) {
+        final String expected = gateAddress();
         for (final String line : hosts.split("\n")) {
             final String entry = line.strip();
             if (entry.isEmpty() || entry.startsWith("#")) {

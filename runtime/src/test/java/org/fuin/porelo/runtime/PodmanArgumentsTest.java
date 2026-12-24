@@ -170,6 +170,20 @@ class PodmanArgumentsTest {
     }
 
     @Test
+    void handsNoProxyVariableOfTheAccountIntoATask() {
+
+        // podman copies http_proxy and its kin from its own environment by default: a task's tools
+        // would then ask a proxy its firewall drops, and a user name in one would be the agent's.
+        assertThat(arguments())
+                .as("an argument of podman's own, before the image")
+                .contains("--http-proxy=false")
+                .satisfies(
+                        made ->
+                                assertThat(made.indexOf("--http-proxy=false"))
+                                        .isLessThan(made.indexOf("ubuntu:24.04")));
+    }
+
+    @Test
     void alwaysDropsPrivileges() {
         assertThat(arguments())
                 .containsSequence("--security-opt", "no-new-privileges")

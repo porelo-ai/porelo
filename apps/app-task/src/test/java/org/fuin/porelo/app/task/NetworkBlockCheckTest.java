@@ -322,6 +322,32 @@ class NetworkBlockCheckTest {
     }
 
     @Test
+    void aGateRecordedAnywhereButOnTheLoopbackIsRefused() {
+        // Harm: a gate that listens on this machine's network is handed on.
+        final List<TaskHelpers.Helper> open =
+                List.of(
+                        new TaskHelpers.Helper(
+                                "gate",
+                                List.of(
+                                        "porelo",
+                                        "gate",
+                                        "serve",
+                                        "--address",
+                                        "0.0.0.0",
+                                        "--port",
+                                        "41000"),
+                                Map.of(),
+                                TaskHelpers.AFTER));
+
+        assertThat(
+                        checker((container, target, listening) -> new ProbeResult.Holds())
+                                .check(CONTAINER, open, rolledBack::incrementAndGet))
+                .isInstanceOfSatisfying(
+                        NetworkBlockCheck.Checked.Refused.class,
+                        refused -> assertThat(refused.line()).contains("0.0.0.0", "loopback"));
+    }
+
+    @Test
     void aGateWithoutTheRecordedWayFromTheTaskIsUnreadable() throws Exception {
         Files.delete(state.resolve(TaskRunner.HOST_ADDRESS_FILE));
 

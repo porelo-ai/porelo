@@ -86,7 +86,7 @@ class HostServiceWiringTest {
                 """,
                         "192.0.2.5");
         assertThat(Files.readString(state.resolve("dns.conf")))
-                .as("DNS uses the gate's probed fallback address for every effective service")
+                .as("DNS uses the address given for this host for every effective service")
                 .contains(
                         "host-record=forge.example,192.0.2.5",
                         "host-record=registry.example,192.0.2.5");

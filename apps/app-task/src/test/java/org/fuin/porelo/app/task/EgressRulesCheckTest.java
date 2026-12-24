@@ -9,7 +9,9 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import org.fuin.porelo.core.project.SecurityClass;
+import org.fuin.porelo.shield.Destination;
 import org.fuin.porelo.shield.EgressRules;
+import org.fuin.porelo.shield.HostEndpoint;
 import org.fuin.porelo.shield.recording.RecordingEnforcement;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -28,8 +30,10 @@ class EgressRulesCheckTest {
     private static final EgressRules RULES =
             new EgressRules(
                     SecurityClass.GUARDED,
+                    List.of(
+                            new HostEndpoint(
+                                    "gate", "169.254.1.2", 3000, Destination.Protocol.TCP)),
                     "169.254.1.2",
-                    3000,
                     List.of(),
                     List.of("192.168.1.1"),
                     List.of("example.test"),

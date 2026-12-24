@@ -17,8 +17,8 @@ public class ContainerDescription {
 
     /**
      * Address a container reaches the host at when podman uses pasta, which podman 5 does by
-     * default. Kept only as the fallback when podman cannot be asked - podman 4 answers with the
-     * host's own LAN address instead, so this is a guess and is treated as one.
+     * default, and the one address {@link LoopbackMapping} maps to the host's loopback. A start is
+     * refused where a container reaches the host at any other.
      */
     public static final String HOST_LOOPBACK = "169.254.1.2";
 

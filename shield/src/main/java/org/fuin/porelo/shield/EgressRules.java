@@ -15,36 +15,44 @@ import org.jspecify.annotations.Nullable;
  * parent.
  *
  * @param securityClass Decides whether any egress is possible at all.
- * @param gateAddress Where the task reaches this host's git gate, or {@code null} for no gate.
- * @param gatePort The gate's port.
- * @param hostServices Names of this host's services the task may reach on the gate's address.
+ * @param hostEndpoints Every address and port of this host the task may reach, opened in every
+ *     security class, offline included, and fixed for the task's life.
+ * @param hostAddress Where the task reaches this host's declared services, one IPv4 or IPv6
+ *     literal, or {@code null} when it reaches none.
+ * @param hostServices Names of this host's services the task may reach at that address, on {@link
+ *     NftRuleset#HOST_SERVICE_PORT} alone.
  * @param upstreams The upstream resolvers the task's resolver forwards allowed names to.
  * @param allowed Names the task may resolve and reach.
  * @param refused Names the task's resolver refuses, whatever allows them.
  */
 public record EgressRules(
         SecurityClass securityClass,
-        @Nullable String gateAddress,
-        int gatePort,
+        List<HostEndpoint> hostEndpoints,
+        @Nullable String hostAddress,
         List<String> hostServices,
         List<String> upstreams,
         List<String> allowed,
         List<String> refused) {
 
     /**
-     * Copies the lists, and refuses host services without a gate to reach them at.
+     * Copies the lists, and refuses host services without an address to reach them at.
      *
-     * @throws NullPointerException If host services are declared without a gate's address.
+     * @throws NullPointerException If host services are declared without this host's address.
+     * @throws IllegalArgumentException If this host's address is no IPv4 or IPv6 literal.
      */
     public EgressRules {
         Objects.requireNonNull(securityClass, "securityClass");
+        hostEndpoints = List.copyOf(hostEndpoints);
         hostServices = List.copyOf(hostServices);
         upstreams = List.copyOf(upstreams);
         allowed = List.copyOf(allowed);
         refused = List.copyOf(refused);
+        if (hostAddress != null) {
+            HostEndpoint.literal(hostAddress);
+        }
         if (!hostServices.isEmpty()) {
             Objects.requireNonNull(
-                    gateAddress, "declared host services require the gate's address");
+                    hostAddress, "declared host services require this host's address");
         }
     }
 
@@ -58,13 +66,11 @@ public record EgressRules(
      */
     public String ruleset() {
         final NftRuleset ruleset = new NftRuleset(securityClass);
-        if (gateAddress != null) {
-            // Before the security-class check on purpose: the gate is on this machine, and an
-            // offline project still has to be able to commit.
-            ruleset.gate(gateAddress, gatePort);
-            if (!hostServices.isEmpty()) {
-                ruleset.hostService(gateAddress);
-            }
+        // Before the security-class check on purpose: they are on this machine, and an offline
+        // project still has to be able to commit.
+        hostEndpoints.forEach(ruleset::hostEndpoint);
+        if (hostAddress != null && !hostServices.isEmpty()) {
+            ruleset.hostService(hostAddress);
         }
         if (securityClass != SecurityClass.OFFLINE) {
             ruleset.localV4("127.0.0.0/8");
@@ -91,7 +97,7 @@ public record EgressRules(
         // Anything the policy does not allow is NXDOMAIN before it ever reaches them.
         upstreams.forEach(policy::upstream);
         for (final String name : hostServices) {
-            policy.hostService(name, Objects.requireNonNull(gateAddress, "gateAddress"));
+            policy.hostService(name, Objects.requireNonNull(hostAddress, "hostAddress"));
         }
         return policy;
     }

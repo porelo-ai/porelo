@@ -21,6 +21,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloBinary;
+import org.fuin.porelo.app.task.HostNetwork;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.app.vault.Probe;
 import org.fuin.porelo.core.project.Limits;
@@ -30,9 +31,11 @@ import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.runtime.container.ContainerRuntime;
 import org.fuin.porelo.runtime.container.ProbeResult;
 import org.fuin.porelo.runtime.container.TaskNetwork;
+import org.fuin.porelo.shield.Destination;
 import org.fuin.porelo.shield.DnsPolicy;
 import org.fuin.porelo.shield.EgressEnforcement;
 import org.fuin.porelo.shield.EgressRules;
+import org.fuin.porelo.shield.HostEndpoint;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.HelperPid;
 import org.fuin.porelo.wire.LimitFactors;
@@ -207,6 +210,10 @@ final class NetworkBlockProof {
                             + " task could be probed",
                     "see that 'podman run' works for this account");
         }
+        final Optional<String> elsewhere = HostNetwork.elsewhere(host.get());
+        if (elsewhere.isPresent()) {
+            return Probe.missing(NAME, elsewhere.get(), HostNetwork.CURRENT);
+        }
         removeLeftovers(runtime);
         final String container = ContainerName.doctor(clock.millis(), pid);
         final Throwaway throwaway =
@@ -376,8 +383,13 @@ final class NetworkBlockProof {
                                 state,
                                 new EgressRules(
                                         SecurityClass.GUARDED,
+                                        List.of(
+                                                new HostEndpoint(
+                                                        "gate",
+                                                        host,
+                                                        gatePort,
+                                                        Destination.Protocol.TCP)),
                                         host,
-                                        gatePort,
                                         List.of(),
                                         upstreams,
                                         List.of(),

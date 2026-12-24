@@ -11,8 +11,7 @@ import org.fuin.porelo.wire.Directories;
  *
  * <p>pasta gives a rootless container an address for the host - {@link
  * ContainerDescription#HOST_LOOPBACK} - but forwards it to the host's routable address, so a
- * listener on {@code 127.0.0.1} is refused. That is why the git gate used to bind every interface,
- * which put it on the operator's LAN with nothing but a per-task token in front of it.
+ * listener on {@code 127.0.0.1} is refused.
  *
  * <p>{@code --map-host-loopback} sends that address to the host's loopback instead, and there are
  * three ways to ask for it. Two are wrong:
@@ -56,8 +55,7 @@ public final class LoopbackMapping {
     public static String configuration() {
         return """
                 # Written by porelo for the containers it starts itself, not for podman as a whole.
-                # It makes the git gate reachable on the host's loopback, so the gate does not
-                # have to bind every interface and sit on the operator's LAN.
+                # It makes the git gate reachable on the host's loopback.
                 [network]
                 pasta_options = ["--map-host-loopback", "%s"]
                 """

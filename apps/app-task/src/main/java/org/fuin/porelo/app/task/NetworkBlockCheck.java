@@ -314,6 +314,9 @@ final class NetworkBlockCheck {
         if (bind == null || !ADDRESS_LITERAL.matcher(bind).matches()) {
             return "its git gate's recorded command names no address it binds";
         }
+        if (!GateWiring.GATE_BIND.equals(bind)) {
+            return "its git gate's recorded command binds " + bind + ", not this host's loopback";
+        }
         final String port = valueAfter(gate.command(), PORT);
         final int number;
         try {

@@ -126,7 +126,7 @@ public final class TestRuntimes {
 
         @Override
         public TaskContainers containers() {
-            return ended ? new Ended(runtime.containers()) : runtime.containers();
+            return new Made(runtime.containers(), ended);
         }
 
         @Override
@@ -166,17 +166,55 @@ public final class TestRuntimes {
 
         @Override
         public java.util.Optional<RuntimeHost> host() {
-            return runtime.host();
+            return runtime.host().map(OnPasta::new);
         }
     }
 
     /**
-     * A runtime's containers whose every run has ended: no container has a run's mark, and every
-     * mark asked about is over. Everything else is the runtime's own.
+     * The runtime's host on a machine where podman connects a container with pasta, as every
+     * supported one does: what the test's runner answers itself wins, so a test names another
+     * machine there.
+     *
+     * @param host The runtime's own host.
+     */
+    private record OnPasta(RuntimeHost host) implements RuntimeHost {
+
+        @Override
+        public void startNamespace() {
+            host.startNamespace();
+        }
+
+        @Override
+        public Optional<StalePause> stalePause() {
+            return host.stalePause();
+        }
+
+        @Override
+        public Optional<String> hostAddress(final String image) {
+            return host.hostAddress(image)
+                    .or(() -> Optional.of(ContainerDescription.HOST_LOOPBACK));
+        }
+
+        @Override
+        public Optional<String> rootlessNetwork() {
+            return host.rootlessNetwork().or(() -> Optional.of(LoopbackMapping.PASTA));
+        }
+
+        @Override
+        public List<String> commandLine(final List<String> arguments) {
+            return host.commandLine(arguments);
+        }
+    }
+
+    /**
+     * A runtime's containers, each made from an image as every container is, which a resume asks
+     * with: what the test's runner answers itself wins. Everything else is the runtime's own.
      *
      * @param containers The runtime's own containers.
+     * @param ended Whether every run has ended: no container has a run's mark, and every mark asked
+     *     about is over.
      */
-    private record Ended(TaskContainers containers) implements TaskContainers {
+    private record Made(TaskContainers containers, boolean ended) implements TaskContainers {
 
         @Override
         public List<ContainerSummary> poreloTasks() {
@@ -210,7 +248,9 @@ public final class TestRuntimes {
 
         @Override
         public Optional<String[]> imageOf(final String container) {
-            return containers.imageOf(container);
+            return containers
+                    .imageOf(container)
+                    .or(() -> Optional.of(new String[] {"porelo-test", "sha256:test"}));
         }
 
         @Override
@@ -245,12 +285,12 @@ public final class TestRuntimes {
 
         @Override
         public Optional<RunMark> markOf(final String container) {
-            return Optional.empty();
+            return ended ? Optional.empty() : containers.markOf(container);
         }
 
         @Override
         public RunAnswer ask(final RunMark mark) {
-            return RunAnswer.ENDED;
+            return ended ? RunAnswer.ENDED : containers.ask(mark);
         }
     }
 

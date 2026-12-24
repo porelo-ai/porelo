@@ -26,9 +26,8 @@ import org.fuin.porelo.core.process.ProgramLog;
  * <p><strong>Bound to loopback while a task runs</strong>, so nothing on the operator's network can
  * reach it. A rootless container can still get in because Porelo starts its own containers with
  * {@code org.fuin.porelo.runtime.LoopbackMapping}, which points pasta's address for this host at
- * the host's loopback. Where podman cannot do that - slirp4netns - {@code task run} falls back to
- * binding every interface and says so. The per-task token every request must carry is the defense
- * that holds either way.
+ * the host's loopback; where podman cannot do that, no task starts. Every request must carry the
+ * per-task token as well.
  */
 public class GitHttpServer implements AutoCloseable {
 

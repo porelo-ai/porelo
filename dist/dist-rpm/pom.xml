@@ -98,6 +98,8 @@ Where SELinux is enforcing, a task container cannot reach porelo's sockets until
                                 <!-- The providers' declarations, which an agent's side ships. -->
                                 <require>porelo-providers</require>
                                 <require>podman &gt;= 5:5.0</require>
+                                <!-- Brings pasta, without which every start is refused. -->
+                                <require>passt</require>
                                 <require>nftables</require>
                                 <require>dnsmasq</require>
                                 <require>git</require>

@@ -364,6 +364,47 @@ class TaskResumerTest {
         }
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "RootlessNetworkCmd, slirp4netns, slirp4netns",
+        "cat /etc/hosts, 10.1.0.194 host.containers.internal, 10.1.0.194"
+    })
+    void aMachineWithoutPastasMappingRefusesAResumeNamesThePackageAndChangesNothing(
+            final String asked, final String answer, final String named) throws Exception {
+        // Harm: a task comes back whose gate cannot be reached, or listens on the network.
+        runner.answering(asked, answer);
+        final PoreloContext context = task("Exited (0)");
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        final Path helpers = dir.resolve("helpers");
+        final Path standIn = HelperStandIn.write(helpers, true);
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "first",
+                                        List.of(
+                                                standIn.toString(),
+                                                "--pid-file",
+                                                state.resolve("first.pid").toString()),
+                                        Map.of(),
+                                        TaskHelpers.BEFORE)))
+                .writeTo(state);
+        final Map<Path, String> stateBefore = contents(state);
+        try {
+            final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+            assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.GUARANTEE_MISSING);
+            assertThat(resumed.problems())
+                    .singleElement()
+                    .asString()
+                    .contains(named, "package passt");
+            assertThat(HelperStandIn.started(helpers)).as("no helper started").isZero();
+            assertThat(contents(state)).as("its state as it was").isEqualTo(stateBefore);
+            assertThat(runner.lines()).noneMatch(line -> line.contains("podman start"));
+        } finally {
+            HelperStandIn.stop(helpers);
+        }
+    }
+
     @Test
     void aRunningTaskOverARuntimeWithoutAGuaranteeIsStillAnsweredRunning() throws Exception {
         // Harm: a task that runs is refused only because a stopped one could not come back.

@@ -63,7 +63,7 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
     @Option(
             names = "--address",
             paramLabel = "<ip>",
-            description = "Address to bind. Default: ${DEFAULT-VALUE}")
+            description = "Loopback address to bind. Default: ${DEFAULT-VALUE}")
     private String address = "127.0.0.1";
 
     @Option(
@@ -424,6 +424,16 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
         }
     }
 
+    /** Reads a loopback literal, looking no name up; {@code null} for anything else. */
+    private static @Nullable InetAddress loopback(final String literal) {
+        try {
+            final InetAddress read = InetAddress.ofLiteral(literal);
+            return read.isLoopbackAddress() ? read : null;
+        } catch (final IllegalArgumentException ex) {
+            return null;
+        }
+    }
+
     private PoreloContext context = PoreloContext.UNSET;
 
     @Override
@@ -439,6 +449,15 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
         if (pinned != null && !GitHttpServer.pinnable(pinned)) {
             // Its value is not repeated: it may hold anything a terminal would act on.
             err.println("porelo: --pinned takes a plain ref name under refs/");
+            err.flush();
+            return 2;
+        }
+        final InetAddress bound = loopback(address);
+        if (bound == null) {
+            // Its value is not repeated, as above.
+            err.println(
+                    "porelo: --address takes a loopback address, such as 127.0.0.1: a gate is"
+                            + " never on the network");
             err.flush();
             return 2;
         }
@@ -604,15 +623,13 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                     GitHttpServer server =
                             pinned != null
                                     ? GitHttpServer.reviewing(
-                                            new InetSocketAddress(
-                                                    InetAddress.getByName(address), port),
+                                            new InetSocketAddress(bound, port),
                                             java.util.Objects.requireNonNull(pinnedRepository),
                                             token,
                                             new GitSubprocess(context.limits()),
                                             pinned)
                                     : new GitHttpServer(
-                                            new InetSocketAddress(
-                                                    InetAddress.getByName(address), port),
+                                            new InetSocketAddress(bound, port),
                                             gate.mirror(),
                                             token,
                                             new GitSubprocess(context.limits()),

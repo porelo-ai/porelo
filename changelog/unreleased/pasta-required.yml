@@ -1,0 +1,2 @@
+title: "A task start or resume is refused where podman does not use pasta, or a container reaches this host at another address than 169.254.1.2, instead of opening the git gate on every network interface; the packages require passt, and porelo doctor reports its absence as missing"
+type: security

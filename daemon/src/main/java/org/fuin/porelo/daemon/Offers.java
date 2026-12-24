@@ -51,16 +51,17 @@ final class Offers {
 
     /**
      * What a start on every task is refused for when one of them does not answer OK: podman below
-     * its floor ({@code MachineCheck}, by {@code unsupportedPodman}), the hooks, OpenSSH and pasta
-     * ({@code MachineCheck} too), and the programs of the network block's enforcement, which the
-     * hook that loads a task's firewall runs and without which it refuses the container ({@code
-     * NftHook}, which fails closed and runs {@code nsenter} and {@code nft}).
+     * its floor ({@code MachineCheck}, by {@code unsupportedPodman}), the hooks, OpenSSH, pasta and
+     * podman's use of it ({@code MachineCheck} too), and the programs of the network block's
+     * enforcement, which the hook that loads a task's firewall runs and without which it refuses
+     * the container ({@code NftHook}, which fails closed and runs {@code nsenter} and {@code nft}).
      */
     private static final Set<Footing> EVERY_START =
             EnumSet.of(
                     Footing.PODMAN,
                     Footing.HOOKS,
                     Footing.PASTA,
+                    Footing.ROOTLESS_NETWORK,
                     Footing.OPENSSH,
                     Footing.ENFORCEMENT_PROGRAMS);
 
@@ -263,7 +264,7 @@ final class Offers {
         }
         // This build's start hands a task stand-ins and nothing else: no probe reads it.
         named.add(CREDENTIALS_OUTSIDE);
-        if (held.contains(Footing.GIT) && held.contains(Footing.ROOTLESS_NETWORK)) {
+        if (held.contains(Footing.GIT)) {
             named.add(GATE);
         }
         return List.copyOf(named);

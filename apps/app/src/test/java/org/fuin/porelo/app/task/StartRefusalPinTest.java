@@ -492,7 +492,7 @@ class StartRefusalPinTest {
                 request(projectFile(dir, MINIMAL)).dryRun(false),
                 69,
                 """
-                porelo: podman 4.9.3 is too old; Porelo needs podman 5 or newer, because older ones cannot map this host's loopback into a container and the git gate would sit on your local network
+                porelo: podman 4.9.3 is too old; Porelo needs podman 5 or newer, because older ones cannot map this host's loopback into a container, and a task could not reach its git gate there
                 """);
         assertThat(described())
                 .as("how the start ended, as a value")

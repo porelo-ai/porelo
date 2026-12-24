@@ -1053,7 +1053,7 @@ class TaskWorkspaceTest {
                 """;
 
         // When & Then
-        assertThat(TaskWorkspace.verify(hosts, "169.254.1.2")).isNull();
+        assertThat(TaskWorkspace.verify(hosts)).isNull();
     }
 
     @Test
@@ -1063,21 +1063,10 @@ class TaskWorkspaceTest {
         final String hosts = "10.0.2.2\thost.containers.internal\n";
 
         // When
-        final String result = TaskWorkspace.verify(hosts, "169.254.1.2");
+        final String result = TaskWorkspace.verify(hosts);
 
         // Then
         assertThat(result).contains("10.0.2.2").contains("firewalled off");
-    }
-
-    @Test
-    void acceptsWhateverAddressTheRulesetWasOpenedFor() {
-
-        // Under slirp4netns a container reaches the host at its LAN address, and porelo asks podman
-        // rather than assuming. Comparing against the constant instead reported the gate as
-        // firewalled off on every such machine while the push worked - measured on Ubuntu.
-        final String hosts = "192.0.2.10\thost.containers.internal\n";
-
-        assertThat(TaskWorkspace.verify(hosts, "192.0.2.10")).isNull();
     }
 
     @Test
@@ -1087,7 +1076,7 @@ class TaskWorkspaceTest {
         final String hosts = "127.0.0.1\tlocalhost\n";
 
         // When
-        final String result = TaskWorkspace.verify(hosts, "169.254.1.2");
+        final String result = TaskWorkspace.verify(hosts);
 
         // Then
         assertThat(result).contains("no host.containers.internal entry");
@@ -1105,6 +1094,6 @@ class TaskWorkspaceTest {
                 """;
 
         // When & Then
-        assertThat(TaskWorkspace.verify(hosts, "169.254.1.2")).isNull();
+        assertThat(TaskWorkspace.verify(hosts)).isNull();
     }
 }

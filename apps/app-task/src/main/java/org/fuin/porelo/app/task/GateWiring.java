@@ -599,6 +599,12 @@ final class GateWiring {
      */
     static final java.time.Duration HELPER_GRACE = org.fuin.porelo.wire.HelperPid.GRACE;
 
+    /**
+     * The address the git gate binds: {@link org.fuin.porelo.runtime.LoopbackMapping} maps it into
+     * the task, and a machine where it cannot refuses the start.
+     */
+    static final String GATE_BIND = "127.0.0.1";
+
     /** How long the gate's reachability check in the container may take. */
     static final java.time.Duration REACHABILITY_PATIENCE = java.time.Duration.ofSeconds(20);
 
@@ -610,7 +616,6 @@ final class GateWiring {
     boolean startGate(
             TaskRunner runner,
             TaskWorkspace workspace,
-            @org.jspecify.annotations.Nullable String gateAddress,
             String container,
             String taskName,
             org.fuin.porelo.core.project.Project project,
@@ -624,7 +629,7 @@ final class GateWiring {
                 reviewer
                         ? reviewing(
                                 project,
-                                gateBind(gateAddress, err),
+                                GATE_BIND,
                                 workspace.port(),
                                 state,
                                 context.paths().tasks().pinnedRepository(container),
@@ -632,7 +637,7 @@ final class GateWiring {
                                 repository)
                         : serving(
                                 project,
-                                gateBind(gateAddress, err),
+                                GATE_BIND,
                                 workspace.port(),
                                 state,
                                 taskName,
@@ -696,8 +701,7 @@ final class GateWiring {
                 return false;
             }
             out.println("gate      " + workspace.url(project));
-            final String mismatch =
-                    gateAddress == null ? null : gateReachability(runner, container, gateAddress);
+            final String mismatch = gateReachability(runner, container);
             if (mismatch != null) {
                 err.println("porelo: " + mismatch);
                 err.flush();
@@ -712,93 +716,17 @@ final class GateWiring {
     }
 
     /**
-     * Returns the address the git gate binds.
-     *
-     * <p>Loopback wherever that works, so the endpoint an agent pushes to is not on the operator's
-     * network at all. It works because {@link org.fuin.porelo.runtime.LoopbackMapping} tells pasta
-     * to send the container's address for this host to the host's loopback - which podman only does
-     * under pasta, and ignores in silence under slirp4netns.
-     *
-     * <p>The fallback binds every interface rather than refusing to run: an unreachable gate breaks
-     * the task, while a reachable one still needs the per-task token every request carries. It is
-     * said out loud, because that is a difference an operator should know about their machine.
-     *
-     * @param gateAddress Address the container reaches this host at, as podman answered it.
-     * @param err Where the fallback is reported.
-     * @return Address to bind.
-     */
-    String gateBind(@org.jspecify.annotations.Nullable String gateAddress, PrintWriter err) {
-
-        final String mapped = org.fuin.porelo.runtime.ContainerDescription.HOST_LOOPBACK;
-        // A start without the runtime's host role is refused before its gate is wired.
-        final java.util.Optional<String> rootless =
-                context.host()
-                        .flatMap(org.fuin.porelo.runtime.container.RuntimeHost::rootlessNetwork);
-        final boolean pasta =
-                rootless.filter(org.fuin.porelo.runtime.LoopbackMapping.PASTA::equals).isPresent();
-        if (pasta && mapped.equals(gateAddress)) {
-            return "127.0.0.1";
-        }
-        final String reason =
-                pasta
-                        ? "a container reaches this host at "
-                                + gateAddress
-                                + ", not "
-                                + mapped
-                                + ", which is the address pasta was told to map"
-                        : "podman connects a rootless container with "
-                                + rootless.orElse("something it will not name")
-                                + ", and only pasta can map the host's loopback";
-        err.println(
-                "porelo: the git gate is bound to every interface and is reachable from this"
-                        + " machine's network: "
-                        + reason
-                        + "; the per-task token is what keeps it shut");
-        err.flush();
-        return "0.0.0.0";
-    }
-
-    /**
-     * Returns the address the firewall must open for the git gate.
-     *
-     * <p>Asked of podman rather than assumed. The name podman uses does not resolve on the host, so
-     * this was a constant - and the constant is wrong on podman 4, which answers with the host's
-     * own LAN address instead of pasta's {@code 169.254.1.2}. Ubuntu 24.04 LTS ships podman 4.9.3,
-     * so every gate there was firewalled off and every push hung until it timed out.
-     *
-     * <p>Costs one throwaway container against an image the task already needs. When podman cannot
-     * answer, the old constant is used and said so: a wrong guess breaks the gate, which is
-     * recoverable, while refusing to run breaks the task, which is not.
-     *
-     * @param project The project, for the image to ask with.
-     * @return Address a container reaches this host at.
-     */
-    String gateAddress(org.fuin.porelo.core.project.Project project, PrintWriter err) {
-        final java.util.Optional<String> asked =
-                context.host().flatMap(host -> host.hostAddress(project.baseImage()));
-        if (asked.isPresent()) {
-            return asked.get();
-        }
-        err.println(
-                "porelo: could not ask podman where a container reaches"
-                        + " this host; assuming "
-                        + TaskWorkspace.gateAddress()
-                        + ", and the git gate will not work if that is wrong");
-        return TaskWorkspace.gateAddress();
-    }
-
-    /**
      * Asks the container where it reaches this host, and compares that with the address the
      * firewall was told to allow.
      *
-     * <p>The two are derived independently - one by podman, one by {@link
-     * TaskWorkspace#gateAddress()} - and when they disagreed the only symptom was a push that hung
-     * for two minutes and then failed to connect. Cheap to check, so it is checked.
+     * <p>The start asked podman before it made anything; this is what the task itself sees. Where
+     * the two disagreed the only symptom was a push that hung for two minutes and then failed to
+     * connect. Cheap to check, so it is checked.
      *
      * @param container Container name.
      * @return {@code null} if the gate is reachable, otherwise a message saying why not.
      */
-    @Nullable String gateReachability(TaskRunner runner, String container, String gateAddress) {
+    @Nullable String gateReachability(TaskRunner runner, String container) {
         try {
             final java.nio.file.Path out = java.nio.file.Files.createTempFile("porelo-hosts", "");
             try {
@@ -812,7 +740,7 @@ final class GateWiring {
                 if (code != 0) {
                     return null;
                 }
-                return TaskWorkspace.verify(java.nio.file.Files.readString(out), gateAddress);
+                return TaskWorkspace.verify(java.nio.file.Files.readString(out));
             } finally {
                 java.nio.file.Files.deleteIfExists(out);
             }

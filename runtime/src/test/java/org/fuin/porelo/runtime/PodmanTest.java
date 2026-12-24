@@ -41,8 +41,8 @@ class PodmanTest {
     @Test
     void asksPodmanWhereAContainerReachesTheHost() {
 
-        // Both answers seen in the wild on the same project: pasta on podman 5, and the host's own
-        // LAN address on podman 4. Assuming either one breaks the git gate on the other.
+        // Both answers are podman's: pasta's, and the host's own LAN address without it, where a
+        // start is refused.
         runner.answering(
                 "run",
                 "127.0.0.1\tlocalhost\n"
@@ -54,10 +54,23 @@ class PodmanTest {
     }
 
     @Test
+    void asksWithoutTheImagesEntrypointAndWithNothingATaskIsDenied() {
+
+        // The image is the project's own, asked before any hook of Porelo's is there: its
+        // entrypoint would run in place of cat, and make a good machine look as if it had no pasta.
+        podman.hostAddressFromContainer("ubuntu:24.04");
+
+        assertThat(runner.only("run --rm").describe())
+                .isEqualTo(
+                        "podman run --rm --entrypoint= --http-proxy=false --cap-drop=ALL"
+                                + " --security-opt=no-new-privileges ubuntu:24.04 cat /etc/hosts");
+    }
+
+    @Test
     void answersNothingRatherThanGuessingWhenTheNameIsAbsent() {
 
-        // The caller falls back to the old constant and says so. Returning a wrong address silently
-        // would firewall the gate off with a hanging push as the only symptom.
+        // The caller refuses the start. Returning a wrong address silently would firewall the gate
+        // off with a hanging push as the only symptom.
         runner.answering("run", "127.0.0.1\tlocalhost\n");
         assertThat(podman.hostAddressFromContainer("ubuntu:24.04")).isEmpty();
     }
@@ -88,8 +101,8 @@ class PodmanTest {
     @Test
     void asksHowPodmanConnectsARootlessContainer() {
 
-        // Decides whether the gate can bind loopback: podman ignores a pasta option under
-        // slirp4netns without saying so, and the symptom would be a push that hangs.
+        // Decides whether a task may start: podman ignores a pasta option under slirp4netns
+        // without saying so, and the symptom would be a push that hangs.
         runner.answering("info", "pasta\n");
         assertThat(podman.rootlessNetworkCmd()).contains("pasta");
 
@@ -101,8 +114,8 @@ class PodmanTest {
     @Test
     void refusesAPodmanTooOldToKeepThePromises() {
 
-        // podman 4 has no pasta, so the host's loopback cannot be mapped into a container and the
-        // git gate would bind every interface. Ubuntu 24.04 LTS ships 4.9.3 in universe and a
+        // podman 4 has no pasta, so the host's loopback cannot be mapped into a container and a
+        // task could not reach its git gate. Ubuntu 24.04 LTS ships 4.9.3 in universe and a
         // stable release never changes major version, so this is refused rather than degraded.
         runner.answering("version", "4.9.3");
         assertThat(podman.unsupportedVersion())

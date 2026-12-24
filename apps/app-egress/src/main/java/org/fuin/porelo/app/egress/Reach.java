@@ -293,8 +293,7 @@ public final class Reach {
                         "A declared `egress.host_services` name",
                         "Reaches the host's loopback on TCP "
                                 + NftRuleset.HOST_SERVICE_PORT
-                                + " only, beside the gate's port, including offline; the gate's"
-                                + " fallback address is used outside pasta",
+                                + " only, beside the gate's port, including offline",
                         Kind.CONTROL),
                 new Row(
                         Part.REACH,

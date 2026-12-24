@@ -43,7 +43,7 @@ public class NftRuleset {
 
     private final Set<String> resolvers = new LinkedHashSet<>();
 
-    private final Set<String> gateEndpoints = new LinkedHashSet<>();
+    private final Set<HostEndpoint> hostEndpoints = new LinkedHashSet<>();
 
     private final Set<String> hostServices = new LinkedHashSet<>();
 
@@ -126,29 +126,29 @@ public class NftRuleset {
     }
 
     /**
-     * Allows the container to reach Porelo's own git gate.
+     * Allows the container to reach one endpoint of this host.
      *
      * <p>Separate from {@link #allowV4(String)} so it survives the security class: an offline
      * project still pushes to the gate, because the gate is on this machine and is the *reason* the
      * project can be offline. Blocking it would mean an offline agent could not commit at all.
      *
-     * @param address Address the gate listens on.
-     * @param port Port the gate listens on.
+     * @param endpoint The endpoint, with its own port and protocol.
      * @return This instance.
      */
-    public NftRuleset gate(String address, int port) {
-        gateEndpoints.add(address + " tcp dport " + port);
+    public NftRuleset hostEndpoint(HostEndpoint endpoint) {
+        hostEndpoints.add(endpoint);
         return this;
     }
 
     /**
      * Opens TCP 443 on the host for a declared service, in every security class.
      *
-     * @param address The address the task reaches the gate at.
+     * @param address The address the task reaches this host at, one IPv4 or IPv6 literal.
      * @return This instance.
+     * @throws IllegalArgumentException If it is none.
      */
     public NftRuleset hostService(String address) {
-        hostServices.add(address);
+        hostServices.add(HostEndpoint.literal(address));
         return this;
     }
 
@@ -207,20 +207,27 @@ public class NftRuleset {
             }
         }
 
-        if (!gateEndpoints.isEmpty()) {
+        if (!hostEndpoints.isEmpty()) {
             lines.add("");
             lines.add(
-                    "        # Porelo's own git gate, on this machine. Allowed for every security");
-            lines.add("        # class including offline: the gate is why an offline project can");
-            lines.add("        # still commit, and nothing here leaves the host.");
-            for (final String endpoint : gateEndpoints) {
-                lines.add("        ip daddr " + endpoint + " accept");
+                    "        # What serves this task on this machine, its git gate first. Allowed");
+            lines.add("        # for every security class including offline: the gate is why an");
+            lines.add(
+                    "        # offline project can still commit, and nothing here leaves the host.");
+            for (final HostEndpoint endpoint : hostEndpoints) {
+                lines.add("        " + endpoint.rule());
             }
         }
 
         for (final String address : hostServices) {
             lines.add(
-                    "        ip daddr " + address + " tcp dport " + HOST_SERVICE_PORT + " accept");
+                    "        "
+                            + HostEndpoint.family(address)
+                            + " daddr "
+                            + address
+                            + " tcp dport "
+                            + HOST_SERVICE_PORT
+                            + " accept");
         }
 
         if (securityClass != SecurityClass.OFFLINE) {

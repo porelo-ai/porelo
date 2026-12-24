@@ -20,12 +20,15 @@ and reaches Porelo there.
 ### Podman version
 
 **Podman 5 or newer is required.** Podman 4 has no `pasta`, which maps your machine's
-loopback into a container. Without it the git gate would have to listen on every interface,
-on your local network. Porelo refuses to start a task rather than run with less, and
-`porelo doctor` says so. **Ubuntu 24.04 LTS cannot provide it**: it ships 4.9.3, and a stable
+loopback into a container. Without it a task could not reach its git gate, which listens on
+that loopback alone. Porelo refuses to start a task, and `porelo doctor` says so.
+**Ubuntu 24.04 LTS cannot provide it**: it ships 4.9.3, and a stable
 release never changes a package's major version. Ubuntu 25.10 and 26.04, Debian 13,
 Fedora 43 and 44, and RHEL 10 ship podman 5.
-`pasta` must also support `--map-host-loopback`, provided by the distribution's current `passt` package.
+`pasta` must also support `--map-host-loopback`, provided by the distribution's current `passt` package, which
+Porelo's packages require. A start or resume is also refused where podman uses another network command, such as
+slirp4netns, or where a container reaches this host at another address than `169.254.1.2`, for instance through
+`host_containers_internal_ip` in `containers.conf`.
 
 ### Supported distributions
 

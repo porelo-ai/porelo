@@ -24,8 +24,9 @@ description: How porelo's parts behave: containers, firewall, credentials, tasks
 - **`XDG_DATA_HOME` is podman's storage**: a test redirects something narrower.
 - **Give a container a literal loopback address, never `localhost`**, which Node resolves to `::1` first.
 - **The gate binds loopback, mapped in by a `CONTAINERS_CONF_OVERRIDE` file that only `podman start` reads**
-  (`LoopbackMapping`); `--network pasta:...` would replace pasta's defaults and leave an undeclared address open, and
-  under slirp4netns `task start` binds every interface and says so.
+  (`LoopbackMapping`); `--network pasta:...` would replace pasta's defaults and leave an undeclared address open.
+- **A start or resume is refused where podman does not use pasta or a container reaches the host at another address
+  than `169.254.1.2`** (`HostNetwork`), before anything of the task is made.
 - **A bind-mounted socket is bound to the inode that existed at start**, so helpers declare whether they must be up
   before the container or need it running, and start in that order.
 - **`podman diff` lists what was installed in a container**, counted before removal; `/etc` and `/var` always show.

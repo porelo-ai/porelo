@@ -142,6 +142,65 @@ class MachineReadinessTest {
     }
 
     @Test
+    void aPodmanThatDoesNotSayItsNetworkIsMissingInTheWordsAStartIsRefusedWith() {
+        // Harm: a machine whose every start is refused is said to run tasks.
+        final var recording = new org.fuin.porelo.runtime.recording.RecordingRuntime();
+        recording.state().rootlessNetwork = null;
+        final var context =
+                new PoreloContext(
+                                command -> new CommandResult(command, 0, "", ""),
+                                new PoreloPaths(
+                                        org.fuin.porelo.core.config.XdgPaths.of(name -> null, dir),
+                                        dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(settings -> recording);
+
+        final Probe probe =
+                new MachineReadiness(context)
+                        .read(MachineReadiness.Footing.ROOTLESS_NETWORK)
+                        .getFirst();
+
+        assertThat(probe.state()).isEqualTo(Probe.State.MISSING);
+        assertThat(probe.detail() + "; " + probe.action())
+                .as("one sentence and one remedy, doctor's and the start's")
+                .isEqualTo(
+                        org.fuin.porelo.app.task.HostNetwork.refusal(
+                                        recording.host().orElseThrow(), "ubuntu:24.04")
+                                .orElseThrow());
+    }
+
+    @Test
+    void anAbsentPastaIsMissingWithThePackageToInstall() {
+        final var context =
+                new PoreloContext(
+                        command -> {
+                            throw new AssertionError("nothing to run");
+                        },
+                        new PoreloPaths(
+                                org.fuin.porelo.core.config.XdgPaths.of(name -> null, dir),
+                                dir.resolve("bin")),
+                        arguments -> 0);
+
+        final Probe probe =
+                new MachineReadiness(context)
+                        .pasta(
+                                () -> {
+                                    throw new java.io.UncheckedIOException(
+                                            new java.io.IOException("missing"));
+                                });
+
+        assertThat(probe.state())
+                .as("what the package brings is not there")
+                .isEqualTo(Probe.State.MISSING);
+        assertThat(probe.detail())
+                .as("podman may find one elsewhere, and a start goes by what podman says")
+                .isEqualTo(
+                        "pasta was not found among the distribution's programs; a start is refused"
+                                + " only where podman does not find one either");
+        assertThat(probe.action()).contains("passt package");
+    }
+
+    @Test
     void unreadablePastaHelpIsUnknownAndSaysAStartIsNotRefused() {
         final Probe probe = pasta("");
 

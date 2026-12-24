@@ -618,11 +618,12 @@ built for claude", which would add the agent to the image's labels and to the co
 ## A weaker machine is reported, not refused
 
 `porelo doctor` reports a machine that works less well than it should as `DEGRADED`, names what it costs and exits
-zero, and nothing refuses to start a task on it. **The exposure:** on a machine using slirp4netns rather than pasta,
-a task's gate binds every interface and is reachable from this machine's network; only the per-task token keeps it
-shut. **Why it stays:** the machine does run tasks, and refusing it is a policy decision rather than something a
-probe can settle. **What would change the answer:** a project or an operator needing to say "not without pasta",
-which would make it a refusal at `task start` declared by the project or the machine.
+zero, and nothing refuses to start a task on it. **The exposure:** such a machine lacks a protection beside those a
+task counts on, such as the AppArmor profile, and only the report says so. **Why it stays:** the machine does run
+tasks, and refusing it is a policy decision rather than something a probe can settle. **What would change the
+answer:** a protection every task counts on. A machine without one is `MISSING` and refuses every start, as one where
+podman does not use pasta does: a task's gate listens on the host's loopback alone, and only pasta maps that into a
+container.
 
 ## Doctor diagnoses and never repairs
 
@@ -694,8 +695,8 @@ tool of the task.
 that names a service in `egress.host_services`, including an offline task. DNS answers each declared name with the
 gate's address, and the firewall opens that address and port beside the gate. The firewall sees an address and a
 port, not which service a TLS request names: a task that can reach one can ask for another on that listener.
-Under pasta the address maps to loopback; otherwise it is the gate's probed fallback address and the service must
-listen there too. No declaration adds no host-service rule; other ports keep their existing drops and logging.
+The address maps to loopback. No declaration adds no host-service rule; other ports keep their existing drops and
+logging.
 
 **Why it stays:** the host's forge and registry are the reason the key exists. One port, opened by a declaration
 in the signed project file, is a bounded grant a project can review. The names are answered locally, never

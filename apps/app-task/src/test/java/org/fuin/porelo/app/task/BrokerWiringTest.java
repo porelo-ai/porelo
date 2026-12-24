@@ -67,12 +67,6 @@ class BrokerWiringTest {
                     }
 
                     @Override
-                    public String gateAddress(final Project given) {
-                        seen.add("gate address");
-                        return "10.0.2.2";
-                    }
-
-                    @Override
                     public @Nullable SelectedProvider provider(
                             final @Nullable InstalledAgent agent) {
                         seen.add("provider");

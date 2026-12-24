@@ -130,6 +130,33 @@ class GateServeHostPushTest {
     }
 
     @Test
+    void aGateBindsNothingButTheLoopbackAndLooksNoNameUp() {
+
+        // Harm: a gate on this machine's network, held shut by its token alone.
+        for (final String address :
+                List.of(
+                        "0.0.0.0",
+                        "::",
+                        "192.0.2.5",
+                        "169.254.1.2",
+                        "localhost",
+                        "127.0.0.1.example",
+                        "")) {
+            final Run run = serve(List.of("--address", address));
+
+            assertThat(run.code()).as("'%s': %s", address, run.err()).isEqualTo(2);
+            assertThat(run.err())
+                    .as("'%s'", address)
+                    .contains("porelo: --address takes a loopback address");
+            assertThat(run.out()).as("nothing served at '%s'", address).doesNotContain("mirror");
+        }
+        final Run served = serve(List.of("--address", "127.0.0.1"));
+
+        assertThat(served.code()).as(served.err()).isZero();
+        assertThat(served.out()).contains("mirror");
+    }
+
+    @Test
     void aGateServedForATaskWithoutTheRightToPushTakesItsOption() {
         final Run run = serve(List.of("--no-push"));
 

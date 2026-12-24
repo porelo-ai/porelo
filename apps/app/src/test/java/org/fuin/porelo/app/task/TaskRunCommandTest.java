@@ -5449,6 +5449,51 @@ public class TaskRunCommandTest {
         assertThat(execCalls).as("no agent's session came up").isEmpty();
     }
 
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "RootlessNetworkCmd, slirp4netns, slirp4netns, true",
+        "RootlessNetworkCmd, slirp4netns, slirp4netns, false",
+        "cat /etc/hosts, 10.1.0.194 host.containers.internal, 10.1.0.194, true",
+        "cat /etc/hosts, 10.1.0.194 host.containers.internal, 10.1.0.194, false"
+    })
+    void aMachineWithoutPastasMappingRefusesAStartNamesThePackageAndMakesNothing(
+            final String asked,
+            final String answer,
+            final String named,
+            final boolean gated,
+            @TempDir Path dir)
+            throws IOException {
+        // Harm: a task whose gate listens on this machine's network, or that never reaches it.
+        final PoreloContext context = countingContext(dir);
+        runner.answering(asked, answer);
+        final List<String> arguments =
+                new ArrayList<>(
+                        List.of(
+                                "task",
+                                "start",
+                                "-p",
+                                projectFile(dir, MINIMAL),
+                                "--agent",
+                                "preview"));
+        if (!gated) {
+            arguments.add("--no-gate");
+        }
+
+        final int started = execute(context, arguments.toArray(String[]::new));
+
+        assertThat(started).as("refused: %s", err).isEqualTo(69);
+        assertThat(err.toString())
+                .contains(named, "package passt")
+                .doesNotContain("bound to every interface");
+        assertThat(runner.lines())
+                .as("nothing of the task was made")
+                .noneMatch(line -> line.startsWith("podman create"))
+                .noneMatch(line -> line.contains("podman start"));
+        assertThat(context.paths().tasks().containerState("porelo-uc_shell"))
+                .as("no state, so no helper of it runs or listens")
+                .doesNotExist();
+    }
+
     @Test
     void aStartWhoseLoadedRulesDifferIsStoppedKeptAndRefusedBeforeAnyHelperServesItsAgent(
             @TempDir Path dir) throws IOException {
@@ -11721,7 +11766,12 @@ public class TaskRunCommandTest {
                                         || line.startsWith("podman ps ")
                                         || line.equals("git -C . rev-parse --show-toplevel")
                                         // Asking pasta which options it knows reads only.
-                                        || line.endsWith("pasta --help"));
+                                        || line.endsWith("pasta --help")
+                                        // How a container is connected, asked with a throwaway.
+                                        || line.startsWith("podman info ")
+                                        || line.startsWith("podman image exists ")
+                                        || line.startsWith("podman run --rm ")
+                                                && line.endsWith(" cat /etc/hosts"));
     }
 
     @Test

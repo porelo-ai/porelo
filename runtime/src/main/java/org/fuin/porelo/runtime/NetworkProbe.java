@@ -160,26 +160,6 @@ final class NetworkProbe implements TaskNetwork {
         }
     }
 
-    /** The loopback a task's address for this host is carried to. */
-    static final String LOOPBACK = "127.0.0.1";
-
-    /**
-     * Returns the address the listener binds: the gate's, unless the gate binds every interface,
-     * where any machine of the network could reach a listener there and be taken for the task. The
-     * listener then binds the address the task reaches this host at.
-     *
-     * @param bind The address the gate binds.
-     * @param hostAddress The address the task reaches this host at.
-     * @return The address to bind.
-     */
-    static String listenAt(final String bind, final String hostAddress) {
-        return isWildcard(bind) ? hostAddress : bind;
-    }
-
-    private static boolean isWildcard(final String address) {
-        return address.equals("0.0.0.0") || address.equals("::") || address.equals("[::]");
-    }
-
     /** The probe's {@code $0}: what names it among a container's processes. */
     static final String NAMED = "porelo-network-probe";
 
@@ -404,26 +384,8 @@ final class NetworkProbe implements TaskNetwork {
         avoided.add(target.gatePort());
         final List<Listener> opened = new ArrayList<>();
         try {
-            final String listenAt =
-                    gated
-                            ? listenAt(
-                                    java.util.Objects.requireNonNull(target.bind()),
-                                    java.util.Objects.requireNonNull(target.hostAddress()))
-                            : null;
-            Listener main = null;
-            if (listenAt != null) {
-                try {
-                    main = opened(opened, listenAt, avoided);
-                } catch (IOException ex) {
-                    if (listenAt.equals(LOOPBACK)
-                            || !isWildcard(java.util.Objects.requireNonNull(target.bind()))) {
-                        throw ex;
-                    }
-                    // The task's address for this host is none of this host's own: pasta or
-                    // slirp4netns carry it to the loopback, which no other machine reaches.
-                    main = opened(opened, LOOPBACK, avoided);
-                }
-            }
+            final String listenAt = gated ? java.util.Objects.requireNonNull(target.bind()) : null;
+            final Listener main = listenAt == null ? null : opened(opened, listenAt, avoided);
             final Listener overV6;
             try {
                 overV6 = v6Address == null ? null : opened(opened, v6Address, avoided);

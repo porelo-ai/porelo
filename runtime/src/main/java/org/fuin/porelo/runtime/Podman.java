@@ -536,11 +536,9 @@ public class Podman
      * Tells whether this podman is one Porelo supports.
      *
      * <p>podman 4 is refused rather than run with less than the guarantees Porelo describes. It has
-     * no pasta, so the host's loopback cannot be mapped into a container and the git gate has to
-     * bind every interface - the endpoint a task pushes to then sits on the operator's network,
-     * held shut by the per-task token alone. Carrying two networking paths, only one of which keeps
-     * the property the documentation states, is worse than naming the version this needs. Ubuntu
-     * 24.04 LTS ships 4.9.3, so this is a real refusal and not a theoretical one.
+     * no pasta, so the host's loopback cannot be mapped into a container and a task could not reach
+     * its git gate there. Ubuntu 24.04 LTS ships 4.9.3, so this is a real refusal and not a
+     * theoretical one.
      *
      * @return Empty when the version is supported, otherwise what to say about it.
      */
@@ -579,29 +577,41 @@ public class Podman
                         + " is too old; Porelo needs podman "
                         + MINIMUM_MAJOR
                         + " or newer, because older ones cannot map this host's loopback"
-                        + " into a container and the git gate would sit on your local network");
+                        + " into a container, and a task could not reach its git gate there");
     }
 
     /**
      * Returns the address a container reaches this host at.
      *
-     * <p>Asked rather than assumed, because podman decides it and the answer differs by version:
-     * measured on 2026-09-05, podman 5.8.1 gives {@code 169.254.1.2} and podman 4.9.3 gives the
-     * host's own LAN address. Ubuntu 24.04 LTS ships 4.9.3, so a hardcoded constant firewalled the
-     * git gate off for everyone on that release, with a push that hung until it timed out as the
-     * only symptom.
+     * <p>Asked rather than assumed, because podman decides it: with pasta it is {@code
+     * 169.254.1.2}, unless {@code containers.conf} names another, and without it the host's own LAN
+     * address. A task whose rules open another address than it reaches could only show it as a push
+     * that hangs.
      *
      * <p>It has to be a throwaway container rather than a query: the name is written into a
      * container's {@code /etc/hosts}, and podman fills that in only once the container starts -
      * after {@code create} there is not even a file. The image is one the caller already needs, so
-     * nothing extra is pulled; one that is not there is loaded first, within its limit.
+     * nothing extra is pulled; one that is not there is loaded first, within its limit. It may be a
+     * project's own and no hook of Porelo's need be there yet, so its entrypoint does not run, and
+     * {@code cat} gets no capability and none of the account's proxy variables.
      *
      * @param image Image to ask with.
      * @return The address, or empty when it cannot be determined.
      */
     public Optional<String> hostAddressFromContainer(String image) {
         new PodmanImages(settings).load(image);
-        final CommandResult result = runner.run(podman("run", "--rm", image, "cat", "/etc/hosts"));
+        final CommandResult result =
+                runner.run(
+                        podman(
+                                "run",
+                                "--rm",
+                                "--entrypoint=",
+                                "--http-proxy=false",
+                                "--cap-drop=ALL",
+                                "--security-opt=no-new-privileges",
+                                image,
+                                "cat",
+                                "/etc/hosts"));
         if (!result.successful()) {
             return Optional.empty();
         }
@@ -642,9 +652,9 @@ public class Podman
     /**
      * Returns how podman connects a rootless container to the network.
      *
-     * <p>Asked rather than assumed, because it decides whether the git gate can bind loopback only:
-     * {@link LoopbackMapping} is a pasta option, and podman ignores it under slirp4netns without
-     * saying so.
+     * <p>Asked rather than assumed, because it decides whether a task may start: {@link
+     * LoopbackMapping} is a pasta option, and podman ignores it under slirp4netns without saying
+     * so.
      *
      * @return {@code pasta} or {@code slirp4netns}, or empty when podman cannot be asked.
      */

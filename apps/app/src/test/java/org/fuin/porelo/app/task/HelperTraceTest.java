@@ -114,7 +114,6 @@ class HelperTraceTest {
                                             GateMode.GATEKEEPING,
                                             null),
                                     "127.0.0.1"),
-                            null,
                             container,
                             "example",
                             ProjectReader.read(

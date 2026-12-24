@@ -211,6 +211,20 @@ public class TaskRunner {
                 org.fuin.porelo.core.process.SocketPeer.ownUid());
     }
 
+    /** What of this host the task may reach beside the services its project declares: its gate. */
+    private static List<org.fuin.porelo.shield.HostEndpoint> hostEndpoints(
+            final TaskWiring wiring) {
+        final String address = wiring.gateAddress();
+        return address == null
+                ? List.of()
+                : List.of(
+                        new org.fuin.porelo.shield.HostEndpoint(
+                                "gate",
+                                address,
+                                wiring.gatePort(),
+                                org.fuin.porelo.shield.Destination.Protocol.TCP));
+    }
+
     /**
      * Prepares and starts a container for one task.
      *
@@ -262,8 +276,8 @@ public class TaskRunner {
                                 state,
                                 new org.fuin.porelo.shield.EgressRules(
                                         project.securityClass(),
+                                        hostEndpoints(wiring),
                                         wiring.gateAddress(),
-                                        wiring.gatePort(),
                                         hostServices,
                                         hostResolvers(),
                                         allowedDomains,

@@ -1149,10 +1149,9 @@ class DoctorCommandTest {
     }
 
     @Test
-    void saysWhenABackendCannotMapTheHostsLoopback(@TempDir Path dir) {
+    void aBackendThatCannotMapTheHostsLoopbackIsMissingWithThePackageToInstall(@TempDir Path dir) {
 
-        // It works, and the git gate ends up on the operator's network with only its per-task token
-        // in front of it. Degraded rather than missing: the machine runs tasks.
+        // Harm: a machine that refuses every start is called ready.
         final FakeCommandRunner runner =
                 new TransportTestRunner().answering("RootlessNetworkCmd", "slirp4netns\n");
         final XdgPaths xdg = home(dir);
@@ -1166,9 +1165,11 @@ class DoctorCommandTest {
                 .singleElement()
                 .satisfies(
                         probe -> {
-                            assertThat(probe.state()).isEqualTo(Probe.State.DEGRADED);
-                            assertThat(probe.detail()).contains("binds every interface");
-                            assertThat(probe.action()).contains("passt");
+                            assertThat(probe.state()).isEqualTo(Probe.State.MISSING);
+                            assertThat(probe.detail()).contains("slirp4netns", "refused");
+                            assertThat(probe.action())
+                                    .contains("package passt")
+                                    .doesNotContain("accept");
                         });
     }
 

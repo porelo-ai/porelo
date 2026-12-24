@@ -1,0 +1,2 @@
+title: "A task's container no longer receives the account's proxy variables, such as http_proxy, which podman copies in by default"
+type: security

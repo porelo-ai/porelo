@@ -758,11 +758,10 @@ public final class MachineReadiness {
     }
 
     /**
-     * Reports how podman connects a rootless container, which decides where the git gate can bind.
+     * Reports how podman connects a rootless container, which decides whether a task may start.
      *
-     * <p>Only pasta can map the host's loopback into the container. Under anything else the gate
-     * binds every interface and sits on the operator's network with nothing but its per-task token
-     * in front of it - which works, and is worth knowing.
+     * <p>Only pasta can map the host's loopback into the container. Under anything else, and where
+     * podman does not say, every start is refused, so this is missing.
      *
      * @return The probe.
      */
@@ -781,22 +780,18 @@ public final class MachineReadiness {
         }
         final java.util.Optional<String> backend = host.get().rootlessNetwork();
         if (backend.isEmpty()) {
-            return Probe.unknown(
+            return Probe.missing(
                     name,
-                    "podman did not say which backend it uses",
-                    "run 'podman info --format {{.Host.RootlessNetworkCmd}}' and check podman is"
-                            + " working");
+                    org.fuin.porelo.app.task.HostNetwork.UNSAID,
+                    org.fuin.porelo.app.task.HostNetwork.ASK);
         }
         if (org.fuin.porelo.runtime.LoopbackMapping.PASTA.equals(backend.get())) {
             return Probe.ok(name, backend.get());
         }
-        return Probe.degraded(
+        return Probe.missing(
                 name,
-                backend.get()
-                        + " cannot map the host's loopback, so the git gate binds every interface"
-                        + " and is reachable from this machine's network",
-                "install passt and let podman use pasta, or accept that the per-task token is what"
-                        + " keeps the gate shut");
+                org.fuin.porelo.app.task.HostNetwork.unmapped(backend.get()),
+                org.fuin.porelo.app.task.HostNetwork.INSTALL);
     }
 
     /**
@@ -1091,8 +1086,8 @@ public final class MachineReadiness {
      * Reports the container runtime's version, and whether Porelo will run on it.
      *
      * <p>podman 4 is refused: it has no pasta, so the host's loopback cannot be mapped into a
-     * container and the git gate would bind every interface. Reported here as well as at task
-     * start, because this is the command an operator runs to find out what their machine can do.
+     * container and a task could not reach its git gate. Reported here as well as at task start,
+     * because this is the command an operator runs to find out what their machine can do.
      *
      * @return The version, with what is wrong with it when something is.
      */
@@ -1145,6 +1140,8 @@ public final class MachineReadiness {
         HOOKS,
         /** pasta's host loopback option: the {@code pasta} line. */
         PASTA,
+        /** How podman connects a rootless container: the {@code rootless network} line. */
+        ROOTLESS_NETWORK,
         /** OpenSSH's version: the {@code openssh} line. */
         OPENSSH,
         /**
@@ -1158,9 +1155,7 @@ public final class MachineReadiness {
          */
         RESOLVER_SETS,
         /** git, which the gate serves its mirror with: the {@code git} line. */
-        GIT,
-        /** How podman connects a rootless container, which decides where the gate binds. */
-        ROOTLESS_NETWORK
+        GIT
     }
 
     /**
@@ -1230,13 +1225,15 @@ public final class MachineReadiness {
      * Reports whether pasta lists the host loopback option every task and transport needs.
      *
      * @param program Supplies the checked distribution program path.
-     * @return Missing for an absent option, unknown for unreadable help.
+     * @return Missing for an absent program or option, unknown for unreadable help.
      */
     Probe pasta(final java.util.function.Supplier<java.nio.file.Path> program) {
         final String name = PastaFloor.NAME;
         return switch (PastaFloor.ask(context.runner(), program)) {
             case PastaFloor.Enough enough -> Probe.ok(name, enough.detail());
             case PastaFloor.TooOld old -> Probe.missing(name, old.refusal(), PastaFloor.INSTALL);
+            case PastaFloor.Absent absent ->
+                    Probe.missing(name, absent.detail(), PastaFloor.INSTALL);
             case PastaFloor.Unread unread ->
                     Probe.unknown(
                             name, unread.sentence(), "run 'pasta --help' to see what it says here");

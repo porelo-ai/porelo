@@ -119,9 +119,10 @@ class DescribeTest {
                             DEADLINE);
             final List<String> expected = new ArrayList<>(Offers.words());
             switch (failing) {
-                case PODMAN, HOOKS, PASTA, OPENSSH, ENFORCEMENT_PROGRAMS -> expected.clear();
+                case PODMAN, HOOKS, PASTA, ROOTLESS_NETWORK, OPENSSH, ENFORCEMENT_PROGRAMS ->
+                        expected.clear();
                 case RESOLVER_SETS -> expected.remove(Offers.EGRESS_ENFORCED);
-                case GIT, ROOTLESS_NETWORK -> expected.remove(Offers.GATE);
+                case GIT -> expected.remove(Offers.GATE);
             }
             assertThat(named).as("%s %s", failing, state).isEqualTo(expected);
         }
@@ -226,7 +227,7 @@ class DescribeTest {
                             if (footing == Footing.PODMAN && read.incrementAndGet() == 1) {
                                 return ok(footing);
                             }
-                            if (footing == Footing.GIT && read.get() == 1) {
+                            if (footing == Footing.RESOLVER_SETS && read.get() == 1) {
                                 try {
                                     Thread.sleep(Duration.ofSeconds(30));
                                 } catch (final InterruptedException ex) {
@@ -237,16 +238,16 @@ class DescribeTest {
                         });
 
         final Set<Footing> cut = kept.held();
-        final Set<Footing> next = eventually(kept, read, 2);
+        final Set<Footing> again = eventually(kept, read, 2);
 
-        assertThat(cut).doesNotContain(Footing.GIT, Footing.ROOTLESS_NETWORK);
-        assertThat(next).as("read again, in whole").containsExactlyInAnyOrder(Footing.values());
+        assertThat(cut).doesNotContain(Footing.RESOLVER_SETS, Footing.GIT);
+        assertThat(again).as("read again, in whole").containsExactlyInAnyOrder(Footing.values());
     }
 
     @Test
     void aProbeThatIgnoresItsInterruptStartsNoSecondReadingAndNoNextProbe() throws Exception {
         final AtomicInteger read = new AtomicInteger();
-        final AtomicInteger rootless = new AtomicInteger();
+        final AtomicInteger next = new AtomicInteger();
         final CountDownLatch release = new CountDownLatch(1);
         final Offers.Kept kept =
                 new Offers.Kept(
@@ -257,10 +258,10 @@ class DescribeTest {
                             if (footing == Footing.PODMAN) {
                                 read.incrementAndGet();
                             }
-                            if (footing == Footing.ROOTLESS_NETWORK) {
-                                rootless.incrementAndGet();
+                            if (footing == Footing.GIT) {
+                                next.incrementAndGet();
                             }
-                            if (footing == Footing.GIT && read.get() == 1) {
+                            if (footing == Footing.RESOLVER_SETS && read.get() == 1) {
                                 // Deaf to its interrupt, as a stuck external program can be.
                                 boolean released = false;
                                 while (!released) {
@@ -277,16 +278,16 @@ class DescribeTest {
         final Set<Footing> first = kept.held();
         final Set<Footing> second = kept.held();
 
-        assertThat(first).doesNotContain(Footing.GIT);
+        assertThat(first).doesNotContain(Footing.RESOLVER_SETS);
         assertThat(second)
                 .as("the reading still running is not doubled; this call fails closed")
-                .doesNotContain(Footing.GIT, Footing.ROOTLESS_NETWORK);
+                .doesNotContain(Footing.RESOLVER_SETS, Footing.GIT);
         assertThat(read.get()).as("no second reading").isEqualTo(1);
 
         release.countDown();
         final Set<Footing> after = eventually(kept, read, 2);
         assertThat(after).containsExactlyInAnyOrder(Footing.values());
-        assertThat(rootless.get())
+        assertThat(next.get())
                 .as("the deaf reading started no probe after its deadline")
                 .isEqualTo(1);
     }

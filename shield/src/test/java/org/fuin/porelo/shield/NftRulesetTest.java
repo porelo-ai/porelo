@@ -22,13 +22,29 @@ import org.junit.jupiter.api.Test;
  */
 class NftRulesetTest {
 
+    private static HostEndpoint gate(final String address) {
+        return new HostEndpoint("gate", address, 9418, Destination.Protocol.TCP);
+    }
+
+    @Test
+    void refusesAHostServiceAtAnythingButOneAddress() {
+        // Written into the rules as it stands: a blank or a line end would begin another rule.
+        for (final String address :
+                java.util.List.of("localhost", "192.0.2.0/24", "192.0.2.5 accept\naccept")) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> new NftRuleset(SecurityClass.OFFLINE).hostService(address))
+                    .as("a declared service at '%s'", address)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
     @Test
     void opensAHostServiceOn443AndNoOtherPortOfTheHost() {
         for (final SecurityClass securityClass : SecurityClass.values()) {
             for (final String address : java.util.List.of("169.254.1.2", "192.0.2.5")) {
                 final String rendered =
                         new NftRuleset(securityClass)
-                                .gate(address, 9418)
+                                .hostEndpoint(gate(address))
                                 .hostService(address)
                                 .render();
                 assertThat(
@@ -58,7 +74,7 @@ class NftRulesetTest {
         for (final SecurityClass securityClass : SecurityClass.values()) {
             final NftRuleset ruleset =
                     new NftRuleset(securityClass)
-                            .gate("169.254.1.2", 9418)
+                            .hostEndpoint(gate("169.254.1.2"))
                             .hostService("169.254.1.2");
             if (securityClass != SecurityClass.OFFLINE) {
                 ruleset.localV4("127.0.0.0/8").resolver("192.0.2.53");
@@ -87,7 +103,7 @@ class NftRulesetTest {
     void aProjectWithoutHostServicesGetsOnlyTheGateRule() {
         assertThat(
                         new NftRuleset(SecurityClass.GUARDED)
-                                .gate("169.254.1.2", 9418)
+                                .hostEndpoint(gate("169.254.1.2"))
                                 .render()
                                 .lines()
                                 .map(String::strip)

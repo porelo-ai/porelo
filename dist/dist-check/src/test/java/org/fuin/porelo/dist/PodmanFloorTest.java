@@ -51,6 +51,17 @@ class PodmanFloorTest {
     }
 
     @Test
+    void bothPackagesRequirePastasPackageEvenWithoutRecommendations() throws IOException {
+        // podman's own package only recommends it on Ubuntu, and without it every start is refused.
+        assertThat(dependsLine(read("dist/dist-deb/src/deb/control/control")).split(",\\s*"))
+                .as("passt must be a hard dependency of the Debian package")
+                .contains("passt");
+        assertThat(read("dist/dist-rpm/pom.xml"))
+                .as("passt must be a hard dependency of the rpm")
+                .contains("<require>passt</require>");
+    }
+
+    @Test
     void theRpmRequiresPodmanFiveOrNewerWithFedorasEpoch() throws IOException {
         // Fedora's podman carries epoch 5: rpm reads a requirement without one as epoch 0, so plain
         // '>= 5' let 5:4.9.3 through - measured with rpm 6.0.1 against a package of that version.

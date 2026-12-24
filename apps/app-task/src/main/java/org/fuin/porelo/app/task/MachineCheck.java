@@ -12,7 +12,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Refuses a machine whose container runtime does not keep every {@link Guarantee} for a task, one
- * below podman's, OpenSSH's or pasta's floor, or one with unset commit hooks.
+ * below podman's, OpenSSH's or pasta's floor, one where a task could not reach this host, or one
+ * with unset commit hooks.
  *
  * <p>A start that finds the hooks missing or out of date registers them with podman before it goes
  * on, and says so; that write is not undone when a later step refuses.
@@ -51,6 +52,13 @@ final class MachineCheck implements LaunchStep<Requested, MachineAccepted> {
         PastaFloor.Found pasta();
 
         /**
+         * Says why a task could not reach what serves it on this host.
+         *
+         * @return The refusal, or empty when it could, or when the runtime has no host here.
+         */
+        Optional<String> hostNetwork();
+
+        /**
          * Returns the installer of podman's commit hooks.
          *
          * @return The installer.
@@ -81,8 +89,8 @@ final class MachineCheck implements LaunchStep<Requested, MachineAccepted> {
         final Optional<String> tooOld = ports.unsupportedPodman();
         if (tooOld.isPresent()) {
             // Refused rather than run with less than the guarantees Porelo describes. podman 4 has
-            // no pasta, so the git gate cannot bind loopback and the endpoint a task pushes to sits
-            // on the operator's network. Ubuntu 24.04 LTS ships 4.9.3 and never will ship anything
+            // no pasta, so a task could not reach a git gate on this host's loopback.
+            // Ubuntu 24.04 LTS ships 4.9.3 and never will ship anything
             // newer - podman is in universe, and a stable release does not change major versions -
             // so this is a real refusal, and the way out is a newer distribution.
             return refused(tooOld.get());
@@ -95,6 +103,10 @@ final class MachineCheck implements LaunchStep<Requested, MachineAccepted> {
         }
         if (ports.pasta() instanceof PastaFloor.TooOld old) {
             return refused(old.refusal());
+        }
+        final Optional<String> unreached = ports.hostNetwork();
+        if (unreached.isPresent()) {
+            return refused(unreached.get());
         }
         if (!hooksReady(notices)) {
             return new StepOutcome.Refused<>(

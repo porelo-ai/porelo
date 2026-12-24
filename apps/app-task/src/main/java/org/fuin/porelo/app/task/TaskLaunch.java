@@ -3548,7 +3548,8 @@ public final class TaskLaunch {
 
     /**
      * Refuses a machine whose runtime does not keep every guarantee for a task, one below podman's,
-     * OpenSSH's or pasta's floor, or one with unset commit hooks.
+     * OpenSSH's or pasta's floor, one where a task could not reach this host, or one with unset
+     * commit hooks.
      */
     private java.util.Optional<StartResult> refusedByMachine(final LaunchReporter reporter) {
         return ended(machineCheck().run(new Requested(request), reporter.notices()));
@@ -3631,6 +3632,16 @@ public final class TaskLaunch {
                     @Override
                     public PastaFloor.Found pasta() {
                         return PastaFloor.ask(context.runner());
+                    }
+
+                    /** {@inheritDoc} */
+                    @Override
+                    public java.util.Optional<String> hostNetwork() {
+                        return context.host()
+                                .flatMap(
+                                        host ->
+                                                HostNetwork.refusal(
+                                                        host, underway.project().baseImage()));
                     }
 
                     /** {@inheritDoc} */
@@ -4732,12 +4743,6 @@ public final class TaskLaunch {
 
                                     /** {@inheritDoc} */
                                     @Override
-                                    public String gateAddress(final Project project) {
-                                        return gate().gateAddress(project, reporter.err());
-                                    }
-
-                                    /** {@inheritDoc} */
-                                    @Override
                                     public @Nullable SelectedProvider provider(
                                             final @Nullable InstalledAgent agent) {
                                         return credentials().provider(agent);
@@ -5314,7 +5319,6 @@ public final class TaskLaunch {
                                                 .startGate(
                                                         runner,
                                                         workspace,
-                                                        at.taskWiring().gateAddress(),
                                                         container,
                                                         request.task(),
                                                         project,

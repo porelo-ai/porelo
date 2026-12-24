@@ -170,6 +170,7 @@ class TaskRunnerVolumesTest {
                         "2048",
                         "--network",
                         "private",
+                        "--http-proxy=false",
                         "--env",
                         "GIT_SSH_KEYGEN",
                         "--env",

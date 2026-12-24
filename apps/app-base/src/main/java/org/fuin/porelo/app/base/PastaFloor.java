@@ -38,7 +38,7 @@ public final class PastaFloor {
     private PastaFloor() {}
 
     /** What the machine's pasta answered. */
-    public sealed interface Found permits Enough, TooOld, Unread {}
+    public sealed interface Found permits Enough, TooOld, Absent, Unread {}
 
     /**
      * The help lists the required option.
@@ -54,6 +54,14 @@ public final class PastaFloor {
      * @param refusal The sentence shared by doctor, task start and transport start.
      */
     public record TooOld(String refusal) implements Found {}
+
+    /**
+     * The distribution's programs hold no pasta. A start is not refused for this alone: podman may
+     * find one elsewhere, and a start goes by what podman answers.
+     *
+     * @param detail What doctor reports.
+     */
+    public record Absent(String detail) implements Found {}
 
     /**
      * No help could be read.
@@ -91,14 +99,17 @@ public final class PastaFloor {
      *
      * @param runner Runs the help probe.
      * @param program Supplies the checked program path; tests supply a fixed path.
-     * @return What it answered; resolution and execution failures are unreadable help.
+     * @return What it answered; a program that is not found is absent, one that could not be run
+     *     has unreadable help.
      */
     public static Found ask(final CommandRunner runner, final Supplier<Path> program) {
         final Path pasta;
         try {
             pasta = program.get();
         } catch (final RuntimeException ex) {
-            return new Unread("pasta was not found among the distribution's programs");
+            return new Absent(
+                    "pasta was not found among the distribution's programs; a start is refused only"
+                            + " where podman does not find one either");
         }
         final CommandResult result;
         try {

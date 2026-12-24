@@ -5965,7 +5965,9 @@ class PoreloDaemonTest {
                 .noneMatch(
                         line ->
                                 line.startsWith("podman create")
+                                        // Where a container reaches this host is asked in one.
                                         || line.startsWith("podman run")
+                                                && !line.endsWith(" cat /etc/hosts")
                                         || line.startsWith("podman build"));
     }
 

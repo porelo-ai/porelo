@@ -145,6 +145,19 @@ class NetworkBlockProofTest {
     }
 
     @Test
+    void aMachineThatAnswersAnotherAddressIsMissingAndMakesNoThrowawayTask() {
+        // Harm: doctor calls a machine ready whose every start is refused.
+        runtime.state().hostAddress = "10.1.0.194";
+
+        final Probe found = proof().probe();
+
+        assertThat(found.state()).isEqualTo(Probe.State.MISSING);
+        assertThat(found.detail()).contains("10.1.0.194", "169.254.1.2");
+        assertThat(found.action()).contains("passt");
+        assertThat(runtime.state().asked).noneMatch(line -> line.startsWith("create "));
+    }
+
+    @Test
     void aMachineWithoutATaskImageMakesNothingAndSaysWhatToDo() {
         runtime.state().images.clear();
 

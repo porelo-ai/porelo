@@ -9,8 +9,9 @@ Architecture: amd64
 Maintainer: Michael Schnell <michael@fuin.org>
 Homepage: https://github.com/porelo-ai/porelo
 # Podman 5, as the setup script demands: a plain apt install on a release offering 4 would fail 'porelo doctor'.
+# passt brings pasta, without which every start is refused; podman's own package only recommends it.
 # The C library and zlib at the floor the binaries were measured to need: jdeb does not read them.
-Depends: porelo-providers, podman (>= 5), catatonit, nftables, dnsmasq-base, git, util-linux, libc6 (>= [[package.glibc.floor]]), zlib1g
+Depends: porelo-providers, podman (>= 5), catatonit, passt, nftables, dnsmasq-base, git, util-linux, libc6 (>= [[package.glibc.floor]]), zlib1g
 # The agent contract version this porelo speaks: an agent's package depends on it, so apt refuses only what porelo would.
 Provides: porelo-agent-protocol (= [[porelo.agent.protocol.version]])
 # An older forge adapter does not name the user a token is sent as, so no token of its forge could be used.

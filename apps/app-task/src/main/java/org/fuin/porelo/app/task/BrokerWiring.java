@@ -39,14 +39,6 @@ final class BrokerWiring implements LaunchStep<BrokerWiringAsked, BrokerWired> {
         void informed(Project project, String container) throws IOException;
 
         /**
-         * Returns the address the container reaches the task's gate at.
-         *
-         * @param project The project.
-         * @return The address.
-         */
-        String gateAddress(Project project);
-
-        /**
          * Returns the provider an agent is served by.
          *
          * @param agent The agent, or {@code null}.
@@ -155,7 +147,7 @@ final class BrokerWiring implements LaunchStep<BrokerWiringAsked, BrokerWired> {
 
         final TaskWiring taskWiring =
                 new TaskWiring(
-                        workspace == null ? null : ports.gateAddress(project),
+                        workspace == null ? null : TaskWorkspace.gateAddress(),
                         workspace == null ? 0 : workspace.port(),
                         mailbox.box());
         final Map<String, String> environmentCache = new LinkedHashMap<>();

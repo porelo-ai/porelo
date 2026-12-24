@@ -111,6 +111,9 @@ public final class PodmanArguments {
         arguments.add("--network");
         arguments.add("private");
 
+        // podman copies http_proxy and its kin of its own environment into a container by default.
+        arguments.add("--http-proxy=false");
+
         arguments.addAll(passedThrough(description.environmentNames()));
 
         final List<String> resolvers = description.resolvers();

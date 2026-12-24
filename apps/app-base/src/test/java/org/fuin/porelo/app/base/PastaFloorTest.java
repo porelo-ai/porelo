@@ -143,24 +143,8 @@ class PastaFloorTest {
                                     throw new UncheckedIOException(new IOException("missing"));
                                 }))
                 .isInstanceOfSatisfying(
-                        PastaFloor.Unread.class,
-                        unread -> assertThat(unread.reason()).contains("not found"));
-    }
-
-    @Test
-    void aProgramThatCannotBeResolvedIsUnreadAndStartsNothing() {
-        final CommandRunner runner =
-                command -> {
-                    throw new AssertionError("no program was resolved");
-                };
-
-        assertThat(
-                        PastaFloor.ask(
-                                runner,
-                                () -> {
-                                    throw new UncheckedIOException(new IOException("missing"));
-                                }))
-                .isInstanceOf(PastaFloor.Unread.class);
+                        PastaFloor.Absent.class,
+                        absent -> assertThat(absent.detail()).contains("not found"));
     }
 
     @Test

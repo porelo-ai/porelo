@@ -351,6 +351,26 @@ final class TaskResumer {
                     logs,
                     List.of(missing.get()));
         }
+        // Beside it: without pasta's mapping it would come back without a way to its gate.
+        final java.util.Optional<String> unreached =
+                context.host()
+                        .flatMap(
+                                host ->
+                                        HostNetwork.refusal(
+                                                host,
+                                                context.containers()
+                                                        .imageOf(container)
+                                                        .map(image -> image[1])
+                                                        .orElse(null)));
+        if (unreached.isPresent()) {
+            return new Resumed(
+                    Outcome.GUARANTEE_MISSING,
+                    0,
+                    recorded.helpers().size(),
+                    null,
+                    logs,
+                    List.of(unreached.get()));
+        }
 
         final String memoryShort =
                 weighed

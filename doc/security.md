@@ -342,8 +342,7 @@ from inside the task shows the block holding.** The probe runs as the agent's us
 environment and tools named by their full paths, under a deadline the host enforces:
 
 - a listener of Porelo's own on the host, on a port no rule opens, must not be reached; the task's
-  git gate, reached first, shows the way to the host works at all, and where the gate binds every
-  interface, the listener binds only the address the task reaches. A task without a gate has no
+  git gate, reached first, shows the way to the host works at all. A task without a gate has no
   way to the host's address, so this part is left out and the refusal says so;
 - where the host has a global IPv6 address, a listener there must not be reached from the task
   over IPv6; a host without one gives the task's IPv6 no way out through it;

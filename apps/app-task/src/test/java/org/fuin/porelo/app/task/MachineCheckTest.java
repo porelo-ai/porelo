@@ -24,6 +24,8 @@ class MachineCheckTest {
 
     private PastaFloor.Found pasta = new PastaFloor.Enough("pasta knows --map-host-loopback");
 
+    private Optional<String> hostNetwork = Optional.empty();
+
     private final Hooks hooks = new Hooks();
 
     /** Hook registration that answers as the test says and writes nothing. */
@@ -87,6 +89,11 @@ class MachineCheckTest {
                             @Override
                             public PastaFloor.Found pasta() {
                                 return pasta;
+                            }
+
+                            @Override
+                            public Optional<String> hostNetwork() {
+                                return hostNetwork;
                             }
 
                             @Override
@@ -220,6 +227,18 @@ class MachineCheckTest {
     }
 
     @Test
+    void aHostATaskCouldNotReachRefusesWithItsSentenceBeforeHooksAreWritten() {
+        hostNetwork = Optional.of("network marker");
+        hooks.first = HookInstaller.Registration.MISSING;
+
+        final StartResult.Refused refused = refusal(check(new RecordedNotices()));
+
+        assertThat(refused.reason()).isEqualTo(StartRefusal.MACHINE_UNSUPPORTED);
+        assertThat(refused.detail()).containsExactly("network marker");
+        assertThat(hooks.installed).isFalse();
+    }
+
+    @Test
     void missingHooksAreRegisteredSaidAndTheMachineIsAccepted() {
         hooks.first = HookInstaller.Registration.MISSING;
         final RecordedNotices notices = new RecordedNotices();
@@ -295,6 +314,11 @@ class MachineCheckTest {
                             @Override
                             public PastaFloor.Found pasta() {
                                 return pasta;
+                            }
+
+                            @Override
+                            public Optional<String> hostNetwork() {
+                                return hostNetwork;
                             }
 
                             @Override

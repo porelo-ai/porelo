@@ -31,8 +31,10 @@ class NftEgressEnforcementTest {
     private static final EgressRules RULES =
             new EgressRules(
                     SecurityClass.GUARDED,
+                    List.of(
+                            new HostEndpoint(
+                                    "gate", "169.254.1.2", 3000, Destination.Protocol.TCP)),
                     "169.254.1.2",
-                    3000,
                     List.of("forge.test"),
                     List.of("192.168.1.1"),
                     List.of("example.test"),

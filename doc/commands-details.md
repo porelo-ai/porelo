@@ -2751,9 +2751,9 @@ is installed and not used and for the failure log, each with `kind`, `file` and 
 `version`; and, where the daemon answers, `functions` and `protections`.
 
 It carries no color whatever `--color` says, and exits as the text does. Only `MISSING` fails the command (exit 69); a degraded
-machine runs tasks. A machine using slirp4netns rather than pasta, for example, is degraded: the gate
-then binds every interface and is reachable from this machine's network, with the per-task token what
-keeps it shut.
+machine runs tasks. A machine using slirp4netns rather than pasta, for example, is not ready: only pasta maps
+this host's loopback, where a task's git gate listens, into a container, so every start is refused until the
+package `passt` is installed and podman uses it.
 
 The text report shows all machine checks, private files, forges, review holds and KeePassXC before the
 network block proof. Each finding is printed and flushed as its check finishes, so an earlier line
