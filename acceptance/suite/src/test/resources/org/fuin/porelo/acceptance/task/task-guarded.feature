@@ -142,24 +142,79 @@ Feature: A task in a guarded project, from its image to what it hands back
         And its output has a line matching "example\.net +refused on purpose by agent stub"
         And its output contains "Stub forge (codeberg.org) is reachable, so the gate now rests on this container holding no credential"
 
+    # The host is the test's own, in a network behind the task's firewall that needs no root: it answers for the
+    # upstream resolver and listens at every address and port tried, so only the guard can close one.
     Scenario: a declared host resolves and answers on 443, and nothing else does
         When a task called "ports" is started in "guarded" for the "stub" agent and left running
         And a script runs about the task:
             """
-            for host in repo.maven.apache.org pypi.org; do
-                podman exec --user agent {task} getent hosts "$host" >/dev/null && echo "$host resolves" || echo "$host does not resolve"
+            serve=$(cat <<'PY'
+            import http.server, socket, sys, threading
+            ADDRESSES = {"codeberg.org": "198.51.100.10", "pypi.org": "198.51.100.20"}
+            class Page(http.server.BaseHTTPRequestHandler):
+                def do_GET(self):
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b"the test's own host")
+                def log_message(self, *said):
+                    pass
+            def names(resolver):
+                server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                server.bind((resolver, 53))
+                while True:
+                    asked, by = server.recvfrom(4096)
+                    end, labels = 12, []
+                    while asked[end]:
+                        labels.append(asked[end + 1:end + 1 + asked[end]].decode())
+                        end += asked[end] + 1
+                    address = ADDRESSES.get(".".join(labels).lower()) if asked[end + 1:end + 3] == b"\0\1" else None
+                    record = b"\xc0\x0c\0\1\0\1\0\0\0\x3c\0\4" + socket.inet_aton(address) if address else b""
+                    server.sendto(asked[:2] + b"\x81\x80\0\1\0" + bytes([bool(address)]) + b"\0\0\0\0"
+                                  + asked[12:end + 5] + record, by)
+            for port in 443, 22, 8443:
+                threading.Thread(target=http.server.ThreadingHTTPServer(("", port), Page).serve_forever, daemon=True).start()
+            for resolver in sys.argv[1:]:
+                threading.Thread(target=names, args=[resolver], daemon=True).start()
+            print("up", flush=True)
+            sys.stdin.read()
+            PY
+            )
+            join='serve=$1 task=$2; shift 2
+            in_task() { nsenter -t "$task" --net "$@"; }
+            ip link add host type veth peer name own-host netns "$task"
+            ip link set lo up
+            ip link set host up
+            ip addr add 198.51.100.10/24 dev host
+            ip addr add 198.51.100.20/24 dev host
+            in_task ip addr add 198.51.100.1/24 dev own-host
+            in_task ip link set own-host up
+            for resolver in "$@"; do
+                ip addr add "$resolver/32" dev lo
+                in_task ip route add "$resolver/32" via 198.51.100.10
             done
-            # 28 is a timeout, which is what a dropped packet looks like; 35, 52 and 56 mean TCP got through and only TLS failed.
-            for port in 443 22; do
-                code=$(podman exec --user agent {task} sh -c "curl -s -o /dev/null --max-time 12 https://codeberg.org:$port/; echo \$?")
-                case "$code" in 0|35|52|56) echo "codeberg.org:$port is open" ;; *) echo "codeberg.org:$port is closed ($code)" ;; esac
+            exec python3 -I -c "$serve" "$@"'
+            resolvers=$(grep -rhoE '^server=/codeberg\.org/[0-9.]+' {state} | sed 's|.*/||' | sort -u)
+            pid=$(podman inspect --format '{{.State.Pid}}' {task})
+            # It ends with this script, whose end closes its input.
+            coproc OWN { podman unshare unshare --net bash -ec "$join" join "$serve" "$pid" $resolvers; }
+            read -r -t 30 said <&"${OWN[0]}"
+            echo "the test's own host is ${said:-not up}"
+            for host in codeberg.org pypi.org; do
+                podman exec --user agent {task} getent hosts "$host" || echo "$host does not resolve"
+            done
+            # 28 is a timeout, which is what a dropped packet looks like.
+            for place in codeberg.org:443 codeberg.org:22 codeberg.org:8443 198.51.100.20:443; do
+                page=$(podman exec --user agent {task} curl -s --max-time 5 "http://$place/"); echo "$place: ${page:-closed ($?)}"
             done
             """
-        Then its output contains "repo.maven.apache.org resolves"
+        Then its output contains "the test's own host is up"
+        And its output has a line matching "198\.51\.100\.10 +codeberg\.org"
         And its output contains "pypi.org does not resolve"
-        And its output contains "codeberg.org:443 is open"
+        And its output contains "codeberg.org:443: the test's own host"
         # So no push goes around the gate.
-        And its output contains "codeberg.org:22 is closed"
+        And its output contains "codeberg.org:22: closed (28)"
+        And its output contains "codeberg.org:8443: closed (28)"
+        And its output contains "198.51.100.20:443: closed (28)"
 
     Scenario: a running task is widened and narrowed without a restart, in its resolver and its firewall
         When a task called "widened" is started in "guarded" for the "stub" agent and left running
