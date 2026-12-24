@@ -54,7 +54,6 @@ Feature: One trace of a command, of porelod and of the programs both ran
             """
         Then it exits zero
 
-    @long
     Scenario: a listener on the collector's port inside a task hears nothing from Porelo
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
