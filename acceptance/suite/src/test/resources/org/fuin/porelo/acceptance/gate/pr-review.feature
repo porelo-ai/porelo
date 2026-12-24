@@ -160,7 +160,7 @@ Feature: A task's runs at a pull request on a forge, each answer released before
         And the scenario's vault is open to its daemon
         Given a guarded project called "colleague" whose upstream is "{forge}/shop/app"
         And the stub forge has the pull request "{forge}/shop/app/pull/47", opened by "octocat"
-        When a script runs "porelo task start as-colleague --write-as review; echo exit $?"
+        When a script runs "porelo task start as-colleague --agent stub --write-as review; echo exit $?"
         Then its output contains "exit 64"
         And its output contains "--write-as"
         And its output does not contain the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
