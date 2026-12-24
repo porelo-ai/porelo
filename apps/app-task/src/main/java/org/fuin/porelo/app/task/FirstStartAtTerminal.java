@@ -109,8 +109,16 @@ final class FirstStartAtTerminal {
         final boolean asking =
                 answer.outcome() == FirstStart.Outcome.ASK_NEW
                         || answer.outcome() == FirstStart.Outcome.ASK_UNKNOWN_FILE;
+        final java.util.List<String> unanswered = answer.unanswered().said();
+        final boolean nothing = answer.outcome() == FirstStart.Outcome.NOTHING_RECOGNIZED;
         if (full || !asking) {
-            answer.notes().forEach(this::say);
+            // The sentence that says nothing was recognized names these itself.
+            answer.notes().stream()
+                    .filter(each -> !nothing || !unanswered.contains(each))
+                    .forEach(this::say);
+        } else {
+            unanswered.forEach(this::say);
+            answer.unanswered().disagreements().forEach(this::say);
         }
         try {
             return switch (answer.outcome()) {
@@ -135,7 +143,8 @@ final class FirstStartAtTerminal {
                 }
                 case NOTHING_RECOGNIZED -> {
                     say(
-                            "the ecosystem adapters recognized nothing here; this start runs in '"
+                            nothingRecognized(answer.unanswered())
+                                    + "; this start runs in '"
                                     + DefaultProject.NAME
                                     + "'");
                     yield null;
@@ -154,6 +163,17 @@ final class FirstStartAtTerminal {
         } finally {
             answer.discard();
         }
+    }
+
+    /** Says that nothing was recognized, of those adapters alone that answered. */
+    private static String nothingRecognized(final FirstStart.Unanswered unanswered) {
+        final String nothing =
+                unanswered.disagreements().isEmpty() ? "recognized nothing" : "agree on nothing";
+        if (unanswered.said().isEmpty()) {
+            return "the ecosystem adapters " + nothing + " here";
+        }
+        return String.join("; ", unanswered.said())
+                + (unanswered.othersAnswered() ? "; the other adapters " + nothing + " here" : "");
     }
 
     private WorkOrigin.@Nullable Choice asked(

@@ -47,14 +47,16 @@ import org.jspecify.annotations.Nullable;
  *              "notOffered": [{"id": "old", "reason": "no login", "file": ".m2/settings.xml", "line": 12,
  *                              "origin": "YOURS"}],
  *              "secrets": {"corp": "a plain secret"}},
- *  "refuse": {"reason": "UNREADABLE", "detail": "…"}}
+ *  "refuse": {"reason": "UNREADABLE", "detail": "…"},
+ *  "end": {"code": 3, "says": "java.lang.IllegalStateException: …"}}
  * </pre>
  *
  * Without {@code detect} it recognizes nothing, without {@code resolve} it cannot say, without
  * {@code configure} it writes no file, and without {@code offered} it offers no credential. An
  * offer's id is answered a secret from {@code secrets}, and is gone when it has none or only typed
  * offers, as an id no offer has is. It opens no connection, {@code resolve} included. A {@code
- * refuse} refuses every call. A file it cannot read or understand is {@code Unreadable}.
+ * refuse} refuses every call, and an {@code end} prints what it says and ends the process with its
+ * code at any call, unanswered. A file it cannot read or understand is {@code Unreadable}.
  */
 public final class StubEcosystem implements Ecosystem {
 
@@ -313,6 +315,12 @@ public final class StubEcosystem implements Ecosystem {
         }
         if (!(parsed instanceof Map<?, ?> read)) {
             throw unreadable(answers + " is not a JSON object");
+        }
+        if (read.get("end") instanceof Map<?, ?> end) {
+            System.out.println(text(end, "says"));
+            System.out.flush();
+            // Halted, as a crash leaves it: no handler, no hook and no answer.
+            Runtime.getRuntime().halt(number(end, "code"));
         }
         if (read.get("refuse") instanceof Map<?, ?> refuse) {
             throw new EcosystemRefused(

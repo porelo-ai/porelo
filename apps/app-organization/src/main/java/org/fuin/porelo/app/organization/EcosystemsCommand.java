@@ -1,9 +1,18 @@
 package org.fuin.porelo.app.organization;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.EcosystemDetector;
+import org.fuin.porelo.ecosystem.api.EcosystemException;
+import org.fuin.porelo.ecosystem.api.EcosystemRefused;
 import org.fuin.porelo.ecosystem.api.InstalledEcosystems;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 
@@ -15,12 +24,23 @@ import picocli.CommandLine.Command;
         description = "Lists installed ecosystem adapters.")
 public class EcosystemsCommand extends OrgReading {
     @Override
-    Map<String, @Nullable Object> answer(PoreloContext machine) {
+    Map<String, @Nullable Object> answer(PoreloContext machine) throws IOException {
+        final Map<String, String> failures = new LinkedHashMap<>();
+        final List<InstalledEcosystems.Description> installed =
+                InstalledEcosystems.all(machine.paths().adapterRoots(), machine.limits());
+        for (final InstalledEcosystems.Description each : installed) {
+            final String why = each.refusal() == null ? failure(machine, each) : null;
+            if (why != null) failures.put(each.name(), "failed: " + why);
+        }
         return Map.of(
                 "ecosystems",
-                InstalledEcosystems.all(machine.paths().adapterRoots(), machine.limits()).stream()
+                installed.stream()
                         .map(
                                 each -> {
+                                    final String refusal =
+                                            each.refusal() == null
+                                                    ? failures.get(each.name())
+                                                    : each.refusal();
                                     final Map<String, @Nullable Object> row = new LinkedHashMap<>();
                                     row.put(
                                             "name",
@@ -31,10 +51,10 @@ public class EcosystemsCommand extends OrgReading {
                                                     each.executable().toString()));
                                     row.put(
                                             "refusal",
-                                            each.refusal() == null
+                                            refusal == null
                                                     ? null
                                                     : org.fuin.porelo.wire.AdapterWords.shown(
-                                                            each.refusal()));
+                                                            refusal));
                                     // A program's own words, made printable and bounded.
                                     if (each.description() != null)
                                         row.putAll(
@@ -46,6 +66,36 @@ public class EcosystemsCommand extends OrgReading {
                         .toList());
     }
 
+    /**
+     * Asks an adapter about an empty folder as a first start asks about a checkout, since one that
+     * describes itself may still crash there. Any answer will do, that it recognizes nothing too.
+     *
+     * @return Why it gave none, or {@code null}.
+     */
+    private static @Nullable String failure(
+            final PoreloContext machine, final InstalledEcosystems.Description adapter)
+            throws IOException {
+        final Path folder = Files.createTempDirectory("porelo-ecosystems-");
+        try {
+            final Path checkout = Files.createDirectory(folder.resolve("checkout"));
+            final Path home = Files.createDirectory(folder.resolve("home"));
+            EcosystemDetector.INSTALLED.limitedBy(machine.limits()).detect(adapter, checkout, home);
+            return null;
+        } catch (EcosystemRefused ex) {
+            return null;
+        } catch (EcosystemException | FunctionNotSupported ex) {
+            return EcosystemDetector.whyFailed(ex);
+        } finally {
+            try (var left = Files.walk(folder)) {
+                for (final Path each : left.sorted(Comparator.reverseOrder()).toList()) {
+                    Files.deleteIfExists(each);
+                }
+            } catch (IOException | java.io.UncheckedIOException ex) {
+                // What an adapter left in a temporary folder never hides the listing.
+            }
+        }
+    }
+
     @Override
     void text(Map<String, @Nullable Object> answer) {
         if (answer.get("ecosystems") instanceof java.util.List<?> plugins) {
@@ -53,7 +103,11 @@ public class EcosystemsCommand extends OrgReading {
             for (final Object entry : plugins) {
                 if (entry instanceof Map<?, ?> plugin) {
                     line(plugin.get("name") + "  " + plugin.get("path"));
-                    if (plugin.get("refusal") != null) line("  refused: " + plugin.get("refusal"));
+                    // One that described itself was not refused: its reason says that it failed.
+                    if (plugin.get("refusal") != null)
+                        line(
+                                (plugin.get("services") == null ? "  refused: " : "  ")
+                                        + plugin.get("refusal"));
                     if (plugin.get("services") instanceof java.util.List<?> services) {
                         for (Object each : services) {
                             if (each instanceof Map<?, ?> service) line(serviceLine(service));

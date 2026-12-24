@@ -146,6 +146,27 @@ public final class FirstStart {
     }
 
     /**
+     * What is missing in an answer: adapters that failed or are not used, and keys two of them gave
+     * different values.
+     *
+     * @param said One clause for each adapter, with its name and why; printable.
+     * @param othersAnswered Whether any other adapter answered.
+     * @param disagreements One line for each key none of whose values was taken; printable.
+     */
+    public record Unanswered(
+            List<String> said, boolean othersAnswered, List<String> disagreements) {
+
+        /** Every adapter answered. */
+        static final Unanswered NONE = new Unanswered(List.of(), true, List.of());
+
+        /** Constructor. */
+        public Unanswered {
+            said = List.copyOf(said);
+            disagreements = List.copyOf(disagreements);
+        }
+    }
+
+    /**
      * What a look at a checkout answers.
      *
      * @param outcome What to do.
@@ -162,6 +183,8 @@ public final class FirstStart {
      * @param notes What else a person should read, such as a plugin that failed; printable.
      * @param staged This machine's copy of what is asked about, or {@code null}.
      * @param upstream The checkout's origin, or its own path when it has no usable one; or "".
+     * @param unanswered The adapters that gave no answer, which {@code notes} name too; the wire
+     *     has the notes alone.
      */
     public record Answer(
             Outcome outcome,
@@ -176,7 +199,59 @@ public final class FirstStart {
             @Nullable Refused refusal,
             List<String> notes,
             @Nullable StagedProject staged,
-            String upstream) {
+            String upstream,
+            Unanswered unanswered) {
+
+        /** An answer every adapter asked for it gave its part to, or none was asked for. */
+        Answer(
+                final Outcome outcome,
+                final List<Found> found,
+                final List<String> hosts,
+                final List<String> marked,
+                final String file,
+                final String project,
+                final String hash,
+                final String repository,
+                final @Nullable Path target,
+                final @Nullable Refused refusal,
+                final List<String> notes,
+                final @Nullable StagedProject staged,
+                final String upstream) {
+            this(
+                    outcome,
+                    found,
+                    hosts,
+                    marked,
+                    file,
+                    project,
+                    hash,
+                    repository,
+                    target,
+                    refusal,
+                    notes,
+                    staged,
+                    upstream,
+                    Unanswered.NONE);
+        }
+
+        /** As this, naming the adapters that gave no answer. */
+        Answer without(final Unanswered missing) {
+            return new Answer(
+                    outcome,
+                    found,
+                    hosts,
+                    marked,
+                    file,
+                    project,
+                    hash,
+                    repository,
+                    target,
+                    refusal,
+                    notes,
+                    staged,
+                    upstream,
+                    missing);
+        }
 
         static Answer plain(
                 final Outcome outcome,

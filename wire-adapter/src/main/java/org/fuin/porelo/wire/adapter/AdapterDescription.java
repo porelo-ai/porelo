@@ -218,7 +218,8 @@ public record AdapterDescription(
         }
         for (final String address : gitAddresses) {
             if (!address.endsWith("/") || !address.contains("://")) {
-                throw malformed("names the git address " + address + ", which is not one");
+                // Not repeated: it may hold a user and a password.
+                throw malformed("names a git address that is not one");
             }
         }
         facts.checked(adapter);

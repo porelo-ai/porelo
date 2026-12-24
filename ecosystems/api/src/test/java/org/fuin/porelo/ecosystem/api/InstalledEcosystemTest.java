@@ -400,6 +400,37 @@ class InstalledEcosystemTest {
     }
 
     @Test
+    void aFailureWhileAskedSaysWhyAndNothingThePluginSaidButItsErrorsName() throws IOException {
+        // Harm: a plugin reads a person's settings files, and its error may quote a password.
+        try (InstalledEcosystem plugin =
+                new InstalledEcosystem(
+                        named("fake", Fails.class),
+                        run(),
+                        org.fuin.porelo.wire.LimitFactors.parse("services=0.1"))) {
+            for (final Map.Entry<String, String> each :
+                    Map.of(
+                                    "prints",
+                                            "it ended with exit code 3 (java.lang.IllegalStateException)",
+                                    "quiet", "it ended with exit code 4",
+                                    "silent", "it did not answer within 12 seconds",
+                                    "message", "it answered the error Failed",
+                                    "error",
+                                            "it answered the error Failed (java.lang.StackOverflowError)",
+                                    "unnamed", "it answered an error")
+                            .entrySet()) {
+                final Throwable thrown =
+                        catchThrowable(() -> plugin.detect(Path.of("/w/" + each.getKey()), HOME));
+                assertThat(thrown)
+                        .as(each.getKey())
+                        .isInstanceOf(EcosystemException.class)
+                        .hasMessageEndingWith(each.getValue())
+                        .hasMessageNotContaining(Fails.SECRET)
+                        .hasNoCause();
+            }
+        }
+    }
+
+    @Test
     void anAnswerThatIsNoSecretIsNeverQuoted() throws IOException {
         // Harm: a secret in a member of the wrong kind reaches a message, and from there a log.
         try (InstalledEcosystem plugin =
@@ -866,7 +897,8 @@ class InstalledEcosystemTest {
         try (InstalledEcosystem plugin =
                 new InstalledEcosystem(named("fake", Hostile.class, "answers"), run())) {
             assertPlain(
-                    catchThrowable(() -> plugin.detect(Path.of("/w/error"), HOME)), "org.example");
+                    catchThrowable(() -> plugin.detect(Path.of("/w/error"), HOME)),
+                    "it answered an error");
             assertPlain(catchThrowable(() -> plugin.detect(Path.of("/w/unreadable"), HOME)), "bad");
             assertPlain(
                     catchThrowable(() -> plugin.detect(Path.of("/w/finding"), HOME)), "detection");
@@ -1071,6 +1103,71 @@ class InstalledEcosystemTest {
                                 Operation.CONFIGURE,
                                 (received, answering) -> answering.document(files(WORDS, "")));
                     });
+        }
+    }
+
+    /** A plugin that fails at every question, each way named by the directory it is asked about. */
+    public static final class Fails {
+
+        /** What stands for a password a settings file holds. */
+        static final String SECRET = "not-a-real-one";
+
+        /**
+         * Serves.
+         *
+         * @param given {@code --limits <line> serve <socket>}.
+         */
+        public static void main(final String[] given) {
+            final String[] arguments = ScriptedPlugin.served(given);
+            ScriptedPlugin.serve(
+                    arguments[1],
+                    ScriptedPlugin.described(
+                            "fake", EcosystemContracts.BUILD_TOOL.version(), "detect", "configure"),
+                    server ->
+                            server.on(
+                                    Operation.DETECT,
+                                    (received, answering) -> {
+                                        final String asked =
+                                                String.valueOf(
+                                                        received.document().get("directory"));
+                                        switch (asked.substring(asked.lastIndexOf('/') + 1)) {
+                                            case "prints" -> {
+                                                System.err.println(
+                                                        "Exception in thread \"main\""
+                                                                + " java.lang.IllegalStateException:"
+                                                                + " <password>"
+                                                                + SECRET
+                                                                + "</password>");
+                                                System.err.println("\tat org.example.Reads.main");
+                                                System.err.println(
+                                                        "read " + SECRET + " java.lang.Exception");
+                                                System.err.println("password " + SECRET);
+                                                Runtime.getRuntime().halt(3);
+                                            }
+                                            case "quiet" -> Runtime.getRuntime().halt(4);
+                                            case "silent" -> {
+                                                try {
+                                                    Thread.sleep(60_000);
+                                                } catch (InterruptedException ex) {
+                                                    Thread.currentThread().interrupt();
+                                                }
+                                            }
+                                            case "message" -> failed(answering, "bad " + SECRET);
+                                            case "error" ->
+                                                    failed(
+                                                            answering,
+                                                            "java.lang.StackOverflowError: "
+                                                                    + SECRET);
+                                            default -> answering.error(SECRET, 500, Map.of());
+                                        }
+                                    }));
+        }
+
+        private static void failed(
+                final org.fuin.porelo.contracts.http.standin.Answering answering,
+                final String message)
+                throws IOException {
+            answering.error("Failed", 500, Map.of("message", message));
         }
     }
 

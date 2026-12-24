@@ -3,7 +3,6 @@ package org.fuin.porelo.ecosystem.api;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,6 +19,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
 import org.fuin.porelo.contracts.adapter.ecosystem.ConfigureRequest;
 import org.fuin.porelo.contracts.adapter.ecosystem.DetectRequest;
 import org.fuin.porelo.contracts.adapter.ecosystem.EcosystemClient;
@@ -125,8 +125,15 @@ public final class InstalledEcosystem implements AutoCloseable {
     /** The longest diagnostic that holds a plugin's words. */
     static final int MESSAGE = 2048;
 
+    private static final String DESCRIBED_WRONGLY = "what it says of itself is refused";
+
+    private static final String UNREADABLE = "its answer cannot be read";
+
     /** The longest version of its own a plugin is shown with. */
     static final int VERSION_LENGTH = 128;
+
+    /** An error's name as a contract has it: the one word of a plugin's answered error shown. */
+    private static final Pattern ERROR_NAME = Pattern.compile("[A-Z][A-Za-z0-9]{0,63}");
 
     private static final byte[] READY = "ready ".getBytes(StandardCharsets.US_ASCII);
 
@@ -149,7 +156,7 @@ public final class InstalledEcosystem implements AutoCloseable {
     private @Nullable AdapterDescription description;
 
     /** The plugin's process and the connection to it. */
-    private record Running(Process process, HttpClient client) {}
+    private record Running(Process process, HttpClient client, PrintedError printed) {}
 
     /** One question to a plugin over the contract's client. */
     @FunctionalInterface
@@ -586,9 +593,9 @@ public final class InstalledEcosystem implements AutoCloseable {
         final HttpClient client =
                 AdapterHttp.client(new HttpClient.Settings(socket, readyLimit, null), tracer);
         try {
-            awaitReady(process);
-            this.description = checked(executable, described(process, client), known);
-            return new Running(process, client);
+            final Running started = new Running(process, client, awaitReady(process));
+            this.description = checked(executable, described(started), known);
+            return started;
         } catch (RuntimeException ex) {
             ended(process);
             client.close();
@@ -599,21 +606,25 @@ public final class InstalledEcosystem implements AutoCloseable {
             }
             throw ex instanceof EcosystemException refused
                     ? refused
-                    : fault(executable + " failed to start: " + ex.getMessage());
+                    : fault(
+                            executable + " failed to start: " + ex.getMessage(),
+                            "it could not be started");
         }
     }
 
     /** Asks a started plugin what it is. */
-    private AdapterDescription described(final Process process, final HttpClient client) {
+    private AdapterDescription described(final Running started) {
         try {
             return AdapterHttp.describe(
-                    client, executable.toString(), AdapterHttp.within(readyLimit));
+                    started.client(), executable.toString(), AdapterHttp.within(readyLimit));
         } catch (AdapterRefused ex) {
             throw refused(executable, ex);
         } catch (ContractException ex) {
-            throw fault(executable + " failed to start: " + ex.error() + " " + ex.parameters());
+            throw fault(
+                    executable + " failed to start: " + ex.error() + " " + ex.parameters(),
+                    answeredError(ex));
         } catch (CallFailedException ex) {
-            throw broken(process, ex, readyLimit);
+            throw broken(started, ex, readyLimit);
         }
     }
 
@@ -647,13 +658,14 @@ public final class InstalledEcosystem implements AutoCloseable {
                             + held.adapter()
                             + "', and its directory is named '"
                             + name
-                            + "'");
+                            + "'",
+                    DESCRIBED_WRONGLY);
         }
         return held;
     }
 
     private static EcosystemException refused(final Path executable, final AdapterRefused refusal) {
-        return fault(refusal.getMessage() + " (" + executable + ")");
+        return fault(refusal.getMessage() + " (" + executable + ")", DESCRIBED_WRONGLY);
     }
 
     /** The name of an adapter: its directory's. */
@@ -666,9 +678,17 @@ public final class InstalledEcosystem implements AutoCloseable {
     /**
      * Makes a failure of what a plugin said: its words made plain, and no cause, which would carry
      * them unmade into whatever prints a stack trace.
+     *
+     * @param message What went wrong, which may hold them.
+     * @param reason Why, which holds none of them but an error's name.
      */
-    private static EcosystemException fault(final String message) {
-        return new EcosystemException(Wire.plain(message, MESSAGE));
+    private static EcosystemException fault(final String message, final String reason) {
+        return new EcosystemException(Wire.plain(message, MESSAGE), reason);
+    }
+
+    /** Makes a failure whose message says the reason alone. */
+    private EcosystemException failed(final String reason) {
+        return fault(executable + " failed: " + reason, reason);
     }
 
     /**
@@ -697,27 +717,65 @@ public final class InstalledEcosystem implements AutoCloseable {
         } catch (ContractException ex) {
             throw heard(ex);
         } catch (CallFailedException ex) {
-            final EcosystemException broken = broken(asked.process(), ex, limit);
+            final EcosystemException broken = broken(asked, ex, limit);
             throw ex.why() == CallFailedException.Why.UNREADABLE
-                    ? fault(executable + wrong.apply(ex.getMessage()))
+                    ? fault(executable + wrong.apply(ex.getMessage()), UNREADABLE)
                     : broken;
         }
         try {
             return read.apply(answer);
         } catch (IllegalArgumentException ex) {
-            throw fault(executable + wrong.apply(ex.getMessage()));
+            throw fault(executable + wrong.apply(ex.getMessage()), UNREADABLE);
         }
     }
 
-    /** Ends a plugin that gave no whole answer, and says so. */
+    /** Ends a plugin that gave no whole answer, and says why there is none. */
     private EcosystemException broken(
-            final Process process, final CallFailedException failure, final Duration limit) {
-        ended(process);
-        return switch (failure.why()) {
-            case ANSWER_DEADLINE, WHOLE_DEADLINE ->
-                    fault(executable + " did not answer within " + seconds(limit));
-            default -> fault(executable + " failed: " + failure.getMessage());
-        };
+            final Running asked, final CallFailedException failure, final Duration limit) {
+        final String reason =
+                switch (failure.why()) {
+                    case ANSWER_DEADLINE, WHOLE_DEADLINE -> notWithin(limit);
+                    case UNREADABLE, TOO_LARGE, TOO_MANY_ANSWERS -> UNREADABLE;
+                    default -> brokenOff(asked);
+                };
+        ended(asked.process());
+        return failed(reason);
+    }
+
+    /**
+     * Says why a connection broke: a plugin that crashed ends by itself, so it is given a moment to
+     * before it is ended, as its own exit code is gone afterwards.
+     */
+    private String brokenOff(final Running asked) {
+        try {
+            if (asked.process().waitFor(endWait.toMillis(), TimeUnit.MILLISECONDS)) {
+                return endedWith(asked.process(), "", asked.printed().afterItsEnd(endWait));
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+        return "its connection broke before it answered";
+    }
+
+    private static String endedWith(
+            final Process process, final String when, final @Nullable String error) {
+        return "it ended with exit code " + process.exitValue() + when + named(error);
+    }
+
+    private static String named(final @Nullable String error) {
+        return error == null ? "" : " (" + error + ")";
+    }
+
+    private static String notWithin(final Duration limit) {
+        return "it did not answer within " + seconds(limit);
+    }
+
+    /** Names an error a plugin answered, and the error its message begins with; no other word. */
+    private static String answeredError(final ContractException ex) {
+        return (ERROR_NAME.matcher(ex.error()).matches()
+                        ? "it answered the error " + ex.error()
+                        : "it answered an error")
+                + named(PrintedError.in(said(ex.parameters(), "message")));
     }
 
     /** Says what an error a plugin answered stands for. */
@@ -733,7 +791,7 @@ public final class InstalledEcosystem implements AutoCloseable {
             default -> {
                 final EcosystemRefused.Reason reason = EcosystemRefused.Reason.of(ex.error());
                 yield reason == null
-                        ? fault(executable + " failed: " + ex.error() + " " + said)
+                        ? failed(answeredError(ex))
                         : new EcosystemRefused(reason, Wire.plain(said(said, "detail"), MESSAGE));
             }
         };
@@ -747,18 +805,21 @@ public final class InstalledEcosystem implements AutoCloseable {
 
     /**
      * Waits for the ready line the plugin prints once its socket listens; whatever it said instead
-     * is the reason.
+     * is in the message.
+     *
+     * @return What reads on from there.
      */
-    private void awaitReady(final Process process) {
+    private PrintedError awaitReady(final Process process) {
         final InputStream output = process.getInputStream();
         final String said = bounded(process, () -> saidBeforeReady(output), readyLimit);
         if (said != null) {
             throw fault(
                     executable
                             + " exited without becoming ready"
-                            + (said.isBlank() ? "" : ", saying: " + said));
+                            + (said.isBlank() ? "" : ", saying: " + said),
+                    endedUnready(process, said));
         }
-        drain(output);
+        return PrintedError.of(output);
     }
 
     /**
@@ -790,22 +851,17 @@ public final class InstalledEcosystem implements AutoCloseable {
         return kept.toString(StandardCharsets.UTF_8);
     }
 
-    /**
-     * Keeps discarding what the plugin writes after it is ready, so a line more never meets a full
-     * pipe and none is kept.
-     */
-    private static void drain(final InputStream output) {
-        Thread.ofPlatform()
-                .daemon()
-                .name("porelo-ecosystem-output")
-                .start(
-                        () -> {
-                            try (output) {
-                                output.transferTo(OutputStream.nullOutputStream());
-                            } catch (IOException ex) {
-                                // The plugin ended.
-                            }
-                        });
+    /** Says how a plugin ended that never became ready; its output ends just before it does. */
+    private String endedUnready(final Process process, final String said) {
+        final String when = " before it was ready";
+        try {
+            if (process.waitFor(endWait.toMillis(), TimeUnit.MILLISECONDS)) {
+                return endedWith(process, when, PrintedError.in(said));
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+        return "it closed its output" + when;
     }
 
     /** Runs a step that is no call within a limit: a ready line waits without one. */
@@ -821,12 +877,12 @@ public final class InstalledEcosystem implements AutoCloseable {
             return runner.submit(step::get).get(limit.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException ex) {
             process.destroyForcibly();
-            throw fault(executable + " did not answer within " + seconds(limit));
+            throw failed(notWithin(limit));
         } catch (ExecutionException ex) {
             if (ex.getCause() instanceof RuntimeException runtime) {
                 throw runtime;
             }
-            throw fault(executable + " failed: " + ex.getCause());
+            throw fault(executable + " failed: " + ex.getCause(), "it could not be asked");
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new EcosystemException("Interrupted while asking " + executable, ex);

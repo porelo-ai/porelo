@@ -11,6 +11,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.app.EcosystemFixture;
+import org.fuin.porelo.app.FailingEcosystem;
 import org.fuin.porelo.app.PlacedFixture;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
@@ -430,7 +431,11 @@ class FirstStartTest {
         assertThat(atTerminal("y")).isNull();
 
         assertThat(questions).isEmpty();
-        assertThat(said.toString()).contains("recognized nothing");
+        assertThat(said.toString().lines())
+                .as("every adapter answered")
+                .containsExactly(
+                        "porelo: the ecosystem adapters recognized nothing here; this start runs in"
+                                + " 'default'");
     }
 
     @Test
@@ -443,7 +448,133 @@ class FirstStartTest {
 
         assertThat(atTerminal("y")).isNull();
 
-        assertThat(said.toString()).contains("maven failed to answer");
+        assertThat(said.toString())
+                .as("the only adapter failed, so none is said to have recognized nothing")
+                .contains("maven failed: ")
+                .doesNotContain("recognized nothing");
+    }
+
+    @Test
+    void aCrashedAdapterIsNamedWithItsCauseInTheSentenceOfTheResult() throws Exception {
+        // Harm: a person looks for the fault in their project, or their password is shown.
+        final Path adapters = context.paths().adapterRoots().getFirst();
+        FailingEcosystem.install(adapters, "maven", false);
+        FailingEcosystem.install(adapters, "npm", true);
+        detector = EcosystemDetector.INSTALLED;
+
+        assertThat(atTerminal("y")).isNull();
+
+        assertThat(said.toString().lines())
+                .as("one sentence: the failure, and what the others answered")
+                .containsExactly(
+                        "porelo: npm failed: "
+                                + FailingEcosystem.REASON
+                                + "; the other adapters recognized nothing here; this"
+                                + " start runs in 'default'");
+        assertThat(firstStart().look(checkout).notes())
+                .as("the note a window shows under the checkout")
+                .containsExactly("npm failed: " + FailingEcosystem.REASON);
+    }
+
+    @Test
+    void theShortQuestionNamesAFailedAdapterToo() throws Exception {
+        // Harm: a tool is missing in the task, and the question looked as if every adapter
+        // answered.
+        plugin("maven");
+        plugin("npm");
+        detector =
+                (plugin, directory, home) -> {
+                    if ("npm".equals(plugin.name())) {
+                        throw new org.fuin.porelo.ecosystem.api.EcosystemException("broke");
+                    }
+                    return new Detection(List.of(tool("package.maven", "", "pom.xml")), List.of());
+                };
+
+        atTerminal("n");
+
+        assertThat(said.toString()).contains("npm failed: ").contains("; found package.maven");
+    }
+
+    @Test
+    void twoAdaptersThatDisagreeAreSaidWithBothValuesAndTheirFiles() throws Exception {
+        // Harm: a tool is missing in the task and nobody knows why.
+        plugin("maven");
+        plugin("gradle");
+        detector =
+                (plugin, directory, home) ->
+                        new Detection(
+                                List.of(
+                                        "maven".equals(plugin.name())
+                                                ? tool("java.version", "21", "pom.xml")
+                                                : tool("java.version", "17", "build.gradle")),
+                                List.of());
+
+        assertThat(firstStart().look(checkout).notes())
+                .as("the key, both adapters, their values and files, and that neither was taken")
+                .contains(
+                        "java.version: gradle says 17 (build.gradle:1), maven says 21 (pom.xml:1);"
+                                + " neither was taken");
+
+        detector = answering(tool("java.version", "21", "pom.xml"));
+        assertThat(firstStart().look(checkout).notes())
+                .as("equal values are no disagreement")
+                .noneMatch(each -> each.contains("java.version"));
+    }
+
+    @Test
+    void whereEveryKeyDisagreesTheLineDoesNotSayThatNothingWasRecognized() throws Exception {
+        // Harm: two sentences that contradict each other, and a password shown on the screen.
+        plugin("maven");
+        plugin("gradle");
+        detector =
+                (plugin, directory, home) ->
+                        new Detection(
+                                List.of(
+                                        tool(
+                                                "env.MIRROR",
+                                                "maven".equals(plugin.name())
+                                                        ? "me:made-up@mirror.example/repo"
+                                                        : "https://me:made/up@mirror.example/repo",
+                                                "settings.xml")),
+                                List.of());
+
+        atTerminal("n");
+
+        assertThat(said.toString())
+                .as("the disagreement alone, without the password of either value")
+                .contains("neither was taken", "the ecosystem adapters agree on nothing here")
+                .doesNotContain("recognized nothing", "made");
+    }
+
+    @Test
+    void theShortQuestionSaysADisagreementWithoutAPasswordInAnAddress() throws Exception {
+        // Harm: a tool is missing in the task and nobody knows why, or a token stands on a screen.
+        plugin("maven");
+        plugin("gradle");
+        detector =
+                (plugin, directory, home) ->
+                        new Detection(
+                                List.of(
+                                        tool("package.git", "", "pom.xml"),
+                                        "maven".equals(plugin.name())
+                                                ? tool("java.version", "21", "pom.xml")
+                                                : tool("java.version", "17", "build.gradle"),
+                                        tool(
+                                                "env.MIRROR",
+                                                "https://me:made-up-"
+                                                        + plugin.name()
+                                                        + "@"
+                                                        + plugin.name()
+                                                        + ".example/repo",
+                                                "settings.xml")),
+                                List.of());
+
+        atTerminal("n");
+
+        assertThat(said.toString())
+                .contains("java.version: gradle says 17 (build.gradle:1), maven says 21")
+                .contains("https://gradle.example/repo", "https://maven.example/repo")
+                .doesNotContain("made-up-");
     }
 
     @Test

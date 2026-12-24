@@ -11,6 +11,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import org.fuin.porelo.app.FailingEcosystem;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.cli.StandardInput;
@@ -227,12 +228,34 @@ class ProjectInitCommandTest {
         var line = PoreloCli.commandLine(context());
         var out = new StringWriter();
         line.setOut(new PrintWriter(out));
-        assertThat(line.execute("ecosystems", "--json"))
-                .as("discovery succeeds without starting a server")
-                .isZero();
+        assertThat(line.execute("ecosystems", "--json")).as("discovery succeeds").isZero();
         assertThat(out.toString())
                 .as("the discovery row includes name, path and nullable refusal")
                 .contains("\"name\":\"healthy\"", "\"path\":", "\"refusal\":null");
+    }
+
+    @Test
+    void anAdapterThatDescribesItselfAndThenCrashesIsShownAsFailedWithItsCause() throws Exception {
+        // Harm: a broken installation counts as sound, or an error quoting a password is shown.
+        final Path adapters = context().paths().adapterRoots().getFirst();
+        FailingEcosystem.install(adapters, "crashing", true);
+        FailingEcosystem.install(adapters, "sound", false);
+
+        final var line = PoreloCli.commandLine(context());
+        final var out = new StringWriter();
+        line.setOut(new PrintWriter(out));
+        assertThat(line.execute("ecosystems")).as("the listing itself succeeds").isZero();
+
+        assertThat(out.toString().lines().filter(each -> !each.startsWith("  service: ")))
+                .as("the crashed one alone is failed, at its name")
+                .containsExactly(
+                        "crashing  " + adapters.resolve("crashing/adapter"),
+                        "  failed: " + FailingEcosystem.REASON,
+                        "sound  " + adapters.resolve("sound/adapter"));
+        assertThat(answer(checkout("https://example.org/sample.git")).get("plugins").toString())
+                .as("a project file's proposal gives the same reason")
+                .contains(FailingEcosystem.REASON)
+                .doesNotContain(FailingEcosystem.SECRET);
     }
 
     @Test
@@ -818,6 +841,8 @@ class ProjectInitCommandTest {
                                         false,
                                         "")),
                         List.of());
+            if (!Files.exists(checkout.resolve("settings.xml")))
+                throw new EcosystemRefused(EcosystemRefused.Reason.NOT_RECOGNIZED, "");
             try {
                 if (!Files.readString(checkout.resolve("settings.xml")).contains("<server>"))
                     throw new IllegalStateException("fixture needs server settings");

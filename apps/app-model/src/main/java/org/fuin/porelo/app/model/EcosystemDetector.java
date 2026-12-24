@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.core.process.AdapterCalls;
 import org.fuin.porelo.ecosystem.api.Detection;
+import org.fuin.porelo.ecosystem.api.EcosystemException;
 import org.fuin.porelo.ecosystem.api.Extension;
 import org.fuin.porelo.ecosystem.api.File;
 import org.fuin.porelo.ecosystem.api.Finding;
@@ -22,6 +23,18 @@ public interface EcosystemDetector {
 
     /** Starts the plugin itself and asks it over its socket, every time limit at its default. */
     EcosystemDetector INSTALLED = new Installed(org.fuin.porelo.wire.LimitFactors.DEFAULT);
+
+    /**
+     * Says why a plugin that was asked failed, as every place that shows it says it.
+     *
+     * @param failure What asking it threw.
+     * @return The reason, fit to show: none of the plugin's words but an error's name.
+     */
+    static String whyFailed(final Exception failure) {
+        return failure instanceof EcosystemException failed
+                ? failed.reason()
+                : "it could not be asked";
+    }
 
     /**
      * Returns this detector with the time limits of the plugins it starts under the account's

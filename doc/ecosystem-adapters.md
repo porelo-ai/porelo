@@ -60,8 +60,14 @@ and still hides a packaged adapter of the same name, so a broken copy of the acc
 ### CLI commands and proposal drafts
 
 - `porelo ecosystems --json` lists discovery as `ecosystems`, each entry holding `name`, `path`, `refusal`
-  (null when usable) and, for a usable adapter, its `adapter` and `services`; the text listing shows each service's
-  contract, version and functions.
+  (null when usable) and, for an adapter that describes itself, its `adapter` and `services`; the text listing shows
+  each service's contract, version and functions. Each usable adapter is asked once to detect settings in an empty
+  folder with an empty home: any answer will do, `NotRecognized` too, and one that gives none has
+  `failed: <reason>` as its `refusal`. An adapter that crashes only on a certain project is found by a first start
+  there.
+- A failure is told as Porelo saw it: the exit code, no answer within the limit, an answer that cannot be read, or the
+  name of the error answered. Of what the adapter printed or answered with it, only the full name of an error at the
+  start of a line, such as `java.lang.NullPointerException`, is shown, since the rest may quote a settings file.
 - `porelo project init CHECKOUT --json` asks every usable adapter to detect settings in the checkout and the
   account's home. It reports refused and unreadable adapters without stopping the others. An adapter that does not
   recognize the checkout contributes no findings.
@@ -280,12 +286,13 @@ The [stub](https://github.com/porelo-ai/porelo/tree/main/ecosystems/stub) answer
 executable, reread on every call, and opens no connection. The acceptance installer places it in the account's
 ecosystem directory as `stub-ecosystem`.
 
-`answers.json` supports four members:
+`answers.json` supports these members, among others:
 
 - `detect`: holds `findings` and `unplaced`.
 - `resolve`: holds `findings`; omitted means the stub cannot say.
 - `configure`: holds `files`.
 - `refuse`: holds `reason` and `detail`.
+- `end`: holds `code` and `says`; the stub prints what it says and ends with that exit code when asked.
 
 Adapter tests should exercise the server through `InstalledEcosystem`, check finding files and lines, verify that
 unknown values, unreadable files, and credentials obey the contract, and check in discovery tests that `Describe`

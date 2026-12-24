@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import org.fuin.porelo.ecosystem.api.Detection;
+import org.fuin.porelo.ecosystem.api.EcosystemException;
 import org.fuin.porelo.ecosystem.api.EcosystemRefused;
 import org.fuin.porelo.ecosystem.api.File;
 import org.fuin.porelo.ecosystem.api.Finding;
@@ -207,23 +208,7 @@ class StubEcosystemTest {
     @Test
     void servesItsAnswersOffersAndTheirGoneOverTheSocketToTheClientPoreloUses() throws IOException {
         answers(ANSWERS);
-        final Path executable =
-                Files.createDirectories(directory.resolve(StubEcosystem.NAME))
-                        .resolve(StubEcosystem.NAME);
-        Files.writeString(
-                executable,
-                "#!/bin/sh\nexport "
-                        + StubEcosystem.ANSWERS
-                        + "='"
-                        + directory.resolve("stub.json")
-                        + "'\nexec '"
-                        + Path.of(System.getProperty("java.home"), "bin", "java")
-                        + "' -Xmx256m -cp '"
-                        + System.getProperty("java.class.path")
-                        + "' "
-                        + StubEcosystem.class.getName()
-                        + " \"$@\"\n");
-        Files.setPosixFilePermissions(executable, PosixFilePermissions.fromString("rwx------"));
+        final Path executable = executable();
 
         try (InstalledEcosystem plugin = new InstalledEcosystem(executable, directory)) {
 
@@ -262,6 +247,47 @@ class StubEcosystemTest {
                     .isInstanceOfSatisfying(
                             OfferGone.class, gone -> assertThat(gone.id()).isEqualTo("locked"));
         }
+    }
+
+    @Test
+    void aCrashWhileAskedIsNamedWithItsExitCodeAndErrorAndNothingElseItPrinted()
+            throws IOException {
+        // Harm: a person looks for the fault in their project, or reads a password in the answer.
+        answers(
+                """
+                {"end": {"code": 3, "says":
+                  "java.lang.IllegalStateException: <password>not-a-real-one</password>"}}
+                """);
+
+        try (InstalledEcosystem plugin = new InstalledEcosystem(executable(), directory)) {
+            assertThatThrownBy(() -> plugin.detect(directory, directory))
+                    .isInstanceOf(EcosystemException.class)
+                    .hasMessageContaining(
+                            "it ended with exit code 3 (java.lang.IllegalStateException)")
+                    .hasMessageNotContaining("not-a-real-one");
+        }
+    }
+
+    /** The stub as an executable that answers from {@code stub.json}. */
+    private Path executable() throws IOException {
+        final Path executable =
+                Files.createDirectories(directory.resolve(StubEcosystem.NAME))
+                        .resolve(StubEcosystem.NAME);
+        Files.writeString(
+                executable,
+                "#!/bin/sh\nexport "
+                        + StubEcosystem.ANSWERS
+                        + "='"
+                        + directory.resolve("stub.json")
+                        + "'\nexec '"
+                        + Path.of(System.getProperty("java.home"), "bin", "java")
+                        + "' -Xmx256m -cp '"
+                        + System.getProperty("java.class.path")
+                        + "' "
+                        + StubEcosystem.class.getName()
+                        + " \"$@\"\n");
+        Files.setPosixFilePermissions(executable, PosixFilePermissions.fromString("rwx------"));
+        return executable;
     }
 
     private void assertRefused(final StubEcosystem stub, final EcosystemRefused.Reason reason) {

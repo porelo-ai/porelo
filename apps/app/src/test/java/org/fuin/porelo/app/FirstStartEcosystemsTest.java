@@ -189,7 +189,7 @@ class FirstStartEcosystemsTest {
                 .extracting(FirstStart.Placing::note)
                 .as("the notes a first start gives for each")
                 .containsExactly(
-                        "broken failed to answer",
+                        "broken failed: it gave no answer",
                         "",
                         "",
                         "pip could not read: setup.cfg: permission");

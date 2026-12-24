@@ -25,12 +25,14 @@ import org.fuin.porelo.app.task.FirstStart.Ecosystems;
 import org.fuin.porelo.app.task.FirstStart.Found;
 import org.fuin.porelo.app.task.FirstStart.Outcome;
 import org.fuin.porelo.app.task.FirstStart.Placing;
+import org.fuin.porelo.app.task.FirstStart.Unanswered;
 import org.fuin.porelo.app.task.FirstStartDraft.OwnFile;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.EcosystemException;
 import org.fuin.porelo.ecosystem.api.EcosystemRefused;
 import org.fuin.porelo.ecosystem.api.InstalledEcosystems;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -145,13 +147,13 @@ final class FirstStartDetection {
                     none,
                     List.of(),
                     printable(plugin.name() + " could not read: " + ex.detail()));
-        } catch (EcosystemException | IOException ex) {
+        } catch (EcosystemException | FunctionNotSupported | IOException ex) {
             return new Placing(
                     plugin,
                     Asking.FAILED,
                     none,
                     List.of(),
-                    printable(plugin.name() + " failed to answer"));
+                    printable(plugin.name() + " failed: " + EcosystemDetector.whyFailed(ex)));
         }
     }
 
@@ -206,13 +208,15 @@ final class FirstStartDetection {
                     List.of("the installed ecosystem adapters could not be listed"));
         }
         final List<InstalledEcosystems.Description> usable = new ArrayList<>();
+        final List<String> missing = new ArrayList<>();
         for (final InstalledEcosystems.Description each : plugins) {
             if (each.refusal() == null) {
                 usable.add(each);
             } else {
-                notes.add(printable(each.name() + " is not used: " + each.refusal()));
+                missing.add(printable(each.name() + " is not used: " + each.refusal()));
             }
         }
+        notes.addAll(missing);
         if (usable.isEmpty()) {
             return Answer.plain(Outcome.NO_PLUGIN, "", "", notes);
         }
@@ -230,10 +234,17 @@ final class FirstStartDetection {
                     List.of(printable("'" + repository + "' can name no repository")));
         }
         final List<Found> found = new ArrayList<>();
+        final List<String> disagreements = new ArrayList<>();
+        boolean answered = false;
         try {
             for (final InstalledEcosystems.Description each : usable) {
                 final Path home = context.paths().xdg().home();
                 final Placing asked = ask(each, here, home);
+                if (asked.outcome() == Asking.FAILED) {
+                    missing.add(asked.note());
+                } else {
+                    answered = true;
+                }
                 if (asked.outcome() != Asking.DETECTED) {
                     if (!asked.note().isEmpty()) {
                         notes.add(asked.note());
@@ -253,6 +264,8 @@ final class FirstStartDetection {
             }
             // Before the draft is made: one that cannot be made still says these.
             proposal.notesForAPerson().forEach(each -> notes.add(printable(each)));
+            proposal.disagreementsForAPerson().forEach(each -> disagreements.add(printable(each)));
+            notes.addAll(disagreements);
             final String text = repositoryDraft(String.valueOf(proposal.answer().get("draft")));
             proposal.refusals().forEach(each -> notes.add(printable(each)));
             proposal.tools()
@@ -287,7 +300,8 @@ final class FirstStartDetection {
                                                     true,
                                                     "")));
             if (!proposal.applies() && found.isEmpty()) {
-                return Answer.plain(Outcome.NOTHING_RECOGNIZED, "", "", notes);
+                return Answer.plain(Outcome.NOTHING_RECOGNIZED, "", "", notes)
+                        .without(new Unanswered(missing, answered, disagreements));
             }
             final List<String> hosts =
                     proposal.hosts().stream().map(FirstStart::printable).toList();
@@ -301,15 +315,15 @@ final class FirstStartDetection {
             try {
                 override = override(top);
             } catch (ProjectException | IOException ex) {
-                return Answer.plain(
-                        Outcome.NOTHING_RECOGNIZED,
-                        "",
-                        "",
-                        List.of(
-                                printable(
-                                        OVERRIDE_FILE
-                                                + " in this checkout does not read: "
-                                                + ex.getMessage())));
+                final List<String> why = new ArrayList<>(missing);
+                why.add(
+                        printable(
+                                OVERRIDE_FILE
+                                        + " in this checkout does not read: "
+                                        + ex.getMessage()));
+                why.addAll(disagreements);
+                return Answer.plain(Outcome.NOTHING_RECOGNIZED, "", "", why)
+                        .without(new Unanswered(missing, answered, disagreements));
             }
             if (override != null) {
                 override.text()
@@ -352,12 +366,14 @@ final class FirstStartDetection {
                     null,
                     List.copyOf(notes),
                     null,
-                    upstream);
+                    upstream,
+                    new Unanswered(missing, answered, disagreements));
         } catch (ProjectException | IllegalArgumentException ex) {
             // Its words may repeat what it was told: a plugin's answer is a stranger's input.
             notes.add(
                     "an ecosystem adapter's answer makes no repository file, so none is proposed");
-            return Answer.plain(Outcome.NOTHING_RECOGNIZED, "", "", notes);
+            return Answer.plain(Outcome.NOTHING_RECOGNIZED, "", "", notes)
+                    .without(new Unanswered(missing, answered, disagreements));
         }
     }
 }

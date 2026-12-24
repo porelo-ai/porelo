@@ -2250,7 +2250,7 @@ program, as [A host a playbook brings up](hosts.md) says.
 
 | Command | What it does |
 |---|---|
-| `porelo ecosystems [--json]` | Lists installed ecosystem adapters with `name`, `path`, and `refusal`, null when usable. The account's adapter wins over a packaged adapter with the same name, even when refused. |
+| `porelo ecosystems [--json]` | Lists installed ecosystem adapters with `name`, `path`, and `refusal`, null when usable. Each usable adapter is asked once about an empty folder; one that gives no answer has `failed:` and the cause there. The account's adapter wins over a packaged adapter with the same name, even when refused. |
 
 ## project
 

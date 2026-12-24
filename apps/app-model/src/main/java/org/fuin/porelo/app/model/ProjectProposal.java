@@ -118,6 +118,16 @@ public final class ProjectProposal {
                 : atWord;
     }
 
+    /** The most of one value a line shows. */
+    private static final int SHOWN = 120;
+
+    private static final java.util.regex.Pattern USER_IN_ADDRESS =
+            java.util.regex.Pattern.compile("(://)[^/?#\\s]*@");
+
+    /** What reads as a user and a password before an {@code @} where no address is well formed. */
+    private static final java.util.regex.Pattern USER_BEFORE_AT =
+            java.util.regex.Pattern.compile("(^|://|[\\s=,;])[^\\s/@:]+:[^\\s@]*@");
+
     /** The name a second unnamed task gets, the least a project's name must leave room for. */
     static final String SECOND_UNNAMED = "work-2";
 
@@ -223,12 +233,13 @@ public final class ProjectProposal {
                 answered = new AdapterDone(description.name(), AdapterDone.RECOGNIZED, "");
             } catch (org.fuin.porelo.ecosystem.api.EcosystemRefused ex) {
                 answered = new AdapterDone(description.name(), ex.reason().wire(), ex.detail());
-            } catch (org.fuin.porelo.ecosystem.api.EcosystemException ex) {
+            } catch (org.fuin.porelo.ecosystem.api.EcosystemException
+                    | org.fuin.porelo.wire.adapter.FunctionNotSupported ex) {
                 answered =
                         new AdapterDone(
                                 description.name(),
                                 AdapterDone.REFUSED,
-                                "the ecosystem adapter failed to answer Detect");
+                                "the ecosystem adapter failed: " + EcosystemDetector.whyFailed(ex));
             }
             done.accept(answered);
         }
@@ -426,6 +437,57 @@ public final class ProjectProposal {
     }
 
     /**
+     * Returns each key two plugins give different values, so that none is taken.
+     *
+     * @return One line for each, with the plugins, their values, files and lines.
+     */
+    public List<String> disagreementsForAPerson() {
+        final List<String> notes = new ArrayList<>();
+        groups.forEach(
+                (key, group) -> {
+                    final List<Map<String, Object>> known = known(group);
+                    if (disagree(known)) {
+                        notes.add(
+                                key.key()
+                                        + ": "
+                                        + known.stream()
+                                                .map(ProjectProposal::says)
+                                                .collect(java.util.stream.Collectors.joining(", "))
+                                        + "; "
+                                        + (known.size() == 2 ? "neither" : "none")
+                                        + " was taken");
+                    }
+                });
+        return notes;
+    }
+
+    private static String says(final Map<String, Object> value) {
+        final String file = String.valueOf(value.get("file"));
+        return value.get("plugin")
+                + " says "
+                + shown(String.valueOf(value.get("value")))
+                + (file.isEmpty() ? "" : " (" + file + ":" + value.get("line") + ")");
+    }
+
+    /** A value for a line: without the user and password of an address, and cut when long. */
+    private static String shown(final String value) {
+        final String bare =
+                USER_BEFORE_AT
+                        .matcher(USER_IN_ADDRESS.matcher(value).replaceAll("$1"))
+                        .replaceAll("$1...@");
+        return bare.length() <= SHOWN ? bare : bare.substring(0, SHOWN) + "...";
+    }
+
+    /** The values of a key that could be read. */
+    private static List<Map<String, Object>> known(final List<Map<String, Object>> group) {
+        return group.stream().filter(value -> !Boolean.TRUE.equals(value.get("unknown"))).toList();
+    }
+
+    private static boolean disagree(final List<Map<String, Object>> known) {
+        return known.stream().map(value -> value.get("value")).distinct().count() > 1;
+    }
+
+    /**
      * Returns the packages and tools the last {@link #answer()} kept.
      *
      * @return They, each with the file it was read from.
@@ -582,11 +644,8 @@ public final class ProjectProposal {
         final Map<String, Map<String, Object>> runs = new TreeMap<>();
         final Map<String, Map<String, Object>> variables = new TreeMap<>();
         for (var group : groups.entrySet()) {
-            final var known =
-                    group.getValue().stream()
-                            .filter(value -> !Boolean.TRUE.equals(value.get("unknown")))
-                            .toList();
-            if (known.stream().map(value -> value.get("value")).distinct().count() > 1) {
+            final var known = known(group.getValue());
+            if (disagree(known)) {
                 disagreements.add(Map.of("key", group.getKey().key(), "values", group.getValue()));
                 continue;
             }
