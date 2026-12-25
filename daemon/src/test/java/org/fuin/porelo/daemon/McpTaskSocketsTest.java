@@ -3364,7 +3364,13 @@ class McpTaskSocketsTest {
         assertThat(call(socket, "HandInFetched", first))
                 .doesNotContainKey("file")
                 .hasEntrySatisfying("received", at -> assertThat(at).hasToString("3"));
-        assertThat(call(socket, "HandInFetched", last).get("file"))
+        final Map<String, Object> whole;
+        try (DaemonClient client = new DaemonClient(socket)) {
+            whole = client.call("HandInFetched", last);
+            // The task's agent is told after the answer; the connection's next call starts later.
+            client.call("Info", Map.of());
+        }
+        assertThat(whole.get("file"))
                 .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
                 .containsEntry("name", "spec.txt")
                 .containsEntry("from", FETCHED_FROM);
