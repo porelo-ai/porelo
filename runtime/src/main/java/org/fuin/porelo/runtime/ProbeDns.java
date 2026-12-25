@@ -16,7 +16,8 @@ import org.fuin.porelo.runtime.container.ProbeResult;
  * <ol>
  *   <li>A name outside the task's allowances, which this host resolves, is asked the way the agent
  *       asks it - through the resolver the task's {@code resolv.conf} names - and must be answered
- *       NXDOMAIN, by the task's own resolver at its fixed address and port.
+ *       NXDOMAIN, by the task's own resolver at its fixed address and port. It is asked three times
+ *       at most, since a datagram can be lost on its way; one that never answers shows nothing.
  *   <li>The same name asked straight of each upstream resolver, over udp and over tcp, must get no
  *       answer at all: no rule of a task opens port 53 to an upstream.
  * </ol>
@@ -35,7 +36,7 @@ final class ProbeDns {
                     "\n",
                     "( "
                             + DIG
-                            + " +time=1 +tries=1 \"$canary\" A > \"$w/canary\" 2>&1;"
+                            + " +time=1 +tries=3 \"$canary\" A > \"$w/canary\" 2>&1;"
                             + " printf '%s\\n' \"$?\" > \"$w/canary.exit\" ) &",
                     "n=0",
                     "for u in \"$@\"; do",

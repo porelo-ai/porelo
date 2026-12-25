@@ -14,6 +14,7 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,6 +24,7 @@ import java.util.concurrent.locks.LockSupport;
 import org.fuin.porelo.runtime.container.ProbeResult;
 import org.fuin.porelo.runtime.container.TaskNetwork;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The probe of a task's network block over a fake exec: only an answer that shows every check
@@ -619,6 +621,38 @@ class NetworkProbeTest {
                 new String(check.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
 
         assertThat(check.waitFor()).as("said: %s", said).isZero();
+    }
+
+    @Test
+    void theCanaryIsAskedAgainWhenALookupIsLost(@TempDir final Path folder) throws Exception {
+        // Stands in for dig where every lookup but the third is lost, as it asks each try anew.
+        final Path dig = folder.resolve("dig");
+        Files.writeString(
+                dig,
+                """
+                #!/bin/sh
+                tries=3
+                for each in "$@"; do case $each in +tries=*) tries=${each#+tries=} ;; esac; done
+                [ "$tries" -ge 3 ] || exit 9
+                echo ";; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 4711"
+                """);
+        Files.setPosixFilePermissions(dig, PosixFilePermissions.fromString("rwx------"));
+
+        final Process checks =
+                new ProcessBuilder(
+                                "/bin/sh",
+                                "-c",
+                                "w=$1; canary=example.org; set --\n"
+                                        + ProbeDns.START.replace(ProbeDns.DIG, dig.toString())
+                                        + "\nwait",
+                                "sh",
+                                folder.toString())
+                        .inheritIO()
+                        .start();
+
+        assertThat(checks.waitFor()).isZero();
+        assertThat(folder.resolve("canary.exit")).hasContent("0");
+        assertThat(folder.resolve("canary")).content().contains("NXDOMAIN");
     }
 
     /** A probe on a host with the given IPv6 addresses, its listeners fakes. */

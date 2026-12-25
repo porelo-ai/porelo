@@ -1,0 +1,2 @@
+title: "A task's start no longer fails when a single lookup of its network check is lost on this host: it asks up to three times, and is still refused when its resolver never answers"
+type: fixed

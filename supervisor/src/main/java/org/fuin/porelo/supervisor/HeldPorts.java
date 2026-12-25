@@ -87,6 +87,7 @@ public final class HeldPorts implements AutoCloseable {
         final DatagramChannel socket = datagrams(port);
         try {
             // Taking datagrams from itself alone, it takes none meant for the one that serves.
+            // One that arrives between its bind and this is lost, and its sender asks again.
             return socket.connect(address(port));
         } catch (IOException | RuntimeException ex) {
             socket.close();
