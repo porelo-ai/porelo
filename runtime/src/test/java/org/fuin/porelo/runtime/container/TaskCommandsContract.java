@@ -136,6 +136,32 @@ public abstract class TaskCommandsContract {
     }
 
     @Test
+    void whatRunsAsRootWithinALimitAnswersAsWithoutOne() {
+        final TaskCommands commands = given(Map.of("echo", new Answer(3, "marker\n")));
+        final Duration limit = Duration.ofSeconds(30);
+
+        final CommandResult asked = commands.askAsRoot(TASK, List.of("echo", "marker"), limit);
+        commands.asRootDetached(TASK, List.of("true"), limit);
+
+        assertThat(asked.exitCode()).isEqualTo(3);
+        assertThat(asked.standardOutput()).isEqualTo("marker\n");
+        assertThat(ran())
+                .containsExactly(
+                        new Ran("root", List.of("echo", "marker"), null, false),
+                        new Ran("root", List.of("true"), null, true));
+    }
+
+    @Test
+    void aStartAsRootIsWaitedForNoLongerThanItsLimit() {
+        final TaskCommands commands =
+                given(Map.of("late", new Answer(0, "", Duration.ofSeconds(20))));
+        final Duration limit = Duration.ofMillis(200);
+
+        assertThatThrownBy(() -> commands.asRootDetached(TASK, List.of("late"), limit))
+                .isInstanceOf(RunTimedOut.class);
+    }
+
+    @Test
     void startsAndLeavesACommandAsRootOrAsTheUserNamed() {
         final TaskCommands commands = given(Map.of());
 

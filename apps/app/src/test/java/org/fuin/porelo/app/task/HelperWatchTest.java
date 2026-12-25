@@ -443,13 +443,16 @@ class HelperWatchTest {
         saysOfTheGate(HelperEndedBy.HELPER_MEMORY_LIMIT);
         assertThat(status()).contains("gate ended: its memory limit of 1G was reached");
 
-        // None to start again, which this test cannot; the record itself stays as it was.
+        // Its helpers but the resolver and proxy cannot start here; the record stays as it was.
         recorded(List.of());
+        org.fuin.porelo.app.LegacyTaskFixture.resolverAndProxy(context, TASK);
+        task.image = "porelo-test";
+        task.imageId = "sha256:0";
         assertThat(
                         new TaskControl(context.withEnforcement(RulesLoadedAsPrepared::of))
                                 .resume(TASK)
                                 .outcome())
-                .isEqualTo(TaskControl.Outcome.NO_HELPERS_RECORDED);
+                .isEqualTo(TaskControl.Outcome.RESUMED);
         recorded(NAMES);
 
         assertThat(row()).doesNotContainKey(ROW);

@@ -200,6 +200,7 @@ class BuildsWiringTest {
                             new PrintWriter(new StringWriter()));
             assertThat(called).as("the missing token starts no reader").doesNotExist();
             new TaskHelpers(List.of()).writeTo(state);
+            org.fuin.porelo.app.LegacyTaskFixture.resolverAndProxy(context, "porelo-demo-fix");
             // What the start records, under the id podman lists for it.
             TaskIdentityFixture.record(
                     context.paths(), "porelo-demo-fix", "demo", "fix", "0123456789ab");

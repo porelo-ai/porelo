@@ -1,0 +1,665 @@
+package org.fuin.porelo.app.task;
+
+import java.io.IOException;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.kernel.PoreloBinary;
+import org.fuin.porelo.app.taskstate.TaskHelpers;
+import org.fuin.porelo.core.process.CommandException;
+import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.process.HelperScope;
+import org.fuin.porelo.core.project.SecurityClass;
+import org.fuin.porelo.runtime.ContainerDescription;
+import org.fuin.porelo.runtime.ContainerException;
+import org.fuin.porelo.runtime.Containerfile;
+import org.fuin.porelo.runtime.container.TaskCommands;
+import org.fuin.porelo.shield.Destination;
+import org.fuin.porelo.shield.HostEndpoint;
+import org.fuin.porelo.supervisor.HostName;
+import org.fuin.porelo.wire.Directories;
+import org.fuin.porelo.wire.HelperPid;
+import org.fuin.porelo.wire.LimitFactors;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * What a task's names and web connections go through: one program on this host, the task's resolver
+ * and proxy, and a forwarder inside the task that carries port 53, 80 and 443 to it.
+ *
+ * <p>The program comes first, since the firewall's rules name its ports, and it holds them from
+ * then on: two starts at once never get the same. The forwarder comes once the container runs and
+ * before anything of the agent's user does, which could otherwise bind a port in its place. A task
+ * of class offline has the resolver alone, which knows its declared host services.
+ *
+ * <p>Whatever does not come up is ended again before it is said.
+ */
+public final class NetworkServices {
+
+    /** The helper's name, which is also its pid and log file name. */
+    static final String HELPER = "egress";
+
+    /** Where the program listens, and the only place it does. */
+    private static final String LOOPBACK = "127.0.0.1";
+
+    /** How often other ports are tried when another program took one between choice and use. */
+    private static final int TRIES = 5;
+
+    /** What the program ends with when it could not bind a port. */
+    private static final int NOT_BOUND = 73;
+
+    /** How long the forwarder has to listen, before the machine's factor. */
+    private static final Duration LISTENING = Duration.ofSeconds(10);
+
+    private static final Duration LOOK = Duration.ofMillis(50);
+
+    /** How long one side of a connection may go on once the other sent its last, as the proxy. */
+    private static final Duration HALF = Duration.ofMinutes(10);
+
+    private static final int DNS = 53;
+
+    private static final int HTTP = 80;
+
+    private static final int HTTPS = 443;
+
+    /** A listening TCP socket's state in {@code /proc/net/tcp}. */
+    private static final String LISTENS = "0A";
+
+    private static final String RESOLVER_PORT = "--resolver-port";
+
+    private static final String HTTP_PORT = "--http-port";
+
+    private static final String HTTPS_PORT = "--https-port";
+
+    private static final String ALLOW = "--allow";
+
+    private static final String HOST_SERVICE = "--host-service";
+
+    /** The task's network services did not come up, so it must not run. */
+    public static final class Down extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        Down(final String why) {
+            super(why);
+        }
+    }
+
+    /**
+     * The program's ports on this host's loopback.
+     *
+     * @param resolver For names, over UDP and TCP.
+     * @param http For what the task sends to port 80, or zero for a task without a proxy.
+     * @param https For what the task sends to port 443, or zero as well.
+     */
+    public record Ports(int resolver, int http, int https) {
+
+        /** Each port by what it serves, as a refusal names it. */
+        private Map<String, Integer> named() {
+            final Map<String, Integer> named = new LinkedHashMap<>();
+            named.put("resolver", resolver);
+            if (http > 0) {
+                named.put("http proxy", http);
+            }
+            if (https > 0) {
+                named.put("https proxy", https);
+            }
+            return named;
+        }
+    }
+
+    /**
+     * Which names a task reaches. An address among them is left out: neither the resolver nor the
+     * proxy is asked for one, and the firewall opens a bare address only once a person allowed it.
+     *
+     * @param securityClass The class; offline reaches the host services alone.
+     * @param allowed Names it may reach, each with every name under it.
+     * @param refused Names refused whatever allows them.
+     * @param hostServices Declared services of this host.
+     */
+    public record Names(
+            SecurityClass securityClass,
+            List<String> allowed,
+            List<String> refused,
+            List<String> hostServices) {
+
+        /** Copies the names of each list. */
+        public Names {
+            allowed = named(allowed);
+            refused = named(refused);
+            hostServices = named(hostServices);
+        }
+
+        private static List<String> named(final List<String> entries) {
+            return entries.stream().filter(Names::isName).toList();
+        }
+
+        /** Whether the program takes an entry: one it does not take ends it at its start. */
+        private static boolean isName(final String entry) {
+            return HostName.plain(entry) != null;
+        }
+    }
+
+    /** Chooses three ports nothing on this host's loopback listens on. */
+    @FunctionalInterface
+    interface PortChoice {
+
+        /**
+         * Chooses them.
+         *
+         * @param taken A port never to choose, or zero.
+         * @return Them.
+         * @throws IOException When none could be found.
+         */
+        Ports choose(int taken) throws IOException;
+    }
+
+    /**
+     * What it works through.
+     *
+     * @param states The state directory of each container.
+     * @param choice Chooses the ports.
+     * @param starter Starts the program.
+     * @param recorder Records it, so a resume starts the same.
+     * @param commands Runs commands in the task.
+     * @param limits The account's factors.
+     */
+    record Parts(
+            Function<String, Path> states,
+            PortChoice choice,
+            HelperStarts.Starter starter,
+            CredentialWiring.Recorder recorder,
+            Supplier<TaskCommands> commands,
+            Supplier<LimitFactors> limits) {}
+
+    private final Parts parts;
+
+    /**
+     * Constructor.
+     *
+     * @param parts What it works through.
+     */
+    NetworkServices(final Parts parts) {
+        this.parts = parts;
+    }
+
+    /**
+     * Returns the network services of a start.
+     *
+     * @param context The machine.
+     * @param recorder Records the program.
+     * @param starter Starts it.
+     * @return Them.
+     */
+    static NetworkServices of(
+            final PoreloContext context,
+            final CredentialWiring.Recorder recorder,
+            final HelperStarts.Starter starter) {
+        return new NetworkServices(
+                new Parts(
+                        context.paths().tasks()::containerState,
+                        NetworkServices::free,
+                        starter,
+                        recorder,
+                        context::commands,
+                        context::limits));
+    }
+
+    /**
+     * Returns the network services of a container nobody resumes, whose helpers are ended by the
+     * pid files in its state.
+     *
+     * @param context The machine.
+     * @return Them.
+     */
+    public static NetworkServices unrecorded(final PoreloContext context) {
+        return of(context, (name, command, environment, phase) -> {}, ProcessBuilder::start);
+    }
+
+    /**
+     * Starts the program before the container is made, on ports it holds from then on.
+     *
+     * @param container The task.
+     * @param names What it reaches.
+     * @param taken A port chosen for the task that nothing listens on yet, its gate's, or zero.
+     * @return Its ports.
+     * @throws Down When it did not come up; nothing of it runs then.
+     */
+    public Ports start(final String container, final Names names, final int taken) {
+        final Path state = parts.states().apply(container);
+        final Path log = state.resolve(HELPER + ".log");
+        final LimitFactors limits = parts.limits().get();
+        try {
+            Directories.create(state);
+            for (int attempt = 1; ; attempt++) {
+                final Ports chosen = parts.choice().choose(taken);
+                final Ports ports =
+                        proxied(names.securityClass())
+                                ? chosen
+                                : new Ports(chosen.resolver(), 0, 0);
+                final List<String> command = command(state, names, ports);
+                final ProcessBuilder builder =
+                        new ProcessBuilder(HelperScope.command(container, HELPER, command))
+                                .redirectErrorStream(true)
+                                .redirectOutput(RunLog.into(log));
+                final Process begun = parts.starter().start(HelperStarts.traced(HELPER, builder));
+                if (up(begun, state.resolve(HELPER + ".pid"), limits)) {
+                    parts.recorder().record(HELPER, command, Map.of(), TaskHelpers.BEFORE);
+                    return ports;
+                }
+                // Asked before it is ended: ended here, its exit code would say nothing.
+                final boolean notBound = !begun.isAlive() && begun.exitValue() == NOT_BOUND;
+                HelperPid.end(begun.toHandle(), limits.machines(GateWiring.HELPER_GRACE), limits);
+                if (!notBound || attempt == TRIES) {
+                    throw new Down("the task's resolver and proxy did not come up; see " + log);
+                }
+            }
+        } catch (IOException ex) {
+            throw new Down("the task's resolver and proxy could not start: " + ex.getMessage());
+        }
+    }
+
+    /** Waits until the program recorded its pid, which it does once it holds every port. */
+    private static boolean up(final Process begun, final Path pid, final LimitFactors limits) {
+        final long deadline = HelperPid.deadline(limits.machines(GateWiring.HELPER_PATIENCE));
+        while (System.nanoTime() - deadline < 0) {
+            final Optional<ProcessHandle> recorded =
+                    HelperPid.await(pid, HelperPid.deadline(limits.polling(LOOK)), limits);
+            if (recorded.isPresent() && begun.isAlive()) {
+                return true;
+            }
+            if (!begun.isAlive() || Thread.currentThread().isInterrupted()) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    /** The program's command line, which a resume starts again as it is. */
+    static List<String> command(final Path state, final Names names, final Ports ports) {
+        final List<String> command =
+                new ArrayList<>(
+                        List.of(
+                                PoreloBinary.path(),
+                                "shield",
+                                "serve",
+                                "--state",
+                                state.toString(),
+                                "--pid-file",
+                                state.resolve(HELPER + ".pid").toString(),
+                                RESOLVER_PORT,
+                                String.valueOf(ports.resolver()),
+                                "--answer",
+                                ContainerDescription.TASK_LOOPBACK,
+                                "--host-address",
+                                ContainerDescription.HOST_LOOPBACK));
+        if (proxied(names.securityClass())) {
+            command.addAll(
+                    List.of(
+                            HTTP_PORT,
+                            String.valueOf(ports.http()),
+                            HTTPS_PORT,
+                            String.valueOf(ports.https())));
+            add(command, ALLOW, names.allowed());
+        }
+        add(command, "--refuse", names.refused());
+        add(command, HOST_SERVICE, names.hostServices());
+        return List.copyOf(command);
+    }
+
+    private static void add(
+            final List<String> command, final String option, final List<String> names) {
+        if (!names.isEmpty()) {
+            command.add(option);
+            command.add(String.join(",", names));
+        }
+    }
+
+    /**
+     * Says whether a task of a class has a proxy: one that reaches nothing outside this host has
+     * none.
+     *
+     * @param securityClass The class.
+     * @return Whether it has one.
+     */
+    static boolean proxied(final SecurityClass securityClass) {
+        return securityClass != SecurityClass.OFFLINE;
+    }
+
+    /**
+     * Returns where the task reaches the program, for its firewall's rules.
+     *
+     * @param ports The program's ports.
+     * @param securityClass The task's class.
+     * @return The endpoints: the resolver's, and the proxy's where the class has one.
+     */
+    public static List<HostEndpoint> endpoints(
+            final Ports ports, final SecurityClass securityClass) {
+        final List<HostEndpoint> endpoints = new ArrayList<>();
+        endpoints.add(endpoint("resolver", ports.resolver(), Destination.Protocol.UDP));
+        endpoints.add(endpoint("resolver", ports.resolver(), Destination.Protocol.TCP));
+        if (proxied(securityClass)) {
+            endpoints.add(endpoint("http proxy", ports.http(), Destination.Protocol.TCP));
+            endpoints.add(endpoint("https proxy", ports.https(), Destination.Protocol.TCP));
+        }
+        return List.copyOf(endpoints);
+    }
+
+    private static HostEndpoint endpoint(
+            final String name, final int port, final Destination.Protocol protocol) {
+        return new HostEndpoint(name, ContainerDescription.HOST_LOOPBACK, port, protocol);
+    }
+
+    /**
+     * Starts the forwarder in the running task as its root, before anything of the agent's user
+     * runs there, and shows that it listens. The programs it runs there are the system's own by a
+     * path of this class's: the image's may begin with a folder the agent writes.
+     *
+     * @param container The task.
+     * @param ports The program's ports.
+     * @param securityClass The task's class.
+     * @throws Down When it could not be shown to listen.
+     */
+    public void forward(
+            final String container, final Ports ports, final SecurityClass securityClass) {
+        final LimitFactors limits = parts.limits().get();
+        final boolean proxied = proxied(securityClass);
+        final TaskCommands commands = parts.commands().get();
+        final long deadline = HelperPid.deadline(limits.machines(LISTENING));
+        try {
+            if (commands.askAsRoot(
+                                    container,
+                                    clean("test", "-x", Containerfile.SOCAT),
+                                    left(deadline))
+                            .exitCode()
+                    != 0) {
+                throw new Down(
+                        "the task's image has no "
+                                + Containerfile.SOCAT
+                                + ", which carries its names and web connections to this host;"
+                                + " install the package socat in the image");
+            }
+            if (commands.asRootDetached(
+                            container,
+                            clean("/bin/sh", "-c", forwarder(ports, proxied, limits)),
+                            left(deadline))
+                    != 0) {
+                throw new Down("the task's forwarder could not be started in " + container);
+            }
+            final Duration look = limits.polling(LOOK);
+            while (true) {
+                final CommandResult sockets =
+                        commands.askAsRoot(
+                                container,
+                                clean("cat", "/proc/net/tcp", "/proc/net/udp"),
+                                left(deadline));
+                final boolean read = sockets.exitCode() == 0;
+                final List<String> missing = missing(sockets.standardOutput(), proxied);
+                if (read && missing.isEmpty()) {
+                    return;
+                }
+                if (System.nanoTime() + look.toNanos() - deadline >= 0) {
+                    throw new Down(
+                            read
+                                    ? "the task's forwarder does not listen on "
+                                            + String.join(" and ", missing)
+                                            + " in "
+                                            + container
+                                    : "the task's forwarder was not shown to listen: the sockets"
+                                            + " of "
+                                            + container
+                                            + " could not be read");
+                }
+                Thread.sleep(look);
+            }
+        } catch (ContainerException | CommandException ex) {
+            throw new Down("the task's forwarder could not be started: " + ex.getMessage());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new Down("the start of the task's forwarder was interrupted");
+        }
+    }
+
+    /** A command found and run with nothing of the image's environment. */
+    private static List<String> clean(final String... command) {
+        final List<String> clean =
+                new ArrayList<>(List.of("/usr/bin/env", "-i", "PATH=/usr/bin:/bin"));
+        clean.addAll(List.of(command));
+        return List.copyOf(clean);
+    }
+
+    /** What is left until the forwarder has to listen, which no single call outlasts. */
+    private static Duration left(final long deadline) {
+        final long nanos = deadline - System.nanoTime();
+        if (nanos <= 0) {
+            throw new Down("the task's forwarder did not come up in time");
+        }
+        return Duration.ofNanos(nanos);
+    }
+
+    /**
+     * Returns the forwarder's script: one listener for each port, each of which hands every lookup
+     * and connection to a process of its own.
+     */
+    static String forwarder(final Ports ports, final boolean proxied, final LimitFactors limits) {
+        final List<String> lines = new ArrayList<>();
+        // The resolver answers at once, and a lookup's process stays for this long after it.
+        lines.add(
+                Containerfile.SOCAT
+                        + " -t 1 UDP4-RECVFROM:"
+                        + DNS
+                        + ",bind="
+                        + ContainerDescription.TASK_LOOPBACK
+                        + ",fork UDP4-SENDTO:"
+                        + ContainerDescription.HOST_LOOPBACK
+                        + ":"
+                        + ports.resolver()
+                        + " &");
+        lines.add(tcp(DNS, ports.resolver(), limits));
+        if (proxied) {
+            lines.add(tcp(HTTP, ports.http(), limits));
+            lines.add(tcp(HTTPS, ports.https(), limits));
+        }
+        lines.add("wait");
+        return String.join("\n", lines);
+    }
+
+    private static String tcp(final int from, final int to, final LimitFactors limits) {
+        // Its own half second would cut a download whose request side is closed already.
+        return Containerfile.SOCAT
+                + " -t "
+                + limits.services(HALF).toSeconds()
+                + " TCP4-LISTEN:"
+                + from
+                + ",bind="
+                + ContainerDescription.TASK_LOOPBACK
+                + ",backlog=256,fork TCP4:"
+                + ContainerDescription.HOST_LOOPBACK
+                + ":"
+                + to
+                + " &";
+    }
+
+    private static List<String> expected(final boolean proxied) {
+        final List<String> expected = new ArrayList<>(List.of("udp " + DNS, "tcp " + DNS));
+        if (proxied) {
+            expected.add("tcp " + HTTP);
+            expected.add("tcp " + HTTPS);
+        }
+        return expected;
+    }
+
+    /**
+     * Names the ports the task's root does not listen on yet at the task's address.
+     *
+     * @param sockets What the kernel's socket tables say, {@code tcp} first, then {@code udp}.
+     * @param proxied Whether the web ports are expected too.
+     * @return Them, none when the forwarder is up.
+     */
+    static List<String> missing(final String sockets, final boolean proxied) {
+        final List<String> missing = expected(proxied);
+        boolean udp = false;
+        int tables = 0;
+        for (final String line : sockets.lines().toList()) {
+            final String[] fields = line.strip().split("\\s+");
+            if ("sl".equals(fields[0])) {
+                // Each table begins with its own heading.
+                tables++;
+                udp = tables > 1;
+                continue;
+            }
+            if (fields.length < 8 || !"0".equals(fields[7])) {
+                continue;
+            }
+            if (!udp && !LISTENS.equals(fields[3])) {
+                continue;
+            }
+            final String[] local = fields[1].split(":");
+            if (local.length == 2 && LOCAL.equalsIgnoreCase(local[0])) {
+                missing.remove((udp ? "udp " : "tcp ") + port(local[1]));
+            }
+        }
+        return missing;
+    }
+
+    /** The task's address as the kernel's tables write it: its bytes as one little-endian word. */
+    private static final String LOCAL = "0200007F";
+
+    private static int port(final String hex) {
+        try {
+            return Integer.parseInt(hex, 16);
+        } catch (NumberFormatException ex) {
+            return -1;
+        }
+    }
+
+    /**
+     * Reads the ports a task's program was started with from what its start recorded.
+     *
+     * @param helpers The recorded helpers.
+     * @return The ports, or empty when none is recorded that names the resolver's and both or
+     *     neither of the proxy's.
+     */
+    static Optional<Ports> recorded(final List<TaskHelpers.Helper> helpers) {
+        return helpers.stream()
+                .filter(helper -> HELPER.equals(helper.name()))
+                .findFirst()
+                .flatMap(
+                        helper -> {
+                            final int resolver = port(helper.command(), RESOLVER_PORT);
+                            final int http = port(helper.command(), HTTP_PORT);
+                            final int https = port(helper.command(), HTTPS_PORT);
+                            final boolean web =
+                                    helper.command().contains(HTTP_PORT)
+                                            || helper.command().contains(HTTPS_PORT);
+                            return resolver > 0 && (!web || http > 0 && https > 0)
+                                    ? Optional.of(new Ports(resolver, http, https))
+                                    : Optional.empty();
+                        });
+    }
+
+    /**
+     * Reads the names a task was started with, those it reaches and its host services, from what
+     * its start recorded.
+     *
+     * @param helpers The recorded helpers.
+     * @return The names, none when the program is not recorded.
+     */
+    static List<String> names(final List<TaskHelpers.Helper> helpers) {
+        final List<String> names = new ArrayList<>();
+        for (final TaskHelpers.Helper helper : helpers) {
+            if (HELPER.equals(helper.name())) {
+                for (final String option : List.of(ALLOW, HOST_SERVICE)) {
+                    final int at = helper.command().indexOf(option);
+                    if (at >= 0 && at + 1 < helper.command().size()) {
+                        names.addAll(List.of(helper.command().get(at + 1).split(",")));
+                    }
+                }
+            }
+        }
+        return List.copyOf(names);
+    }
+
+    private static int port(final List<String> command, final String option) {
+        final int at = command.indexOf(option);
+        try {
+            final int port =
+                    at < 0 || at + 1 >= command.size() ? 0 : Integer.parseInt(command.get(at + 1));
+            return port <= 65_535 ? port : 0;
+        } catch (NumberFormatException ex) {
+            return 0;
+        }
+    }
+
+    /**
+     * Says which of a stopped task's recorded ports another program took meanwhile: the task's
+     * firewall opens these and no other, so it cannot come back on different ones.
+     *
+     * @param ports The recorded ports.
+     * @return The refusal, or {@code null} when all are free.
+     */
+    static @Nullable String taken(final Ports ports) {
+        for (final Map.Entry<String, Integer> each : ports.named().entrySet()) {
+            try (ServerSocket tcp = bound(each.getValue());
+                    DatagramSocket udp =
+                            "resolver".equals(each.getKey())
+                                    ? new DatagramSocket(address(each.getValue()))
+                                    : null) {
+                Objects.requireNonNull(tcp);
+            } catch (IOException ex) {
+                return "port "
+                        + each.getValue()
+                        + " of this host, which the task's "
+                        + each.getKey()
+                        + " is recorded with, is taken by another program; end that program and"
+                        + " bring the task back again";
+            }
+        }
+        return null;
+    }
+
+    /** Three free ports, held at once so that they differ. */
+    private static Ports free(final int taken) throws IOException {
+        for (int attempt = 0; attempt < TRIES; attempt++) {
+            try (ServerSocket resolver = bound(0);
+                    ServerSocket http = bound(0);
+                    ServerSocket https = bound(0);
+                    DatagramSocket udp = new DatagramSocket(address(resolver.getLocalPort()))) {
+                final Ports ports =
+                        new Ports(udp.getLocalPort(), http.getLocalPort(), https.getLocalPort());
+                if (!ports.named().containsValue(taken)) {
+                    return ports;
+                }
+            } catch (java.net.BindException ex) {
+                // Another program holds the resolver's number over UDP: another one is taken.
+            }
+        }
+        throw new IOException("no free ports were found on " + LOOPBACK);
+    }
+
+    private static ServerSocket bound(final int port) throws IOException {
+        final ServerSocket socket = new ServerSocket();
+        try {
+            socket.bind(address(port));
+            return socket;
+        } catch (IOException ex) {
+            socket.close();
+            throw ex;
+        }
+    }
+
+    private static InetSocketAddress address(final int port) {
+        return new InetSocketAddress(InetAddress.ofLiteral(LOOPBACK), port);
+    }
+}

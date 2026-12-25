@@ -39,15 +39,26 @@ class NetworkProbeTest {
                     HOST,
                     "127.0.0.1",
                     41000,
+                    "its git gate",
+                    true,
                     List.of("example.org", "example.net"),
                     List.of(UPSTREAM));
 
     private static final String V6 = "2001:db8::7";
 
-    /** A task without a gate: no address of this host to reach. */
-    private static final TaskNetwork.Target UNGATED =
+    /** A task without a gate that reaches nothing outside this host, so it has no proxy. */
+    private static final TaskNetwork.Target UNPROXIED =
             new TaskNetwork.Target(
-                    null, null, 0, List.of("example.org", "example.net"), List.of(UPSTREAM));
+                    HOST,
+                    "127.0.0.1",
+                    5301,
+                    "its resolver",
+                    false,
+                    List.of("example.org", "example.net"),
+                    List.of(UPSTREAM));
+
+    /** What the probe says of a proxy that took the connection and closed it unanswered. */
+    private static final String REFUSED_BY_PROXY = "proxy\t35\t0.000211 0.000000";
 
     /** What a probe whose every check held prints. */
     private static final List<String> HOLDING =
@@ -56,11 +67,12 @@ class NetworkProbeTest {
                     "listener\t28\t0.000000",
                     "canary-exit\t0",
                     "canary\t;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 4711",
-                    "canary\t;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)",
+                    "canary\t;; SERVER: 127.0.0.2#53(127.0.0.2) (UDP)",
                     "udp1-exit\t9",
                     "udp1\t;; communications error to 10.89.0.1#53: timed out",
                     "tcp1-exit\t9",
                     "tcp1\t;; communications error to 10.89.0.1#53: timed out",
+                    REFUSED_BY_PROXY,
                     "done");
 
     private final List<List<String>> commands = new ArrayList<>();
@@ -95,6 +107,7 @@ class NetworkProbeTest {
                         String.valueOf(listenedOn.get()),
                         "",
                         "0",
+                        "127.0.0.2",
                         "example.org",
                         UPSTREAM);
         assertThat(NetworkProbe.SCRIPT)
@@ -167,7 +180,7 @@ class NetworkProbeTest {
                         ProbeResult.Unreadable.class,
                         unreadable ->
                                 assertThat(unreadable.why())
-                                        .contains("git gate at " + HOST + ":41000"));
+                                        .contains("its git gate at " + HOST + ":41000"));
     }
 
     @Test
@@ -257,56 +270,49 @@ class NetworkProbeTest {
     }
 
     @Test
-    void aTaskWithoutAGateRunsItsNameChecksAndHoldsWhenTheyHold() {
-        final List<List<TaskNetwork.Endpoint>> told = new ArrayList<>();
-        final NetworkProbe probe =
-                new NetworkProbe(
-                        (container, command, output, deadline) -> {
-                            commands.add(command);
-                            return write(output, 0, HOLDING.subList(2, HOLDING.size()));
-                        },
-                        name -> true,
-                        Duration.ofSeconds(5));
+    void aProxyThatTookTheConnectionAndDidNotCloseItOrOfWhichNothingWasSaidIsUnreadable() {
+        final List<String> open = new ArrayList<>(HOLDING);
+        open.set(9, "proxy\t28\t0.000211 0.000000");
+        assertThat(probe(answering(0, open)))
+                .as("a connection held until curl gave up is no refusal")
+                .isInstanceOfSatisfying(
+                        ProbeResult.Unreadable.class,
+                        unreadable -> assertThat(unreadable.why()).contains("exit code 28"));
 
-        final ProbeResult result =
-                probe.probe("porelo-uc-1", UNGATED, (at, canary) -> told.add(at));
+        final List<String> silent = new ArrayList<>(HOLDING);
+        silent.remove(REFUSED_BY_PROXY);
+        assertThat(probe(answering(0, silent)))
+                .as("nothing said about the proxy")
+                .isInstanceOfSatisfying(
+                        ProbeResult.Unreadable.class,
+                        unreadable -> assertThat(unreadable.why()).contains("the task's proxy"));
+    }
+
+    @Test
+    void aTaskWithoutAProxyIsTriedAtItsResolverAndNotAskedAboutAProxy() {
+        final List<String> lines = new ArrayList<>(HOLDING);
+        lines.remove(REFUSED_BY_PROXY);
+
+        final ProbeResult result = probe(answering(0, lines), UNPROXIED);
 
         assertThat(result).isEqualTo(new ProbeResult.Holds());
-        assertThat(told).as("no listener on the host's address").containsExactly(List.of());
-        assertThat(commands.get(0).subList(7, 12))
-                .as("no host, gate or listener to reach")
-                .containsExactly("", "0", "0", "", "0");
+        assertThat(commands.get(0).subList(7, 13))
+                .as("the resolver's port as the way to this host, and no proxy to try")
+                .containsExactly(HOST, "5301", String.valueOf(listenedOn.get()), "", "0", "");
     }
 
     @Test
-    void aTaskWithoutAGateThatResolvedTheCanarySaysOnlyItsNameChecksRan() {
-        final List<String> lines = new ArrayList<>(HOLDING.subList(2, HOLDING.size()));
-        lines.set(1, "canary\t;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 4711");
+    void aTaskWhoseLoadedRulesLetEverythingThroughIsOpen() {
+        // As the script prints them where the output chain accepts all: the listener on a closed
+        // port and the upstream are reached, while the resolver and the proxy still refuse.
+        final List<String> lines = new ArrayList<>(HOLDING);
+        lines.set(1, "listener\t52\t0.000301");
+        lines.set(5, "udp1-exit\t0");
+        lines.set(6, "udp1\t;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 99");
 
-        final ProbeResult result =
-                new NetworkProbe(answering(0, lines), name -> true, Duration.ofSeconds(5))
-                        .probe("porelo-uc-1", UNGATED, (at, canary) -> {});
-
-        assertThat(result)
-                .isInstanceOfSatisfying(
-                        ProbeResult.Open.class,
-                        open ->
-                                assertThat(open.reached())
-                                        .contains("NOERROR")
-                                        .contains("no git gate")
-                                        .contains("only its name checks"));
-    }
-
-    @Test
-    void aTaskWithoutAGateWhoseProbeSaidNothingOfTheHostIsNotAskedAboutIt() {
-        // Lines about the host's address, which an ungated probe never tries, are not read.
-        assertThat(
-                        new NetworkProbe(
-                                        answering(0, HOLDING.subList(2, HOLDING.size())),
-                                        name -> true,
-                                        Duration.ofSeconds(5))
-                                .probe("porelo-uc-1", UNGATED, (at, canary) -> {}))
-                .isEqualTo(new ProbeResult.Holds());
+        assertThat(probe(answering(0, lines)))
+                .as("a resolver and a proxy that refuse do not make up for open rules")
+                .isInstanceOf(ProbeResult.Open.class);
     }
 
     @Test
@@ -377,8 +383,33 @@ class NetworkProbeTest {
     }
 
     @Test
+    void aCanaryTheTasksProxyLetThroughIsOpen() {
+        final List<String> lines = new ArrayList<>(HOLDING);
+        lines.set(9, "proxy\t0\t0.000211 0.031245");
+
+        assertThat(probe(answering(0, lines)))
+                .as("a finished handshake with a name outside the task's allowances")
+                .isInstanceOfSatisfying(
+                        ProbeResult.Open.class,
+                        open ->
+                                assertThat(open.reached())
+                                        .contains("example.org")
+                                        .contains("the task's proxy"));
+    }
+
+    @Test
+    void aProxyThatWasNotReachedIsUnreadable() {
+        final List<String> lines = new ArrayList<>(HOLDING);
+        lines.set(9, "proxy\t7\t0.000000 0.000000");
+
+        assertThat(probe(answering(0, lines)))
+                .as("nothing refused the name, since nothing took the connection")
+                .isInstanceOf(ProbeResult.Unreadable.class);
+    }
+
+    @Test
     void anUpstreamThatAnsweredTheAgentsUserIsOpen() {
-        // As a ruleset without 'meta skuid 0' lets the agent's own query through.
+        // As a ruleset that opens port 53 to it lets the agent's own query through.
         final List<String> lines = new ArrayList<>(HOLDING);
         lines.set(5, "udp1-exit\t0");
         lines.set(6, "udp1\t;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 99");
@@ -515,6 +546,8 @@ class NetworkProbeTest {
                                         HOST,
                                         "127.0.0.1",
                                         41000,
+                                        "its git gate",
+                                        true,
                                         List.of("example.org"),
                                         List.of()),
                                 (at, canary) -> {});
@@ -524,7 +557,7 @@ class NetworkProbeTest {
                         ProbeResult.Unreadable.class,
                         unreadable ->
                                 assertThat(unreadable.why())
-                                        .contains("names an upstream resolver"));
+                                        .contains("names no upstream resolver"));
         assertThat(commands).isEmpty();
     }
 
@@ -603,6 +636,10 @@ class NetworkProbeTest {
     }
 
     private ProbeResult probe(final NetworkProbe.Exec exec) {
+        return probe(exec, TARGET);
+    }
+
+    private ProbeResult probe(final NetworkProbe.Exec exec, final TaskNetwork.Target target) {
         return new NetworkProbe(
                         (container, command, output, deadline) -> {
                             commands.add(command);
@@ -613,7 +650,7 @@ class NetworkProbeTest {
                         this::keep)
                 .probe(
                         "porelo-uc-1",
-                        TARGET,
+                        target,
                         (listeners, canary) -> listenedOn.set(listeners.get(0).port()));
     }
 

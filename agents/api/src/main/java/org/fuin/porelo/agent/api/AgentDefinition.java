@@ -24,7 +24,7 @@ import org.jspecify.annotations.Nullable;
  *     null} if the agent cannot be redirected and must be given its credential directly.
  * @param allowedDomains Domains the agent needs to resolve and reach.
  * @param refusedDomains Domains the agent is known to ask for and is deliberately not given -
- *     telemetry and crash reporting. The task's resolver answers NXDOMAIN for each, even under an
+ *     telemetry and crash reporting. The task's resolver and proxy refuse each, even under an
  *     allowed parent, so what an operator is told is refused is what is refused. Declared rather
  *     than merely absent so that a test can tell a policy choice from an oversight.
  * @param version Version of the agent CLI this definition installs, or {@code null} if it installs
@@ -331,10 +331,9 @@ public record AgentDefinition(
         allowedDomains = List.copyOf(allowedDomains);
         refusedDomains = List.copyOf(refusedDomains);
         // Checked with the same grammar a project's own egress domains are checked with, and for
-        // the same reason: every one of these is written verbatim into a dnsmasq 'server=' or
-        // 'nftset=' line and into the firewall's allow sets. A value carrying a newline, a slash or
-        // a comment character is not a bad host name there - it is additional configuration, in the
-        // file that decides what a container may reach.
+        // the same reason: these become one argument, a list, of the task's resolver and proxy. A
+        // value carrying a separator is not a bad host name there - it is another name in what
+        // decides what a container may reach.
         //
         // The project side has had this from the beginning; this side had only a check that the
         // allow and refuse lists did not overlap. An agent's answer arrives from a program, and a
@@ -528,8 +527,8 @@ public record AgentDefinition(
                             + agent
                             + "' declares '"
                             + domain
-                            + "', which is not a host name. Only host names reach the resolver and the"
-                            + " firewall, because everything else there is configuration.");
+                            + "', which is not a host name. Only host names reach the task's"
+                            + " resolver and proxy.");
         }
     }
 }

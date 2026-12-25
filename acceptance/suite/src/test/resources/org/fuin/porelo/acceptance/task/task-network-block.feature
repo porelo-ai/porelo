@@ -7,8 +7,8 @@ Feature: A task starts only after a probe from inside shows its network block ho
     prepared: its output chain and its ports, never the addresses a grant adds. Rules that differ
     refuse the start, and the task is stopped and kept. Before an agent's session comes up, the start
     then probes from inside the task, as the agent's user: a listener of Porelo's own on the host must
-    not be reached, a name the task may not resolve must answer NXDOMAIN from the task's own resolver,
-    and the host's upstream resolvers must not answer. A block that does not hold refuses the start,
+    not be reached, a name the task may not reach must answer NXDOMAIN from the task's own resolver and
+    be closed by its proxy, and the host's upstream resolvers must not answer. A block that does not hold refuses the start,
     and the refusal leaves no container and no open port behind.
 
     Scenario: a task whose loaded rules a later hook changed is refused before its helpers, and kept stopped
@@ -49,6 +49,7 @@ Feature: A task starts only after a probe from inside shows its network block ho
             state="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/porelo/$name"
             grep -q 'egress verify .*not decided: accept' "$state/hooks.log" 2>/dev/null \
                 && echo "the hooks log names the difference" || echo "the hooks log names nothing"
+            ps -u "$(id -u)" -o args= | grep -q -- "[s]hield serve .*/$p" && echo "its resolver and proxy were left" || echo "no resolver and proxy were left"
             [ -n "$name" ] && porelo task remove "$name" --force > /dev/null 2>&1
             podman ps -a --format '{{.Names}}' | grep -q "^$p" && echo "a container was left" || echo "no container was left"
             """
@@ -60,6 +61,7 @@ Feature: A task starts only after a probe from inside shows its network block ho
         And its output contains "the container was kept"
         And its output contains "it does not run"
         And its output contains "the hooks log names the difference"
+        And its output contains "no resolver and proxy were left"
         And its output contains "no container was left"
         When a script runs:
             """
@@ -100,7 +102,7 @@ Feature: A task starts only after a probe from inside shows its network block ho
             # The name is put together, so this script's own command line never matches it.
             p="porelo-""doctor-"
             podman ps -a --format '{{.Names}}' | grep -q "^$p" && echo "a throwaway task was left" || echo "no throwaway task was left"
-            # Its helpers - conmon, the supervisor hook's processes, its resolver - name it or its files.
+            # Its helpers - conmon, the hooks' processes, its resolver and proxy - name it or its files.
             ps -u "$(id -u)" -o args= | grep -q -- "[p]${p#p}" && echo "a helper of the throwaway task was left" || echo "no helper of the throwaway task was left"
             ls "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/porelo" 2>/dev/null | grep -q "^$p" && echo "its files were left" || echo "no files of it were left"
             """

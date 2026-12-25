@@ -33,6 +33,9 @@ class TaskResumerTest {
 
     private static final String ID = "a1b2c3d4e5f6";
 
+    private static final java.net.InetAddress LOOPBACK =
+            java.net.InetAddress.ofLiteral("127.0.0.1");
+
     private final StoppingCommandRunner runner = new StoppingCommandRunner();
 
     @TempDir Path dir;
@@ -98,7 +101,211 @@ class TaskResumerTest {
         Files.copy(
                 context.paths().tasks().taskRecord(CONTAINER).resolve("sidecar.json"),
                 context.paths().tasks().containerState(CONTAINER).resolve("sidecar.json"));
+        Files.writeString(
+                context.paths().tasks().containerState(CONTAINER).resolve("host-address"),
+                "169.254.1.2");
+        new TaskHelpers(List.of(services(context)))
+                .writeTo(context.paths().tasks().containerState(CONTAINER));
         return context;
+    }
+
+    /** The runtime names a process of the task from now on, as it does once it came up. */
+    private void comesUp() {
+        runner.answering("{{.State.Pid}}", ProcessHandle.current().pid() + " a1b2c3d4e5f6");
+    }
+
+    /** The task's resolver and proxy as its start recorded it, on ports nothing listens on. */
+    private TaskHelpers.Helper services(final PoreloContext context) throws Exception {
+        return services(context, 0);
+    }
+
+    /** As {@link #services(PoreloContext)}, with the port of its proxy for https given. */
+    private TaskHelpers.Helper services(final PoreloContext context, final int https)
+            throws Exception {
+        final List<Integer> free = new java.util.ArrayList<>();
+        try (java.net.ServerSocket one = new java.net.ServerSocket(0, 1, LOOPBACK);
+                java.net.ServerSocket two = new java.net.ServerSocket(0, 1, LOOPBACK);
+                java.net.ServerSocket three = new java.net.ServerSocket(0, 1, LOOPBACK)) {
+            free.add(one.getLocalPort());
+            free.add(two.getLocalPort());
+            free.add(three.getLocalPort());
+        }
+        return new TaskHelpers.Helper(
+                "egress",
+                List.of(
+                        HelperStandIn.write(network(), true).toString(),
+                        "--pid-file",
+                        context.paths()
+                                .tasks()
+                                .containerState(CONTAINER)
+                                .resolve("egress.pid")
+                                .toString(),
+                        "--resolver-port",
+                        String.valueOf(free.get(0)),
+                        "--http-port",
+                        String.valueOf(free.get(1)),
+                        "--https-port",
+                        String.valueOf(https == 0 ? free.get(2) : https)),
+                Map.of(),
+                TaskHelpers.BEFORE);
+    }
+
+    /** Where the stand-ins of the task's resolver and proxy are. */
+    private Path network() {
+        return dir.resolve("network");
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void endTheTasksResolverAndProxy() throws Exception {
+        HelperStandIn.stop(network());
+    }
+
+    @Test
+    void aRecordedProxyPortTakenMeanwhileRefusesTheResumeNamingItAndStartsNothing()
+            throws Exception {
+        // Harm: the task comes back with its firewall open to another program's port.
+        final PoreloContext context = task("Exited (0)");
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        try (java.net.ServerSocket other = new java.net.ServerSocket(0, 1, LOOPBACK)) {
+            new TaskHelpers(List.of(services(context, other.getLocalPort()))).writeTo(state);
+            final Map<Path, String> stateBefore = contents(state);
+
+            final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+            assertThat(resumed.problems())
+                    .singleElement()
+                    .asString()
+                    .contains("port " + other.getLocalPort(), "https proxy", "another program");
+            assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.HELPERS_INCOMPLETE);
+            assertThat(HelperStandIn.started(network())).as("no program started").isZero();
+            assertThat(contents(state)).as("its state as it was").isEqualTo(stateBefore);
+            assertThat(runner.lines()).noneMatch(line -> line.contains("podman start"));
+        }
+    }
+
+    @Test
+    void aPortTakenWhileTheTaskComesBackIsNamedAsSoonAsItsProgramEnded() throws Exception {
+        // Harm: twenty seconds of nothing, and then no word of what is in the way.
+        final PoreloContext context = task("Exited (0)");
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        final Path begun = dir.resolve("begun");
+        final Path bound = dir.resolve("bound");
+        final Path program = dir.resolve("not-bound");
+        Files.writeString(
+                program,
+                """
+                #!/bin/sh
+                : > '%s'
+                while [ ! -e '%s' ]; do sleep 0.02; done
+                exit 73
+                """
+                        .formatted(begun, bound));
+        Files.setPosixFilePermissions(
+                program, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        final List<String> command = new java.util.ArrayList<>(services(context).command());
+        command.set(0, program.toString());
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "egress", command, Map.of(), TaskHelpers.BEFORE)))
+                .writeTo(state);
+        final int port = Integer.parseInt(command.get(command.indexOf("--https-port") + 1));
+
+        final var resuming =
+                java.util.concurrent.CompletableFuture.supplyAsync(
+                        () -> new TaskResumer(context).resume(CONTAINER));
+        for (int i = 0; i < 500 && !Files.exists(begun); i++) {
+            Thread.sleep(20);
+        }
+        final long ended;
+        final TaskControl.Resumed resumed;
+        try (java.net.ServerSocket other = new java.net.ServerSocket(port, 1, LOOPBACK)) {
+            assertThat(other.isBound()).isTrue();
+            ended = System.nanoTime();
+            Files.createFile(bound);
+            resumed = resuming.get(60, java.util.concurrent.TimeUnit.SECONDS);
+        }
+
+        assertThat(java.time.Duration.ofNanos(System.nanoTime() - ended))
+                .as("no wait for one that ended: %s", resumed.problems())
+                .isLessThan(java.time.Duration.ofSeconds(15));
+        assertThat(resumed.problems())
+                .singleElement()
+                .asString()
+                .contains("port " + port, "https proxy", "another program");
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.HELPERS_INCOMPLETE);
+    }
+
+    @Test
+    void whatWasGrantedToOrWithdrawnFromATaskStaysInForceAfterAResumeOnItsRecordedPorts()
+            throws Exception {
+        final PoreloContext context = task("Exited (0)");
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        final List<String> recorded = TaskHelpers.readFrom(state).helpers().getFirst().command();
+        org.fuin.porelo.wire.GrantedNames.add(state, "granted.example");
+        org.fuin.porelo.wire.GrantedNames.withdraw(state, "declared.example");
+
+        comesUp();
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome())
+                .as("%s", resumed.problems())
+                .isEqualTo(TaskControl.Outcome.RESUMED);
+        assertThat(HelperStandIn.started(network())).as("its resolver and proxy").isEqualTo(1);
+        assertThat(TaskHelpers.readFrom(state).helpers().getFirst().command())
+                .as("on the ports its firewall opens")
+                .isEqualTo(recorded);
+        final var names =
+                new org.fuin.porelo.shield.NamePolicy(
+                        List.of("declared.example", "other.example"),
+                        List.of(),
+                        List.of(),
+                        () -> {
+                            try {
+                                return new org.fuin.porelo.shield.NamePolicy.Changes(
+                                        org.fuin.porelo.wire.GrantedNames.all(state),
+                                        org.fuin.porelo.wire.GrantedNames.withdrawn(state));
+                            } catch (java.io.IOException ex) {
+                                throw new java.io.UncheckedIOException(ex);
+                            }
+                        });
+        assertThat(names.of("granted.example"))
+                .as("granted to the running task")
+                .isEqualTo(org.fuin.porelo.shield.NamePolicy.Answer.REACHED);
+        assertThat(names.of("declared.example"))
+                .as("withdrawn from the running task")
+                .isEqualTo(org.fuin.porelo.shield.NamePolicy.Answer.REFUSED);
+        assertThat(names.of("other.example"))
+                .as("declared, and never withdrawn")
+                .isEqualTo(org.fuin.porelo.shield.NamePolicy.Answer.REACHED);
+    }
+
+    @Test
+    void aTaskOfTheEarlierNetworkIsRefusedNamingTheWayToItsFilesAndStartsNothing()
+            throws Exception {
+        // Harm: a container whose hooks and rules are of another Porelo comes up half served.
+        final PoreloContext context = task("Exited (0)");
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        final Sidecar now = Sidecar.readFrom(state.resolve("sidecar.json"));
+        final String earlier =
+                Files.readString(state.resolve("sidecar.json"))
+                        .replaceAll(",?\\s*\"network\"\\s*:\\s*\"[^\"]*\"", "");
+        Files.writeString(state.resolve("sidecar.json"), earlier);
+        assertThat(now.network()).isEqualTo(Sidecar.NETWORK);
+        assertThat(Sidecar.readFrom(state.resolve("sidecar.json")).network()).isNull();
+        final Map<Path, String> stateBefore = contents(state);
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.problems())
+                .singleElement()
+                .asString()
+                .contains("earlier form of its network", "podman cp " + CONTAINER + ":/workspace");
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.GUARANTEE_MISSING);
+        assertThat(HelperStandIn.started(network())).isZero();
+        assertThat(contents(state)).as("its state as it was").isEqualTo(stateBefore);
+        assertThat(runner.lines())
+                .noneMatch(line -> line.contains("podman start") || line.contains("podman rm"));
     }
 
     @Test
@@ -765,40 +972,61 @@ class TaskResumerTest {
                 .noneMatch(line -> line.contains("podman start"));
     }
 
+    /** Whether the caller is a narrowing that holds the task's locks. */
+    private static boolean underTheGrantLock() {
+        return StackWalker.getInstance()
+                .walk(frames -> frames.anyMatch(each -> "narrowHeld".equals(each.getMethodName())));
+    }
+
+    private static void held(final java.util.concurrent.CountDownLatch release) {
+        try {
+            if (!release.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                throw new IllegalStateException("the withdrawal was never released");
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(ex);
+        }
+    }
+
     @Test
     void aResumeWaitsForAWithdrawal() throws Exception {
         // Harm: a run started under a withdrawal gets the name back, or is taken as withdrawn.
-        final PoreloContext base = task("Up 4 minutes");
-        final Path state = base.paths().tasks().containerState(CONTAINER);
-        org.fuin.porelo.wire.GrantedNames.add(state, "example.test");
-        org.fuin.porelo.wire.GrantedAddresses.add(state, "example.test", "203.0.113.7");
         final java.util.concurrent.CountDownLatch inside =
                 new java.util.concurrent.CountDownLatch(1);
         final java.util.concurrent.CountDownLatch release =
                 new java.util.concurrent.CountDownLatch(1);
-        final RecordingEnforcement block = new RecordingEnforcement(dir.resolve("blocks"));
-        block.withdrawing =
-                () -> {
-                    // Stopped only now, past the narrow's look at whether it runs: a resume that
-                    // came now would find it stopped and start it again.
-                    runner.answering(
-                            "ps", CONTAINER + "\tExited (0)\t\t\tuc\tguarded\t\t\t" + ID + "\n");
-                    inside.countDown();
-                    try {
-                        if (!release.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
-                            throw new IllegalStateException("the withdrawal was never released");
-                        }
-                    } catch (InterruptedException ex) {
-                        Thread.currentThread().interrupt();
-                        throw new IllegalStateException(ex);
-                    }
-                };
+        final PoreloContext base =
+                RulesLoadedAsPrepared.on(
+                        enforcedTask(
+                                "Up 4 minutes",
+                                org.fuin.porelo.runtime.TestRuntimes.PODMAN,
+                                command -> {
+                                    final var answer = runner.run(command);
+                                    if (command.describe().startsWith("podman ps ")
+                                            && underTheGrantLock()) {
+                                        // Stopped only now, past the narrow's look at whether it
+                                        // runs: a resume that came now would find it stopped and
+                                        // start it again.
+                                        runner.answering(
+                                                "ps",
+                                                CONTAINER
+                                                        + "\tExited (0)\t\t\tuc\tguarded\t\t\t"
+                                                        + ID
+                                                        + "\n");
+                                        inside.countDown();
+                                        held(release);
+                                    }
+                                    return answer;
+                                }));
+        final Path state = base.paths().tasks().containerState(CONTAINER);
+        org.fuin.porelo.wire.GrantedNames.add(state, "example.test");
         final PoreloContext narrowing =
                 new TaskProcessFixture(
                                 new TaskPid(4242, java.time.Instant.parse("2026-02-02T00:00:00Z")),
                                 () -> true)
-                        .on(base)
-                        .withEnforcement(context -> block);
+                        .on(base);
+        comesUp();
         final java.util.concurrent.CountDownLatch startedAgain =
                 new java.util.concurrent.CountDownLatch(1);
         runner.beforeStart(command -> startedAgain.countDown());
@@ -814,7 +1042,7 @@ class TaskResumerTest {
                                                         RunningEgress.Scope.RUN,
                                                         false));
                 assertThat(inside.await(15, java.util.concurrent.TimeUnit.SECONDS))
-                        .as("the narrow is inside its withdrawal from the firewall")
+                        .as("the narrow holds its locks and read the task as running")
                         .isTrue();
                 final java.util.concurrent.FutureTask<TaskControl.Resumed> resumed =
                         new java.util.concurrent.FutureTask<>(
@@ -836,8 +1064,8 @@ class TaskResumerTest {
                 final TaskControl.Resumed answered =
                         resumed.get(60, java.util.concurrent.TimeUnit.SECONDS);
                 assertThat(answered.outcome())
-                        .as("resumed, with no helpers recorded: %s", answered.problems())
-                        .isEqualTo(TaskControl.Outcome.NO_HELPERS_RECORDED);
+                        .as("resumed: %s", answered.problems())
+                        .isEqualTo(TaskControl.Outcome.RESUMED);
                 assertThat(startedAgain.getCount())
                         .as("started again once the withdrawal returned")
                         .isZero();
@@ -883,11 +1111,11 @@ class TaskResumerTest {
                             return new org.fuin.porelo.runtime.container.ProbeResult.Holds();
                         });
 
+        comesUp();
         final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
 
         assertThat(probed).as("outcome %s", resumed.outcome()).containsExactly(CONTAINER);
-        assertThat(resumed.outcome())
-                .isIn(TaskControl.Outcome.RESUMED, TaskControl.Outcome.NO_HELPERS_RECORDED);
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.RESUMED);
     }
 
     @Test
@@ -1020,6 +1248,7 @@ class TaskResumerTest {
                         (container, target, listening) ->
                                 new org.fuin.porelo.runtime.container.ProbeResult.Unreadable(
                                         "the probe did not end within 6 seconds"));
+        comesUp();
         final int asked = runner.lines().size();
 
         final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
@@ -1169,11 +1398,12 @@ class TaskResumerTest {
                 enforcedTask("Exited (0)", org.fuin.porelo.runtime.TestRuntimes.HOLDING)
                         .withEnforcement(any -> enforcement);
 
+        comesUp();
         final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
 
         assertThat(resumed.outcome())
                 .as("%s", resumed.problems())
-                .isEqualTo(TaskControl.Outcome.NO_HELPERS_RECORDED);
+                .isEqualTo(TaskControl.Outcome.RESUMED);
         assertThat(enforcement.calls)
                 .containsSubsequence("verify " + CONTAINER + " ruleset.nft", "probe " + CONTAINER);
     }
@@ -1373,6 +1603,7 @@ class TaskResumerTest {
                         state.resolve("relay.pid").toString());
         new TaskHelpers(
                         List.of(
+                                services(context),
                                 new TaskHelpers.Helper(
                                         "watcher", watcher, Map.of(), TaskHelpers.AFTER),
                                 new TaskHelpers.Helper(
@@ -1562,6 +1793,7 @@ class TaskResumerTest {
         // As the start saves it, bound to the run it was started for.
         new TaskHelpers(
                         List.of(
+                                services(context),
                                 new TaskHelpers.Helper(
                                         org.fuin.porelo.app.model.TaskBuilds.HELPER,
                                         List.of(
@@ -1672,6 +1904,7 @@ class TaskResumerTest {
         final Path helpers = dir.resolve("helpers");
         final Path standIn = HelperStandIn.write(helpers, true);
         final List<TaskHelpers.Helper> recorded = new java.util.ArrayList<>();
+        recorded.add(services(context));
         for (final String name : List.of("watcher", "relay", "repository-relay")) {
             final List<String> command = new java.util.ArrayList<>(List.of(standIn.toString()));
             if (!"watcher".equals(name)) {
@@ -1764,6 +1997,7 @@ class TaskResumerTest {
                                         : new org.fuin.porelo.runtime.container.ProbeResult.Open(
                                                 "169.254.1.2:41234"));
         final TaskRunRecords records = stoppedOnce(context);
+        comesUp();
 
         assertThat(new TaskResumer(context).resume(CONTAINER).outcome())
                 .isEqualTo(TaskControl.Outcome.BLOCK_OPEN);
@@ -1774,7 +2008,7 @@ class TaskResumerTest {
 
         holds.set(true);
         assertThat(new TaskResumer(context).resume(CONTAINER).outcome())
-                .isEqualTo(TaskControl.Outcome.NO_HELPERS_RECORDED);
+                .isEqualTo(TaskControl.Outcome.RESUMED);
         assertThat(runsBegun(context)).as("one that worked opens one").isEqualTo(2);
     }
 
@@ -1802,6 +2036,7 @@ class TaskResumerTest {
         final Path file = context.paths().tasks().workRecord(CONTAINER);
         // Where the write stages its file: a directory there cannot be written, whoever runs this.
         Files.createDirectory(file.resolveSibling(file.getFileName() + ".new"));
+        comesUp();
         final int asked = runner.lines().size();
         final java.io.ByteArrayOutputStream printed = new java.io.ByteArrayOutputStream();
         final java.io.PrintStream original = System.err;
@@ -1814,7 +2049,7 @@ class TaskResumerTest {
             System.setErr(original);
         }
 
-        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.NO_HELPERS_RECORDED);
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.RESUMED);
         assertThat(printed.toString(java.nio.charset.StandardCharsets.UTF_8))
                 .contains("porelo: the new run of " + CONTAINER + " was not recorded: ");
         assertThat(runner.lines().subList(asked, runner.lines().size()))

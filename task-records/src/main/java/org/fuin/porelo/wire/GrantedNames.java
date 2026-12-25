@@ -18,11 +18,10 @@ import java.util.Set;
  * again - which is why it lives in the task's own directory and dies with it.
  *
  * <p>Changes to grants, withdrawals and their sequence are ordered by {@link #LOCK}, held by the
- * caller in the task's existing state directory, together with the firewall and address records.
+ * caller in the task's existing state directory.
  *
- * <p>This file only says which names are <em>allowed to resolve and be reached</em>. Making that
- * true is two other things: a line in the resolver's servers file, and the clearance watcher
- * letting the first connection through instead of asking about it.
+ * <p>This file says which names are <em>allowed to resolve and be reached</em>. The task's resolver
+ * and proxy read it at each lookup and each connection, which is what makes it true.
  */
 public final class GrantedNames {
 
@@ -131,13 +130,11 @@ public final class GrantedNames {
     /**
      * Tells whether a name is covered by the grants a task has.
      *
-     * <p>A grant covers what is under it, because that is what the resolver does with it: dnsmasq
-     * matches {@code server=/example.com/} for {@code cdn.example.com} too. A rule here that was
-     * stricter than the resolver's would leave a name resolving and then blocked, which is the one
-     * combination the whole design exists to avoid.
+     * <p>A grant covers what is under it, because that is what the task's resolver and proxy do
+     * with it. A rule here that was stricter would say of a name they reach that it is not granted.
      *
      * @param stateDirectory Where the task keeps its files.
-     * @param name Name to check, as the resolver logged it.
+     * @param name Name to check.
      * @return {@code true} when a grant covers it.
      */
     public static boolean covers(Path stateDirectory, String name) {
@@ -197,7 +194,7 @@ public final class GrantedNames {
      * Records an actual withdrawal before removing its grant, under {@link #LOCK}.
      *
      * @param stateDirectory The task's existing state directory.
-     * @param name The grant whose addresses have been withdrawn.
+     * @param name The withdrawn grant.
      * @throws IOException The sequence or record could not be written.
      */
     public static void withdraw(Path stateDirectory, String name) throws IOException {

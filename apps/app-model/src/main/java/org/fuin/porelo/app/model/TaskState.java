@@ -64,18 +64,15 @@ public final class TaskState {
                     TaskHelpers.FILE,
                     TaskBuilds.READER_FILE,
                     UnhandedWork.FILE,
-                    "dns.conf",
                     TaskRunner.HAND_IN_LIMIT_FILE,
                     TaskRunner.HOST_ADDRESS_FILE,
                     TaskCertificates.FILE,
                     CERTIFIERS,
                     CERTIFIED_UNTIL,
                     RunLimit.RECORDED,
-                    "dnsmasq.servers",
                     "ruleset.nft",
                     "sidecar.json",
                     "granted",
-                    "granted-addresses",
                     org.fuin.porelo.wire.GrantedNames.SEQUENCE,
                     org.fuin.porelo.wire.GrantedNames.WITHDRAWALS);
 

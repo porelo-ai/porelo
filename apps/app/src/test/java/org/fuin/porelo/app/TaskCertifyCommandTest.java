@@ -78,13 +78,13 @@ class TaskCertifyCommandTest {
                         "other",
                         "guarded",
                         state.resolve("r.nft").toString(),
-                        state.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         state.toString(),
                         "fix",
                         null,
                         null,
-                        org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                        org.fuin.porelo.wire.Sidecar.NETWORK)
                 .writeTo(state.resolve("sidecar.json"));
         runner.answering(
                 "ps",

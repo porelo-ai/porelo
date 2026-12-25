@@ -7,6 +7,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.kernel.PoreloBinary;
+import org.fuin.porelo.app.testsupport.NetworkServicesStandIn;
 import org.fuin.porelo.wire.HelperPid;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.AfterEachCallback;
@@ -16,8 +17,8 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 /**
  * Stands in for the {@code porelo} a start runs as its task's clearance watcher, while a class's
  * tests run: it makes the watcher's socket, records itself as {@link HelperPid#record} would, and
- * waits. Each one is stopped after its test, by the identity it recorded. Any other helper fails,
- * so a test sees a start that asks for one.
+ * waits. Each one is stopped after its test, by the identity it recorded. The task's resolver and
+ * proxy is stood in for as well; any other helper fails, so a test sees a start that asks for one.
  */
 final class WatcherStandIn implements BeforeAllCallback, AfterEachCallback, AfterAllCallback {
 
@@ -25,6 +26,7 @@ final class WatcherStandIn implements BeforeAllCallback, AfterEachCallback, Afte
     private static final String PROGRAM =
             """
             #!/bin/sh
+            SERVES
             if [ "$1" != shield ] || [ "$2" != watch ]; then
               echo "no stand-in for: $1 $2" >&2
               exit 1
@@ -56,7 +58,8 @@ final class WatcherStandIn implements BeforeAllCallback, AfterEachCallback, Afte
         final Path program =
                 Files.writeString(
                         directory.resolve("porelo"),
-                        PROGRAM.replace("STARTED", started.toString()));
+                        PROGRAM.replace("STARTED", started.toString())
+                                .replace("SERVES", NetworkServicesStandIn.serves()));
         Files.setPosixFilePermissions(program, PosixFilePermissions.fromString("rwx------"));
         System.setProperty(PoreloBinary.NAMED, program.toString());
     }

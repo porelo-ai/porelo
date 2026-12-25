@@ -29,18 +29,10 @@ table inet porelo {
         # Loopback is inside the namespace, so this reaches nothing outside it.
         oif "lo" accept
 
-        # The upstream resolver, for Porelo's resolver alone: it runs in this
-        # namespace as its root, the agent does not. Matched on the address
-        # only, every process here could ask the upstream itself, and data
-        # left in query names with no prompt and no log line.
-        ip daddr 10.89.0.1 meta skuid 0 udp dport 53 accept
-        ip daddr 10.89.0.1 meta skuid 0 tcp dport 53 accept
-
-        # Web ports only. The resolver and the clearance path both add a
-        # HOST here and neither can name a port, so accepting every port
-        # would grant more than either of them meant - git over ssh above
-        # all, which pushes past the gate. No udp: a client that cannot
-        # reach HTTP/3 falls back to TCP.
+        # Web ports only. A person allows an ADDRESS here and cannot name a
+        # port, so accepting every port would grant more than they meant -
+        # git over ssh above all, which pushes past the gate. No udp: a
+        # client that cannot reach HTTP/3 falls back to TCP.
         ip daddr @allowed_v4 tcp dport @allowed_ports accept
         ip6 daddr @allowed_v6 tcp dport @allowed_ports accept
 

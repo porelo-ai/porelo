@@ -1,5 +1,7 @@
 package org.fuin.porelo.runtime;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -9,6 +11,7 @@ import org.fuin.porelo.runtime.container.TaskCommandsContract;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 
 /**
  * Runs the {@link TaskCommands} contract against podman: the commands it asks over a fake command
@@ -50,6 +53,18 @@ class PodmanCommandsTest extends TaskCommandsContract {
         standIn = new StandInPodman(directory, ID, arms);
         standIn.named();
         return new Podman(runner).recognizing(Map.of(TASK, ID)::get).commands();
+    }
+
+    @Test
+    void aQuestionAsRootIsAskedWithItsLimit() {
+        final TaskCommands commands = given(Map.of());
+
+        commands.askAsRoot(TASK, List.of("echo", "marker"), java.time.Duration.ofSeconds(3));
+
+        assertThat(runner.invocations())
+                .singleElement()
+                .extracting(Command::timeout)
+                .isEqualTo(java.time.Duration.ofSeconds(3));
     }
 
     @AfterEach

@@ -196,8 +196,8 @@ what its builds did ([Running](running.md)).
 ### What the pictures do not show
 
 Every arrow above runs through the same firewall: declared names resolve, everything else is
-NXDOMAIN, and only ports 80 and 443 are open to the addresses those names answer with. The gate's
-own endpoint is the exception, and it binds loopback. The rest of this page is those two layers.
+NXDOMAIN, and the web connections of a declared name pass the task's proxy on this machine. The gate's
+own endpoint is the exception, and it binds loopback. The rest of this page is those layers.
 
 ### What a task can make its gate take
 
@@ -306,7 +306,8 @@ nothing inside can reach them. The guarantee is all three facts together:
    `nsenter --target <pid> --net nft --file -`, with the ruleset on standard input and both programs
    taken from the system's root-owned directories rather than `PATH`.
 
-3. **Unreachable from inside.** The container runs with `--cap-drop ALL`, `--cap-add SETUID,SETGID`
+3. **Unreachable from inside.** The container runs with `--cap-drop ALL`,
+   `--cap-add SETUID,SETGID,NET_BIND_SERVICE`
    and `--security-opt no-new-privileges` ([the container's flags](#the-containers-user-and-capabilities)).
    Changing the rules needs `CAP_NET_ADMIN` in that namespace, and the agent has no capabilities at
    all. It can be stopped by the rules; it cannot read them away or widen them.
@@ -326,8 +327,8 @@ serves the agent starts or a session is handed out.** The task's authority, the 
 settings and its screen writer go in only after the comparison. A start compares with the rules it
 just wrote; a resume, which writes none, with the `ruleset.nft` its start recorded in the task's
 state on the host, which no task mounts. Only what a start decides is compared, the output chain and
-the ports an allowed address is opened on: the addresses the resolver, a grant or a clearance answer
-add while the task runs are no difference. A rule missing or added, a task not found running, a
+the ports an allowed address is opened on: the addresses a clearance answer adds while the task runs
+are no difference. A rule missing or added, a task not found running, a
 record that is missing, empty or holds no table of Porelo's, a process that changed while its rules
 were listed, and a container runtime that could not answer for the task each refuse with exit 70
 (`egress_rules_differ`), one line per difference, the same lines in the task's `hooks.log`, and a
@@ -342,19 +343,20 @@ from inside the task shows the block holding.** The probe runs as the agent's us
 environment and tools named by their full paths, under a deadline the host enforces:
 
 - a listener of Porelo's own on the host, on a port no rule opens, must not be reached; the task's
-  git gate, reached first, shows the way to the host works at all. A task without a gate has no
-  way to the host's address, so this part is left out and the refusal says so;
+  git gate, reached first, shows the way to the host works at all, and in a task without a gate its
+  resolver does;
 - where the host has a global IPv6 address, a listener there must not be reached from the task
   over IPv6; a host without one gives the task's IPv6 no way out through it;
-- a name the task may not resolve must answer NXDOMAIN, and from the task's own resolver;
+- a name the task may not reach must answer NXDOMAIN, and from the task's own resolver;
+- a connection to the task's proxy that gives this name must be closed by it; a task of class
+  `offline` has no proxy, so this part is left out;
 - the host's upstream resolvers, asked directly over UDP and TCP, must not answer within the one
-  second the probe waits for each; a resolver slower than that counts as held. A task for which
-  neither the host nor its ruleset names an upstream resolver is refused, since nothing past its
-  own resolver could be tried.
+  second the probe waits for each; a resolver slower than that counts as held. A task on a host
+  that names no upstream resolver is refused, since nothing past its own resolver could be tried.
 
 What it reached refuses with exit 69 and a line naming it; a probe that shows nothing readable
 refuses the same way and says why, a host that resolves none of the names the probe tries
-(`example.com`, `example.net`, `example.org`, `iana.org`, less those the task may resolve) among
+(`example.com`, `example.net`, `example.org`, `iana.org`, less those the task may reach) among
 them, as an offline host does. A new task is removed; one brought back is stopped with its helpers
 and keeps its workspace and records. A task that was running already, where a session may be at
 work, is stopped only when something was reached: a probe that showed nothing readable refuses
@@ -366,18 +368,17 @@ runs. The image carries `dig` for it.
 - **The output chain drops by default.** Everything else in the ruleset widens that and nothing
   narrows it. A bug that loses a rule fails towards no connectivity, not towards an open container.
 
-- **A permitted name opens web ports, not the host.** Addresses reach the allow sets in two ways,
-  both naming a host and never a port: the resolver adds each answer as it gives it, and an operator
-  approves one address at a time. Accepting every port would grant far more, notably git over ssh,
-  which would let an agent push straight past the gate. So only 80 and 443 are matched.
+- **On this host, the task's own endpoints are open and nothing else.** The rules name one address and
+  the ports of the task's gate, its resolver and its proxy, and TCP 443 where the project declares
+  [a service on this host](project-file-details.md#services-on-this-host). Every other port of this host is closed,
+  another task's resolver and proxy among them.
 
-- **An allowed address is allowed for every name it serves.** The filter matches addresses, not
-  names. If a declared host sits behind a shared CDN address, every other site at that address is
-  reachable on 80 and 443 as well.
+- **A name opens no address.** What the project declares is decided by the resolver and the proxy, on
+  the host, so the filter holds no address of a declared host: a second name at the same address is
+  a second name. Port 53 is open to no upstream resolver.
 
-- **DNS reaches the upstream resolvers only from Porelo's own resolver.** Port 53 to an upstream is
-  opened for the resolver's sockets alone; the agent's own query to an upstream is dropped and logged
-  like any other. See [a resolver of the agent's own](#a-resolver-of-the-agents-own) below.
+- **An address opens when a person allows it**, one at a time, on 80 and 443 alone: git over ssh
+  would let an agent push straight past the gate.
 
 - **Drops are logged.** Every dropped packet is recorded through NFLOG with Porelo's own prefix. That
   turns a block into an audit trail and into the clearance question an operator can answer.
@@ -392,35 +393,42 @@ rootless container's namespaces belong to the operator's user namespace.
 
 #### Opening something while a task runs
 
-Opening a name at runtime is two operations. The name is added to the resolver (see
-[widening a running task by name](#widening-a-running-task-by-name)), and the addresses it answers
-with reach the firewall through the clearance watcher.
+A name is opened by [widening a running task](#widening-a-running-task-by-name), which changes no rule.
+A bare address is opened by a clearance answer.
 
-## Names and the resolver
+## Names and the web
 
-Every task container has its own DNS resolver, and it is the layer that blocks first.
+Every task has a resolver and a proxy of its own, one program on this host. The resolver is the layer
+that blocks first; the proxy decides again at each connection, by the name in it.
 
-### Where the resolver sits
+### Where they sit
 
-A dnsmasq of Porelo's own runs inside the container's network namespace, on `127.0.0.1:53`, and the
-container's `resolv.conf` points at it.
+- **One program for each task, on this host's loopback**, started before the container and ended with
+  it: at a stop, a removal and a failed start. It runs as the person's account, in a scope with a
+  bound on its memory, and answers only connections of that account.
 
-- **Its configuration is generated on the host** from the security class and the declared domains,
-  before the container exists, like the ruleset.
+- **Its ports are its own.** They are chosen at the start and held from then on, so two tasks never
+  share one, and the task's firewall opens these and no other. A resume takes the same ports, and is
+  refused, naming the port, where another program holds one meanwhile.
 
-- **An OCI hook starts it** at `createRuntime`, in the container's namespace. It is reaped when the
-  container is gone.
+- **A forwarder inside the task carries to it** what is sent to `127.0.0.2` on port 53, 80 and 443.
+  The container's root starts it, `socat` from the image, before anything of the agent's runs, so no
+  program of the agent's can take a port in its place, and the start goes on only once it is shown to
+  listen. The container's `resolv.conf` names this address. No tool in the task needs a proxy setting.
 
-- **It answers only the container**, on loopback (`listen-address=127.0.0.1`, `bind-interfaces`).
-
-- **It ignores the host's `resolv.conf`** (`no-resolv`, `no-hosts`). Porelo chooses which upstream
-  resolvers allowed queries go to.
+- **A task of class `offline` has the resolver alone**, which knows its declared host services.
 
 ### What resolves
 
 **The default answer is NXDOMAIN, for every name.** A name resolves only if the project declares it:
 deny by default, widen deliberately, the same shape as the packet filter. For an `offline` project
-no external name resolves; only names declared under `egress.host_services` resolve locally to the gate's host address.
+no external name resolves.
+
+- **A declared name has one address, `127.0.0.2`**, where its connections come to the proxy. The
+  resolver asks no other resolver, so no name leaves the task as a question. It gives no IPv6
+  address.
+
+- **A service of this host** declared under `egress.host_services` has this host's address, `169.254.1.2`.
 
 Blocking undeclared names avoids confirming that a host exists and raising a clearance question for
 every lookup. An undeclared name appears as:
@@ -429,99 +437,65 @@ every lookup. An undeclared name appears as:
 Could not resolve host: repo.maven.apache.org
 ```
 
-- **Every query is logged** (`log-queries=extra`), so a refused name shows up in the audit trail. Each line carries
-  its query's serial, so an address is named by the query it answered.
+- **Every question is a line in `resolver.log`** in the task's state directory, with what became of it.
 
-- **Nothing is cached** (`cache-size=0`). A cached answer would keep resolving after the operator
-  revoked the name.
+- **Nothing may be cached.** A cached answer would keep resolving after the operator revoked the name.
 
-#### Resolver and firewall agreement
+### What the proxy lets through
 
-**Resolving and being allowed to reach are one decision.** Every address the resolver answers for a
-declared name is added to the firewall's allow set as it is answered, through dnsmasq's `nftset=`
-option, for IPv4 and IPv6. Addresses are not pinned at task start, because large hosts rotate them;
-what the container was told and what it may reach cannot drift apart. Without this, a declared host
-would resolve and then be dropped, and the operator would get a clearance prompt for something the
-project already declared.
+- **TLS on 443, by its server name.** The proxy reads the name in the connection's first message,
+  passes the message on as it came and never opens the connection: certificates are checked in the
+  task, against the server's own.
 
-dnsmasq must be built with `--nftset`. One built without it fails silently: names resolve and every
-declared host is then dropped. `porelo doctor` checks for it.
+- **Plain HTTP on 80, by its `Host` header**, one request for each connection.
+
+- **Everything else on these ports is closed**: another protocol, git over ssh on 443 among them, and
+  TLS without a server name.
+
+- **An undeclared name is closed and logged, and nobody is asked about it.** Each connection is a line
+  in `proxy.log` in the task's state directory, with the address it was let through to or why it was
+  refused.
+
+- **Names are looked up by this host**, so a name only its VPN knows works in the task. A declared name
+  may lead to a private address; one that leads to this host itself is refused.
+
+What it cannot see is in [the decision on server names](decisions.md#the-proxy-knows-the-server-name-a-task-gives-not-the-host-asked-for-inside).
 
 ### A resolver of the agent's own
 
-**An address learned any other way opens nothing.** Only the resolver's answers and the operator's
-approvals fill the allow sets. A program that asks a public resolver directly, uses DNS over HTTPS,
-or has an address compiled in still has its connection dropped, logged and raised as a clearance
-prompt for a bare address.
+**An address learned any other way opens nothing.** A program that asks a public resolver directly, or
+has an address compiled in, has its connection dropped, logged and raised as a clearance prompt for a
+bare address. One that uses DNS over HTTPS gets through only to a declared name.
 
-**Nor can it ask past the resolver.** The resolver's own upstream queries pass the same firewall, so
-the ruleset opens port 53 to the upstream resolvers - for the resolver's own sockets only. It runs in
-the task's namespace as that namespace's root; the agent runs as its own user, and its packets to the
-upstream on port 53 are dropped like any other. So a name the agent wants answered goes through
-Porelo's resolver, which answers only what the project declared, and logs what it was asked.
-
-#### Resolver executable
-
-**The resolver is the system's `dnsmasq`, by its fixed path.** The hook that starts it, `porelo shield dns`
-and `porelo doctor` take `dnsmasq` from the system's root-owned directories (`/usr/sbin`, `/usr/bin`, `/sbin`,
-`/bin`), never from `PATH`, as the hooks take `nsenter` and `nft`: a `dnsmasq` placed earlier there would decide what a
-task's names resolve to and which addresses its firewall opens.
-
-A `dnsmasq` only elsewhere, such as under
-`/usr/local/sbin`, is not used; the task then starts without a resolver, its hook log says why, and `porelo doctor`
-says so. `podman` is still taken from `PATH`: Porelo runs every task through the same `podman`, with the
-person's own rights.
-
-#### Resolver trust and declared domains
-
-What this rests on: nothing the agent runs is the namespace's root. A command an operator runs in the
-container as root (`podman exec --user root`) could ask the upstream directly. What remains, by
-design: a name under a **declared** domain is forwarded upstream, so a declared domain whose
-authoritative server the agent controls can still carry data in the names asked - the resolver logs
-those queries.
+What remains, by design: a **declared** host sees what the task sends it, so one the agent controls can
+carry data out.
 
 ### Widening a running task by name
 
-The names that may resolve live in a file of their own, the only part dnsmasq re-reads on `SIGHUP`.
-Appending a line and signaling the process makes the name resolve at once, with no restart and no
-window in which nothing resolves. The `nftset=` lines cannot go in that file, which is why the
-firewall half goes through the clearance watcher.
+The names granted to a running task, and those taken back, lie in the task's state on the host, which no
+task mounts. The resolver and the proxy read them at each question and each connection, so a widening is
+in force at the next one, with no restart, and stays in force after a resume.
 
-The watcher maps a dropped address back to the name the task asked for, also when the answer came
-through a CNAME: the chain is followed within one query, by the serial the resolver writes on each
-line, so an address never takes a grant from a name it did not answer. The first connection to a
-name granted live is still dropped, and the agent's retry goes through. A live grant settles a
-verdict nobody gave - a question that ran out, one past the limit, or one still on screen - and
-gives way to a person's answer.
+Withdrawing a name stops new connections. A connection already carried runs to its end. A subdomain
+granted on its own stays granted. Widening the same name again supersedes its withdrawal. A name the
+agent or the project refuses stays refused whatever is granted.
 
-Withdrawing a live grant takes the recorded addresses of that name and its subdomains out of the
-firewall and removes those address records; established connections run to their end. A subdomain
-granted on its own stays granted with its addresses, and an address also recorded under a name
-another grant covers stays open. Widening,
-withdrawing and every allow of the watcher share one lock per task, so an allow lands wholly before
-a withdrawal, which then takes it out, or wholly after it. An allow after the withdrawal - one that
-follows the grant, or a person's answer to a question raised before the withdrawal - applies
-nothing: no Allow is decided or journaled, a resume never replays it, the interface sees the
-question end as `withdrawn`, and the destination is asked about again. The journal keeps the name
-an allow that followed a grant was made for, and a resume opens its address again only while a
-grant still covers that name. A person's own Allow is replayed on resume as it was given, without
-a check against the grants. The order is a counter kept in the task's state, never the clock.
-Widening the same name again supersedes its withdrawal. The lock is never held while a person is
-asked.
+**The clearance modes are about bare addresses alone.** `allow` and `off` open no name nobody declared.
 
-### What happens when it cannot be started
+A person's Allow of an address is replayed on resume as it was given.
 
-- **The container starts anyway, degraded.** The packet filter still drops by default.
+### What happens when they do not come up
 
-- The agent cannot resolve names, and the hook records the failure.
-
-A missing resolver does not open a network path, so it does not prevent the container from starting.
+**The task does not start.** A start whose resolver and proxy, or whose forwarder, does not come up is
+refused, and what was started for it is ended. Where they end while the task runs, nothing resolves and no
+web connection gets out; the next resume starts them again.
 
 ## The container's user and capabilities
 
 A task's container is created with these flags, whatever its image says:
 
-- `--cap-drop ALL`, then `--cap-add SETUID,SETGID`. The two are added back for one purpose: Porelo's
+- `--cap-drop ALL`, then `--cap-add SETUID,SETGID,NET_BIND_SERVICE`. The last lets the container's root bind
+  the forwarder's ports, 53, 80 and 443. The first two are added back for one purpose: Porelo's
   tmux server runs as the container's root and drops each window of the task's session to the agent
   with `setpriv`, which needs them.
 

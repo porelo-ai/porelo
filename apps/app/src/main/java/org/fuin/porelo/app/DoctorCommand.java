@@ -128,10 +128,6 @@ public class DoctorCommand implements Callable<Integer>, PoreloFactory.ContextAw
         return "\u001b[" + code + "m" + text + "\u001b[0m";
     }
 
-    Probe nftSetSupport(final java.util.function.Supplier<java.util.List<String>> versionCommand) {
-        return new MachineReadiness(context).nftSetSupport(versionCommand);
-    }
-
     static Probe messages(
             final PoreloContext context, final java.util.function.Predicate<String> answers) {
         return MachineReadiness.messages(context, answers);

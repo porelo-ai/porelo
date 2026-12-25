@@ -85,13 +85,13 @@ class BeginRunTest {
                         "uc",
                         "guarded",
                         "ruleset.nft",
-                        "dns.conf",
                         "porelo",
                         context.paths().tasks().containerState(TASK).toString(),
                         "shop-2",
                         null,
                         null,
-                        org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                        org.fuin.porelo.wire.Sidecar.NETWORK)
                 .writeTo(durable.resolve("sidecar.json"));
         RunPlace.atPullRequest(
                         org.fuin.porelo.gate.review.TaskParts.anothersWork(

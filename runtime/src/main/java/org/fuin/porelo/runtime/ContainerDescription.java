@@ -22,6 +22,13 @@ public class ContainerDescription {
      */
     public static final String HOST_LOOPBACK = "169.254.1.2";
 
+    /**
+     * The task's own loopback address its names and web connections go to: its forwarder listens
+     * there, its {@code resolv.conf} points there and every allowed name resolves to it. Not {@code
+     * 127.0.0.1}, whose ports belong to what the agent runs.
+     */
+    public static final String TASK_LOOPBACK = "127.0.0.2";
+
     /** Name podman writes into a container's {@code /etc/hosts} for the host it runs on. */
     public static final String HOST_FROM_CONTAINER = "host.containers.internal";
 

@@ -305,8 +305,8 @@ public final class RunningClearance {
         try {
             if ("off".equals(mode)) {
                 out.println(
-                        "clearance off - nothing is asked and nothing is refused; the ruleset"
-                                + " stays loaded, so this opens nothing by itself");
+                        "clearance off - nothing is asked, and what nobody allowed stays blocked; this"
+                                + " opens nothing by itself");
                 forgetWatcher(state);
             } else {
                 final List<String> command =

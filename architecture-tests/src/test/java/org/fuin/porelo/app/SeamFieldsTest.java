@@ -30,12 +30,11 @@ import org.junit.jupiter.api.Test;
 class SeamFieldsTest {
 
     /** The list's size, lowered with each entry taken off. */
-    private static final int BOUND = 114;
+    private static final int BOUND = 113;
 
     /** Each such field today, as {@code <class>#<field>}. */
     static final List<String> SEAMS =
             List.of(
-                    "org.fuin.porelo.app.egress.ShieldDnsCommand#resolver",
                     "org.fuin.porelo.app.egress.ShieldEgressCommand#asker",
                     "org.fuin.porelo.app.egress.ShieldWatchCommand#namespace",
                     "org.fuin.porelo.app.gate.GateApproveCommand#asker",

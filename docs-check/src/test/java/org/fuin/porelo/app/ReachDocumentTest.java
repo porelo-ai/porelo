@@ -286,7 +286,7 @@ class ReachDocumentTest {
                 .containsExactly(
                         "REACH The model provider",
                         "REACH Every declared host is a second such channel",
-                        "REACH A DNS query sent past the resolver",
+                        "REACH Which host stands behind a declared name",
                         "SPEND A credential that cannot be read can still be spent",
                         "PRODUCE The work itself");
         final List<Reach.Row> open =

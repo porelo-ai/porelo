@@ -8,6 +8,7 @@ import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.app.egress.EgressReport;
 import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.app.taskstate.StartSpec;
+import org.fuin.porelo.app.taskstate.TaskWiring;
 import org.fuin.porelo.core.project.Project;
 import org.jspecify.annotations.Nullable;
 
@@ -88,13 +89,6 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
                 java.io.PrintWriter out);
 
         /**
-         * Tells the runner which hosts the task is refused.
-         *
-         * @param hosts The hosts.
-         */
-        void refusing(List<String> hosts);
-
-        /**
          * Asks again whether the account's starts are held.
          *
          * @return What holds them, or {@code null} when none is.
@@ -126,6 +120,16 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
 
         /** Spends the key this start drew: from here the container may exist. */
         void spendDrawn();
+
+        /**
+         * Starts the task's resolver and proxy, whose ports its firewall opens.
+         *
+         * @param names What the task reaches.
+         * @param wiring What it is wired to so far.
+         * @return The wiring with where it reaches them.
+         * @throws NetworkServices.Down When they did not come up.
+         */
+        TaskWiring networkServices(NetworkServices.Names names, TaskWiring wiring);
 
         /**
          * Creates the container.
@@ -225,7 +229,6 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
                 input.wired().origins(),
                 refusals,
                 input.out());
-        ports.refusing(List.copyOf(refusals.keySet()));
 
         // Asked again right before the container: a restart while this start went on holds it too.
         // Refused where every refusal is, so what was started for it is cleaned up with it.
@@ -241,6 +244,14 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
         // starts afterwards, because its log lives in the state directory that start() creates.
         // Starting it first silently failed to spawn at all.
         ports.spendDrawn();
+        final TaskWiring wiring =
+                ports.networkServices(
+                        new NetworkServices.Names(
+                                started.securityClass(),
+                                input.wired().domains(),
+                                List.copyOf(refusals.keySet()),
+                                started.egress().hostServices()),
+                        input.wired().taskWiring());
         ports.start(
                 StartSpec.builder()
                         .project(started)
@@ -250,7 +261,7 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
                         .layers(input.layers())
                         .environment(environmentCache)
                         .allowedDomains(input.wired().domains())
-                        .wiring(input.wired().taskWiring())
+                        .wiring(wiring)
                         .out(input.out())
                         .progress(steps)
                         .task(request.task())

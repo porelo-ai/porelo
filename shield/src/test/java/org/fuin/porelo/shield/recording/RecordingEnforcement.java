@@ -80,7 +80,7 @@ public final class RecordingEnforcement implements EgressEnforcement {
     @Override
     public Prepared prepare(final Path state, final EgressRules rules) {
         calls.add("prepare " + state.getFileName());
-        return new Prepared(state.resolve("ruleset.nft"), state.resolve("dns.conf"), rules);
+        return new Prepared(state.resolve("ruleset.nft"), rules);
     }
 
     /** Which runs go on, by their marks; a handle is rebuilt by a mark only for one that does. */

@@ -102,13 +102,13 @@ class TaskAnswerCutsTest {
                         "uc",
                         "guarded",
                         "/rules",
-                        "/dns",
                         "/porelo",
                         state.toString(),
                         null,
                         null,
                         null,
-                        org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                        org.fuin.porelo.wire.Sidecar.NETWORK)
                 .writeTo(state.resolve("sidecar.json"));
     }
 

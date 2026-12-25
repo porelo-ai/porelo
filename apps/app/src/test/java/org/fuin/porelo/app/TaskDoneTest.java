@@ -219,8 +219,10 @@ class TaskDoneTest {
         final PoreloContext context = context();
         task(context, false);
         final Path record = done(context);
+        runner.answering("{{.State.Pid}}", ProcessHandle.current().pid() + " a1b2c3d4e5f6");
+        LegacyTaskFixture.resolverAndProxy(context, TASK);
         assertThat(new TaskControl(context).resume(TASK).outcome())
-                .isEqualTo(TaskControl.Outcome.NO_HELPERS_RECORDED);
+                .isEqualTo(TaskControl.Outcome.RESUMED);
         assertThat(record).doesNotExist();
     }
 
@@ -259,6 +261,7 @@ class TaskDoneTest {
         assertThat(record).hasContent("done\n");
         Files.setLastModifiedTime(log, FileTime.from(Instant.now().minusSeconds(3600)));
         assertThat(only(context).activity().name()).isEqualTo("DONE");
+        LegacyTaskFixture.resolverAndProxy(context, TASK);
         assertThat(new TaskControl(context).resume(TASK).outcome())
                 .isEqualTo(TaskControl.Outcome.ALREADY_RUNNING);
         assertThat(record).hasContent("done\n");

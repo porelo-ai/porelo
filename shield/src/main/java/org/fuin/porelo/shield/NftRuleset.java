@@ -17,12 +17,12 @@ import org.fuin.porelo.core.project.SecurityClass;
  * never narrows it, so a bug that loses a rule fails towards no connectivity rather than towards an
  * open container.
  *
- * <p><strong>A name in the allow set opens web ports, not the host.</strong> Addresses reach the
- * allow sets from two places that both name a <em>host</em> and never a port: the resolver, which
- * adds each answer as it answers, and {@link NftEgressEnforcement}, which adds one address when an
- * operator approves it. Accepting every port to those addresses would grant far more than either
- * caller meant - notably git over ssh, which would let an agent push straight past the gate. The
- * ports are therefore matched explicitly, the way the gate and resolver rules already do.
+ * <p><strong>An address in the allow set opens web ports, not the host.</strong> Only {@link
+ * NftEgressEnforcement} adds one, when a person approves a bare address, and what they approve is a
+ * <em>host</em> and never a port. Accepting every port there would grant far more than they meant -
+ * notably git over ssh, which would let an agent push straight past the gate. The ports are
+ * therefore matched explicitly, as the rules for this host's endpoints do. A name never leads here:
+ * what a task reaches by name goes through its proxy.
  */
 public class NftRuleset {
 
@@ -40,8 +40,6 @@ public class NftRuleset {
     private final Set<String> allowedV4 = new LinkedHashSet<>();
 
     private final Set<String> allowedV6 = new LinkedHashSet<>();
-
-    private final Set<String> resolvers = new LinkedHashSet<>();
 
     private final Set<HostEndpoint> hostEndpoints = new LinkedHashSet<>();
 
@@ -85,17 +83,6 @@ public class NftRuleset {
      */
     public NftRuleset allowV6(String cidr) {
         allowedV6.add(cidr);
-        return this;
-    }
-
-    /**
-     * Allows DNS queries to a resolver.
-     *
-     * @param address IPv4 address of the resolver.
-     * @return This instance.
-     */
-    public NftRuleset resolver(String address) {
-        resolvers.add(address);
         return this;
     }
 
@@ -231,26 +218,12 @@ public class NftRuleset {
         }
 
         if (securityClass != SecurityClass.OFFLINE) {
-            if (!resolvers.isEmpty()) {
-                lines.add("");
-                lines.add(
-                        "        # The upstream resolver, for Porelo's resolver alone: it runs in this");
-                lines.add(
-                        "        # namespace as its root, the agent does not. Matched on the address");
-                lines.add(
-                        "        # only, every process here could ask the upstream itself, and data");
-                lines.add("        # left in query names with no prompt and no log line.");
-                for (final String resolver : resolvers) {
-                    lines.add("        ip daddr " + resolver + " meta skuid 0 udp dport 53 accept");
-                    lines.add("        ip daddr " + resolver + " meta skuid 0 tcp dport 53 accept");
-                }
-            }
             lines.add("");
-            lines.add("        # Web ports only. The resolver and the clearance path both add a");
-            lines.add("        # HOST here and neither can name a port, so accepting every port");
-            lines.add("        # would grant more than either of them meant - git over ssh above");
-            lines.add("        # all, which pushes past the gate. No udp: a client that cannot");
-            lines.add("        # reach HTTP/3 falls back to TCP.");
+            lines.add(
+                    "        # Web ports only. A person allows an ADDRESS here and cannot name a");
+            lines.add("        # port, so accepting every port would grant more than they meant -");
+            lines.add("        # git over ssh above all, which pushes past the gate. No udp: a");
+            lines.add("        # client that cannot reach HTTP/3 falls back to TCP.");
             lines.add("        ip daddr @allowed_v4 tcp dport @allowed_ports accept");
             lines.add("        ip6 daddr @allowed_v6 tcp dport @allowed_ports accept");
         } else {

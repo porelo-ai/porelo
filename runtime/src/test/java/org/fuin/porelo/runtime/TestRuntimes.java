@@ -1,16 +1,20 @@
 package org.fuin.porelo.runtime;
 
+import java.nio.file.Path;
+import java.time.Duration;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.runtime.container.ContainerRuntime;
 import org.fuin.porelo.runtime.container.ContainerState;
 import org.fuin.porelo.runtime.container.Guarantee;
 import org.fuin.porelo.runtime.container.IdentityState;
 import org.fuin.porelo.runtime.container.ProbeResult;
 import org.fuin.porelo.runtime.container.RunAnswer;
+import org.fuin.porelo.runtime.container.RunClient;
 import org.fuin.porelo.runtime.container.RunMark;
 import org.fuin.porelo.runtime.container.RuntimeFactory;
 import org.fuin.porelo.runtime.container.RuntimeFacts;
@@ -45,7 +49,7 @@ public final class TestRuntimes {
      * follows a container's end, its answer given here rather than stubbed in the test's runner.
      */
     public static final RuntimeFactory ENDED =
-            settings -> new Probed(started(settings), HOLDING, true, Set.of(), true, true);
+            settings -> new Probed(started(settings), HOLDING, true, Set.of(), true, true, true);
 
     private TestRuntimes() {}
 
@@ -56,7 +60,8 @@ public final class TestRuntimes {
      * @return The factory.
      */
     public static RuntimeFactory probing(final TaskNetwork network) {
-        return settings -> new Probed(started(settings), network, true, Set.of(), false, true);
+        return settings ->
+                new Probed(started(settings), network, true, Set.of(), false, true, true);
     }
 
     /**
@@ -68,7 +73,7 @@ public final class TestRuntimes {
      */
     public static RuntimeFactory lacking(final Guarantee guarantee) {
         return settings ->
-                new Probed(started(settings), HOLDING, true, Set.of(guarantee), false, true);
+                new Probed(started(settings), HOLDING, true, Set.of(guarantee), false, true, true);
     }
 
     /**
@@ -92,7 +97,8 @@ public final class TestRuntimes {
      * @return The factory.
      */
     public static RuntimeFactory withoutRestarts(final TaskNetwork network) {
-        return settings -> new Probed(started(settings), network, false, Set.of(), false, true);
+        return settings ->
+                new Probed(started(settings), network, false, Set.of(), false, true, true);
     }
 
     /**
@@ -102,7 +108,19 @@ public final class TestRuntimes {
      * @return The factory.
      */
     public static RuntimeFactory withoutProcesses() {
-        return settings -> new Probed(started(settings), HOLDING, true, Set.of(), false, false);
+        return settings ->
+                new Probed(started(settings), HOLDING, true, Set.of(), false, false, true);
+    }
+
+    /**
+     * Podman over the context's own runner, its network probe holding, whose tasks have no
+     * forwarder in their image: for a test of a start whose network services do not come up.
+     *
+     * @return The factory.
+     */
+    public static RuntimeFactory withoutForwarder() {
+        return settings ->
+                new Probed(started(settings), HOLDING, true, Set.of(), false, true, false);
     }
 
     /**
@@ -114,6 +132,7 @@ public final class TestRuntimes {
      * @param lacking The guarantees its facts leave out of the runtime's own.
      * @param ended Whether its containers answer every run as ended.
      * @param processing Whether it has the runtime's processes or none.
+     * @param forwarding Whether its tasks have their forwarder.
      */
     private record Probed(
             ContainerRuntime runtime,
@@ -121,7 +140,8 @@ public final class TestRuntimes {
             boolean restarting,
             Set<Guarantee> lacking,
             boolean ended,
-            boolean processing)
+            boolean processing,
+            boolean forwarding)
             implements ContainerRuntime {
 
         @Override
@@ -136,7 +156,7 @@ public final class TestRuntimes {
 
         @Override
         public TaskCommands commands() {
-            return runtime.commands();
+            return new Forwarded(runtime.commands(), forwarding);
         }
 
         @Override
@@ -167,6 +187,86 @@ public final class TestRuntimes {
         @Override
         public java.util.Optional<RuntimeHost> host() {
             return runtime.host().map(OnPasta::new);
+        }
+    }
+
+    /**
+     * A runtime's commands in tasks whose forwarder is there, starts and listens, or is not there.
+     * Everything else is the runtime's own.
+     *
+     * @param commands The runtime's own commands.
+     * @param there Whether the forwarder is there.
+     */
+    private record Forwarded(TaskCommands commands, boolean there) implements TaskCommands {
+
+        @Override
+        public CommandResult ask(
+                final String container,
+                final Map<String, String> environment,
+                final List<String> command) {
+            return commands.ask(container, environment, command);
+        }
+
+        @Override
+        public int asRoot(
+                final String container, final List<String> command, final @Nullable Path input) {
+            final int exit = commands.asRoot(container, command, input);
+            return ForwarderSockets.started(command) ? there ? 0 : 1 : exit;
+        }
+
+        @Override
+        public CommandResult askAsRoot(final String container, final List<String> command) {
+            final CommandResult answer = commands.askAsRoot(container, command);
+            return ForwarderSockets.asked(command)
+                    ? new CommandResult(answer.command(), 0, ForwarderSockets.LISTENING, "")
+                    : answer;
+        }
+
+        @Override
+        public CommandResult askAsRoot(
+                final String container, final List<String> command, final Duration limit) {
+            final CommandResult answer = commands.askAsRoot(container, command, limit);
+            if (ForwarderSockets.asked(command)) {
+                return new CommandResult(answer.command(), 0, ForwarderSockets.LISTENING, "");
+            }
+            return ForwarderSockets.started(command)
+                    ? new CommandResult(answer.command(), there ? 0 : 1, "", "")
+                    : answer;
+        }
+
+        @Override
+        public int asRootDetached(
+                final String container, final List<String> command, final Duration limit) {
+            final int exit = commands.asRootDetached(container, command, limit);
+            return ForwarderSockets.started(command) ? there ? 0 : 1 : exit;
+        }
+
+        @Override
+        public int asRootDetached(final String container, final List<String> command) {
+            final int exit = commands.asRootDetached(container, command);
+            return ForwarderSockets.started(command) ? there ? 0 : 1 : exit;
+        }
+
+        @Override
+        public int asUserDetached(
+                final String container, final String user, final List<String> command) {
+            return commands.asUserDetached(container, user, command);
+        }
+
+        @Override
+        public int execute(
+                final String container,
+                final Map<String, String> environment,
+                final List<String> command,
+                final Path output,
+                final Duration timeout,
+                final @Nullable RunClient client) {
+            return commands.execute(container, environment, command, output, timeout, client);
+        }
+
+        @Override
+        public PinnedBinary.Answer pinnedBinary(final String container, final String name) {
+            return commands.pinnedBinary(container, name);
         }
     }
 

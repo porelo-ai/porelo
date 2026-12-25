@@ -29,6 +29,12 @@ import org.fuin.porelo.core.project.TaskVariables;
 public final class Containerfile {
 
     /**
+     * What carries the task's lookups and web connections to this host, by the path every supported
+     * base installs it at.
+     */
+    public static final String SOCAT = "/usr/bin/socat";
+
+    /**
      * How many lines a task's shell session remembers.
      *
      * <p>Pinned so that "what may re-entering claim" has an answer. Ten thousand lines is enough to
@@ -560,7 +566,8 @@ public final class Containerfile {
                                 "# first two, the workspace is cloned with the third, and an online project pushes to",
                                 "# a real upstream over ssh with the fourth. dig is what the start's probe of the",
                                 "# network block asks names with, as the agent's user, before an agent's session comes",
-                                "# up. A base image cannot be assumed to have any of them. Written for the three",
+                                "# up. socat carries the task's lookups and web connections to its resolver and its",
+                                "# proxy on this host. A base image cannot be assumed to have any of them. Written for the three",
                                 "# package managers Porelo's supported bases use; a base with none of them must ship",
                                 "# these itself, and will fail loudly here rather than three layers further down.",
                                 "# tmux is here so a session survives leaving it: 'porelo task attach' runs it, and a",
@@ -618,15 +625,19 @@ public final class Containerfile {
                                 "    if command -v curl >/dev/null 2>&1 && command -v git >/dev/null 2>&1 \\",
                                 "        && command -v ssh >/dev/null 2>&1 && command -v tmux >/dev/null 2>&1 \\",
                                 "        && command -v setpriv >/dev/null 2>&1 && split --version >/dev/null 2>&1 \\",
-                                "        && [ -x " + ProbeDns.DIG + " ]; then :; \\",
+                                "        && [ -x "
+                                        + ProbeDns.DIG
+                                        + " ] && [ -x "
+                                        + SOCAT
+                                        + " ]; then :; \\",
                                 "    elif command -v apt-get >/dev/null 2>&1; then \\",
                                 UPDATE
-                                        + "curl ca-certificates git openssh-client tmux util-linux bind9-dnsutils",
-                                "        apt-get install -y --no-install-recommends curl ca-certificates git openssh-client tmux util-linux bind9-dnsutils \\",
+                                        + "curl ca-certificates git openssh-client tmux util-linux bind9-dnsutils socat",
+                                "        apt-get install -y --no-install-recommends curl ca-certificates git openssh-client tmux util-linux bind9-dnsutils socat \\",
                                 "        && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin; \\",
-                                "    elif command -v apk >/dev/null 2>&1; then apk add --no-cache curl ca-certificates git openssh-client tmux setpriv coreutils bind-tools; \\",
-                                "    elif command -v dnf >/dev/null 2>&1; then dnf install -y curl ca-certificates git openssh-clients tmux util-linux bind-utils && dnf clean all; \\",
-                                "    else echo 'no curl/git/ssh/tmux/setpriv/dig and no known package manager in "
+                                "    elif command -v apk >/dev/null 2>&1; then apk add --no-cache curl ca-certificates git openssh-client tmux setpriv coreutils bind-tools socat; \\",
+                                "    elif command -v dnf >/dev/null 2>&1; then dnf install -y curl ca-certificates git openssh-clients tmux util-linux bind-utils socat && dnf clean all; \\",
+                                "    else echo 'no curl/git/ssh/tmux/setpriv/dig/socat and no known package manager in "
                                         + project.baseImage()
                                         + "' >&2; exit 1; \\",
                                 "    fi",

@@ -20,13 +20,13 @@ class ReaderHookTest {
                         "uc",
                         "guarded",
                         "/run/ruleset.nft",
-                        "/run/dns.conf",
                         "/usr/bin/porelo",
                         "/run/state",
                         null,
                         null,
                         null,
-                        LimitFactors.parse("machines=2.5"));
+                        LimitFactors.parse("machines=2.5"),
+                        null);
 
         assertThat(
                         ReaderHook.readerCommand(

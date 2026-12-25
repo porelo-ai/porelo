@@ -46,8 +46,9 @@ Feature: A kept task made by the predecessor survives a package upgrade
         And the daemon is started again
         Then the old upgrade task still owns its running container and helpers
         And the old upgrade task's watches and MCP ownership return
+        # Its container is of the earlier form of network, so its resume is refused and names the way to its files.
         # The predecessor recorded its broker's credential by the provider's name, which is never lent: a stop
         # ends such a task, and its start by logical name asks for a sign-in instead of resuming it.
-        When the old upgrade task is stopped, its start by logical name asks for a sign-in
+        When the old upgrade task is stopped, its resume is refused with the way to its files, and its start asks for a sign-in
         When new upgrade tasks are started with the candidate's names
         Then only the upgrade scenario's tasks are removed

@@ -1,6 +1,7 @@
 package org.fuin.porelo.runtime;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -182,6 +183,14 @@ record PodmanSettings(
      * @throws ContainerException If it cannot be started or the wait is interrupted.
      */
     int started(final List<String> arguments, final @Nullable Path input) {
+        return started(arguments, input, null);
+    }
+
+    /** As the other, ending the program and throwing where it outlasts a limit given. */
+    int started(
+            final List<String> arguments,
+            final @Nullable Path input,
+            final @Nullable Duration limit) {
         final List<String> started = new ArrayList<>(arguments);
         final String named = System.getProperty(Podman.NAMED);
         if (named != null && !named.isBlank()) {
@@ -194,7 +203,21 @@ record PodmanSettings(
         builder.redirectErrorStream(true);
         builder.redirectOutput(ProcessBuilder.Redirect.DISCARD);
         try {
-            return ProgramSpan.around(arguments, null, span -> builder.start().waitFor());
+            return ProgramSpan.around(
+                    arguments,
+                    null,
+                    span -> {
+                        final Process process = builder.start();
+                        if (limit == null) {
+                            return process.waitFor();
+                        }
+                        if (!process.waitFor(limit)) {
+                            process.destroyForcibly();
+                            span.failed("TimedOut");
+                            throw new RunTimedOut(limit);
+                        }
+                        return process.exitValue();
+                    });
         } catch (java.io.IOException ex) {
             throw new ContainerException("Cannot start " + started.getFirst(), ex);
         } catch (InterruptedException ex) {

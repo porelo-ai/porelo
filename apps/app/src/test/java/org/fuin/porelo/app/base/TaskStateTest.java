@@ -214,7 +214,6 @@ class TaskStateTest {
                         project,
                         "guarded",
                         "ruleset.nft",
-                        "dns.conf",
                         "porelo",
                         context.paths().tasks().containerState(container).toString())
                 .writeTo(record.resolve("sidecar.json"));
@@ -247,13 +246,7 @@ class TaskStateTest {
         org.fuin.porelo.wire.Sidecar.recordId(record, ID);
         final Path elsewhere = Path.of("/elsewhere/porelo/tasks", name);
         new org.fuin.porelo.wire.Sidecar(
-                        3,
-                        "web",
-                        "guarded",
-                        "ruleset.nft",
-                        "dns.conf",
-                        "porelo",
-                        elsewhere.toString())
+                        3, "web", "guarded", "ruleset.nft", "porelo", elsewhere.toString())
                 .writeTo(record.resolve("sidecar.json"));
 
         final TaskIdentities.Result result = new TaskIdentities(context).lookup(name, null);
@@ -288,13 +281,13 @@ class TaskStateTest {
                         "web",
                         "guarded",
                         "ruleset.nft",
-                        "dns.conf",
                         "porelo",
                         shortened.paths().tasks().containerState(name).toString(),
                         "x",
                         null,
                         "Not_Short!",
-                        org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                        org.fuin.porelo.wire.Sidecar.NETWORK)
                 .writeTo(record.resolve("sidecar.json"));
         assertThat(
                         ((TaskIdentities.Refused) new TaskIdentities(shortened).lookup(name, null))
@@ -446,7 +439,7 @@ class TaskStateTest {
         Files.writeString(runtime.resolve("task.json"), "{\"version\":3}");
         Files.writeString(runtime.resolve("ruleset.nft"), "table inet porelo {}");
         Files.writeString(runtime.resolve(TaskRunner.HOST_ADDRESS_FILE), "169.254.1.2");
-        Files.writeString(runtime.resolve("dnsmasq.servers"), "server=/example.com/1.1.1.1\n");
+        Files.writeString(runtime.resolve("granted"), "example.com\n");
         Files.writeString(runtime.resolve("vault.token"), "porelo_pt_phantom");
         Files.writeString(runtime.resolve("gate.pid"), "4242");
         new TaskHelpers(
@@ -480,7 +473,7 @@ class TaskStateTest {
         assertThat(durable).startsWith(dir.resolve("state"));
         assertThat(durable.resolve("task.json")).exists();
         assertThat(durable.resolve("ruleset.nft")).hasContent("table inet porelo {}");
-        assertThat(durable.resolve("dnsmasq.servers")).exists();
+        assertThat(durable.resolve("granted")).exists();
         assertThat(durable.resolve(TaskRunner.HOST_ADDRESS_FILE))
                 .as("a resumed watcher still knows the host it never asks about")
                 .hasContent("169.254.1.2");

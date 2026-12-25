@@ -94,17 +94,33 @@ class PoreloDaemonTest {
                             project,
                             "guarded",
                             "ruleset.nft",
-                            "dns.conf",
                             "porelo",
                             state.toString(),
                             task,
                             null,
                             null,
-                            org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                            org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                            org.fuin.porelo.wire.Sidecar.NETWORK)
                     .writeTo(where.resolve("sidecar.json"));
         }
         Files.setPosixFilePermissions(
                 record, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+    }
+
+    /** Records the resolver and proxy a start gave the task, as its resume starts them again. */
+    private static void resolverAndProxy(final PoreloContext context, final String container)
+            throws java.io.IOException {
+        final Path state = context.paths().tasks().containerState(container);
+        new org.fuin.porelo.app.taskstate.TaskHelpers(
+                        List.of(
+                                new org.fuin.porelo.app.taskstate.TaskHelpers.Helper(
+                                        "egress",
+                                        org.fuin.porelo.app.testsupport.NetworkServicesStandIn
+                                                .recorded(state),
+                                        Map.of(),
+                                        org.fuin.porelo.app.taskstate.TaskHelpers.BEFORE)))
+                .writeTo(state);
+        Files.writeString(state.resolve("host-address"), "169.254.1.2");
     }
 
     /** Runs the server on its own thread and hands the socket to the body. */
@@ -641,6 +657,8 @@ class PoreloDaemonTest {
         // or is of another mode, and its next session would silently drop the text.
         final PoreloContext context = hooked(dir);
         projectFile(dir);
+        // Brought back, it has a process again.
+        runner.answering("{{.State.Pid}}", ProcessHandle.current().pid() + " c0ffee000000");
         runner.answering(
                 "container inspect",
                 "c0ffee0000000000000000000000000000000000000000000000000000000000\n");
@@ -657,6 +675,7 @@ class PoreloDaemonTest {
         org.fuin.porelo.wire.Sidecar.recordId(
                 context.paths().tasks().containerState("porelo-uc-shell"),
                 "c0ffee0000000000000000000000000000000000000000000000000000000000");
+        resolverAndProxy(context, "porelo-uc-shell");
 
         servingContext(
                 context,
@@ -695,6 +714,8 @@ class PoreloDaemonTest {
         final PoreloContext context = hooked(dir);
         projectFile(dir);
         final String id = "c0ffee0000000000000000000000000000000000000000000000000000000000";
+        // Brought back, it has a process again.
+        runner.answering("{{.State.Pid}}", ProcessHandle.current().pid() + " c0ffee000000");
         runner.answering("container inspect", id + "\n");
         runner.answering(
                 "ps",
@@ -709,6 +730,7 @@ class PoreloDaemonTest {
                 org.fuin.porelo.gate.review.TaskParts.ownWork());
         org.fuin.porelo.wire.Sidecar.recordId(
                 context.paths().tasks().containerState("porelo-uc-shell"), id);
+        resolverAndProxy(context, "porelo-uc-shell");
         new org.fuin.porelo.wire.TaskProfile(
                         org.fuin.porelo.wire.TaskProfile.VERSION,
                         "gone",
@@ -1962,15 +1984,18 @@ class PoreloDaemonTest {
                         "uc",
                         "guarded",
                         state.resolve("r.nft").toString(),
-                        state.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         state.toString())
                 .writeTo(state.resolve("sidecar.json"));
-        Files.writeString(
-                state.resolve(org.fuin.porelo.shield.DnsPolicy.SERVERS_FILE),
-                "server=/declared.test/192.0.2.53\n");
-        // A live process stands in for the resolver: its record is verified before it is signalled.
-        org.fuin.porelo.wire.HelperPid.record(state.resolve("dnsmasq.pid"));
+        new org.fuin.porelo.app.taskstate.TaskHelpers(
+                        List.of(
+                                new org.fuin.porelo.app.taskstate.TaskHelpers.Helper(
+                                        "egress",
+                                        org.fuin.porelo.app.testsupport.NetworkServicesStandIn
+                                                .recorded(state),
+                                        Map.of(),
+                                        org.fuin.porelo.app.taskstate.TaskHelpers.BEFORE)))
+                .writeTo(state);
 
         serving(
                 dir,
@@ -1990,12 +2015,7 @@ class PoreloDaemonTest {
                                                 "dryRun",
                                                 true));
                         assertThat(preview.get("outcome")).isEqualTo("PREVIEWED");
-                        assertThat(
-                                        Files.readString(
-                                                state.resolve(
-                                                        org.fuin.porelo.shield.DnsPolicy
-                                                                .SERVERS_FILE)))
-                                .doesNotContain("docs.example.test");
+                        assertThat(org.fuin.porelo.wire.GrantedNames.all(state)).isEmpty();
 
                         final Map<String, Object> done =
                                 client.call(
@@ -2009,12 +2029,6 @@ class PoreloDaemonTest {
                                                 "RUN"));
                         assertThat(done.get("outcome")).isEqualTo("WIDENED");
                         assertThat(done.get("persisted")).isEqualTo(false);
-                        assertThat(
-                                        Files.readString(
-                                                state.resolve(
-                                                        org.fuin.porelo.shield.DnsPolicy
-                                                                .SERVERS_FILE)))
-                                .contains("server=/docs.example.test/192.0.2.53");
                         assertThat(org.fuin.porelo.wire.GrantedNames.all(state))
                                 .containsExactly("docs.example.test");
                     }
@@ -3036,14 +3050,7 @@ class PoreloDaemonTest {
 
         final List<String> decided = new CopyOnWriteArrayList<>();
         final ClearanceHub hub =
-                new ClearanceHub(
-                        "uc",
-                        "shell",
-                        request -> Verdict.TIMEOUT,
-                        (address, name, sequence) -> {
-                            decided.add(address);
-                            return ClearanceHub.AllowResult.APPLIED;
-                        });
+                new ClearanceHub("uc", "shell", request -> Verdict.TIMEOUT, decided::add);
 
         try (ClearanceService watcher =
                 new ClearanceService(state.resolve("clearance.sock"), hub)) {
@@ -3120,64 +3127,6 @@ class PoreloDaemonTest {
                             waitFor(() -> decided.contains("pypi.org"));
 
                             reader.interrupt();
-                        }
-                    });
-        }
-    }
-
-    @Test
-    void anAnswerTheWatcherDidNotTakeCarriesItsReason(@TempDir Path dir) throws Exception {
-
-        // The daemon passed on only "ok": an interface whose allow a withdrawal of the name
-        // overtook could say that nothing happened, never why.
-        runner.answering("ps", "porelo-uc-shell-1\tUp 4 minutes\n");
-        final Path state = dir.resolve("run/porelo/porelo-uc-shell-1");
-        Files.createDirectories(state);
-        final ClearanceHub hub =
-                new ClearanceHub(
-                        "uc",
-                        "shell",
-                        request -> Verdict.TIMEOUT,
-                        (address, name, sequence) -> ClearanceHub.AllowResult.WITHDRAWN);
-
-        try (ClearanceService watcher =
-                new ClearanceService(state.resolve("clearance.sock"), hub)) {
-            watcher.start();
-            serving(
-                    dir,
-                    socket -> {
-                        try (DaemonClient client = new DaemonClient(socket)) {
-                            final Map<String, Object> refused =
-                                    client.call(
-                                            "Decide",
-                                            Map.of(
-                                                    "task",
-                                                    "porelo-uc-shell-1",
-                                                    "key",
-                                                    "tcp/192.0.2.1/443",
-                                                    "address",
-                                                    "192.0.2.1",
-                                                    "allow",
-                                                    true));
-                            assertThat(refused).containsEntry("ok", false);
-                            assertThat(String.valueOf(refused.get("reason")))
-                                    .isEqualTo("the name was withdrawn");
-
-                            // A deny is taken: no reason then.
-                            assertThat(
-                                            client.call(
-                                                    "Decide",
-                                                    Map.of(
-                                                            "task",
-                                                            "porelo-uc-shell-1",
-                                                            "key",
-                                                            "tcp/192.0.2.2/443",
-                                                            "address",
-                                                            "192.0.2.2",
-                                                            "allow",
-                                                            false)))
-                                    .containsEntry("ok", true)
-                                    .doesNotContainKey("reason");
                         }
                     });
         }

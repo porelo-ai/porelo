@@ -1,1 +1,2 @@
 org.fuin.porelo.app.testsupport.WatcherLeakGuard
+org.fuin.porelo.app.testsupport.NetworkServicesStandIn

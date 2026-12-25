@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import org.fuin.porelo.app.kernel.PoreloBinary;
+import org.fuin.porelo.app.testsupport.NetworkServicesStandIn;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
@@ -29,6 +30,9 @@ import org.junit.jupiter.api.extension.ExtensionContext;
  * <p><strong>And but the gate.</strong> This build's {@code gate serve} served whatever project of
  * that name the account itself has; a start waits for its gate's pid, so the gate is a {@link
  * HelperStandIn}, stopped after each test.
+ *
+ * <p><strong>Nor the task's resolver and proxy.</strong> This build's one reads the limits of the
+ * account itself, which a test's program is refused, so it is the {@link NetworkServicesStandIn}.
  */
 public final class OwnPorelo implements BeforeAllCallback, AfterAllCallback, AfterEachCallback {
 
@@ -63,6 +67,7 @@ public final class OwnPorelo implements BeforeAllCallback, AfterAllCallback, Aft
         Files.writeString(
                 launcher,
                 "#!/bin/sh\n"
+                        + NetworkServicesStandIn.serves()
                         + watcher(HelperStandIn.registry(directory), true)
                         + "if [ \"$1\" = gate ] && [ \"$2\" = serve ]; then\n"
                         + HelperStandIn.lines(HelperStandIn.registry(directory), true)

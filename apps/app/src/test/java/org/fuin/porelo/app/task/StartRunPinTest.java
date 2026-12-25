@@ -111,7 +111,7 @@ class StartRunPinTest {
                 branch         porelo/t1
                 reachable      nothing - no agent, provider or project declared a host
                 policy    <dir>/run/porelo/porelo-acme_t1/ruleset.nft
-                resolver  <dir>/run/porelo/porelo-acme_t1/dns.conf (no domains allowed)
+                resolver  <dir>/run/porelo/porelo-acme_t1/resolver.log (no domains allowed)
                 sidecar   <dir>/run/porelo/porelo-acme_t1/sidecar.json
                 image     porelo/acme
                 limits    8g memory, 4 cpus, 2048 processes, files handed in up to 64 MiB

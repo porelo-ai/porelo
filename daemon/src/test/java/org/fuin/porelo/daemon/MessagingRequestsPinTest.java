@@ -914,7 +914,6 @@ class MessagingRequestsPinTest {
                         project,
                         "guarded",
                         runtime.resolve("r.nft").toString(),
-                        runtime.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         runtime.toString())
                 .writeTo(record.resolve("sidecar.json"));

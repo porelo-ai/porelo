@@ -5,6 +5,8 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.stream.Collectors;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.taskstate.TaskHelpers;
+import org.fuin.porelo.app.testsupport.NetworkServicesStandIn;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.wire.Sidecar;
 
@@ -24,10 +26,34 @@ public final class LegacyTaskFixture {
                         project,
                         "guarded",
                         runtime.resolve("ruleset.nft").toString(),
-                        runtime.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         runtime.toString())
                 .writeTo(durable.resolve("sidecar.json"));
+    }
+
+    /** Records the resolver and proxy a start gave the task, before its other helpers. */
+    public static void resolverAndProxy(PoreloContext context, String container)
+            throws IOException {
+        final Path state = context.paths().tasks().containerState(container);
+        java.nio.file.Files.createDirectories(state);
+        resolverAndProxy(state, state);
+    }
+
+    /** As the other, in the directory its record is read from. */
+    public static void resolverAndProxy(Path state, Path record) throws IOException {
+        final java.util.List<TaskHelpers.Helper> helpers = new java.util.ArrayList<>();
+        helpers.add(
+                new TaskHelpers.Helper(
+                        "egress",
+                        NetworkServicesStandIn.recorded(state),
+                        java.util.Map.of(),
+                        TaskHelpers.BEFORE));
+        helpers.addAll(TaskHelpers.readFrom(record).helpers());
+        new TaskHelpers(helpers).writeTo(record);
+        final Path host = record.resolve("host-address");
+        if (!java.nio.file.Files.exists(host)) {
+            java.nio.file.Files.writeString(host, "169.254.1.2");
+        }
     }
 
     /** Records that a task's start named a conversation, as a start keeps it. */

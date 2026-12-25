@@ -3,7 +3,6 @@ package org.fuin.porelo.app.egress;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -12,10 +11,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.runtime.recording.RecordingRuntime;
-import org.fuin.porelo.shield.DnsPolicy;
-import org.fuin.porelo.shield.recording.RecordingEnforcement;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.GrantedAddresses;
 import org.fuin.porelo.wire.GrantedNames;
 import org.fuin.porelo.wire.Sidecar;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,9 +19,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * A withdrawal narrows a running task's block through the enforcement's handle and nothing else: a
- * container that stopped leaves nothing to narrow, and a handle that cannot be rebuilt refuses the
- * withdrawal loudly, with the task's records as they were.
+ * Widening and narrowing a running task while others change it: a withdrawal waits for a restart of
+ * its task and for its grants, acts on one run alone, and leaves the firewall as it is.
  */
 class RunningEgressEnforcementTest {
 
@@ -36,8 +31,6 @@ class RunningEgressEnforcementTest {
     private final FakeCommandRunner runner = new FakeCommandRunner();
 
     private final RecordingRuntime runtime = new RecordingRuntime();
-
-    private RecordingEnforcement enforcement;
 
     private PoreloContext context;
 
@@ -59,7 +52,6 @@ class RunningEgressEnforcementTest {
         context =
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0)
                         .withRuntimes(settings -> runtime);
-        enforcement = new RecordingEnforcement(dir.resolve("run/porelo"));
         task = new RecordingRuntime.Task(CONTAINER, "c0ffee");
         task.running = true;
         runtime.state().tasks.put(CONTAINER, task);
@@ -70,17 +62,11 @@ class RunningEgressEnforcementTest {
                         "uc",
                         "guarded",
                         state.resolve("r.nft").toString(),
-                        state.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         state.toString())
                 .writeTo(state.resolve("sidecar.json"));
-        Files.writeString(
-                state.resolve(DnsPolicy.SERVERS_FILE),
-                "server=/example.test/192.0.2.53\n",
-                StandardCharsets.UTF_8);
-        org.fuin.porelo.wire.HelperPid.record(state.resolve("dnsmasq.pid"));
+        org.fuin.porelo.app.LegacyTaskFixture.resolverAndProxy(state, state);
         GrantedNames.add(state, "example.test");
-        GrantedAddresses.add(state, "example.test", "203.0.113.7");
     }
 
     @Test
@@ -93,7 +79,7 @@ class RunningEgressEnforcementTest {
                     java.util.concurrent.CompletableFuture.supplyAsync(
                             () -> {
                                 started.countDown();
-                                return new RunningEgress(context, enforcement)
+                                return new RunningEgress(context)
                                         .widen(
                                                 CONTAINER,
                                                 List.of("example.test"),
@@ -115,182 +101,13 @@ class RunningEgressEnforcementTest {
     }
 
     @Test
-    void aPartialFirewallRefusalRecordsNoWithdrawalAndKeepsAllAddressRecords() throws IOException {
-        GrantedAddresses.add(state, "api.example.test", "203.0.113.8");
-        final int[] withdrawn = {0};
-        enforcement.withdrawing =
-                () -> {
-                    if (++withdrawn[0] == 2) {
-                        throw new IllegalStateException("second address refused");
-                    }
-                };
+    void aWithdrawalLeavesTheFirewallAsItIs() {
+        assertThat(narrow().outcome()).isEqualTo(RunningEgress.Outcome.NARROWED);
 
-        assertThat(narrow().outcome()).isEqualTo(RunningEgress.Outcome.FAILED);
-        assertThat(GrantedNames.covers(state, "example.test")).isTrue();
-        assertThat(GrantedNames.sequence(state)).isZero();
-        assertThat(GrantedNames.withdrawnAfter(state, "api.example.test", 0)).isFalse();
-        assertThat(GrantedAddresses.forCovered(state, "example.test", List.of()))
-                .containsExactly("203.0.113.7", "203.0.113.8");
-    }
-
-    @Test
-    void aNarrowWaitingOnTheGrantLockRemovesAnAddressRecordedMeanwhile() throws Exception {
-        final LiveEnforcement block = new LiveEnforcement(enforcement);
-        block.live().add("203.0.113.7");
-        try (ShieldWatchEnforcementTest.HeldGrants held =
-                new ShieldWatchEnforcementTest.HeldGrants(state)) {
-            final java.util.concurrent.CountDownLatch started =
-                    new java.util.concurrent.CountDownLatch(1);
-            final java.util.concurrent.CompletableFuture<RunningEgress.Withdrawal> withdrawal =
-                    java.util.concurrent.CompletableFuture.supplyAsync(
-                            () -> {
-                                started.countDown();
-                                return new RunningEgress(context, block)
-                                        .narrow(
-                                                CONTAINER,
-                                                List.of("example.test"),
-                                                RunningEgress.Scope.RUN,
-                                                false);
-                            });
-            assertThat(started.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-            org.assertj.core.api.Assertions.assertThatThrownBy(
-                            () -> withdrawal.get(200, java.util.concurrent.TimeUnit.MILLISECONDS))
-                    .isInstanceOf(java.util.concurrent.TimeoutException.class);
-            held.change("record");
-            block.live().add("203.0.113.8");
-            held.release();
-
-            assertThat(withdrawal.get(10, java.util.concurrent.TimeUnit.SECONDS).outcome())
-                    .isEqualTo(RunningEgress.Outcome.NARROWED);
-        }
-        assertThat(enforcement.calls).contains("withdraw 203.0.113.7", "withdraw 203.0.113.8");
-        assertThat(block.live()).isEmpty();
-        assertThat(GrantedAddresses.forCovered(state, "example.test", List.of())).isEmpty();
         assertThat(GrantedNames.all(state)).isEmpty();
-    }
-
-    @Test
-    void withdrawingAParentRemovesItsSubdomainAddressesAndRecords() throws IOException {
-        GrantedAddresses.add(state, "api.example.test", "203.0.113.8");
-        GrantedAddresses.add(state, "other.test", "203.0.113.9");
-
-        final RunningEgress.Withdrawal taken = narrow();
-
-        assertThat(taken.outcome()).isEqualTo(RunningEgress.Outcome.NARROWED);
-        assertThat(enforcement.calls)
-                .contains("withdraw 203.0.113.7", "withdraw 203.0.113.8")
-                .doesNotContain("withdraw 203.0.113.9");
-        assertThat(GrantedAddresses.forCovered(state, "example.test", List.of())).isEmpty();
-        assertThat(GrantedAddresses.forName(state, "other.test")).containsExactly("203.0.113.9");
-        assertThat(GrantedNames.withdrawnAfter(state, "api.example.test", 0)).isTrue();
-    }
-
-    @Test
-    void anAddressAnotherGrantStillCoversStaysOpenWhenAParentIsWithdrawn() throws IOException {
-        GrantedNames.add(state, "other.test");
-        GrantedAddresses.add(state, "other.test", "203.0.113.7");
-        GrantedAddresses.add(state, "api.example.test", "203.0.113.8");
-
-        final RunningEgress.Withdrawal taken = narrow();
-
-        assertThat(taken.outcome()).isEqualTo(RunningEgress.Outcome.NARROWED);
-        assertThat(enforcement.calls)
-                .as("the shared address stays open under the grant that remains")
-                .contains("withdraw 203.0.113.8")
-                .doesNotContain("withdraw 203.0.113.7");
-        assertThat(GrantedAddresses.forName(state, "example.test")).isEmpty();
-        assertThat(GrantedAddresses.forName(state, "api.example.test")).isEmpty();
-        assertThat(GrantedAddresses.forName(state, "other.test")).containsExactly("203.0.113.7");
-        assertThat(GrantedNames.all(state)).containsExactly("other.test");
-    }
-
-    @Test
-    void theAddressesGoToTheHandleTheEnforcementRebuilt() {
-        final RunningEgress.Withdrawal taken = narrow();
-
-        assertThat(taken.outcome()).isEqualTo(RunningEgress.Outcome.NARROWED);
-        assertThat(enforcement.calls)
-                .containsExactly(
-                        "enforced " + CONTAINER + " run " + mark(), "withdraw 203.0.113.7");
         assertThat(runner.lines())
-                .as("no process id is asked for and no firewall command runs outside the handle")
-                .noneMatch(line -> line.contains("nsenter") || line.contains("{{.State.Pid}}"));
-        assertThat(runtime.state().asked)
-                .as("nor is the runtime asked for one")
-                .noneMatch(asked -> asked.startsWith("pidOf") || asked.startsWith("processOf"));
-    }
-
-    @Test
-    void aContainerThatStoppedMeanwhileHasNothingLeftToNarrow() {
-        enforcement.running = false;
-
-        final RunningEgress.Withdrawal taken = narrow();
-
-        assertThat(taken.outcome()).isEqualTo(RunningEgress.Outcome.NARROWED);
-        assertThat(enforcement.calls).containsExactly("enforced " + CONTAINER + " run " + mark());
-    }
-
-    @Test
-    void aHandleThatCannotBeRebuiltIsLoudAndNeverNarrowed() {
-        enforcement.lost = "the process of " + CONTAINER + " cannot be found though it runs";
-
-        final RunningEgress.Withdrawal taken = narrow();
-
-        assertThat(taken.outcome()).isEqualTo(RunningEgress.Outcome.FAILED);
-        assertThat(taken.detail()).contains("cannot be found though it runs");
-        assertThat(GrantedNames.all(state))
-                .as("the grant is kept, so the withdrawal can be asked again")
-                .containsExactly("example.test");
-    }
-
-    @Test
-    void aWithdrawalThatFailsAsTheContainerStopsHasNarrowedIt() {
-        enforcement.withdrawing =
-                () -> {
-                    // The container stopped under the withdrawal: its block went with it.
-                    enforcement.running = false;
-                    throw new org.fuin.porelo.shield.EnforcementException(
-                            "nft ran into a gone task");
-                };
-
-        final RunningEgress.Withdrawal taken = narrow();
-
-        assertThat(taken.outcome()).isEqualTo(RunningEgress.Outcome.NARROWED);
-        assertThat(GrantedNames.all(state)).as("nothing is left to withdraw").isEmpty();
-    }
-
-    @Test
-    void aWithdrawalTheFirewallRefusedKeepsTheGrantAndASecondOneTakesItOut() throws IOException {
-        final int[] failures = {1};
-        enforcement.withdrawing =
-                () -> {
-                    if (failures[0]-- > 0) {
-                        throw new IllegalStateException("nft answered an error");
-                    }
-                };
-
-        final RunningEgress.Withdrawal first = narrow();
-
-        assertThat(first.outcome()).isEqualTo(RunningEgress.Outcome.FAILED);
-        assertThat(GrantedNames.withdrawnAfter(state, "example.test", 0)).isFalse();
-        assertThat(first.detail()).contains("nft answered an error");
-        assertThat(GrantedNames.all(state))
-                .as("the grant is kept while its address is still in the firewall")
-                .containsExactly("example.test");
-        assertThat(GrantedAddresses.forName(state, "example.test")).containsExactly("203.0.113.7");
-
-        final RunningEgress.Withdrawal second = narrow();
-
-        assertThat(second.outcome()).isEqualTo(RunningEgress.Outcome.NARROWED);
-        assertThat(enforcement.calls)
-                .as("the second withdrawal takes the address out again")
-                .containsExactly(
-                        "enforced " + CONTAINER + " run " + mark(),
-                        "withdraw 203.0.113.7",
-                        "enforced " + CONTAINER + " run " + mark(),
-                        "enforced " + CONTAINER + " run " + mark(),
-                        "withdraw 203.0.113.7");
-        assertThat(GrantedNames.all(state)).isEmpty();
+                .as("no address of a name is in it")
+                .noneMatch(line -> line.contains("nsenter") || line.contains("nft"));
     }
 
     @Test
@@ -309,21 +126,14 @@ class RunningEgressEnforcementTest {
                             assertThat(withdrawal.isDone())
                                     .as("a narrow waits while a resume holds its lock")
                                     .isFalse();
-                            assertThat(enforcement.calls)
-                                    .as("nothing withdrawn from the firewall meanwhile")
-                                    .noneMatch(call -> call.startsWith("withdraw"));
                             assertThat(GrantedNames.all(state))
                                     .as("the grant as it was")
                                     .containsExactly("example.test");
-                            assertThat(GrantedAddresses.forName(state, "example.test"))
-                                    .as("its address record as it was")
-                                    .containsExactly("203.0.113.7");
                             return withdrawal;
                         });
 
         assertThat(pending.get(15, java.util.concurrent.TimeUnit.SECONDS).outcome())
                 .isEqualTo(RunningEgress.Outcome.NARROWED);
-        assertThat(enforcement.calls).contains("withdraw 203.0.113.7");
         assertThat(GrantedNames.all(state)).isEmpty();
     }
 
@@ -344,15 +154,12 @@ class RunningEgressEnforcementTest {
                             // Stopped only now, past the narrow's first look at whether it runs:
                             // only its read under the locks can find it stopped.
                             task.running = false;
-                            enforcement.running = false;
                             return withdrawal;
                         });
 
         assertThat(pending.get(15, java.util.concurrent.TimeUnit.SECONDS).outcome())
                 .isEqualTo(RunningEgress.Outcome.NOT_RUNNING);
-        assertThat(enforcement.calls).as("no block asked for").isEmpty();
         assertThat(GrantedNames.all(state)).containsExactly("example.test");
-        assertThat(GrantedAddresses.forName(state, "example.test")).containsExactly("203.0.113.7");
     }
 
     @Test
@@ -376,59 +183,7 @@ class RunningEgressEnforcementTest {
         assertThat(listings).as("the first look and the read under the locks").hasValue(2);
         assertThat(taken.outcome()).isEqualTo(RunningEgress.Outcome.NOT_RUNNING);
         assertThat(taken.detail()).contains("changed while it was read");
-        assertThat(enforcement.calls).as("no block of either run asked for").isEmpty();
         assertThat(GrantedNames.all(state)).containsExactly("example.test");
-        assertThat(GrantedAddresses.forName(state, "example.test")).containsExactly("203.0.113.7");
-    }
-
-    @Test
-    void aNarrowPinnedToOneRunWithdrawsNothingFromARunStartedAgainUnderItsName() {
-        final String first = mark();
-        // The run the narrow read ends, and its task is started again under the same name, just
-        // before the block is rebuilt.
-        final java.util.concurrent.atomic.AtomicBoolean restarted =
-                new java.util.concurrent.atomic.AtomicBoolean();
-        enforcement.runs =
-                run -> {
-                    if (restarted.compareAndSet(false, true)) {
-                        task.run++;
-                    }
-                    return run.value().equals(mark());
-                };
-
-        final RunningEgress.Withdrawal taken = narrow();
-
-        assertThat(enforcement.calls)
-                .as("the block of the run it read, which ended, and nothing of the new one")
-                .containsExactly("enforced " + CONTAINER + " run " + first);
-        assertThat(taken.outcome()).isEqualTo(RunningEgress.Outcome.NARROWED);
-        assertThat(mark()).as("another run of the same name").isNotEqualTo(first);
-    }
-
-    @Test
-    void aWithdrawalWhoseRunWasStartedAgainUnderItHasNarrowedThatRun() {
-        final String first = mark();
-        enforcement.runs = run -> run.value().equals(mark());
-        enforcement.withdrawing =
-                () -> {
-                    // Its run ended under the withdrawal, and another run of the same name began.
-                    task.run++;
-                    throw new org.fuin.porelo.shield.EnforcementException(
-                            "nft ran into a run that ended");
-                };
-
-        final RunningEgress.Withdrawal taken = narrow();
-
-        assertThat(taken.outcome())
-                .as("the run it narrowed reaches nothing any more, whatever the new one does")
-                .isEqualTo(RunningEgress.Outcome.NARROWED);
-        assertThat(enforcement.calls)
-                .as("asked whether the same run stopped, never the new one by its name")
-                .containsExactly(
-                        "enforced " + CONTAINER + " run " + first,
-                        "withdraw 203.0.113.7",
-                        "enforced " + CONTAINER + " run " + first);
-        assertThat(GrantedNames.all(state)).isEmpty();
     }
 
     @Test
@@ -458,7 +213,6 @@ class RunningEgressEnforcementTest {
                     .as("no lock left beside it")
                     .containsExactlyInAnyOrderElementsOf(beside);
         }
-        assertThat(enforcement.calls).isEmpty();
     }
 
     @Test
@@ -475,7 +229,7 @@ class RunningEgressEnforcementTest {
                                     withdrawal =
                                             new java.util.concurrent.FutureTask<>(
                                                     () ->
-                                                            new RunningEgress(hurried, enforcement)
+                                                            new RunningEgress(hurried)
                                                                     .narrow(
                                                                             CONTAINER,
                                                                             List.of("example.test"),
@@ -498,9 +252,7 @@ class RunningEgressEnforcementTest {
         assertThat(taken.outcome()).isEqualTo(RunningEgress.Outcome.FAILED);
         assertThat(taken.detail())
                 .isEqualTo("a restart of " + CONTAINER + " is running, try again");
-        assertThat(enforcement.calls).as("nothing withdrawn").isEmpty();
         assertThat(GrantedNames.all(state)).containsExactly("example.test");
-        assertThat(GrantedAddresses.forName(state, "example.test")).containsExactly("203.0.113.7");
     }
 
     @Test
@@ -533,7 +285,7 @@ class RunningEgressEnforcementTest {
         final java.util.concurrent.atomic.AtomicBoolean begun =
                 new java.util.concurrent.atomic.AtomicBoolean();
         final java.util.function.LongSupplier clock = () -> begun.getAndSet(true) ? waited : 0L;
-        return new RunningEgress(context, enforcement, clock)
+        return new RunningEgress(context, clock)
                 .narrow(
                         CONTAINER,
                         List.of("example.test"),
@@ -565,11 +317,6 @@ class RunningEgressEnforcementTest {
         return withdrawal;
     }
 
-    /** The mark of the task's current run, as the runtime gives it. */
-    private String mark() {
-        return context.containers().markOf(CONTAINER).orElseThrow().value();
-    }
-
     /** Waits for a latch, inside a lock that may only throw an I/O failure. */
     private static void awaited(final java.util.concurrent.CountDownLatch started)
             throws IOException {
@@ -582,7 +329,7 @@ class RunningEgressEnforcementTest {
     }
 
     private RunningEgress.Withdrawal narrow() {
-        return new RunningEgress(context, enforcement)
+        return new RunningEgress(context)
                 .narrow(CONTAINER, List.of("example.test"), RunningEgress.Scope.RUN, false);
     }
 }

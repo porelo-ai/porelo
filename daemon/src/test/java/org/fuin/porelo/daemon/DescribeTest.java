@@ -91,17 +91,6 @@ class DescribeTest {
         assertThat(withoutNsenter).isEmpty();
     }
 
-    @Test
-    void aResolverThatCannotFillTheSetsLeavesOutTheBlockAlone() {
-        // A dnsmasq without nftset refuses no start: its hook fails soft (SupervisorHook).
-        runner = fixtures().answering("dnsmasq-of-the-test", "Compile time options: IPv6");
-
-        final List<String> expected = new ArrayList<>(Offers.words());
-        expected.remove(Offers.EGRESS_ENFORCED);
-        assertThat(Offers.protections(context(), readingEnforcement(), DEADLINE))
-                .isEqualTo(expected);
-    }
-
     @ParameterizedTest
     @EnumSource(Footing.class)
     void aFootingThatIsNotOkLeavesOutTheWordsThatRestOnIt(final Footing failing) {
@@ -121,7 +110,6 @@ class DescribeTest {
             switch (failing) {
                 case PODMAN, HOOKS, PASTA, ROOTLESS_NETWORK, OPENSSH, ENFORCEMENT_PROGRAMS ->
                         expected.clear();
-                case RESOLVER_SETS -> expected.remove(Offers.EGRESS_ENFORCED);
                 case GIT -> expected.remove(Offers.GATE);
             }
             assertThat(named).as("%s %s", failing, state).isEqualTo(expected);
@@ -137,13 +125,11 @@ class DescribeTest {
                                     if (footing == Footing.GIT) {
                                         throw new IllegalStateException("could not run");
                                     }
-                                    return footing == Footing.RESOLVER_SETS
-                                            ? List.of()
-                                            : ok(footing);
+                                    return ok(footing);
                                 },
                                 DEADLINE))
-                .doesNotContain(Offers.GATE, Offers.EGRESS_ENFORCED)
-                .contains(Offers.CREDENTIALS_OUTSIDE);
+                .doesNotContain(Offers.GATE)
+                .contains(Offers.CREDENTIALS_OUTSIDE, Offers.EGRESS_ENFORCED);
     }
 
     @Test
@@ -227,7 +213,7 @@ class DescribeTest {
                             if (footing == Footing.PODMAN && read.incrementAndGet() == 1) {
                                 return ok(footing);
                             }
-                            if (footing == Footing.RESOLVER_SETS && read.get() == 1) {
+                            if (footing == Footing.ENFORCEMENT_PROGRAMS && read.get() == 1) {
                                 try {
                                     Thread.sleep(Duration.ofSeconds(30));
                                 } catch (final InterruptedException ex) {
@@ -240,7 +226,7 @@ class DescribeTest {
         final Set<Footing> cut = kept.held();
         final Set<Footing> again = eventually(kept, read, 2);
 
-        assertThat(cut).doesNotContain(Footing.RESOLVER_SETS, Footing.GIT);
+        assertThat(cut).doesNotContain(Footing.ENFORCEMENT_PROGRAMS, Footing.GIT);
         assertThat(again).as("read again, in whole").containsExactlyInAnyOrder(Footing.values());
     }
 
@@ -261,7 +247,7 @@ class DescribeTest {
                             if (footing == Footing.GIT) {
                                 next.incrementAndGet();
                             }
-                            if (footing == Footing.RESOLVER_SETS && read.get() == 1) {
+                            if (footing == Footing.ENFORCEMENT_PROGRAMS && read.get() == 1) {
                                 // Deaf to its interrupt, as a stuck external program can be.
                                 boolean released = false;
                                 while (!released) {
@@ -278,10 +264,10 @@ class DescribeTest {
         final Set<Footing> first = kept.held();
         final Set<Footing> second = kept.held();
 
-        assertThat(first).doesNotContain(Footing.RESOLVER_SETS);
+        assertThat(first).doesNotContain(Footing.ENFORCEMENT_PROGRAMS);
         assertThat(second)
                 .as("the reading still running is not doubled; this call fails closed")
-                .doesNotContain(Footing.RESOLVER_SETS, Footing.GIT);
+                .doesNotContain(Footing.ENFORCEMENT_PROGRAMS, Footing.GIT);
         assertThat(read.get()).as("no second reading").isEqualTo(1);
 
         release.countDown();
@@ -532,19 +518,16 @@ class DescribeTest {
 
     private FakeCommandRunner runner = fixtures();
 
-    /** A machine whose resolver fills the allow sets; podman is the in-memory runtime's. */
+    /** A machine with every program; podman is the in-memory runtime's. */
     private static FakeCommandRunner fixtures() {
-        return new FakeCommandRunner()
-                .answering("dnsmasq-of-the-test", "Compile time options: IPv6 nftset");
+        return new FakeCommandRunner();
     }
 
     /** Reads the enforcement's footing by the real probes, every other one as OK. */
     private java.util.function.Function<Footing, List<Probe>> readingEnforcement() {
         final MachineReadiness readiness = new MachineReadiness(context());
         return footing ->
-                footing == Footing.ENFORCEMENT_PROGRAMS || footing == Footing.RESOLVER_SETS
-                        ? readiness.read(footing)
-                        : ok(footing);
+                footing == Footing.ENFORCEMENT_PROGRAMS ? readiness.read(footing) : ok(footing);
     }
 
     /** What the contract says of Describe, with every word it may answer. */
@@ -613,15 +596,12 @@ class DescribeTest {
                         dir);
         return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
                 .withRuntimes(runtimes)
-                .withEnforcement(context -> requiring(nftNsenterAndResolver()));
+                .withEnforcement(context -> requiring(nftAndNsenter()));
     }
 
-    /** What nftables in the task needs, its resolver asked as the test's runner answers. */
-    private static List<EgressEnforcement.Requirement> nftNsenterAndResolver() {
+    /** What nftables in the task needs. */
+    private static List<EgressEnforcement.Requirement> nftAndNsenter() {
         return List.of(
-                new EgressEnforcement.Requirement.ResolverSets(
-                        EgressEnforcement.Requirement.Need.BLOCK,
-                        () -> List.of("dnsmasq-of-the-test", "--version")),
                 new EgressEnforcement.Requirement.Program(
                         EgressEnforcement.Requirement.Need.BLOCK, "nft", "nft", "no ruleset"),
                 new EgressEnforcement.Requirement.Program(

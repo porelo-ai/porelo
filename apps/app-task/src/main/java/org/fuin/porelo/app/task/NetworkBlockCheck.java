@@ -13,17 +13,17 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.Teardown;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskRunner;
+import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.runtime.container.ProbeResult;
 import org.fuin.porelo.runtime.container.TaskNetwork;
-import org.fuin.porelo.shield.DnsPolicy;
 import org.fuin.porelo.shield.ProbeWindows;
 import org.fuin.porelo.wire.GrantedNames;
+import org.fuin.porelo.wire.Sidecar;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -58,9 +58,8 @@ final class NetworkBlockCheck {
     private static final Pattern ADDRESS_LITERAL =
             Pattern.compile("[0-9]{1,3}(\\.[0-9]{1,3}){3}|[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*");
 
-    /** An upstream resolver as the task's ruleset opens it to Porelo's resolver alone. */
-    private static final Pattern RULESET_RESOLVER =
-            Pattern.compile("ip6? daddr (\\S+) meta skuid 0 udp dport 53 accept");
+    /** The port an upstream resolver answers on. */
+    private static final int DNS = 53;
 
     private final org.fuin.porelo.shield.EgressEnforcement enforcement;
 
@@ -251,7 +250,7 @@ final class NetworkBlockCheck {
                     unreadable(container, "its rollback could not be armed: " + ex.getMessage()),
                     armed);
         }
-        final String unsound = gateUnsound(helpers);
+        final String unsound = unsound(helpers);
         if (unsound != null) {
             return new Checked.Refused(
                     StartRefusal.NETWORK_BLOCK_UNREADABLE, unreadable(container, unsound), armed);
@@ -294,19 +293,23 @@ final class NetworkBlockCheck {
     }
 
     /**
-     * Says what is wrong with the task's gate as its start recorded it, where it has one: a gate
-     * whose address, port or way from the task cannot be read is never taken for no gate, which
-     * would leave the way to this host unprobed.
+     * Says what is wrong with what serves the task as its start recorded it: without a resolver's
+     * port and the address the task reaches this host at, nothing shows the way to this host open,
+     * and a gate whose address or port cannot be read is never taken for no gate.
      *
      * @param helpers The helpers its start recorded.
-     * @return What is wrong, or {@code null} for a sound gate or none.
+     * @return What is wrong, or {@code null} when all is sound.
      */
-    @Nullable String gateUnsound(final List<TaskHelpers.Helper> helpers) {
-        final TaskHelpers.Helper gate =
-                helpers.stream()
-                        .filter(helper -> "gate".equals(helper.name()))
-                        .findFirst()
-                        .orElse(null);
+    @Nullable String unsound(final List<TaskHelpers.Helper> helpers) {
+        if (NetworkServices.recorded(helpers).isEmpty()) {
+            return "its resolver and proxy are not recorded with the ports they listen on";
+        }
+        final String host = hostAddress();
+        if (host == null || !ADDRESS_LITERAL.matcher(host).matches()) {
+            return "the address it reaches this host at, which what serves it is found by, is not"
+                    + " recorded";
+        }
+        final TaskHelpers.Helper gate = gate(helpers);
         if (gate == null) {
             return null;
         }
@@ -327,33 +330,46 @@ final class NetworkBlockCheck {
         if (number < 1 || number > MAX_PORT) {
             return "its git gate's recorded command names no port it listens on";
         }
-        final String host = hostAddress();
-        if (host == null || !ADDRESS_LITERAL.matcher(host).matches()) {
-            return "the address it reaches this host at, which its gate is found by, is not"
-                    + " recorded";
-        }
         return null;
     }
 
-    /** Where the probe is pointed, from what the task's start recorded and what it may resolve. */
+    /**
+     * Where the probe is pointed, from what the task's start recorded, once it is sound: the gate's
+     * port as the one a rule opens, or the resolver's for a task without a gate.
+     */
     TaskNetwork.Target target(final List<TaskHelpers.Helper> helpers) {
-        final TaskHelpers.Helper gate =
-                helpers.stream()
-                        .filter(helper -> "gate".equals(helper.name()))
-                        .findFirst()
-                        .orElse(null);
-        final String bind = gate == null ? null : valueAfter(gate.command(), ADDRESS);
-        final String port = gate == null ? null : valueAfter(gate.command(), PORT);
-        int gatePort = 0;
-        try {
-            gatePort = port == null ? 0 : Integer.parseInt(port);
-        } catch (NumberFormatException ex) {
-            gatePort = 0;
-        }
-        final Set<String> upstreams = new LinkedHashSet<>(hostResolvers.get());
-        upstreams.addAll(rulesetResolvers());
+        final NetworkServices.Ports ports = NetworkServices.recorded(helpers).orElseThrow();
+        final TaskHelpers.Helper gate = gate(helpers);
         return new TaskNetwork.Target(
-                hostAddress(), bind, gatePort, canaries(), List.copyOf(upstreams));
+                java.util.Objects.requireNonNull(hostAddress(), "the address of this host"),
+                GateWiring.GATE_BIND,
+                gate == null
+                        ? ports.resolver()
+                        : Integer.parseInt(
+                                java.util.Objects.requireNonNull(
+                                        valueAfter(gate.command(), PORT), "the gate's port")),
+                gate == null ? "its resolver" : "its git gate",
+                NetworkServices.proxied(securityClass()),
+                canaries(helpers),
+                hostResolvers.get());
+    }
+
+    private static TaskHelpers.@Nullable Helper gate(final List<TaskHelpers.Helper> helpers) {
+        return helpers.stream()
+                .filter(helper -> "gate".equals(helper.name()))
+                .findFirst()
+                .orElse(null);
+    }
+
+    /** The task's class as its start recorded it; one that cannot be read has a proxy to show. */
+    private SecurityClass securityClass() {
+        try {
+            return "offline".equals(Sidecar.readFrom(state.resolve("sidecar.json")).securityClass())
+                    ? SecurityClass.OFFLINE
+                    : SecurityClass.GUARDED;
+        } catch (IOException | RuntimeException ex) {
+            return SecurityClass.GUARDED;
+        }
     }
 
     /** Ends the probe's windows now it returned, so nothing after it goes unasked. */
@@ -385,8 +401,8 @@ final class NetworkBlockCheck {
                             "tcp", listener.address(), listener.port(), from, until));
         }
         for (final String upstream : target.upstreams()) {
-            windows.add(new ProbeWindows.Window("udp", upstream, DnsPolicy.PORT, from, until));
-            windows.add(new ProbeWindows.Window("tcp", upstream, DnsPolicy.PORT, from, until));
+            windows.add(new ProbeWindows.Window("udp", upstream, DNS, from, until));
+            windows.add(new ProbeWindows.Window("tcp", upstream, DNS, from, until));
         }
         ProbeWindows.add(state, windows);
         return from;
@@ -403,11 +419,10 @@ final class NetworkBlockCheck {
         }
     }
 
-    /** The names the probe may ask: none the task's resolver forwards, holds or was granted. */
-    List<String> canaries() {
+    /** The names the probe may ask: none the task was started with or granted since. */
+    List<String> canaries(final List<TaskHelpers.Helper> helpers) {
         final Set<String> allowed = new LinkedHashSet<>(GrantedNames.all(state));
-        allowed.addAll(namesIn(state.resolve(DnsPolicy.SERVERS_FILE), "server=/", '/'));
-        allowed.addAll(namesIn(state.resolve("dns.conf"), "host-record=", ','));
+        allowed.addAll(NetworkServices.names(helpers));
         return TaskNetwork.CANARIES.stream()
                 .filter(name -> allowed.stream().noneMatch(rule -> covers(rule, name)))
                 .toList();
@@ -416,47 +431,6 @@ final class NetworkBlockCheck {
     private static boolean covers(final String rule, final String name) {
         final String domain = rule.startsWith(".") ? rule.substring(1) : rule;
         return name.equals(domain) || name.endsWith("." + domain);
-    }
-
-    private static List<String> namesIn(final Path file, final String prefix, final char end) {
-        if (!Files.isRegularFile(file)) {
-            return List.of();
-        }
-        try {
-            final List<String> names = new ArrayList<>();
-            for (final String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-                final String text = line.strip();
-                if (!text.startsWith(prefix)) {
-                    continue;
-                }
-                final String rest = text.substring(prefix.length());
-                final int at = rest.indexOf(end);
-                names.add((at < 0 ? rest : rest.substring(0, at)).strip());
-            }
-            return names;
-        } catch (IOException ex) {
-            // Unread, nothing is taken out: a canary the task may resolve then answers, and the
-            // probe refuses rather than passing.
-            return List.of();
-        }
-    }
-
-    private List<String> rulesetResolvers() {
-        final Path file = state.resolve("ruleset.nft");
-        if (!Files.isRegularFile(file)) {
-            return List.of();
-        }
-        try {
-            final List<String> found = new ArrayList<>();
-            final Matcher matcher =
-                    RULESET_RESOLVER.matcher(Files.readString(file, StandardCharsets.UTF_8));
-            while (matcher.find()) {
-                found.add(matcher.group(1));
-            }
-            return found;
-        } catch (IOException ex) {
-            return List.of();
-        }
     }
 
     private static @Nullable String valueAfter(final List<String> command, final String option) {

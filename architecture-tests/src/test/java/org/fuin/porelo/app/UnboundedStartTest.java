@@ -97,7 +97,6 @@ class UnboundedStartTest {
                     Map.entry(file("apps/app-base", "app/base/EventLog"), SYSTEM),
                     Map.entry(file("apps/app-base", "app/base/PoreloContext"), SYSTEM),
                     Map.entry(file("apps/app-base", "app/base/PastaFloor"), VERSION),
-                    Map.entry(file("apps/app-egress", "app/egress/RunningEgress"), SYSTEM),
                     Map.entry(file("apps/app-gate", "app/gate/HostPush"), GIT),
                     Map.entry(file("apps/app-gate", "app/gate/ScannerTargets"), GIT),
                     Map.entry(file("apps/app-gate", "app/gate/ScannerImportRun"), SCOPE),
@@ -192,14 +191,10 @@ class UnboundedStartTest {
                             file("apps/app-task", "app/task/TaskPortCommand"),
                             "Porelo's own port forward, for as long as the person holds it"),
                     Map.entry(
-                            file("apps/app-egress", "app/egress/ShieldDnsCommand"),
-                            "dnsmasq, which reads Porelo's own configuration and the task's queries for names"),
-                    Map.entry(
                             file("apps/app-egress", "app/egress/ShieldWatchCommand"),
                             "the watcher's reader, inside the watcher's bounded scope"),
                     Map.entry(file("hooks", "hooks/NftHook"), HOOK),
                     Map.entry(file("hooks", "hooks/ReaderHook"), HOOK),
-                    Map.entry(file("hooks", "hooks/SupervisorHook"), HOOK),
                     Map.entry(
                             file("host", "host/HostPrograms"),
                             "the host's own program, which the host's units bound"),

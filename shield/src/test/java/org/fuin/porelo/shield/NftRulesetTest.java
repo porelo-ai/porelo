@@ -77,7 +77,7 @@ class NftRulesetTest {
                             .hostEndpoint(gate("169.254.1.2"))
                             .hostService("169.254.1.2");
             if (securityClass != SecurityClass.OFFLINE) {
-                ruleset.localV4("127.0.0.0/8").resolver("192.0.2.53");
+                ruleset.localV4("127.0.0.0/8");
             }
             final java.util.List<String> accepting =
                     ruleset.render()
@@ -120,7 +120,6 @@ class NftRulesetTest {
 
         final String rendered =
                 new NftRuleset(SecurityClass.GUARDED)
-                        .resolver("10.89.0.1")
                         .allowV4("140.82.112.0/20")
                         .allowV6("2606:50c0::/32")
                         .render();
@@ -151,12 +150,9 @@ class NftRulesetTest {
         // Adding an address to an offline project must not open anything: the class decides, not
         // the set contents.
         final String rendered =
-                new NftRuleset(SecurityClass.OFFLINE)
-                        .allowV4("140.82.112.0/20")
-                        .resolver("10.89.0.1")
-                        .render();
+                new NftRuleset(SecurityClass.OFFLINE).allowV4("140.82.112.0/20").render();
 
-        assertThat(rendered).doesNotContain("daddr @allowed_v4").doesNotContain("dport 53 accept");
+        assertThat(rendered).doesNotContain("daddr @allowed_v4");
     }
 
     @Test
@@ -185,8 +181,8 @@ class NftRulesetTest {
     @Test
     void reachesAnAllowedHostOnWebPortsOnly() {
 
-        // The narrowing this exists for: an address enters the allow set from the resolver or from
-        // a clearance approval, and neither of them can name a port. Accepting every port to it
+        // The narrowing this exists for: an address enters the allow set from a clearance
+        // approval, which names no port. Accepting every port to it
         // would hand an agent git-over-ssh, which is a push that never passes the gate.
         final String rendered =
                 new NftRuleset(SecurityClass.GUARDED).allowV4("1.2.3.0/24").render();
@@ -245,20 +241,5 @@ class NftRulesetTest {
             assertThat(in).as("fixture /golden/" + name).isNotNull();
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
-    }
-
-    @Test
-    void onlyTheResolverItselfReachesTheUpstreamResolver() {
-
-        // The rule matched the destination alone, so every process in the task could ask the
-        // upstream directly: data left in query names, with no prompt and no log line. The resolver
-        // runs as the namespace's root, the agent does not.
-        final String rendered =
-                new NftRuleset(SecurityClass.GUARDED).resolver("10.89.0.1").render();
-
-        assertThat(rendered)
-                .contains("ip daddr 10.89.0.1 meta skuid 0 udp dport 53 accept")
-                .contains("ip daddr 10.89.0.1 meta skuid 0 tcp dport 53 accept")
-                .doesNotContain("ip daddr 10.89.0.1 udp dport 53 accept");
     }
 }

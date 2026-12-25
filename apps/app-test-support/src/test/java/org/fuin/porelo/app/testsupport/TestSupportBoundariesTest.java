@@ -86,6 +86,7 @@ class TestSupportBoundariesTest {
                                                 "org.fuin.porelo.core.config..",
                                                 "org.fuin.porelo.core.feature..",
                                                 "org.fuin.porelo.runtime..",
+                                                "org.fuin.porelo.wire",
                                                 "org.fuin.porelo.shield..")))
                 .because("the helpers use only the modules their pom.xml declares");
     }

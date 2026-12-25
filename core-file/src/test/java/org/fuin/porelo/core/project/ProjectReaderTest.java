@@ -516,9 +516,9 @@ class ProjectReaderTest {
     @Test
     void refusesADomainThatWouldWriteResolverConfiguration() {
 
-        // Each domain becomes a 'server=' and an 'nftset=' line in the container's dnsmasq
-        // configuration. A value carrying a newline is not a bad host name - it is extra
-        // configuration, written by whoever can edit this file.
+        // The domains become one argument, a list, of the task's resolver and proxy. A value
+        // carrying a separator is not a bad host name - it is another name, written by whoever can
+        // edit this file.
         final String[] hostile = {
             "evil.example\\nserver=/#/8.8.8.8",
             "evil.example/../..",

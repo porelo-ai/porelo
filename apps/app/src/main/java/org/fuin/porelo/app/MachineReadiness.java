@@ -34,7 +34,6 @@ import org.fuin.porelo.app.vault.KeePassXcNeeds;
 import org.fuin.porelo.app.vault.Probe;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.SocketClients;
-import org.fuin.porelo.shield.DnsmasqProbe;
 import org.fuin.porelo.wire.SocketContext;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
 
@@ -70,68 +69,6 @@ public final class MachineReadiness {
     static Result assess(java.util.function.Supplier<java.util.List<Probe>> source) {
         final java.util.List<Probe> probes = java.util.List.copyOf(source.get());
         return new Result(probes, ready(probes));
-    }
-
-    /**
-     * Reports whether the dnsmasq the hooks run can populate the firewall's allow set.
-     *
-     * <p>Without {@code --nftset} a declared domain resolves and is then dropped: names work,
-     * nothing connects, and the cause is invisible. A version number does not answer this - the
-     * option is a build-time choice - so the binary is asked what it was compiled with.
-     *
-     * @param versionCommand The command that asks it, by its fixed path.
-     * @return The probe.
-     */
-    Probe nftSetSupport(final java.util.function.Supplier<java.util.List<String>> versionCommand) {
-        final String name = "dnsmasq nftset";
-        final String install =
-                "install a dnsmasq built with nftset support"
-                        + " (Fedora and Debian both ship one)";
-        final java.util.List<String> version;
-        try {
-            version = versionCommand.get();
-        } catch (java.io.UncheckedIOException ex) {
-            // The hooks run only a root-owned dnsmasq in the fixed directories; judging one from
-            // PATH said yes about a program no task would use.
-            if (ex.getCause() instanceof org.fuin.porelo.wire.SystemProgram.Missing) {
-                return Probe.missing(
-                        name,
-                        "no dnsmasq in /usr/sbin, /usr/bin, /sbin or /bin, the only places the"
-                                + " hooks take it from, so no declared domain resolves",
-                        install);
-            }
-            return Probe.missing(
-                    name,
-                    "the hooks refuse this dnsmasq, so no declared domain resolves: "
-                            + ex.getMessage(),
-                    "make dnsmasq root's own and writable by root alone, as its package installs"
-                            + " it");
-        }
-        try {
-            final CommandResult result =
-                    context.runner().run(org.fuin.porelo.core.process.Command.of(version));
-            if (!result.successful()) {
-                return Probe.unknown(
-                        name,
-                        version.getFirst()
-                                + " did not run, so declared domains may not be reachable",
-                        install);
-            }
-            return DnsmasqProbe.supportsNftSet(result.standardOutput())
-                    ? Probe.ok(name, "yes")
-                    : Probe.missing(
-                            name,
-                            "this dnsmasq cannot open the firewall for declared domains",
-                            install);
-        } catch (RuntimeException ex) {
-            // Found and checked, so installed: it could not be started.
-            return Probe.unknown(
-                    name,
-                    version.getFirst()
-                            + " could not be started, so declared domains may not be reachable: "
-                            + ex.getMessage(),
-                    install);
-        }
     }
 
     /**
@@ -1149,11 +1086,6 @@ public final class MachineReadiness {
          * by its own line.
          */
         ENFORCEMENT_PROGRAMS,
-        /**
-         * Every resolver the enforcement requires to fill the block's allow sets: the {@code
-         * dnsmasq nftset} line.
-         */
-        RESOLVER_SETS,
         /** git, which the gate serves its mirror with: the {@code git} line. */
         GIT
     }
@@ -1175,10 +1107,6 @@ public final class MachineReadiness {
             case OPENSSH -> java.util.List.of(openSsh());
             case ENFORCEMENT_PROGRAMS ->
                     requiredOf(org.fuin.porelo.shield.EgressEnforcement.Requirement.Program.class);
-            case RESOLVER_SETS ->
-                    requiredOf(
-                            org.fuin.porelo.shield.EgressEnforcement.Requirement.ResolverSets
-                                    .class);
             case GIT -> java.util.List.of(git());
             case ROOTLESS_NETWORK -> java.util.List.of(rootlessNetwork());
         };
@@ -1643,16 +1571,9 @@ public final class MachineReadiness {
     }
 
     /**
-     * Reports what the enforcement of a task's network block requires at one need, as it names it:
-     * this check knows no program of it.
-     *
-     * @param need For the block to load, or to change a running one.
-     * @param finished Receives each probe in the enforcement's order as it completes.
-     */
-    /**
      * Reports every requirement of the enforcement of one kind, for either need, in its order.
      *
-     * @param kind Programs or resolvers.
+     * @param kind What kind of requirement.
      * @return The probes, none where the enforcement requires none of that kind.
      */
     private java.util.List<Probe> requiredOf(
@@ -1665,6 +1586,13 @@ public final class MachineReadiness {
         return java.util.List.copyOf(all);
     }
 
+    /**
+     * Reports what the enforcement of a task's network block requires at one need, as it names it:
+     * this check knows no program of it.
+     *
+     * @param need For the block to load, or to change a running one.
+     * @param finished Receives each probe in the enforcement's order as it completes.
+     */
     private void required(
             final org.fuin.porelo.shield.EgressEnforcement.Requirement.Need need,
             final java.util.function.Consumer<Probe> finished) {
@@ -1687,10 +1615,6 @@ public final class MachineReadiness {
                                                     program.name(),
                                                     program.program(),
                                                     program.consequence());
-                                    case org.fuin.porelo.shield.EgressEnforcement.Requirement
-                                                            .ResolverSets
-                                                    sets ->
-                                            nftSetSupport(sets.versionCommand());
                                 })
                 .forEach(finished);
     }

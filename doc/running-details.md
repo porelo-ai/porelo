@@ -35,8 +35,7 @@ See the example in [What it does, as root](running.md#what-it-does-as-root).
   its user services survive a logout, and with **subuid and subgid ranges**, without which rootless podman
   cannot map a container's users. These are where a hand-made account usually goes wrong.
 - **Checks what no package can promise**: that the repository really offers Porelo (an already installed
-  package would hide a broken source), and that dnsmasq can fill the firewall's allow set. It asks the dnsmasq the
-  hooks run, the first in `/usr/sbin`, `/usr/bin`, `/sbin` or `/bin`, never one found first on `PATH`.
+  package would hide a broken source).
 - **`--show` prints every command and runs none of them**, so you see what root will do before you give it
   root.
 
@@ -125,8 +124,8 @@ The unit restarts the daemon when it fails. It deliberately leaves out three thi
 
 It sets `OOMScoreAdjust=100`, the lowest value an account's own manager may give. What the daemon starts as a helper is
 put back to the account's 200 with `choom` where that is installed. A task's container, an agent's run, a session and
-what they start have 300, so when memory runs out, the kernel ends one of these first and the daemon last. So do the two
-small helpers the container's hooks start, its name server and the reader of its firewall's log. Porelo's own questions
+what they start have 300, so when memory runs out, the kernel ends one of these first and the daemon last. So does the small
+helper the container's hooks start, the reader of its firewall's log. Porelo's own questions
 into a container and the recording of its screen keep the daemon's value.
 
 ### A task ended for memory
@@ -230,8 +229,8 @@ old definition.
 ### A task outlives the daemon
 
 - Stopping a unit stops every process in its control group. So everything a task leaves running - the
-  container's monitor (`conmon`), its network, its resolver, its helpers, the client of an unattended run - is started in a scope of its own
-  under `porelo.slice`, by the daemon and by the CLI alike.
+  container's monitor (`conmon`), its network, its resolver and proxy, its other helpers, the client of an unattended
+  run - is started in a scope of its own under `porelo.slice`, by the daemon and by the CLI alike.
 - Stopping, restarting or losing the daemon does not end a task. `systemctl --user status porelo.slice` shows
   one scope per helper, one for the container's monitor and one for a run, each named after its task. A scope ends by itself
   once nothing in it runs, so removing a task leaves none behind. On a machine without a user manager the

@@ -30,8 +30,7 @@ class EgressRulesTest {
             final SecurityClass securityClass,
             final List<HostEndpoint> endpoints,
             final List<String> hostServices) {
-        return new EgressRules(
-                securityClass, endpoints, HOST, hostServices, List.of(), List.of(), List.of());
+        return new EgressRules(securityClass, endpoints, HOST, hostServices);
     }
 
     /** The rules that let something out to an address, as the hook loads them. */
@@ -60,6 +59,19 @@ class EgressRulesTest {
                         "ip daddr 169.254.1.2 udp dport 5301 accept",
                         "ip daddr 169.254.1.2 tcp dport 5301 accept",
                         "ip daddr 169.254.1.2 tcp dport 443 accept");
+    }
+
+    @ParameterizedTest
+    @EnumSource(SecurityClass.class)
+    void opensNoPort53AndTellsNoUserApart(final SecurityClass each) {
+        final String ruleset =
+                new EgressRules(each, List.of(udp(HOST, 5301), tcp(HOST, 5301)), HOST, List.of())
+                        .ruleset();
+
+        assertThat(ruleset.lines().map(String::strip).filter(line -> !line.startsWith("#")))
+                .as("the task's resolver is on this host, so no user in the task has another way")
+                .noneMatch(line -> line.contains("dport 53 "))
+                .noneMatch(line -> line.contains("skuid"));
     }
 
     @Test
@@ -112,10 +124,7 @@ class EgressRulesTest {
                                         SecurityClass.OFFLINE,
                                         List.of(),
                                         address,
-                                        List.of("forge.test"),
-                                        List.of(),
-                                        List.of(),
-                                        List.of()))
+                                        List.of("forge.test")))
                 .as("declared services at '%s'", address)
                 .isInstanceOf(IllegalArgumentException.class);
     }

@@ -820,13 +820,13 @@ class StartRequestsPinTest {
                         PROJECT,
                         "guarded",
                         state.resolve("ruleset.nft").toString(),
-                        state.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         state.toString(),
                         task,
                         null,
                         null,
-                        org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                        org.fuin.porelo.wire.Sidecar.NETWORK)
                 .writeTo(durable.resolve("sidecar.json"));
     }
 }

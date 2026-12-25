@@ -1,0 +1,246 @@
+# Reads porelo's printed form: the lines of the task's own logs, which are no --json answer.
+@slow @long
+Feature: A task reaches the web by the names it declared, through a resolver and a proxy of its own
+
+    The task's resolver answers a declared name with the one address its connections come to the
+    proxy at, and the proxy lets a connection through by the name in it. An address opens nothing by
+    itself: another name at a declared name's address is another name. Both run on this host, for this
+    task alone, and are gone with it. Nothing in the task is told of a proxy.
+
+    Background:
+        Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
+        And a vault of this scenario's own, unlocked with the passphrase "acceptance"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
+
+    Scenario: every package tool and git reach their declared hosts, and none is given a proxy setting
+        Given a project called "webtools" of class "guarded" whose project file also says:
+            """
+              run: |
+                RUN apt-get update && apt-get install -y --no-install-recommends \
+                      maven npm python3-pip golang-go cargo \
+                    && rm -rf /var/lib/apt/lists/*
+            egress:
+              domains:
+                - repo.maven.apache.org
+                - registry.npmjs.org
+                - pypi.org
+                - files.pythonhosted.org
+                - proxy.golang.org
+                - sum.golang.org
+                - index.crates.io
+                - static.crates.io
+                - azure.archive.ubuntu.com
+                - salsa.debian.org
+            """
+        When a task called "tools" is started in "webtools" for the "stub" agent and left running
+        And the task's container runs:
+            """
+            env | grep -i '_proxy=' || echo "no proxy is set"
+            work=$(mktemp -d) && cd "$work" || exit 1
+            # Each says what it got, or its last lines, so a failure here names its tool.
+            tried() { name=$1; shift; if "$@" > "$work/$name.log" 2>&1; then echo "$name: fetched"; else echo "$name: failed"; tail -n 5 "$work/$name.log"; fi; }
+            in_go() { mkdir go && cd go && export GOPATH="$work/gopath" GOTOOLCHAIN=local && go mod init example.test/x && go mod download golang.org/x/text@v0.14.0; }
+            in_cargo() { export CARGO_HOME="$work/cargo-home"; cargo new --vcs none fetching && cd fetching && cargo add itoa@1.0.10 && cargo fetch; }
+            in_npm() { mkdir npm && cd npm && npm install --cache "$work/npm-cache" --no-audit --no-fund is-number@7.0.0; }
+            tried maven mvn -B -Dmaven.repo.local="$work/m2" dependency:get -Dartifact=org.apache.commons:commons-lang3:3.14.0
+            (tried npm in_npm)
+            tried pip pip install --no-cache-dir --target "$work/pip" six==1.16.0
+            (tried go in_go)
+            (tried cargo in_cargo)
+            tried git git clone --depth 1 https://salsa.debian.org/debian/hello.git
+            """
+        Then its output contains "no proxy is set"
+        And its output contains "maven: fetched"
+        And its output contains "npm: fetched"
+        And its output contains "pip: fetched"
+        And its output contains "go: fetched"
+        And its output contains "cargo: fetched"
+        And its output contains "git: fetched"
+        # Over plain HTTP, and as the container's root, whom the proxy tells from nobody else.
+        When a script runs about the task:
+            """
+            podman exec --user root {task} apt-get update 2>&1 | tail -n 3
+            podman exec --user root {task} sh -c 'ls /var/lib/apt/lists | grep -q InRelease' && echo "apt-get: fetched"
+            grep -E ' http azure\.archive\.ubuntu\.com allowed: ' {state}/proxy.log | head -n 1 | sed 's/^[^ ]* /logged: /'
+            """
+        Then its output contains "apt-get: fetched"
+        And its output contains "logged: http azure.archive.ubuntu.com allowed: "
+
+    Scenario: another name at a declared name's address is closed, and nobody is asked about it
+        Given a project called "webnames" of class "guarded" whose project file also says:
+            """
+            egress:
+              domains: [salsa.debian.org]
+            """
+        When a task called "second" is started in "webnames" for the "stub" agent and left running
+        And a script runs about the task:
+            """
+            in_task() { podman exec --user agent {task} "$@"; }
+            in_task curl -s -o /dev/null --max-time 20 https://salsa.debian.org/ && echo "the declared name is reached"
+            timeout 25 porelo shield subscribe --socket {state}/clearance.sock --count 1 > "$HOME/asked.txt" 2>&1 & asking=$!
+            sleep 2
+            # At the address the task was told, which is its proxy's.
+            address=$(in_task getent ahostsv4 salsa.debian.org | awk '{ print $1; exit }')
+            in_task curl -sk -o /dev/null --max-time 10 --resolve "undeclared.example:443:$address" https://undeclared.example/ \
+                && echo "a second name at its address is open" || echo "a second name at its address is closed"
+            # And at the address the name really has, which this host is asked for.
+            real=$(getent ahostsv4 salsa.debian.org | awk '{ print $1; exit }')
+            in_task curl -sk -o /dev/null --max-time 5 --resolve "salsa.debian.org:443:$real" https://salsa.debian.org/ \
+                && echo "its real address is open" || echo "its real address is closed"
+            wait "$asking"
+            grep -E ' tls undeclared\.example refused: ' {state}/proxy.log | head -n 1 | sed 's/^[^ ]* /logged: /'
+            grep -c undeclared.example {state}/events.jsonl "$HOME/asked.txt" | sed 's|.*/||; s/^/named in /'
+            grep -qF "$real" "$HOME/asked.txt" && echo "the bare address is asked about"
+            rm -f "$HOME/asked.txt"
+            """
+        Then its output contains "the declared name is reached"
+        And its output contains "a second name at its address is closed"
+        And its output contains "its real address is closed"
+        And its output contains "logged: tls undeclared.example refused: the task may not reach this name"
+        And its output contains "named in events.jsonl:0"
+        And its output contains "named in asked.txt:0"
+        And its output contains "the bare address is asked about"
+
+    Scenario: git over ssh to a declared host is closed, on 22 and on 443
+        Given a project called "webnames" of class "guarded" whose project file also says:
+            """
+            egress:
+              domains: [salsa.debian.org]
+            """
+        When a task called "ssh" is started in "webnames" for the "stub" agent and left running
+        And a script runs about the task:
+            """
+            for port in 22 443; do
+                said=$(podman exec --user agent {task} bash -c "exec 3<>/dev/tcp/salsa.debian.org/$port && printf 'SSH-2.0-probe\r\n' >&3 && timeout 10 head -c 3 <&3" 2>/dev/null)
+                echo "ssh on $port: ${said:-closed}"
+            done
+            grep -E ' tls - refused: ' {state}/proxy.log | head -n 1 | sed 's/^[^ ]* /logged: /'
+            """
+        Then its output contains "ssh on 22: closed"
+        And its output contains "ssh on 443: closed"
+        And its output contains "logged: tls - refused: it is no TLS"
+
+    Scenario Outline: a task of class <class> reaches its own ports on this host and no other
+        Given a project called "ports-<class>" of class "<class>" whose project file also says:
+            """
+            egress:
+              host_services: [forge.host-service.test]
+            """
+        When a task called "ports" is started in "ports-<class>" for the "stub" agent and left running
+        And a script runs about the task:
+            """
+            pid=$(cut -d' ' -f1 {state}/egress.pid)
+            port() { tr '\0' '\n' < "/proc/$pid/cmdline" | grep -A1 -x -- "--$1-port" | tail -n 1; }
+            # Closed is dropped until the limit (124) or refused (1); a probe that could not run is neither.
+            tried() {
+                podman exec --user agent {task} timeout 5 bash -c "echo > /dev/tcp/$2/$3" 2>/dev/null; rc=$?
+                case $rc in 0) echo "$1: open" ;; 1|124) echo "$1: closed" ;; *) echo "$1: could not be tried ($rc)" ;; esac
+            }
+            coproc OWN { exec python3 -I -c 'import socket,sys; s=socket.create_server(("127.0.0.1",0)); print(s.getsockname()[1], flush=True); sys.stdin.read()'; }
+            read -r -t 10 other <&"${OWN[0]}"
+            tried "its resolver" 169.254.1.2 "$(port resolver)"
+            tried "its proxy" 169.254.1.2 "$(port https)"
+            tried "another port of this host" 169.254.1.2 "$other"
+            podman exec --user agent {task} getent ahostsv4 forge.host-service.test | awk '{ print "the host service is " $1; exit }'
+            podman exec --user agent {task} dig +noall +comments undeclared.example | grep -o 'status: [A-Z]*' | sed 's/^/an undeclared name: /'
+            """
+        Then its output contains "its resolver: open"
+        And its output contains "its proxy: <proxy>"
+        And its output contains "another port of this host: closed"
+        And its output contains "the host service is 169.254.1.2"
+        And its output contains "an undeclared name: status: NXDOMAIN"
+
+        Examples:
+            | class   | proxy  |
+            | guarded | open   |
+            | offline | closed |
+
+    Scenario: two tasks at once do not reach each other's resolver and proxy, and nothing of either outlives it
+        Given a project called "webpair" of class "guarded" whose project file also says:
+            """
+            egress:
+              domains: [salsa.debian.org]
+            """
+        When a task called "one" is started in "webpair" for the "stub" agent and left running
+        And a task called "two" is started in "webpair" for the "stub" agent and left running
+        And a script runs about the task:
+            """
+            states=$(dirname {state})
+            pid_of() { cut -d' ' -f1 "$states/porelo-webpair_$1/egress.pid"; }
+            port() { tr '\0' '\n' < "/proc/$(pid_of "$1")/cmdline" | grep -A1 -x -- "--$2-port" | tail -n 1; }
+            for kind in resolver http https; do
+                podman exec --user agent {task} timeout 5 bash -c "echo > /dev/tcp/169.254.1.2/$(port one $kind)" 2>/dev/null; rc=$?
+                case $rc in 0) echo "the other's $kind: open" ;; 1|124) echo "the other's $kind: closed" ;; *) echo "the other's $kind: could not be tried ($rc)" ;; esac
+            done
+            one=$(pid_of one); two=$(pid_of two)
+            ports_one="$(port one resolver) $(port one http) $(port one https)"
+            ports_two="$(port two resolver) $(port two http) $(port two https)"
+            left() {
+                kill -0 "$2" 2>/dev/null && echo "$1: its program was left" || echo "$1: no program was left"
+                for p in $3; do ss -ltunH "sport = :$p" | grep -q . && echo "$1: port $p was left"; done
+                echo "$1: its ports were looked at"
+            }
+            porelo task stop porelo-webpair_one >/dev/null 2>&1
+            left "stopped" "$one" "$ports_one"
+            podman exec --user agent {task} curl -s -o /dev/null --max-time 20 https://salsa.debian.org/ && echo "the other task still reaches its host"
+            porelo task remove {task} --force >/dev/null 2>&1
+            left "removed" "$two" "$ports_two"
+            """
+        Then its output contains "the other's resolver: closed"
+        And its output contains "the other's http: closed"
+        And its output contains "the other's https: closed"
+        And its output contains "stopped: no program was left"
+        And its output contains "stopped: its ports were looked at"
+        And its output contains "the other task still reaches its host"
+        And its output contains "removed: no program was left"
+        And its output contains "removed: its ports were looked at"
+        And its output does not contain ": port "
+
+    Scenario: a task whose resolver and proxy were ended has no way to the web, and comes back with them
+        Given a project called "webended" of class "guarded" whose project file also says:
+            """
+            egress:
+              domains: [salsa.debian.org]
+            """
+        When a task called "ended" is started in "webended" for the "stub" agent and left running
+        And a script runs about the task:
+            """
+            reach() { podman exec --user agent {task} curl -sk -o /dev/null --max-time 10 "$@" https://salsa.debian.org/ && echo "$said: open" || echo "$said: closed"; }
+            said=before; reach
+            real=$(getent ahostsv4 salsa.debian.org | awk '{ print $1; exit }')
+            kill "$(cut -d' ' -f1 {state}/egress.pid)"; sleep 2
+            said="ended, by name"; reach
+            said="ended, at the proxy"; reach --resolve salsa.debian.org:443:127.0.0.2
+            said="ended, at its real address"; reach --resolve "salsa.debian.org:443:$real"
+            porelo task stop {task} >/dev/null 2>&1
+            porelo task start {task} --detach --json >/dev/null 2>&1; echo "resumed: $?"
+            said=resumed; reach
+            """
+        Then its output contains "before: open"
+        And its output contains "ended, by name: closed"
+        And its output contains "ended, at the proxy: closed"
+        And its output contains "ended, at its real address: closed"
+        And its output contains "resumed: 0"
+        And its output contains "resumed: open"
+
+    Scenario Outline: an undeclared name stays closed while clearance is <mode>
+        Given a project called "webmodes" of class "guarded" whose project file also says:
+            """
+            egress:
+              domains: [salsa.debian.org]
+            """
+        When a task called "mode-<mode>" is started in "webmodes" for the "stub" agent and left running
+        And a script runs about the task:
+            """
+            porelo task clearance {task} <mode>
+            podman exec --user agent {task} getent hosts example.org >/dev/null && echo "it resolves" || echo "it does not resolve"
+            podman exec --user agent {task} curl -sk -o /dev/null --max-time 10 --resolve example.org:443:127.0.0.2 https://example.org/ \
+                && echo "it is open" || echo "it is closed"
+            """
+        Then its output contains "it does not resolve"
+        And its output contains "it is closed"
+
+        Examples:
+            | mode  |
+            | allow |
+            | off   |

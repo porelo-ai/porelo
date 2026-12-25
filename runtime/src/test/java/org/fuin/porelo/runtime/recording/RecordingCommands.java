@@ -7,8 +7,10 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.runtime.ContainerException;
+import org.fuin.porelo.runtime.ForwarderSockets;
 import org.fuin.porelo.runtime.PinnedBinary;
 import org.fuin.porelo.runtime.RunTimedOut;
 import org.fuin.porelo.runtime.container.RunClient;
@@ -58,7 +60,40 @@ public final class RecordingCommands implements TaskCommands {
     @Override
     public CommandResult askAsRoot(final String container, final List<String> command) {
         state.ask("askAsRoot " + container);
-        return result(command, run(container, ROOT, command, Map.of(), null, false));
+        final RecordingRuntime.Reply reply = run(container, ROOT, command, Map.of(), null, false);
+        // A task's forwarder listens unless the test says otherwise.
+        return result(
+                command,
+                ForwarderSockets.asked(command) && reply == NOTHING
+                        ? new RecordingRuntime.Reply(0, ForwarderSockets.LISTENING)
+                        : reply);
+    }
+
+    /** Reports a timeout when the answer's recorded duration exceeds the limit, without waiting. */
+    @Override
+    public CommandResult askAsRoot(
+            final String container, final List<String> command, final Duration limit) {
+        final CommandResult answer = askAsRoot(container, command);
+        if (answered(container, command).duration().compareTo(limit) > 0) {
+            throw CommandException.timedOut(answer.command(), limit, "");
+        }
+        return answer;
+    }
+
+    @Override
+    public int asRootDetached(
+            final String container, final List<String> command, final Duration limit) {
+        final int exit = asRootDetached(container, command);
+        if (answered(container, command).duration().compareTo(limit) > 0) {
+            throw new RunTimedOut(limit);
+        }
+        return exit;
+    }
+
+    private RecordingRuntime.Reply answered(final String container, final List<String> command) {
+        return HeldTasks.of(state, container)
+                .answers
+                .getOrDefault(ForwarderSockets.program(command).getFirst(), NOTHING);
     }
 
     @Override
@@ -145,7 +180,9 @@ public final class RecordingCommands implements TaskCommands {
         task.runs.add(
                 new RecordingRuntime.Run(
                         user, List.copyOf(command), Map.copyOf(environment), input, detached));
-        return command.isEmpty() ? NOTHING : task.answers.getOrDefault(command.getFirst(), NOTHING);
+        return command.isEmpty()
+                ? NOTHING
+                : task.answers.getOrDefault(ForwarderSockets.program(command).getFirst(), NOTHING);
     }
 
     private static CommandResult result(

@@ -61,6 +61,9 @@ public class TaskRunner {
      */
     public static final String HOST_ADDRESS_FILE = "host-address";
 
+    /** The log of the names the task asked for, in its state, as its resolver writes it. */
+    public static final String RESOLVER_LOG = "resolver.log";
+
     private final ContainerRuntime podman;
 
     /** The agent's sessions, from the same runtime, so a container's terminal is asked once. */
@@ -211,18 +214,24 @@ public class TaskRunner {
                 org.fuin.porelo.core.process.SocketPeer.ownUid());
     }
 
-    /** What of this host the task may reach beside the services its project declares: its gate. */
+    /**
+     * What of this host the task may reach beside the services its project declares: its gate, its
+     * resolver and its proxy.
+     */
     private static List<org.fuin.porelo.shield.HostEndpoint> hostEndpoints(
             final TaskWiring wiring) {
+        final List<org.fuin.porelo.shield.HostEndpoint> endpoints = new java.util.ArrayList<>();
         final String address = wiring.gateAddress();
-        return address == null
-                ? List.of()
-                : List.of(
-                        new org.fuin.porelo.shield.HostEndpoint(
-                                "gate",
-                                address,
-                                wiring.gatePort(),
-                                org.fuin.porelo.shield.Destination.Protocol.TCP));
+        if (address != null) {
+            endpoints.add(
+                    new org.fuin.porelo.shield.HostEndpoint(
+                            "gate",
+                            address,
+                            wiring.gatePort(),
+                            org.fuin.porelo.shield.Destination.Protocol.TCP));
+        }
+        endpoints.addAll(wiring.services());
+        return List.copyOf(endpoints);
     }
 
     /**
@@ -250,7 +259,10 @@ public class TaskRunner {
         final String container = spec.container();
         final org.fuin.porelo.runtime.ImageLayers layers = spec.layers();
         final java.util.Map<String, String> environment = spec.environment();
-        final java.util.List<String> allowedDomains = spec.allowedDomains();
+        final java.util.List<String> allowedDomains =
+                project.securityClass() == org.fuin.porelo.core.project.SecurityClass.OFFLINE
+                        ? java.util.List.of()
+                        : spec.allowedDomains();
         final TaskWiring wiring = spec.wiring();
         final PrintWriter out = spec.out();
         final StartProgress progress = spec.progress();
@@ -262,13 +274,8 @@ public class TaskRunner {
         final Path authority = TaskCertificates.prepare(paths, state);
 
         final List<String> hostServices = project.egress().hostServices();
-        if (!hostServices.isEmpty()) {
-            java.util.Objects.requireNonNull(
-                    wiring.gateAddress(), "declared host services require the gate's address");
-        }
-
-        // Written before the container is created: the hooks load the rules and start the resolver
-        // while the container is coming up.
+        // Written before the container is created: the hook loads the rules while the
+        // container is coming up.
         final org.fuin.porelo.shield.EgressEnforcement.Prepared prepared =
                 new org.fuin.porelo.shield.NftEgressEnforcement(
                                 commands, () -> podman, paths.tasks()::containerState)
@@ -277,21 +284,17 @@ public class TaskRunner {
                                 new org.fuin.porelo.shield.EgressRules(
                                         project.securityClass(),
                                         hostEndpoints(wiring),
-                                        wiring.gateAddress(),
-                                        hostServices,
-                                        hostResolvers(),
-                                        allowedDomains,
-                                        refused));
+                                        ContainerDescription.HOST_LOOPBACK,
+                                        hostServices));
         final Path ruleset = prepared.rules();
         out.println("policy    " + ruleset);
-        if (wiring.gateAddress() != null) {
-            Files.writeString(
-                    state.resolve(HOST_ADDRESS_FILE), wiring.gateAddress(), StandardCharsets.UTF_8);
-        }
-        final Path dnsConfig = prepared.resolver();
+        Files.writeString(
+                state.resolve(HOST_ADDRESS_FILE),
+                ContainerDescription.HOST_LOOPBACK,
+                StandardCharsets.UTF_8);
         out.println(
                 "resolver  "
-                        + dnsConfig
+                        + state.resolve(RESOLVER_LOG)
                         + " ("
                         + (allowedDomains.isEmpty()
                                 ? "no domains allowed"
@@ -311,13 +314,13 @@ public class TaskRunner {
                         project.name(),
                         project.securityClass().name().toLowerCase(),
                         ruleset.toString(),
-                        dnsConfig.toString(),
                         poreloBinary(),
                         state.toString(),
                         task,
                         project.shortName(),
                         shortName,
-                        started)
+                        started,
+                        Sidecar.NETWORK)
                 .writeTo(sidecarFile);
         out.println("sidecar   " + sidecarFile);
 
@@ -364,7 +367,7 @@ public class TaskRunner {
                         .command("sleep", "infinity")
                         // The project's alone, whichever of its repositories the task works on.
                         .limits(project.limits())
-                        .resolver(org.fuin.porelo.shield.DnsPolicy.LISTEN_ADDRESS)
+                        .resolver(ContainerDescription.TASK_LOOPBACK)
                         .annotation(Sidecar.ANNOTATION, sidecarFile.toString())
                         // The same two facts as in the sidecar, on the container itself. The
                         // sidecar is in the runtime directory and goes when the session does; these
@@ -570,25 +573,12 @@ public class TaskRunner {
         return PoreloBinary.path();
     }
 
-    /** Names this task's resolver refuses whatever allows them. */
-    private java.util.List<String> refused = java.util.List.of();
-
     /**
-     * Sets the names this task's resolver refuses, whatever allows them - the agent's, the
-     * project's and the repository's, as the start report printed them.
+     * Returns the resolvers the host uses, which the probe of a task's network block must not reach
+     * from inside it.
      *
-     * @param names Host names.
-     */
-    public void refusing(java.util.List<String> names) {
-        refused = java.util.List.copyOf(names);
-    }
-
-    /**
-     * Returns the resolvers the host uses, so allowed queries go somewhere real.
-     *
-     * @return Resolver addresses, falling back to a public one when /etc/resolv.conf says nothing
-     *     usable. The fallback matters: the container's own resolv.conf points at loopback, so
-     *     inheriting it would make the resolver forward to itself.
+     * @return Resolver addresses, falling back to a public one when /etc/resolv.conf names none a
+     *     task could send to.
      */
     public static java.util.List<String> hostResolvers() {
         final java.util.List<String> found = new java.util.ArrayList<>();

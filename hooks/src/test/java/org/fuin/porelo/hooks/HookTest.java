@@ -64,7 +64,6 @@ class HookTest {
                         "uc",
                         "guarded",
                         dir.resolve("ruleset.nft").toString(),
-                        dir.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         dir.toString())
                 .writeTo(file);
@@ -172,7 +171,6 @@ class HookTest {
                         "uc",
                         "guarded",
                         dir.resolve("r.nft").toString(),
-                        dir.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         "/proc/nowhere-writable")
                 .writeTo(file);

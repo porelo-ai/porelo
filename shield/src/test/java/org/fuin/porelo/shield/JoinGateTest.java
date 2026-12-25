@@ -230,13 +230,13 @@ class JoinGateTest {
 
     @Test
     void aStartThatEndsBecauseTheProgramIsAbsentIsNotReached() throws Exception {
-        // nsenter finds no dnsmasq and ends at once.
+        // nsenter finds no program and ends at once.
         final Process started = new ProcessBuilder("sh", "-c", "exit 3").start();
 
         assertThat(
                         JoinGate.reached(
                                 started,
-                                List.of("nsenter", "--target", "1", "--net", "/usr/sbin/dnsmasq"),
+                                List.of("nsenter", "--target", "1", "--net", "/usr/sbin/nft"),
                                 PATIENCE,
                                 LimitFactors.DEFAULT))
                 .isFalse();
@@ -266,12 +266,7 @@ class JoinGateTest {
             assertThat(
                             JoinGate.reached(
                                     started,
-                                    List.of(
-                                            "nsenter",
-                                            "--target",
-                                            "1",
-                                            "--net",
-                                            "/usr/sbin/dnsmasq"),
+                                    List.of("nsenter", "--target", "1", "--net", "/usr/sbin/nft"),
                                     Duration.ofMillis(300),
                                     LimitFactors.DEFAULT))
                     .isFalse();

@@ -97,16 +97,18 @@ public class ShieldServeCommand implements Callable<Integer>, PoreloFactory.Cont
     @Option(
             names = "--http-port",
             paramLabel = "<port>",
-            required = true,
-            description = "Port on loopback for what the task sends to port 80.")
-    private int httpPort;
+            description =
+                    "Port on loopback for what the task sends to port 80; without both web ports"
+                            + " the task has no proxy.")
+    private @Nullable Integer httpPort;
 
     @Option(
             names = "--https-port",
             paramLabel = "<port>",
-            required = true,
-            description = "Port on loopback for what the task sends to port 443.")
-    private int httpsPort;
+            description =
+                    "Port on loopback for what the task sends to port 443; without both web ports"
+                            + " the task has no proxy.")
+    private @Nullable Integer httpsPort;
 
     @Option(
             names = "--answer",
@@ -177,6 +179,11 @@ public class ShieldServeCommand implements Callable<Integer>, PoreloFactory.Cont
                 }
             }
         }
+        final Integer plain = httpPort;
+        final Integer secure = httpsPort;
+        if ((plain == null) != (secure == null)) {
+            return refuse(2, "--http-port and --https-port are given together or not at all");
+        }
         final List<AutoCloseable> opened = new ArrayList<>();
         try {
             final Consumer<String> questions = log(RESOLVER_LOG, opened);
@@ -220,27 +227,27 @@ public class ShieldServeCommand implements Callable<Integer>, PoreloFactory.Cont
                                     questions,
                                     context.limits()),
                             opened);
-            final EgressProxy http =
-                    opened(
-                            new EgressProxy(
-                                    listener(httpPort, opened),
-                                    EgressProxy.Speaks.HTTP,
-                                    names,
-                                    admission,
-                                    connections,
-                                    context.limits()),
-                            opened);
-            final EgressProxy tls =
-                    opened(
-                            new EgressProxy(
-                                    listener(httpsPort, opened),
-                                    EgressProxy.Speaks.TLS,
-                                    names,
-                                    admission,
-                                    connections,
-                                    context.limits()),
-                            opened);
-            return serve(resolver, http, tls);
+            final List<EgressProxy> proxies = new ArrayList<>();
+            if (plain != null && secure != null) {
+                for (final EgressProxy.Speaks speaks :
+                        List.of(EgressProxy.Speaks.HTTP, EgressProxy.Speaks.TLS)) {
+                    proxies.add(
+                            opened(
+                                    new EgressProxy(
+                                            listener(
+                                                    speaks == EgressProxy.Speaks.HTTP
+                                                            ? plain
+                                                            : secure,
+                                                    opened),
+                                            speaks,
+                                            names,
+                                            admission,
+                                            connections,
+                                            context.limits()),
+                                    opened));
+                }
+            }
+            return serve(resolver, proxies);
         } catch (IOException ex) {
             return refuse(73, "cannot serve the task's names and connections: " + ex);
         } catch (SupervisorException ex) {
@@ -252,8 +259,8 @@ public class ShieldServeCommand implements Callable<Integer>, PoreloFactory.Cont
         }
     }
 
-    /** Serves until it is stopped; one part that ends by itself ends all three. */
-    private int serve(NameResolver resolver, EgressProxy http, EgressProxy tls)
+    /** Serves until it is stopped; one part that ends by itself ends them all. */
+    private int serve(NameResolver resolver, List<EgressProxy> proxies)
             throws IOException, InterruptedException {
         final CountDownLatch ended = new CountDownLatch(1);
         final CountDownLatch stopped = new CountDownLatch(1);
@@ -263,16 +270,19 @@ public class ShieldServeCommand implements Callable<Integer>, PoreloFactory.Cont
                                 () -> {
                                     stopped.countDown();
                                     resolver.close();
-                                    http.close();
-                                    tls.close();
+                                    proxies.forEach(EgressProxy::close);
                                 }))) {
             HelperPid.record(pidFile);
             final PrintWriter out = spec.commandLine().getOut();
             out.println("resolver  " + LOOPBACK + ":" + resolverPort);
-            out.println("http      " + LOOPBACK + ":" + httpPort);
-            out.println("https     " + LOOPBACK + ":" + httpsPort);
+            if (!proxies.isEmpty()) {
+                out.println("http      " + LOOPBACK + ":" + httpPort);
+                out.println("https     " + LOOPBACK + ":" + httpsPort);
+            }
             out.flush();
-            for (final Runnable each : List.of(resolver, http, tls)) {
+            final List<Runnable> serving = new ArrayList<>(proxies);
+            serving.add(resolver);
+            for (final Runnable each : serving) {
                 Thread.ofPlatform()
                         .name("porelo-egress-serve")
                         .daemon(true)

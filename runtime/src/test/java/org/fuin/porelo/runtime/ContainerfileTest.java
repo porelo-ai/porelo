@@ -246,7 +246,7 @@ class ContainerfileTest {
                 .contains("&& split --version >/dev/null 2>&1 \\")
                 .contains(
                         "apk add --no-cache curl ca-certificates git openssh-client tmux setpriv"
-                                + " coreutils bind-tools;");
+                                + " coreutils bind-tools socat;");
     }
 
     @Test
@@ -269,12 +269,36 @@ class ContainerfileTest {
 
         assertThat(tools)
                 .as("the step is skipped only where the probe's dig is at its path")
-                .contains("&& [ -x " + ProbeDns.DIG + " ]; then :;")
+                .contains("&& [ -x " + ProbeDns.DIG + " ] ")
                 .contains(
                         "apt-get install -y --no-install-recommends curl ca-certificates git"
                                 + " openssh-client tmux util-linux bind9-dnsutils")
-                .contains("tmux setpriv coreutils bind-tools;")
-                .contains("tmux util-linux bind-utils && dnf clean all;");
+                .contains("tmux setpriv coreutils bind-tools ")
+                .contains("tmux util-linux bind-utils ");
+    }
+
+    @Test
+    void everyPackageManagerInstallsTheForwarderByItsPathAndAnImageWithoutItIsRefusedByItsName() {
+
+        final String rendered =
+                Containerfile.render(
+                        Project.builder()
+                                .name("uc")
+                                .description("")
+                                .securityClass(SecurityClass.GUARDED)
+                                .baseImage("ubuntu:24.04")
+                                .imageSnippet(null)
+                                .build());
+        final String step = rendered.substring(rendered.indexOf("if command -v curl"));
+        final String tools = step.substring(0, step.indexOf("    fi"));
+
+        assertThat(tools)
+                .as("without it a task reaches neither its resolver nor its proxy")
+                .contains("&& [ -x /usr/bin/socat ]; then :;")
+                .contains("tmux util-linux bind9-dnsutils socat \\")
+                .contains("tmux setpriv coreutils bind-tools socat;")
+                .contains("tmux util-linux bind-utils socat && dnf clean all;")
+                .contains("echo 'no curl/git/ssh/tmux/setpriv/dig/socat and no known package");
     }
 
     @Test
@@ -955,7 +979,7 @@ class ContainerfileTest {
                                         .imageSnippet(null)
                                         .build()))
                 .contains(
-                        "no curl/git/ssh/tmux/setpriv/dig and no known package manager in scratch");
+                        "no curl/git/ssh/tmux/setpriv/dig/socat and no known package manager in scratch");
     }
 
     @Test

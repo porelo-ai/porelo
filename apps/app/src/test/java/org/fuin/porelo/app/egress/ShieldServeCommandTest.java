@@ -353,6 +353,43 @@ class ShieldServeCommandTest {
         assertThat(state.resolve("egress.pid")).doesNotExist();
     }
 
+    @Test
+    void aTaskWithoutAProxyIsServedItsNamesAndHasNoWebPorts() throws Exception {
+        // Harm: a port of this host is held for a proxy the task never uses.
+        try (ServerSocket free = new ServerSocket(0)) {
+            resolverPort = free.getLocalPort();
+        }
+        final CommandLine porelo = PoreloCli.commandLine(context);
+        porelo.setOut(new PrintWriter(said));
+        porelo.setErr(new PrintWriter(said));
+        final String[] arguments = {
+            "shield",
+            "serve",
+            "--state",
+            state.toString(),
+            "--pid-file",
+            state.resolve("egress.pid").toString(),
+            "--resolver-port",
+            String.valueOf(resolverPort),
+            "--answer",
+            "127.0.0.2",
+            "--host-service",
+            "db.example.org",
+            "--host-address",
+            "192.0.2.9"
+        };
+        serving = Thread.ofPlatform().start(() -> code.set(porelo.execute(arguments)));
+        for (int i = 0; i < 400 && !said.toString().contains("resolver  "); i++) {
+            assertThat(serving.isAlive()).as("said: %s", said).isTrue();
+            Thread.sleep(25);
+        }
+
+        assertThat(asked("db.example.org")).isZero();
+        assertThat(said.toString()).doesNotContain("http ", "https ");
+        stop();
+        assertThat(run(null, "127.0.0.2")).as("one of the two web ports alone").isEqualTo(2);
+    }
+
     private int run(final String httpsPort, final String answer, final String... more) {
         final List<String> arguments =
                 new ArrayList<>(
@@ -365,9 +402,11 @@ class ShieldServeCommandTest {
                                 state.resolve("egress.pid").toString(),
                                 "--resolver-port=0",
                                 "--http-port=0",
-                                "--https-port=" + httpsPort,
                                 "--answer",
                                 answer));
+        if (httpsPort != null) {
+            arguments.add("--https-port=" + httpsPort);
+        }
         arguments.addAll(List.of(more));
         final CommandLine porelo = PoreloCli.commandLine(context);
         porelo.setOut(new PrintWriter(said));

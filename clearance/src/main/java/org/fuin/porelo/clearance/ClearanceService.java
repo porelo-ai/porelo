@@ -95,9 +95,6 @@ public class ClearanceService implements AutoCloseable {
         // that ran out from one still on screen, and the one that ran out is the one that needs
         // showing: nothing will ask again.
         hub.onDecision(decision -> broadcast(decision.event()));
-        // An allow a withdrawal overtook ends its question too: told as the same event shape, so a
-        // client takes it off screen, and never journaled, as nothing was decided.
-        hub.onWithdrawn(decision -> broadcast(decision.event()));
     }
 
     /** What the socket answers. */
@@ -161,15 +158,12 @@ public class ClearanceService implements AutoCloseable {
         @Override
         public VerdictAnswer verdict(final Call<VerdictRequest> call) {
             final VerdictRequest request = call.request();
-            final Verdict applied =
-                    hub.decide(
-                            request.key(),
-                            request.address(),
-                            Boolean.TRUE.equals(request.allow()) ? Verdict.ALLOW : Verdict.DENY,
-                            caller(request.by()));
-            return applied == Verdict.WITHDRAWN
-                    ? new VerdictAnswer(false, "the name was withdrawn")
-                    : new VerdictAnswer(true, null);
+            hub.decide(
+                    request.key(),
+                    request.address(),
+                    Boolean.TRUE.equals(request.allow()) ? Verdict.ALLOW : Verdict.DENY,
+                    caller(request.by()));
+            return new VerdictAnswer(true, null);
         }
     }
 

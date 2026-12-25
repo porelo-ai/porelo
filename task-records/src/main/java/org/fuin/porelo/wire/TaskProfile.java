@@ -33,8 +33,9 @@ import org.jspecify.annotations.Nullable;
  * @param startedAt When the task was started, ISO-8601.
  * @param clearance What the task does with a blocked connection: {@code prompt}, {@code allow},
  *     {@code deny} or {@code off}. The most consequential state a task can be in is {@code off} -
- *     nothing asks and nothing is refused - and until this was recorded it was invisible: nothing
- *     an interface listed could mark it, because nothing told the interface it was true.
+ *     nobody is asked and what nobody allowed stays blocked - and until this was recorded it was
+ *     invisible: nothing an interface listed could mark it, because nothing told the interface it
+ *     was true.
  * @param label A changeable caption a person gave this task, or {@code null} when nobody has.
  *     <strong>Beside the identity, never instead of it.</strong> The task's name is what every
  *     other call takes and what somebody types into {@code porelo} at the machine, so a label that

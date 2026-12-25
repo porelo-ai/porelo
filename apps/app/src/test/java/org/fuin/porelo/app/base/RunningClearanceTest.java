@@ -108,7 +108,6 @@ class RunningClearanceTest {
                         "demo",
                         "guarded",
                         state.resolve("ruleset.nft").toString(),
-                        state.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         state.toString())
                 .writeTo(state.resolve("sidecar.json"));
@@ -771,13 +770,13 @@ class RunningClearanceTest {
                             "my-app",
                             "guarded",
                             "/rules",
-                            "/dns",
                             "/porelo",
                             state.toString(),
                             actual.contains("_") ? "review-1" : null,
                             null,
                             null,
-                            org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                            org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                            Sidecar.NETWORK)
                     .writeTo(state.resolve("sidecar.json"));
             assertThat(
                             RunningClearance.set(

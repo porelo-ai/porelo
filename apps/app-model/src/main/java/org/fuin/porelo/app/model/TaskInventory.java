@@ -93,8 +93,8 @@ public final class TaskInventory {
      * @param activity What the work is doing, as against what the container is doing.
      * @param waitingFor What it is waiting to be told, when it is waiting.
      * @param clearance What it does with a blocked connection, or {@code null} when nothing
-     *     recorded it. {@code off} means nothing asks and nothing is refused, which is the one
-     *     state that has to be visible wherever the task is listed.
+     *     recorded it. {@code off} means nobody is asked and what nobody allowed stays blocked,
+     *     which is the one state that has to be visible wherever the task is listed.
      * @param label A caption somebody gave it, or {@code null}.
      * @param waiting 1 when its own work is waiting at the gate, 0 otherwise.
      * @param startAction What Start would do to it: RUNNING, RESUME or PREDATES_RESTART.
@@ -709,8 +709,9 @@ public final class TaskInventory {
              * Sets {@code clearance}.
              *
              * @param value What it does with a blocked connection, or {@code null} when nothing
-             *     recorded it. {@code off} means nothing asks and nothing is refused, which is the
-             *     one state that has to be visible wherever the task is listed.
+             *     recorded it. {@code off} means nobody is asked and what nobody allowed stays
+             *     blocked, which is the one state that has to be visible wherever the task is
+             *     listed.
              * @return This builder.
              */
             public Builder clearance(final @Nullable String value) {

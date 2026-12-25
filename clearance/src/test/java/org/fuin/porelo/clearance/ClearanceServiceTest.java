@@ -18,49 +18,13 @@ import org.junit.jupiter.api.io.TempDir;
 class ClearanceServiceTest {
 
     @Test
-    void aWithdrawnAnswerTellsTheClientWhyItWasNotApplied(@TempDir Path dir) throws Exception {
-        final ClearanceHub hub =
-                new ClearanceHub(
-                        "uc",
-                        "shell",
-                        request -> Verdict.TIMEOUT,
-                        (address, name, sequence) -> ClearanceHub.AllowResult.WITHDRAWN);
-        final ClearanceJournal journal = new ClearanceJournal(dir.resolve("journal.jsonl"));
-        hub.onDecision(journal::record);
-        try (ClearanceService service = new ClearanceService(dir.resolve("c.sock"), hub)) {
-            service.start();
-            try (DaemonClient client = new DaemonClient(dir.resolve("c.sock"))) {
-                final Map<String, Object> answer =
-                        client.call(
-                                "Clearance/Verdict",
-                                Map.of(
-                                        "key",
-                                        "tcp/198.51.100.7/443",
-                                        "address",
-                                        "198.51.100.7",
-                                        "allow",
-                                        true));
-                assertThat(answer)
-                        .containsEntry("ok", false)
-                        .containsEntry("error", "the name was withdrawn");
-            }
-        }
-        assertThat(hub.decisions()).isEmpty();
-        assertThat(journal.read()).isEmpty();
-    }
-
-    @Test
     void aReportReachesSubscribersAsWhatWasBlockedAndNothingItsSenderAdded(@TempDir Path dir)
             throws Exception {
 
         // Forwarded as it came, a report carrying 'verdict' and 'source' read to an interface like
         // an answer.
         final ClearanceHub hub =
-                new ClearanceHub(
-                        "uc",
-                        "shell",
-                        request -> Verdict.DENY,
-                        (address, name, sequence) -> ClearanceHub.AllowResult.APPLIED);
+                new ClearanceHub("uc", "shell", request -> Verdict.DENY, address -> {});
         final List<Map<String, Object>> events = new CopyOnWriteArrayList<>();
         try (ClearanceService service = new ClearanceService(dir.resolve("c.sock"), hub)) {
             service.start();
@@ -113,11 +77,7 @@ class ClearanceServiceTest {
         // The daemon subscribes when a list asks it to: a question put before then reached
         // nobody, and its retries are not put again, so the list never showed it.
         final ClearanceHub hub =
-                new ClearanceHub(
-                        "uc",
-                        "shell",
-                        request -> Verdict.DENY,
-                        (address, name, sequence) -> ClearanceHub.AllowResult.APPLIED);
+                new ClearanceHub("uc", "shell", request -> Verdict.DENY, address -> {});
         final List<Map<String, Object>> events = new CopyOnWriteArrayList<>();
         try (ClearanceService service = new ClearanceService(dir.resolve("c.sock"), hub)) {
             service.start();
@@ -148,11 +108,7 @@ class ClearanceServiceTest {
     void aVerdictNamesItsCallerWithTheDecisionItMakesAndALaterOneNamesNobody(@TempDir Path dir)
             throws Exception {
         final ClearanceHub hub =
-                new ClearanceHub(
-                        "uc",
-                        "shell",
-                        request -> Verdict.DENY,
-                        (address, name, sequence) -> ClearanceHub.AllowResult.APPLIED);
+                new ClearanceHub("uc", "shell", request -> Verdict.DENY, address -> {});
         final List<Decision> decided = new CopyOnWriteArrayList<>();
         hub.onDecision(decided::add);
         try (ClearanceService service = new ClearanceService(dir.resolve("c.sock"), hub)) {
@@ -192,11 +148,7 @@ class ClearanceServiceTest {
     @Test
     void theCallerAVerdictCarriesIsTheOneItsDecisionNames(@TempDir Path dir) throws Exception {
         final ClearanceHub hub =
-                new ClearanceHub(
-                        "uc",
-                        "shell",
-                        request -> Verdict.DENY,
-                        (address, name, sequence) -> ClearanceHub.AllowResult.APPLIED);
+                new ClearanceHub("uc", "shell", request -> Verdict.DENY, address -> {});
         final List<Decision> decided = new CopyOnWriteArrayList<>();
         hub.onDecision(decided::add);
         final Caller task = new Caller.Task("uc", "porelo-uc-lead");
@@ -235,7 +187,7 @@ class ClearanceServiceTest {
                             asked.add(request);
                             return Verdict.DENY;
                         },
-                        (address, name, sequence) -> ClearanceHub.AllowResult.APPLIED);
+                        address -> {});
         try (ClearanceService service = new ClearanceService(dir.resolve("c.sock"), hub)) {
             service.start();
             try (DaemonClient client = new DaemonClient(dir.resolve("c.sock"))) {
@@ -306,7 +258,7 @@ class ClearanceServiceTest {
                             }
                             return Verdict.DENY;
                         },
-                        (address, name, sequence) -> ClearanceHub.AllowResult.APPLIED);
+                        address -> {});
         final List<Map<String, Object>> events = new CopyOnWriteArrayList<>();
         try (ClearanceService service = new ClearanceService(dir.resolve("c.sock"), hub)) {
             service.start();

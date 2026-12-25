@@ -396,9 +396,11 @@ class TaskResultTest {
         final TaskResult result = task(context, false);
         final Path file = written(result, "old".getBytes(StandardCharsets.UTF_8));
         result.take(TASK);
+        runner.answering("{{.State.Pid}}", ProcessHandle.current().pid() + " a1b2c3d4e5f6");
+        LegacyTaskFixture.resolverAndProxy(context, TASK);
 
         assertThat(new TaskControl(context).resume(TASK).outcome())
-                .isEqualTo(TaskControl.Outcome.NO_HELPERS_RECORDED);
+                .isEqualTo(TaskControl.Outcome.RESUMED);
 
         assertThat(result.taken(TASK)).as("what was taken is forgotten").isNull();
         assertThat(result.name(TASK)).as("a task brought back keeps its name").isEqualTo(NAME);

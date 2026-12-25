@@ -86,8 +86,7 @@ services=1.0,machines=1.0,polling=1.0,retries=1.0
 - **Tasks (`PORELO_LIMITS`)**: a task receives the line in `PORELO_LIMITS`, named by `--env` on container
   creation with its value in podman's environment, fixed when the task starts.
 - **Task sidecar and hooks**: a task's sidecar carries the line in its `limits` field for the task's hooks.
-  The reader hook passes it to `porelo shield read` so that helper runs under the task's starting factors. The
-  supervisor hook's resolver is `dnsmasq`, which keeps no Porelo time limits and receives no line.
+  The reader hook passes it to `porelo shield read` so that helper runs under the task's starting factors.
 - **Sidecar refusal**: a sidecar missing `limits` or carrying a refused line is refused (a task started by an
   older Porelo is recreated). The hooks write the refusal, naming the field, to the task's `hooks.log`. At
   `poststop`, the supervisor hook still stops the helpers recorded in the task's state directory.

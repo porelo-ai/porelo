@@ -507,13 +507,13 @@ class GateReviewCutTest {
                         "uc",
                         "guarded",
                         "/rules",
-                        "/dns",
                         "/porelo",
                         state.toString(),
                         task,
                         null,
                         null,
-                        org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                        org.fuin.porelo.wire.Sidecar.NETWORK)
                 .writeTo(state.resolve("sidecar.json"));
     }
 

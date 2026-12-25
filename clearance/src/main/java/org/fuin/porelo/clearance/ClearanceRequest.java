@@ -1,7 +1,8 @@
 package org.fuin.porelo.clearance;
 
 /**
- * A question put to the operator.
+ * A question put to the operator: about an address alone, since a name a project does not declare
+ * is refused without one.
  *
  * @param project Project the container belongs to.
  * @param task Task within that project, so an operator with several open knows which one asked.
@@ -27,16 +28,17 @@ public record ClearanceRequest(
      * @return Body.
      */
     public String body() {
-        // Both readings, once, where the operator answers: a reach nobody declared is either an
-        // ordinary missing declaration or an agent following somebody else's instructions, and
+        // Both readings, once, where the operator answers: an address nobody allowed is either
+        // one this work needs or an agent following somebody else's instructions, and
         // nothing here can tell which. Saying only the first would teach "allow" as the reflex.
         return "The agent tried to reach "
                 + shown()
                 + " over "
                 + protocol
                 + "."
-                + " Either the project does not declare a host this work needs, or the agent is acting on"
-                + " instructions from something it read. Allow it only if you expected this host.";
+                + " It gave an address and no name: either this work needs that address, or the agent is"
+                + " acting on instructions from something it read. Allow it only if you expected this"
+                + " address.";
     }
 
     /**

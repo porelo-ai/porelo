@@ -291,13 +291,13 @@ class GateEndsTest {
                         "default",
                         "guarded",
                         "ruleset.nft",
-                        "dns.conf",
                         "porelo",
                         context.paths().tasks().containerState(container).toString(),
                         "writer",
                         null,
                         null,
-                        org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                        Sidecar.NETWORK)
                 .writeTo(state.resolve("sidecar.json"));
     }
 

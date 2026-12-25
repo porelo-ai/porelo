@@ -24,13 +24,13 @@ public final class TaskIdentityFixture {
                         project,
                         "guarded",
                         "ruleset.nft",
-                        "dns.conf",
                         "porelo",
                         paths.tasks().containerState(container).toString(),
                         task,
                         null,
                         null,
-                        org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                        Sidecar.NETWORK)
                 .writeTo(state.resolve("sidecar.json"));
     }
 

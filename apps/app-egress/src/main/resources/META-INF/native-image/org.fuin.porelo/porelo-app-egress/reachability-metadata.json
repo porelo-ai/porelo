@@ -10,38 +10,6 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.egress.ShieldDnsCommand",
-      "fields": [
-        {
-          "name": "allowed"
-        },
-        {
-          "name": "configOnly"
-        },
-        {
-          "name": "containerPid"
-        },
-        {
-          "name": "pidStarted"
-        },
-        {
-          "name": "projectName"
-        },
-        {
-          "name": "spec"
-        },
-        {
-          "name": "upstream"
-        }
-      ],
-      "methods": [
-        {
-          "name": "<init>",
-          "parameterTypes": []
-        }
-      ]
-    },
-    {
       "type": "org.fuin.porelo.app.egress.ShieldEgressCommand",
       "fields": [
         {

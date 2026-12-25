@@ -35,14 +35,11 @@ class NftEgressEnforcementTest {
                             new HostEndpoint(
                                     "gate", "169.254.1.2", 3000, Destination.Protocol.TCP)),
                     "169.254.1.2",
-                    List.of("forge.test"),
-                    List.of("192.168.1.1"),
-                    List.of("example.test"),
-                    List.of("refused.test"));
+                    List.of("forge.test"));
 
     /**
      * What {@code nft list table inet porelo} showed after loading {@link #RULES}' ruleset, in a
-     * namespace of its own ({@code unshare -rn}), with one address the resolver added since.
+     * namespace of its own ({@code unshare -rn}), with one address a person allowed since.
      */
     private static final String LISTED =
             """
@@ -70,8 +67,6 @@ class NftEgressEnforcementTest {
             \t\tip daddr 127.0.0.0/8 accept
             \t\tip daddr 169.254.1.2 tcp dport 3000 accept
             \t\tip daddr 169.254.1.2 tcp dport 443 accept
-            \t\tip daddr 192.168.1.1 meta skuid 0 udp dport 53 accept
-            \t\tip daddr 192.168.1.1 meta skuid 0 tcp dport 53 accept
             \t\tip daddr @allowed_v4 tcp dport @allowed_ports accept
             \t\tip6 daddr @allowed_v6 tcp dport @allowed_ports accept
             \t\tlog prefix "porelo-drop " group 1 queue-threshold 1
@@ -99,7 +94,7 @@ class NftEgressEnforcementTest {
     }
 
     @Test
-    void theBlockRequiresNftAndItsResolverSetsAndAChangeRequiresNsenter() {
+    void theBlockRequiresNftAndAChangeRequiresNsenter() {
         // A machine check renders only what is listed here: a program left out is a program the
         // check stops asking for, and a machine without it would read as ready.
         final List<EgressEnforcement.Requirement> required = enforcement.requirements();
@@ -115,10 +110,6 @@ class NftEgressEnforcementTest {
                                 EgressEnforcement.Requirement.Need.BLOCK, "nft"),
                         org.assertj.core.groups.Tuple.tuple(
                                 EgressEnforcement.Requirement.Need.CHANGE, "nsenter"));
-        assertThat(required)
-                .filteredOn(EgressEnforcement.Requirement.ResolverSets.class::isInstance)
-                .extracting(EgressEnforcement.Requirement::need)
-                .containsExactly(EgressEnforcement.Requirement.Need.BLOCK);
     }
 
     @Test
@@ -360,7 +351,7 @@ class NftEgressEnforcementTest {
         runner.answering("nft", LISTED);
 
         assertThat(handle().verify(RULES))
-                .as("an address the resolver added since is no difference")
+                .as("an address a person allowed since is no difference")
                 .isEmpty();
         assertThat(runner.only("nft").describe())
                 .isEqualTo(
@@ -394,7 +385,7 @@ class NftEgressEnforcementTest {
     @Test
     void theLoadedRulesAreComparedWithTheRulesTheStartRecorded() throws Exception {
         // A resume decides no rules: it compares with the file its start wrote, and an address
-        // the resolver added since is no difference.
+        // a person allowed since is no difference.
         final Path recorded =
                 enforcement
                         .prepare(Files.createDirectories(states.resolve(CONTAINER)), RULES)
@@ -466,14 +457,13 @@ class NftEgressEnforcementTest {
     }
 
     @Test
-    void preparingWritesTheRulesAndTheResolverTheHooksLoad() throws Exception {
+    void preparingWritesTheRulesTheHooksLoad() throws Exception {
         final Path state = Files.createDirectories(states.resolve(CONTAINER));
 
         final EgressEnforcement.Prepared prepared = enforcement.prepare(state, RULES);
 
         assertThat(Files.readString(prepared.rules())).isEqualTo(RULES.ruleset());
         assertThat(prepared.decided()).as("what the start compares with").isEqualTo(RULES);
-        assertThat(prepared.resolver()).isEqualTo(state.resolve("dns.conf")).isRegularFile();
         assertThat(runner.invocations()).as("nothing runs before the container exists").isEmpty();
     }
 
@@ -485,7 +475,13 @@ class NftEgressEnforcementTest {
                         enforcement.probe(
                                 CONTAINER,
                                 new TaskNetwork.Target(
-                                        null, null, 0, List.of("example.com"), List.of()),
+                                        "169.254.1.2",
+                                        "127.0.0.1",
+                                        5301,
+                                        "its resolver",
+                                        false,
+                                        List.of("example.com"),
+                                        List.of()),
                                 (listeners, canary) -> {}))
                 .isEqualTo(new ProbeResult.Open("192.0.2.1:443"));
         assertThat(enforcement.blocked(CONTAINER))

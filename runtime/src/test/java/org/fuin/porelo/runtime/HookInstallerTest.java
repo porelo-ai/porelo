@@ -28,7 +28,7 @@ class HookInstallerTest {
                 .containsOnlyKeys(
                         "porelo-hook-nft-createRuntime.json",
                         "porelo-hook-nft-poststop.json",
-                        "porelo-hook-supervisor-createRuntime.json",
+                        // It only ends what runs beside the container, once that is gone.
                         "porelo-hook-supervisor-poststop.json",
                         "porelo-hook-reader-createRuntime.json",
                         // The reader starts a long-running process, so it needs a stage that stops
@@ -89,7 +89,7 @@ class HookInstallerTest {
 
         final var written = installer(root).install();
 
-        assertThat(written).hasSize(7);
+        assertThat(written).hasSize(6);
         assertThat(root.resolve("containers/containers.conf.d/50-porelo.conf")).exists();
         assertThat(root.resolve("containers/oci/hooks.d/porelo-hook-nft-createRuntime.json"))
                 .exists();
@@ -113,7 +113,7 @@ class HookInstallerTest {
         installer(root).install();
         final var second = installer(root).install();
 
-        assertThat(second).hasSize(7);
+        assertThat(second).hasSize(6);
     }
 
     @Test

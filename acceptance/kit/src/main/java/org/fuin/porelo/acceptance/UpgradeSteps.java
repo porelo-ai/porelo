@@ -152,10 +152,13 @@ public final class UpgradeSteps {
     }
 
     /**
-     * Stops the predecessor's task and starts it by logical identity, which asks for a sign-in: its
+     * Stops the predecessor's task and resumes it, which is refused for its earlier form of network
+     * with the way to its files, and starts it by logical identity, which asks for a sign-in: its
      * broker's credential is recorded by the provider's name, which is never lent.
      */
-    @When("the old upgrade task is stopped, its start by logical name asks for a sign-in")
+    @When(
+            "the old upgrade task is stopped, its resume is refused with the way to its files, and its"
+                    + " start asks for a sign-in")
     public void resume() throws IOException {
         run("resume", "");
     }

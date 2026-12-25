@@ -491,9 +491,9 @@ same lower-case host-name syntax as `egress.domains`; a name in both keys is ref
 of `egress`, they are the project's, for a task on any of its repositories. `egress.refused` still wins for a
 service's name or a parent of it.
 
-The task's resolver answers each declared name with the gate's address, `169.254.1.2`. It never asks upstream DNS
-for that name and never adds the address to the ordinary egress allow set. The firewall opens that address on **TCP 443 only**, beside the gate's own port, in
-every security class **including offline**. No host-service declaration opens no additional host port.
+The task's resolver answers each declared name with this host's address, `169.254.1.2`. A connection to it goes there
+directly, not through the task's proxy. The firewall opens that address on **TCP 443 only**, beside the ports of the
+task's gate, resolver and proxy, in every security class **including offline**. No host-service declaration opens no additional host port.
 
 This reaches the host's loopback. TLS still uses the declared name; trust in its certificate must already be present in the task. Whatever listens on the host's loopback 443 is reachable
 by every task of a project that declares a host service: see [the accepted exposure](decisions.md#declaring-a-host-service-opens-the-hosts-loopback-443).

@@ -75,7 +75,7 @@ class HostServiceWiringTest {
     }
 
     @Test
-    void carriesTheProjectsHostServicesToBothPolicies() throws IOException {
+    void carriesTheProjectsHostServicesToTheRules() throws IOException {
         final Path state =
                 start(
                         """
@@ -85,14 +85,9 @@ class HostServiceWiringTest {
                   backend:
                 """,
                         "192.0.2.5");
-        assertThat(Files.readString(state.resolve("dns.conf")))
-                .as("DNS uses the address given for this host for every effective service")
-                .contains(
-                        "host-record=forge.example,192.0.2.5",
-                        "host-record=registry.example,192.0.2.5");
         assertThat(Files.readString(state.resolve("ruleset.nft")))
                 .as("the hook gets the matching rule beside its gate")
-                .contains("ip daddr 192.0.2.5 tcp dport 443 accept");
+                .contains("ip daddr 169.254.1.2 tcp dport 443 accept");
         assertThat(said.toString())
                 .as("the resolver line names what it answers on this host")
                 .contains(
@@ -109,12 +104,12 @@ class HostServiceWiringTest {
                 """,
                         "192.0.2.5");
         assertThat(state.resolve(TaskRunner.HOST_ADDRESS_FILE))
-                .as("the watcher never asks about the address the gate was probed at")
-                .hasContent("192.0.2.5");
+                .as("the watcher never asks about this host")
+                .hasContent("169.254.1.2");
     }
 
     @Test
-    void aProjectWithoutHostServicesGetsNeitherDnsRecordsNorTheRule() throws IOException {
+    void aProjectWithoutHostServicesGetsNoRuleForThem() throws IOException {
         final Path state =
                 start(
                         """
@@ -122,9 +117,6 @@ class HostServiceWiringTest {
                   backend:
                 """,
                         "169.254.1.2");
-        assertThat(Files.readString(state.resolve("dns.conf")))
-                .as("no declaration means no local DNS answer")
-                .doesNotContain("host-record=");
         assertThat(Files.readString(state.resolve("ruleset.nft")))
                 .as("no declaration means the gate is still the only open host port")
                 .doesNotContain("ip daddr 169.254.1.2 tcp dport 443 accept")

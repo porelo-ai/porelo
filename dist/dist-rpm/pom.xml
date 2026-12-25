@@ -101,7 +101,6 @@ Where SELinux is enforcing, a task container cannot reach porelo's sockets until
                                 <!-- Brings pasta, without which every start is refused. -->
                                 <require>passt</require>
                                 <require>nftables</require>
-                                <require>dnsmasq</require>
                                 <require>git</require>
                                 <!-- A package of its own in Fedora; Debian and Ubuntu ship it with git. -->
                                 <require>git-subtree</require>

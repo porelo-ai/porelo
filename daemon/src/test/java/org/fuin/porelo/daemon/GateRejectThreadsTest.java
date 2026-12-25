@@ -660,13 +660,13 @@ class GateRejectThreadsTest {
                         "uc",
                         "guarded",
                         "ruleset.nft",
-                        "dns.conf",
                         "porelo",
                         context.paths().tasks().containerState(container).toString(),
                         "t",
                         null,
                         null,
-                        org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                        Sidecar.NETWORK)
                 .writeTo(state.resolve("sidecar.json"));
     }
 

@@ -23,8 +23,9 @@ import org.fuin.porelo.wire.SystemProgram;
 
 /**
  * The block as nftables in the task's own network namespace enforces it: a ruleset the nft hook
- * loads as the container starts, a resolver that adds each address it answers to the allow sets,
- * and the reader hook's record of what the ruleset logged before it dropped it.
+ * loads as the container starts, and the reader hook's record of what the ruleset logged before it
+ * dropped it. Names are not its matter: a task's resolver and proxy decide them on this host, at
+ * endpoints the ruleset opens.
  *
  * <p>A handle holds the {@link TaskEntry} of the run it was made for, asked of the runtime each
  * time a handle is rebuilt, and asks whether that run still goes on before every {@code nsenter}
@@ -39,9 +40,6 @@ public final class NftEgressEnforcement implements EgressEnforcement {
 
     /** The file the hook loads the firewall's rules from. */
     public static final String RULES_FILE = "ruleset.nft";
-
-    /** The file the task's resolver reads. */
-    public static final String RESOLVER_FILE = "dns.conf";
 
     private static final String TABLE = "table inet porelo {";
 
@@ -84,15 +82,14 @@ public final class NftEgressEnforcement implements EgressEnforcement {
     }
 
     /**
-     * Returns what this machine needs: a dnsmasq that fills the allow sets and {@code nft} for a
-     * task's block to load, and {@code nsenter} to change a running task's block.
+     * Returns what this machine needs: {@code nft} for a task's block to load, and {@code nsenter}
+     * to change a running task's block.
      *
      * @return The requirements, in the order a machine check reports them.
      */
     @Override
     public List<Requirement> requirements() {
         return List.of(
-                new Requirement.ResolverSets(Requirement.Need.BLOCK, DnsmasqProbe::versionCommand),
                 new Requirement.Program(
                         Requirement.Need.BLOCK,
                         "nft",
@@ -110,8 +107,7 @@ public final class NftEgressEnforcement implements EgressEnforcement {
     public Prepared prepare(final Path state, final EgressRules rules) throws IOException {
         final Path ruleset = state.resolve(RULES_FILE);
         Files.writeString(ruleset, rules.ruleset(), StandardCharsets.UTF_8);
-        final Path resolver = rules.dns().writeTo(state.resolve(RESOLVER_FILE));
-        return new Prepared(ruleset, resolver, rules);
+        return new Prepared(ruleset, rules);
     }
 
     @Override

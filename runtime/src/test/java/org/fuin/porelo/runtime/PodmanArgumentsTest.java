@@ -191,10 +191,11 @@ class PodmanArgumentsTest {
     }
 
     @Test
-    void addsBackExactlyTheTwoCapabilitiesThatDropAPaneToTheAgent() {
+    void addsBackExactlyTheThreeCapabilitiesPorelosOwnRootNeeds() {
 
         // Porelo's tmux server runs as the container's root and drops each pane to the agent with
-        // setpriv, which needs these two. Nothing else is added back.
+        // setpriv, which needs the first two; its forwarder binds the task's ports 53, 80 and 443
+        // with the third. Nothing else is added back.
         final List<String> arguments = arguments();
         final List<String> added = new java.util.ArrayList<>();
         for (int i = 0; i < arguments.size() - 1; i++) {
@@ -202,7 +203,7 @@ class PodmanArgumentsTest {
                 added.add(arguments.get(i + 1));
             }
         }
-        assertThat(added).containsExactly("SETUID,SETGID");
+        assertThat(added).containsExactly("SETUID,SETGID,NET_BIND_SERVICE");
         assertThat(arguments).noneMatch(argument -> argument.startsWith("--cap-add="));
     }
 

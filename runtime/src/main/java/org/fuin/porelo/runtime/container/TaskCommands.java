@@ -50,6 +50,17 @@ public interface TaskCommands {
     CommandResult askAsRoot(String container, List<String> command);
 
     /**
+     * As {@link #askAsRoot(String, List)}, waiting no longer than the limit. One that takes longer
+     * throws as a runtime that cannot be run does; the command itself may go on in the container.
+     *
+     * @param container Container name.
+     * @param command Program and arguments.
+     * @param limit How long to wait; more than nothing.
+     * @return What it printed and its exit code.
+     */
+    CommandResult askAsRoot(String container, List<String> command, Duration limit);
+
+    /**
      * Starts a command as the container's root and does not wait for it. A runtime refusal answers
      * its exit code; a runtime that cannot be run throws {@link
      * org.fuin.porelo.runtime.ContainerException}.
@@ -59,6 +70,18 @@ public interface TaskCommands {
      * @return The exit code of the start itself.
      */
     int asRootDetached(String container, List<String> command);
+
+    /**
+     * As {@link #asRootDetached(String, List)}, waiting for the start itself no longer than the
+     * limit.
+     *
+     * @param container Container name.
+     * @param command Program and arguments.
+     * @param limit How long to wait; more than nothing.
+     * @return The exit code of the start itself.
+     * @throws RunTimedOut If the start outlasts the limit.
+     */
+    int asRootDetached(String container, List<String> command, Duration limit);
 
     /**
      * Starts a command as a named user and does not wait for it. A runtime refusal answers its exit

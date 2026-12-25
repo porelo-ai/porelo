@@ -196,13 +196,13 @@ class McpTaskSocketsTest {
                         project,
                         "guarded",
                         "/rules",
-                        "/dns",
                         "/porelo",
                         state.toString(),
                         logical,
                         null,
                         null,
-                        org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                        org.fuin.porelo.wire.Sidecar.NETWORK)
                 .writeTo(state.resolve("sidecar.json"));
     }
 
@@ -290,13 +290,13 @@ class McpTaskSocketsTest {
                         "uc",
                         "guarded",
                         "/rules",
-                        "/dns",
                         "/porelo",
                         state.toString(),
                         "work",
                         null,
                         null,
-                        org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                        org.fuin.porelo.wire.Sidecar.NETWORK)
                 .writeTo(state.resolve("sidecar.json"));
         runner.answering(
                 "podman ps",
@@ -362,13 +362,13 @@ class McpTaskSocketsTest {
                         "uc",
                         "guarded",
                         "/rules",
-                        "/dns",
                         "/porelo",
                         state.toString(),
                         "work",
                         null,
                         null,
-                        org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                        org.fuin.porelo.wire.Sidecar.NETWORK)
                 .writeTo(state.resolve("sidecar.json"));
         final Path socket = sockets.open(actual, "uc").orElseThrow();
         assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(socket)))
@@ -2964,7 +2964,7 @@ class McpTaskSocketsTest {
                 .isNotEmpty()
                 .filteredOn(
                         row ->
-                                "A reach for something undeclared"
+                                "A reach for an address nobody allowed"
                                         .equals(((Map<?, ?>) row).get("subject")))
                 .singleElement()
                 .satisfies(

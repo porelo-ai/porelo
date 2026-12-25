@@ -277,6 +277,7 @@ class NoAgentTaskTest {
         runner.answering("ps", TASK + "\tExited (0)\t\t\tp\tguarded\tr\t\ta1b2c3d4e5f6\n");
         runner.answering("{{.Id}}", "a1b2c3d4e5f6");
         runner.answering("{{.State.Pid}}", "123 a1b2c3d4e5f6");
+        final Path state = context.paths().tasks().containerState(TASK);
         new TaskHelpers(
                         List.of(
                                 new TaskHelpers.Helper(
@@ -284,11 +285,12 @@ class NoAgentTaskTest {
                                         List.of("/bin/false"),
                                         Map.of(),
                                         TaskHelpers.AFTER)))
-                .writeTo(context.paths().tasks().containerState(TASK));
+                .writeTo(state);
+        org.fuin.porelo.app.LegacyTaskFixture.resolverAndProxy(context, TASK);
         final TaskControl.Resumed resumed = new TaskControl(context).resume(TASK);
         assertThat(resumed.outcome())
                 .as("no excluded helper can make resume incomplete: %s", resumed)
-                .isEqualTo(TaskControl.Outcome.NO_HELPERS_RECORDED);
+                .isEqualTo(TaskControl.Outcome.RESUMED);
         assertThat(resumed.problems()).isEmpty();
     }
 
@@ -302,7 +304,6 @@ class NoAgentTaskTest {
                         "p",
                         "guarded",
                         state.resolve("ruleset.nft").toString(),
-                        state.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         state.toString())
                 .writeTo(durable.resolve("sidecar.json"));

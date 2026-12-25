@@ -567,54 +567,6 @@ class DoctorCommandTest {
     }
 
     @Test
-    void theNftsetLineSaysWhetherTheHooksDnsmasqIsMissingRefusedOrUnableToRun(@TempDir Path dir) {
-
-        // The hooks take dnsmasq only from the fixed directories: the doctor judges that one, and
-        // says which of three things is wrong, each with its own remedy.
-        final FakeCommandRunner runner = new TransportTestRunner();
-        final DoctorCommand doctor = new DoctorCommand();
-        doctor.setContext(
-                new PoreloContext(
-                                runner,
-                                new PoreloPaths(home(dir), dir.resolve("bin")),
-                                arguments -> 0)
-                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN));
-        final java.util.function.Function<
-                        java.io.IOException, java.util.function.Supplier<List<String>>>
-                refusing =
-                        cause ->
-                                () -> {
-                                    throw new java.io.UncheckedIOException(
-                                            cause.getMessage(), cause);
-                                };
-
-        final Probe missing =
-                doctor.nftSetSupport(
-                        refusing.apply(
-                                new org.fuin.porelo.wire.SystemProgram.Missing(
-                                        "dnsmasq", List.of(Path.of("/usr/sbin")))));
-        final Probe refused =
-                doctor.nftSetSupport(
-                        refusing.apply(
-                                new java.io.IOException(
-                                        "Refusing /usr/sbin/dnsmasq: writable by group or"
-                                                + " others")));
-        runner.answering("/usr/sbin/dnsmasq --version", "Compile time options: IPv6 nftset\n");
-        final Probe found = doctor.nftSetSupport(() -> List.of("/usr/sbin/dnsmasq", "--version"));
-
-        assertThat(missing.detail()).as("missing").contains("no dnsmasq in /usr/sbin");
-        assertThat(missing.action()).contains("install a dnsmasq");
-        assertThat(refused.detail())
-                .as("refused, not reported as missing")
-                .contains("the hooks refuse this dnsmasq")
-                .contains("writable by group or others");
-        assertThat(refused.action()).contains("root's own");
-        assertThat(found.state()).as("the fixed path is the one asked").isEqualTo(Probe.State.OK);
-        assertThat(runner.invocations())
-                .anyMatch(command -> command.describe().startsWith("/usr/sbin/dnsmasq --version"));
-    }
-
-    @Test
     void probesEveryExternalDependencyByName(@TempDir Path dir) {
 
         // Each of these fails somewhere far from itself: no ruleset, no mirror, no cached
@@ -633,7 +585,6 @@ class DoctorCommandTest {
                         "podman",
                         "hooks registered",
                         "rootless network",
-                        "dnsmasq nftset",
                         "nft",
                         "git",
                         "nsenter",
@@ -656,10 +607,10 @@ class DoctorCommandTest {
 
         assertThat(found)
                 .extracting(Probe::name)
-                .containsSubsequence("dnsmasq nftset", "nft", "git")
+                .containsSubsequence("pasta", "nft", "git")
                 .containsSubsequence("nsenter", "keyring");
         final List<String> names = found.stream().map(Probe::name).toList();
-        assertThat(names.indexOf("nft")).isEqualTo(names.indexOf("dnsmasq nftset") + 1);
+        assertThat(names.indexOf("nft")).isEqualTo(names.indexOf("pasta") + 1);
         assertThat(names.indexOf("git")).isEqualTo(names.indexOf("nft") + 1);
         assertThat(names.indexOf("keyring")).isEqualTo(names.indexOf("nsenter") + 1);
         assertThat(named(found, "nft"))

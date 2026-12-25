@@ -281,7 +281,6 @@ class TaskLabelTest {
                         "uc",
                         "guarded",
                         state.resolve("r.nft").toString(),
-                        state.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         state.toString())
                 .writeTo(state.resolve("sidecar.json"));
@@ -314,7 +313,6 @@ class TaskLabelTest {
                         "uc",
                         "guarded",
                         state.resolve("r.nft").toString(),
-                        state.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         state.toString())
                 .writeTo(state.resolve("sidecar.json"));
@@ -350,7 +348,6 @@ class TaskLabelTest {
                         "uc",
                         "online",
                         state.resolve("r.nft").toString(),
-                        state.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         state.toString())
                 .writeTo(state.resolve("sidecar.json"));
@@ -387,7 +384,6 @@ class TaskLabelTest {
                             "uc",
                             "guarded",
                             state.resolve("r.nft").toString(),
-                            state.resolve("dns.conf").toString(),
                             "/usr/bin/porelo",
                             state.toString())
                     .writeTo(state.resolve("sidecar.json"));

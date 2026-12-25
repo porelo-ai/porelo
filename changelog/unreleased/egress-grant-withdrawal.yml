@@ -1,2 +1,2 @@
-title: Withdrawing a running task's name grant takes out the addresses of its subdomains too, and an allow of that name in flight applies nothing instead of reopening it, nor does a resume of the task
+title: Withdrawing a name granted to a running task holds from its next connection on, and a resume of the task does not give it back
 type: fixed

@@ -88,7 +88,7 @@ class HelperEndingsTest {
                         entry(HelperName.REPOSITORY, HelperEndedBy.HELPER_MEMORY_LIMIT),
                         entry(HelperName.GATE, HelperEndedBy.HELPER_MEMORY_LIMIT),
                         entry(HelperName.MCP, HelperEndedBy.HELPER_MEMORY_LIMIT),
-                        entry("egress", HelperEndedBy.HELPER_MEMORY_LIMIT));
+                        entry(HelperName.EGRESS, HelperEndedBy.HELPER_MEMORY_LIMIT));
         assertThat(new HelperEndings(state).builds()).as("the builds tell it").isNotNull();
     }
 

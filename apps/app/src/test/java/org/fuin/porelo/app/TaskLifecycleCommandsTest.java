@@ -92,7 +92,14 @@ class TaskLifecycleCommandsTest {
      * @param container Container name.
      * @return Exit code.
      */
-    private int resume(PoreloContext context, String container) {
+    private int resume(PoreloContext context, String container) throws IOException {
+        // Every start records them, so a resume that finds none has another task than the test's.
+        final Path state = context.paths().tasks().containerState(container);
+        if (Files.isDirectory(state)
+                && TaskHelpers.readFrom(state).helpers().stream()
+                        .noneMatch(helper -> "egress".equals(helper.name()))) {
+            LegacyTaskFixture.resolverAndProxy(context, container);
+        }
         final PrintWriter o = new PrintWriter(out);
         final PrintWriter e = new PrintWriter(err);
         final int code = TaskResumeCommand.resume(context, container, o, e, null);
@@ -171,7 +178,6 @@ class TaskLifecycleCommandsTest {
                         project,
                         "guarded",
                         state.resolve("r.nft").toString(),
-                        state.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         state.toString())
                 .writeTo(state.resolve("sidecar.json"));
@@ -1450,7 +1456,7 @@ class TaskLifecycleCommandsTest {
         assertThat(resume(context, "porelo-uc-shell-1")).isZero();
         assertThat(out.toString())
                 .contains("started   porelo-uc-shell-1")
-                .contains("helpers   2 of 2 started")
+                .contains("helpers   3 of 3 started")
                 // Resume starts the task; it does not put anybody inside it. Somebody told to "go
                 // back in" who got their own prompt back read that as broken, so the next command
                 // is printed rather than assumed known.
@@ -2202,7 +2208,7 @@ class TaskLifecycleCommandsTest {
     }
 
     @Test
-    void resumingSomethingThatIsNotThereFails(@TempDir Path dir) {
+    void resumingSomethingThatIsNotThereFails(@TempDir Path dir) throws IOException {
 
         runner.failing("container inspect", 125, "no such container");
 
@@ -2616,7 +2622,7 @@ class TaskLifecycleCommandsTest {
         records.stopped("porelo-uc-shell-1");
 
         assertThat(resume(context, "porelo-uc-shell-1")).as("%s", err).isZero();
-        assertThat(out.toString()).contains("helpers   1 of 1 started");
+        assertThat(out.toString()).contains("helpers   2 of 2 started");
         assertThat(records.since("uc", java.time.Instant.EPOCH).getFirst())
                 .as("it works again")
                 .containsEntry("end", null);

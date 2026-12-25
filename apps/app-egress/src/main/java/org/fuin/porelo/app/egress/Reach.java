@@ -94,7 +94,7 @@ public final class Reach {
 
     private static final String DECLARED = "A declared host";
 
-    private static final String UNASKED = "A reach for something undeclared";
+    private static final String UNASKED = "A reach for an address nobody allowed";
 
     private static final String TRUST = "Additional TLS trust";
 
@@ -217,7 +217,7 @@ public final class Reach {
     }
 
     /**
-     * Returns what a task's clearance mode makes of an undeclared reach.
+     * Returns what a task's clearance mode makes of a reach for an address.
      *
      * @param mode prompt, allow, deny or off, or {@code null} when none was recorded.
      * @return The task's bound, or {@code null} where it asks as the machine does.
@@ -229,7 +229,7 @@ public final class Reach {
         return switch (mode) {
             case "allow" ->
                     "Let through without asking: this task's clearance is `allow`, so nobody is"
-                            + " asked about an undeclared reach";
+                            + " asked about an address";
             case "deny" -> "Blocked, and nobody is asked: this task's clearance is `deny`";
             case "off" ->
                     "Blocked, and nobody is asked: this task's clearance is `off`, so it runs no"
@@ -244,17 +244,18 @@ public final class Reach {
                 new Row(
                         Part.REACH,
                         UNDECLARED,
-                        "Does not resolve through the task's resolver",
+                        "Does not resolve, and the task's proxy closes a connection that gives it,"
+                                + " at a declared host's address too",
                         Kind.CONTROL),
                 new Row(
                         Part.REACH,
                         DECLARED,
-                        "Reachable on ports "
+                        "Reached by its name on ports "
                                 + and(
                                         NftRuleset.DEFAULT_PORTS.stream()
                                                 .map(String::valueOf)
                                                 .toList())
-                                + " only",
+                                + " only, over plain HTTP and TLS; no other protocol gets out",
                         Kind.CONTROL),
                 new Row(
                         Part.REACH,
@@ -285,15 +286,16 @@ public final class Reach {
                         Kind.CONTROL),
                 new Row(
                         Part.REACH,
-                        "The git gate",
-                        "One address and one port on this machine, never \"the machine\"",
+                        "The git gate, the task's resolver and its proxy",
+                        "One address and a port each on this machine, never \"the machine\", and"
+                                + " none of another task",
                         Kind.CONTROL),
                 new Row(
                         Part.REACH,
                         "A declared `egress.host_services` name",
                         "Reaches the host's loopback on TCP "
                                 + NftRuleset.HOST_SERVICE_PORT
-                                + " only, beside the gate's port, including offline",
+                                + " only, beside those ports, including offline",
                         Kind.CONTROL),
                 new Row(
                         Part.REACH,
@@ -619,8 +621,10 @@ public final class Reach {
                         Kind.NOT_BOUNDED),
                 new Row(
                         Part.REACH,
-                        "A DNS query sent past the resolver",
-                        "Still gets an answer, though the connection does not.",
+                        "Which host stands behind a declared name",
+                        "The proxy sees the server name a task gives and never opens TLS, so on a"
+                                + " front shared by many names a task can ask for another one"
+                                + " inside.",
                         Kind.NOT_BOUNDED),
                 new Row(
                         Part.SPEND,

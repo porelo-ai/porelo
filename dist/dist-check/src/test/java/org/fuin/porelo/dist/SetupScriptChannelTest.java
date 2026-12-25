@@ -174,28 +174,6 @@ class SetupScriptChannelTest {
     }
 
     @Test
-    void aDnsmasqOnlyOnThePathIsNotTheOneTheHooksRun() throws Exception {
-        // The hooks take dnsmasq from the system's directories alone; one found first on PATH
-        // said "nftset support" about a program no task would run.
-        show = false;
-        systemDnsmasq = false;
-        expectedExit = 5;
-
-        final String said = prepared("ubuntu", true, false);
-
-        assertThat(said).contains("has no nftset support").doesNotContain("has nftset support");
-    }
-
-    @Test
-    void theDnsmasqTheHooksRunIsAskedAndNamed() throws Exception {
-        show = false;
-
-        final String said = prepared("ubuntu", true, false);
-
-        assertThat(said).contains("/system/dnsmasq has nftset support");
-    }
-
-    @Test
     void aRealSecondRunSaysNothingChanged() throws Exception {
         show = false;
 
@@ -388,8 +366,6 @@ class SetupScriptChannelTest {
 
     private boolean comesWithPorelo;
 
-    private boolean systemDnsmasq = true;
-
     /** Whether the repository is set up on a machine not prepared otherwise. */
     private boolean repositoryThere;
 
@@ -452,22 +428,14 @@ class SetupScriptChannelTest {
                         .replace("/etc/yum.repos.d/porelo.repo", repo.toString())
                         .replace("/etc/subuid", subuid.toString())
                         .replace("/etc/subgid", subgid.toString())
-                        .replace("/var/spool/porelo", root.resolve("spool").toString())
-                        .replace(
-                                "DNSMASQ_DIRS=\"/usr/sbin /usr/bin /sbin /bin\"",
-                                "DNSMASQ_DIRS=\"" + root.resolve("system") + "\""));
+                        .replace("/var/spool/porelo", root.resolve("spool").toString()));
         final Path stand = Files.createDirectories(dir.resolve("standing"));
-        final Path system = Files.createDirectories(root.resolve("system"));
         final Path installed = root.resolve("installed");
         Files.deleteIfExists(installed);
         standIn(stand.resolve("id"), ready ? "echo " + (show ? "1000" : "0") + "\n" : "exit 1\n");
         standIn(
                 stand.resolve("apt-get"),
                 "case \"$*\" in *install*) : > '" + installed + "' ;; esac\n");
-        // Where the hooks take it from, or only on PATH, where they never look.
-        Files.deleteIfExists(system.resolve("dnsmasq"));
-        Files.deleteIfExists(stand.resolve("dnsmasq"));
-        standIn((systemDnsmasq ? system : stand).resolve("dnsmasq"), "echo nftset\n");
         standIn(stand.resolve("porelo"), "echo porelo 1.0\n");
         standIn(stand.resolve("setfacl"), "exit 0\n");
         standIn(stand.resolve("getent"), "exit 1\n");

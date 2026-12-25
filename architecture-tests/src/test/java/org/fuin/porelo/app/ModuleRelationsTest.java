@@ -84,7 +84,8 @@ class ModuleRelationsTest {
                     "porelo-app-kernel",
                     "porelo-app-base",
                     "porelo-app-organization",
-                    "porelo-testing");
+                    "porelo-testing",
+                    "porelo-wire");
 
     // These packages belong to other repositories, whose own module relations live there.
     private static final Map<String, String> EXTERNAL =
@@ -155,7 +156,6 @@ class ModuleRelationsTest {
                     Set.of(
                             "TaskProfile",
                             "TaskMode",
-                            "GrantedAddresses",
                             "GrantedNames",
                             "CredentialShapes",
                             "Waiting"),

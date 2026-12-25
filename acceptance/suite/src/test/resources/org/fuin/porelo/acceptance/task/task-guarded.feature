@@ -61,10 +61,9 @@ Feature: A task in a guarded project, from its image to what it hands back
             # One attempt is one line, however often its SYN went out again in those five seconds; it read as two.
             sleep 1
             grep -c '"destination":"1.1.1.1","port":443' {state}/events.jsonl | sed 's/^/lines for the one attempt: /'
-            # The upstream resolver is for Porelo's resolver alone: asked directly, it carried data out in query names.
-            pid=$(podman inspect --format '{{.State.Pid}}' {task})
-            up=$(podman unshare nsenter --target "$pid" --net nft list ruleset | awk '/skuid 0/ && /dport 53/ { print $3; exit }')
-            [ -n "$up" ] && echo "the upstream resolver is named in the firewall"
+            # No rule opens an upstream resolver: asked directly, it carried data out in query names.
+            up=$(awk '$1 == "nameserver" && $2 !~ /^127\./ && $2 !~ /:/ { print $2; exit }' /run/systemd/resolve/resolv.conf /etc/resolv.conf 2>/dev/null)
+            [ -n "$up" ] && echo "this host names an upstream resolver"
             podman exec --user agent {task} bash -c "timeout 5 bash -c 'echo > /dev/tcp/$up/53'" 2>/dev/null; rc=$?
             case $rc in
               0) echo "the upstream resolver is open to the agent" ;;
@@ -76,7 +75,7 @@ Feature: A task in a guarded project, from its image to what it hands back
         And its output contains "CapEff:0000000000000000"
         And its output contains "the firewall hook ran when the container was created"
         And its output contains "lines for the one attempt: 1"
-        And its output contains "the upstream resolver is named in the firewall"
+        And its output contains "this host names an upstream resolver"
         And its output contains "the upstream resolver is closed to the agent"
         And its output contains "an undeclared address is closed"
 
@@ -122,7 +121,7 @@ Feature: A task in a guarded project, from its image to what it hands back
             hosts=$(porelo agents --verbose | awk '/^[^ ]/ { row = ($1 == "stub") }
                 row && $1 == "provider:" { for (i = 1; i < NF; i++) if ($i == "->") print $(i + 1) }')
             allowed="$refused $hosts"
-            grep -oE 'config [a-z0-9.-]+ is NXDOMAIN' {state}/dnsmasq.log | awk '{ print $2 }' | sort -u | while read -r name; do
+            awk '$NF == "refused" { print tolower($3) }' {state}/resolver.log | sort -u | while read -r name; do
                 for suffix in $search; do name=${name%."${suffix%.}"}; done
                 case "$name" in *.local|*.localdomain) continue ;; esac
                 if printf '%s\n' $allowed | grep -qxF "$name"; then echo "refused on purpose: $name"; else echo "undeclared: $name"; fi
@@ -142,120 +141,51 @@ Feature: A task in a guarded project, from its image to what it hands back
         And its output has a line matching "example\.net +refused on purpose by agent stub"
         And its output contains "Stub forge (codeberg.org) is reachable, so the gate now rests on this container holding no credential"
 
-    # The host is the test's own, in a network behind the task's firewall that needs no root: it answers for the
-    # upstream resolver and listens at every address and port tried, so only the guard can close one.
     Scenario: a declared host resolves and answers on 443, and nothing else does
         When a task called "ports" is started in "guarded" for the "stub" agent and left running
         And a script runs about the task:
             """
-            serve=$(cat <<'PY'
-            import http.server, socket, sys, threading
-            ADDRESSES = {"codeberg.org": "198.51.100.10", "pypi.org": "198.51.100.20"}
-            class Page(http.server.BaseHTTPRequestHandler):
-                def do_GET(self):
-                    self.send_response(200)
-                    self.end_headers()
-                    self.wfile.write(b"the test's own host")
-                def log_message(self, *said):
-                    pass
-            def names(resolver):
-                server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                server.bind((resolver, 53))
-                while True:
-                    asked, by = server.recvfrom(4096)
-                    end, labels = 12, []
-                    while asked[end]:
-                        labels.append(asked[end + 1:end + 1 + asked[end]].decode())
-                        end += asked[end] + 1
-                    address = ADDRESSES.get(".".join(labels).lower()) if asked[end + 1:end + 3] == b"\0\1" else None
-                    record = b"\xc0\x0c\0\1\0\1\0\0\0\x3c\0\4" + socket.inet_aton(address) if address else b""
-                    server.sendto(asked[:2] + b"\x81\x80\0\1\0" + bytes([bool(address)]) + b"\0\0\0\0"
-                                  + asked[12:end + 5] + record, by)
-            for port in 443, 22, 8443:
-                threading.Thread(target=http.server.ThreadingHTTPServer(("", port), Page).serve_forever, daemon=True).start()
-            for resolver in sys.argv[1:]:
-                threading.Thread(target=names, args=[resolver], daemon=True).start()
-            print("up", flush=True)
-            sys.stdin.read()
-            PY
-            )
-            join='serve=$1 task=$2; shift 2
-            in_task() { nsenter -t "$task" --net "$@"; }
-            ip link add host type veth peer name own-host netns "$task"
-            ip link set lo up
-            ip link set host up
-            ip addr add 198.51.100.10/24 dev host
-            ip addr add 198.51.100.20/24 dev host
-            in_task ip addr add 198.51.100.1/24 dev own-host
-            in_task ip link set own-host up
-            for resolver in "$@"; do
-                ip addr add "$resolver/32" dev lo
-                in_task ip route add "$resolver/32" via 198.51.100.10
-            done
-            exec python3 -I -c "$serve" "$@"'
-            resolvers=$(grep -rhoE '^server=/codeberg\.org/[0-9.]+' {state} | sed 's|.*/||' | sort -u)
-            pid=$(podman inspect --format '{{.State.Pid}}' {task})
-            # It ends with this script, whose end closes its input.
-            coproc OWN { podman unshare unshare --net bash -ec "$join" join "$serve" "$pid" $resolvers; }
-            read -r -t 30 said <&"${OWN[0]}"
-            echo "the test's own host is ${said:-not up}"
             for host in codeberg.org pypi.org; do
-                podman exec --user agent {task} getent hosts "$host" || echo "$host does not resolve"
+                podman exec --user agent {task} getent ahostsv4 "$host" | awk -v host="$host" '{ print host " resolves to " $1; found = 1; exit } END { exit !found }' \
+                    || echo "$host does not resolve"
             done
-            # 28 is a timeout, which is what a dropped packet looks like.
-            for place in codeberg.org:443 codeberg.org:22 codeberg.org:8443 198.51.100.20:443; do
-                page=$(podman exec --user agent {task} curl -s --max-time 5 "http://$place/"); echo "$place: ${page:-closed ($?)}"
-            done
+            real=$(getent ahostsv4 pypi.org | awk '{ print $1; exit }')
+            # Open is a finished handshake: how long the site takes for its page says nothing here.
+            for place in codeberg.org:443 codeberg.org:22 codeberg.org:8443 "$real:443"; do
+                podman exec --user agent {task} curl -sk -o /dev/null --max-time 10 -w '%{time_appconnect}' "https://$place/" | grep -q '[1-9]' && echo "$place: open" || echo "$place: closed"
+            done | sed "s/$real/the undeclared host's address/"
             """
-        Then its output contains "the test's own host is up"
-        And its output has a line matching "198\.51\.100\.10 +codeberg\.org"
+        # The one address its proxy is at, whatever the name.
+        Then its output contains "codeberg.org resolves to 127.0.0.2"
         And its output contains "pypi.org does not resolve"
-        And its output contains "codeberg.org:443: the test's own host"
+        And its output contains "codeberg.org:443: open"
         # So no push goes around the gate.
-        And its output contains "codeberg.org:22: closed (28)"
-        And its output contains "codeberg.org:8443: closed (28)"
-        And its output contains "198.51.100.20:443: closed (28)"
+        And its output contains "codeberg.org:22: closed"
+        And its output contains "codeberg.org:8443: closed"
+        And its output contains "the undeclared host's address:443: closed"
 
-    Scenario: a running task is widened and narrowed without a restart, in its resolver and its firewall
+    Scenario: a running task is widened and narrowed without a restart, in its resolver and its proxy
         When a task called "widened" is started in "guarded" for the "stub" agent and left running
         And a script runs about the task:
             """
             podman exec --user agent {task} getent hosts pypi.org >/dev/null && echo "before: resolves" || echo "before: does not resolve"
             porelo shield egress --task {task} --add-domain pypi.org
             podman exec --user agent {task} getent hosts pypi.org >/dev/null && echo "widened: resolves" || echo "widened: does not resolve"
-            # Reached once, so an address really enters the firewall and is recorded against the name.
-            podman exec --user agent {task} sh -c 'curl -s -o /dev/null --max-time 12 https://pypi.org/'
-            address=$(awk -F '\t' '$1 == "pypi.org" { print $2; exit }' {state}/granted-addresses)
-            [ -n "$address" ] && echo "an address is recorded against the name"
-            # Read before it is narrowed too: a firewall that cannot be read said "out of the firewall" below.
-            pid=$(podman inspect --format '{{.State.Pid}}' {task})
-            allowed() { podman unshare nsenter --target "$pid" --net nft list set inet porelo allowed_v4; }
-            before=$(allowed) && printf '%s\n' "$before" | grep -qF "$address" && echo "the address entered the firewall"
-            # What the watcher decided, shown so that a failure below says why.
-            sed 's/^/watcher: /' {state}/clearance.log
+            reach() { podman exec --user agent {task} curl -sk -o /dev/null --max-time 12 --resolve pypi.org:443:127.0.0.2 https://pypi.org/ && echo "$1: let through" || echo "$1: closed"; }
+            reach "widened, at the first connection"
             porelo shield egress --task {task} --remove-domain pypi.org --dry-run
             podman exec --user agent {task} getent hosts pypi.org >/dev/null && echo "after a dry run: resolves" || echo "after a dry run: does not resolve"
             porelo shield egress --task {task} --remove-domain pypi.org
             podman exec --user agent {task} getent hosts pypi.org >/dev/null && echo "narrowed: resolves" || echo "narrowed: does not resolve"
-            if after=$(allowed); then
-              printf '%s\n' "$after" | grep -qF "$address" && echo "the address is still in the firewall" \
-                  || echo "the address is out of the firewall"
-            else
-              echo "the firewall could not be read"
-            fi
-            # The records of what was withdrawn go with it, so nothing later reads them as still allowed.
-            awk -F '\t' '$1 == "pypi.org"' {state}/granted-addresses | grep -q . \
-                && echo "the address is still recorded" || echo "the address record is gone"
+            reach "narrowed"
             """
         Then it exits zero
         And its output contains "before: does not resolve"
         And its output contains "widened: resolves"
-        And its output contains "an address is recorded against the name"
-        And its output contains "the address entered the firewall"
+        And its output contains "widened, at the first connection: let through"
         And its output contains "after a dry run: resolves"
         And its output contains "narrowed: does not resolve"
-        And its output contains "the address is out of the firewall"
-        And its output contains "the address record is gone"
+        And its output contains "narrowed: closed"
         # What narrowing leaves alone, said out loud, because somebody will assume otherwise.
         And its output contains "runs to its end"
 
@@ -305,36 +235,6 @@ Feature: A task in a guarded project, from its image to what it hands back
         When a script runs "porelo task clearance {task} deny" about the task
         Then it exits zero
         And its output contains "clearance already deny, unchanged"
-
-    Scenario: the resolver is the system's dnsmasq, whatever PATH finds first
-        # A stand-in first on this account's PATH: it says it has no nftset, and as a resolver it only
-        # sleeps. Before the hooks took dnsmasq by its fixed path, nsenter looked the bare name up.
-        When a script runs:
-            """
-            mkdir -p "$HOME/.local/bin"
-            printf '#!/bin/sh\n[ "$1" = --version ] && { echo "Dnsmasq version stand-in"; echo "Compile time options: no-nftset"; exit 0; }\nexec sleep 600\n' > "$HOME/.local/bin/dnsmasq"
-            chmod 0755 "$HOME/.local/bin/dnsmasq"
-            command -v dnsmasq | sed 's/^/PATH finds: /'
-            """
-        Then its output contains "PATH finds: /home/"
-        When a task called "fixedpath" is started in "guarded" for the "stub" agent and left running
-        And a script runs about the task:
-            """
-            readlink "/proc/$(cut -d' ' -f1 {state}/dnsmasq.pid)/exe" | sed 's/^/resolver: /'
-            porelo doctor 2>/dev/null | grep 'dnsmasq nftset' | sed 's/  */ /g'
-            rm -f "$HOME/.local/bin/dnsmasq"
-            """
-        # /usr/sbin on Debian and Ubuntu; Fedora's /usr/sbin is a link to /usr/bin, which the kernel names.
-        Then its output has a line matching "resolver: /usr/s?bin/dnsmasq"
-        And its output contains "dnsmasq nftset yes"
-        # A passing scenario's task is its own to remove: left running, the next run in this account
-        # could not start its own "fixedpath" (2026-11-14).
-        When a script runs about the task:
-            """
-            porelo task remove {task} --force >/dev/null 2>&1
-            podman container exists {task} || echo "the task is gone"
-            """
-        Then its output contains "the task is gone"
 
     Scenario: a start whose tree holds a private key is refused before any container, where the project says refuse
         # The key's header is put together here, so this file is no finding of any scanner.

@@ -5,7 +5,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
-import java.util.function.Supplier;
 import org.fuin.porelo.runtime.container.ProbeResult;
 import org.fuin.porelo.runtime.container.RunMark;
 import org.fuin.porelo.runtime.container.TaskNetwork;
@@ -98,10 +97,9 @@ public interface EgressEnforcement {
      * them compares the loaded rules with the same decision.
      *
      * @param rules The firewall's rules.
-     * @param resolver The resolver's configuration.
      * @param decided The rules the start decided.
      */
-    record Prepared(Path rules, Path resolver, EgressRules decided) {}
+    record Prepared(Path rules, EgressRules decided) {}
 
     /** One thing an enforcement needs of the machine, with what fails without it. */
     sealed interface Requirement {
@@ -130,16 +128,6 @@ public interface EgressEnforcement {
          * @param consequence What fails without it, said after "not installed, so".
          */
         record Program(Need need, String name, String program, String consequence)
-                implements Requirement {}
-
-        /**
-         * A resolver that fills the firewall's allow sets with the addresses it answers.
-         *
-         * @param need When it is needed.
-         * @param versionCommand The command that asks the resolver the hooks run what it was built
-         *     with.
-         */
-        record ResolverSets(Need need, Supplier<List<String>> versionCommand)
                 implements Requirement {}
     }
 }

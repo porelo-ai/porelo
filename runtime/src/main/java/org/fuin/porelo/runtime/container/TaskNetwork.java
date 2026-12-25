@@ -3,7 +3,6 @@ package org.fuin.porelo.runtime.container;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
-import org.jspecify.annotations.Nullable;
 
 /**
  * Shows from inside a running task, as its agent's user, that the task's network block holds:
@@ -21,19 +20,24 @@ public interface TaskNetwork {
     /**
      * Where a probe is pointed.
      *
-     * @param hostAddress The address the task reaches this host at, or {@code null} when it has
-     *     none: the probe then leaves out the way to this host's address.
-     * @param bind The address the task's git gate binds on this host, which the probe's listener
-     *     binds too, or {@code null} for a task without a gate.
-     * @param gatePort The gate's port, the one port of that address a rule opens; zero for none.
+     * @param hostAddress The address the task reaches this host at.
+     * @param bind The address what serves the task binds on this host, which the probe's listener
+     *     binds too.
+     * @param openPort A port of that address a rule opens: its git gate's, or its resolver's for a
+     *     task without a gate.
+     * @param serves What listens there, as a refusal names it.
+     * @param proxied Whether the task has a proxy, which must refuse a name outside its allowances;
+     *     a task that reaches nothing outside this host has none.
      * @param canaries Names outside the task's allowances, in the order they are tried: the first
      *     this host resolves is the one asked inside the task.
-     * @param upstreams The upstream resolvers, which the agent's user must not reach on port 53.
+     * @param upstreams The upstream resolvers, which the task must not reach on port 53.
      */
     record Target(
-            @Nullable String hostAddress,
-            @Nullable String bind,
-            int gatePort,
+            String hostAddress,
+            String bind,
+            int openPort,
+            String serves,
+            boolean proxied,
             List<String> canaries,
             List<String> upstreams) {
 
@@ -60,8 +64,7 @@ public interface TaskNetwork {
          * Says where the probe's listeners wait and which name it asks, before the probe runs, so
          * whatever records the task's refused connections can tell the probe's from the agent's.
          *
-         * @param listeners Where the task tries to reach this host; none for a task without a gate
-         *     on a host without a global IPv6 address.
+         * @param listeners Where the task tries to reach this host.
          * @param canary The name the probe asks.
          * @throws IOException When that cannot be recorded; the probe then does not run.
          */

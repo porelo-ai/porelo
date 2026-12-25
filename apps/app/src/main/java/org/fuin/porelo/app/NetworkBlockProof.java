@@ -22,6 +22,7 @@ import java.util.stream.Stream;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.task.HostNetwork;
+import org.fuin.porelo.app.task.NetworkServices;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.app.vault.Probe;
 import org.fuin.porelo.core.project.Limits;
@@ -32,11 +33,9 @@ import org.fuin.porelo.runtime.container.ContainerRuntime;
 import org.fuin.porelo.runtime.container.ProbeResult;
 import org.fuin.porelo.runtime.container.TaskNetwork;
 import org.fuin.porelo.shield.Destination;
-import org.fuin.porelo.shield.DnsPolicy;
 import org.fuin.porelo.shield.EgressEnforcement;
 import org.fuin.porelo.shield.EgressRules;
 import org.fuin.porelo.shield.HostEndpoint;
-import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.HelperPid;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.Sidecar;
@@ -323,7 +322,15 @@ final class NetworkBlockProof {
             final StandIn gate)
             throws IOException {
         final List<String> upstreams = TaskRunner.hostResolvers();
-        final Path sidecar = prepare(throwaway.state(), host, gate.port(), upstreams);
+        // By its pid file ended with the throwaway task's other helpers.
+        final NetworkServices services = NetworkServices.unrecorded(context);
+        final NetworkServices.Ports ports =
+                services.start(
+                        throwaway.container(),
+                        new NetworkServices.Names(
+                                SecurityClass.GUARDED, List.of(), List.of(), List.of()),
+                        gate.port());
+        final Path sidecar = prepare(throwaway.state(), host, gate.port(), ports);
         final String id =
                 runtime.containers()
                         .create(
@@ -331,13 +338,14 @@ final class NetworkBlockProof {
                                         .command("sleep", "infinity")
                                         // A task's own, as one with no limits of its project's.
                                         .limits(Limits.defaults())
-                                        .resolver(DnsPolicy.LISTEN_ADDRESS)
+                                        .resolver(ContainerDescription.TASK_LOOPBACK)
                                         .annotation(Sidecar.ANNOTATION, sidecar.toString()));
         throwaway.created(id);
         // The hooks load the ruleset only into the container whose id is recorded.
         Sidecar.recordId(throwaway.state(), id);
         throwaway.recorded();
         runtime.containers().start(throwaway.container());
+        services.forward(throwaway.container(), ports, SecurityClass.GUARDED);
         final ProbeResult result =
                 context.enforcement()
                         .probe(
@@ -346,6 +354,8 @@ final class NetworkBlockProof {
                                         host,
                                         LOOPBACK,
                                         gate.port(),
+                                        "gate",
+                                        true,
                                         TaskNetwork.CANARIES,
                                         upstreams),
                                 (listeners, canary) -> {});
@@ -372,45 +382,37 @@ final class NetworkBlockProof {
         };
     }
 
-    /** Writes what the hooks read for a task: a guarded task's ruleset, resolver and sidecar. */
+    /** Writes what the hooks read for a task: a guarded task's ruleset and sidecar. */
     private Path prepare(
-            final Path state, final String host, final int gatePort, final List<String> upstreams)
+            final Path state,
+            final String host,
+            final int gatePort,
+            final NetworkServices.Ports ports)
             throws IOException {
-        Directories.create(state);
+        final List<HostEndpoint> endpoints = new ArrayList<>();
+        endpoints.add(new HostEndpoint("gate", host, gatePort, Destination.Protocol.TCP));
+        endpoints.addAll(NetworkServices.endpoints(ports, SecurityClass.GUARDED));
         final EgressEnforcement.Prepared prepared =
                 context.enforcement()
                         .prepare(
                                 state,
-                                new EgressRules(
-                                        SecurityClass.GUARDED,
-                                        List.of(
-                                                new HostEndpoint(
-                                                        "gate",
-                                                        host,
-                                                        gatePort,
-                                                        Destination.Protocol.TCP)),
-                                        host,
-                                        List.of(),
-                                        upstreams,
-                                        List.of(),
-                                        List.of()));
+                                new EgressRules(SecurityClass.GUARDED, endpoints, host, List.of()));
         final Path ruleset = prepared.rules();
         Files.writeString(
                 state.resolve(TaskRunner.HOST_ADDRESS_FILE), host, StandardCharsets.UTF_8);
-        final Path dnsConfig = prepared.resolver();
         final Path sidecar = state.resolve("sidecar.json");
         new Sidecar(
                         Sidecar.VERSION,
                         "doctor",
                         SecurityClass.GUARDED.name().toLowerCase(java.util.Locale.ROOT),
                         ruleset.toString(),
-                        dnsConfig.toString(),
                         PoreloBinary.path(),
                         state.toString(),
                         null,
                         null,
                         null,
-                        context.limits())
+                        context.limits(),
+                        Sidecar.NETWORK)
                 .writeTo(sidecar);
         return sidecar;
     }

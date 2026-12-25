@@ -358,7 +358,9 @@ public class TaskRunCommandTest {
         final String actual = "porelo-uc_shell";
         final String id = "a".repeat(64);
         TaskIdentityFixture.record(context.paths(), actual, "uc", "shell", id);
-        new TaskHelpers(List.of()).writeTo(context.paths().tasks().taskRecord(actual));
+        LegacyTaskFixture.resolverAndProxy(
+                context.paths().tasks().containerState(actual),
+                context.paths().tasks().taskRecord(actual));
         existing(actual + "\tExited (0)\t\t\tuc\tguarded\tuc\t\t" + id + "\tshell\n");
         runner.answering("{{.Id}}", id);
         final int code =
@@ -409,15 +411,15 @@ public class TaskRunCommandTest {
                         project,
                         "guarded",
                         "ruleset.nft",
-                        "dns.conf",
                         "porelo",
                         context.paths().tasks().containerState(actual).toString(),
                         task,
                         projectShort,
                         null,
-                        org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                        org.fuin.porelo.wire.Sidecar.NETWORK)
                 .writeTo(state.resolve("sidecar.json"));
-        new TaskHelpers(List.of()).writeTo(state);
+        LegacyTaskFixture.resolverAndProxy(context.paths().tasks().containerState(actual), state);
         existing(
                 actual
                         + "\tExited (0)\t\t\t"
@@ -1961,9 +1963,33 @@ public class TaskRunCommandTest {
                     throw new java.io.UncheckedIOException(ex);
                 }
             }
+            if (!fields[4].isEmpty()) {
+                served(context, fields[0]);
+            }
+            if (fields[1].startsWith("Exited")) {
+                // Brought back, it has a process again.
+                runner.answeringOtherwise("{{.State.Pid}}", RUNNING + " a1b2c3d4e5f6");
+            }
             complete.add(String.join("\t", fields));
         }
         runner.answering("ps", String.join("\n", complete) + "\n");
+    }
+
+    /** Records the resolver and proxy every start gives a task, where its record names none. */
+    private static void served(final PoreloContext context, final String container) {
+        final Path state = context.paths().tasks().containerState(container);
+        final Path durable = context.paths().tasks().taskRecord(container);
+        try {
+            for (final Path record : List.of(durable, state)) {
+                if (Files.isDirectory(record)
+                        && TaskHelpers.readFrom(record).helpers().stream()
+                                .noneMatch(helper -> "egress".equals(helper.name()))) {
+                    LegacyTaskFixture.resolverAndProxy(state, record);
+                }
+            }
+        } catch (IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
     }
 
     /** What a test sets on the start command before it runs; nothing by default. */
@@ -3428,7 +3454,9 @@ public class TaskRunCommandTest {
         final PoreloContext context = context(dir, true);
         final String id = "a".repeat(64);
         TaskIdentityFixture.record(context.paths(), "porelo-uc_shell", "uc", "shell", id);
-        new TaskHelpers(List.of()).writeTo(context.paths().tasks().taskRecord("porelo-uc_shell"));
+        LegacyTaskFixture.resolverAndProxy(
+                context.paths().tasks().containerState("porelo-uc_shell"),
+                context.paths().tasks().taskRecord("porelo-uc_shell"));
         existing("porelo-uc_shell\tExited (0)\t\t\tuc\tguarded\tuc\t\t" + id + "\tshell\n");
         runner.answering("{{.Id}}", id);
         runner.answering("stty -g", "saved-settings\n");
@@ -3450,7 +3478,9 @@ public class TaskRunCommandTest {
         final PoreloContext context = context(dir, true);
         final String id = "a".repeat(64);
         TaskIdentityFixture.record(context.paths(), "porelo-uc_shell", "uc", "shell", id);
-        new TaskHelpers(List.of()).writeTo(context.paths().tasks().taskRecord("porelo-uc_shell"));
+        LegacyTaskFixture.resolverAndProxy(
+                context.paths().tasks().containerState("porelo-uc_shell"),
+                context.paths().tasks().taskRecord("porelo-uc_shell"));
         existing("porelo-uc_shell\tUp 4 minutes\t\t\tuc\tguarded\tuc\t\t" + id + "\tshell\n");
         runner.answering("{{.Id}}", id);
         runner.answering("stty -g", "saved-settings\n");
@@ -5449,6 +5479,34 @@ public class TaskRunCommandTest {
         assertThat(execCalls).as("no agent's session came up").isEmpty();
     }
 
+    @Test
+    void aStartWhoseForwarderDoesNotComeUpIsRefusedAndItsTaskRemoved(@TempDir Path dir)
+            throws IOException {
+        // Harm: a task nobody worked in is kept, and offered for a start that fails as this one.
+        final PoreloContext context =
+                countingContext(dir)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.withoutForwarder());
+
+        final int started =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "-p",
+                        projectFile(dir, MINIMAL),
+                        "--agent",
+                        "preview",
+                        "--no-gate");
+
+        assertThat(started).as("refused: %s", err).isEqualTo(70);
+        assertThat(err.toString()).contains("install the package socat");
+        assertThat(runner.lines())
+                .as("the task it made is removed, not kept: %s", runner.lines())
+                .anyMatch(line -> line.startsWith("podman rm "));
+        assertThat(out.toString() + err).doesNotContain("kept      ");
+        assertThat(execCalls).as("no agent's session came up").isEmpty();
+    }
+
     @ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({
         "RootlessNetworkCmd, slirp4netns, slirp4netns, true",
@@ -5750,9 +5808,8 @@ public class TaskRunCommandTest {
                 reachable      agent.example.com          agent preview
                                raw.githubusercontent.com  refused on purpose by agent preview
                                ports 80 and 443; everything else is NXDOMAIN
-                               a refusal is of a name: an address a refused host shares with an allowed one stays reachable
                 policy    <dir>/run/porelo/porelo-uc_shell/ruleset.nft
-                resolver  <dir>/run/porelo/porelo-uc_shell/dns.conf (1 domains)
+                resolver  <dir>/run/porelo/porelo-uc_shell/resolver.log (1 domains)
                 sidecar   <dir>/run/porelo/porelo-uc_shell/sidecar.json
                 waiting   podman build
                 image     porelo/uc
@@ -6747,9 +6804,8 @@ public class TaskRunCommandTest {
             reachable      agent.example.com          agent preview
                            raw.githubusercontent.com  refused on purpose by agent preview
                            ports 80 and 443; everything else is NXDOMAIN
-                           a refusal is of a name: an address a refused host shares with an allowed one stays reachable
             policy    <dir>/run/porelo/porelo-uc_shell/ruleset.nft
-            resolver  <dir>/run/porelo/porelo-uc_shell/dns.conf (1 domains)
+            resolver  <dir>/run/porelo/porelo-uc_shell/resolver.log (1 domains)
             sidecar   <dir>/run/porelo/porelo-uc_shell/sidecar.json
             image     porelo/uc
             limits    8g memory, 4 cpus, 2048 processes, files handed in up to 64 MiB
@@ -7164,7 +7220,6 @@ public class TaskRunCommandTest {
                 reachable      agent.example.com          agent preview
                                raw.githubusercontent.com  refused on purpose by agent preview
                                ports 80 and 443; everything else is NXDOMAIN
-                               a refusal is of a name: an address a refused host shares with an allowed one stays reachable
                 """);
         assertThat(err.toString()).as("never as a class name").doesNotContain("Refused");
         assertThat(runner.lines())
@@ -7583,6 +7638,7 @@ public class TaskRunCommandTest {
                         BROUGHT_BACK_AT)
                 .writeTo(state);
         runner.answering("{{.Id}}", "e".repeat(64));
+        runner.answering("{{.State.Pid}}", RUNNING + " a1b2c3d4e5f6");
         return withPodman(
                 podman,
                 () -> resumedWithoutAPlace(context, dir, (container, place) -> order.add("run")));
@@ -7704,6 +7760,7 @@ public class TaskRunCommandTest {
         Files.writeString(
                 helpers,
                 "#!/bin/sh\n"
+                        + org.fuin.porelo.app.testsupport.NetworkServicesStandIn.serves()
                         + OwnPorelo.watcher(HelperStandIn.registry(directory), true)
                         + "if [ \"$1\" = gate ] && [ \"$2\" = serve ]; then\n"
                         + HelperStandIn.lines(HelperStandIn.registry(directory), false)
@@ -9134,6 +9191,7 @@ public class TaskRunCommandTest {
             throws IOException {
         final String id = "e".repeat(64);
         TaskIdentityFixture.running(context.paths(), RESUMED, "uc", "shell", id);
+        served(context, RESUMED);
         runner.answering(
                 "ps",
                 RESUMED
@@ -9746,6 +9804,7 @@ public class TaskRunCommandTest {
                         + id
                         + "\n");
         runner.answering("{{.Id}}", id);
+        runner.answering("{{.State.Pid}}", RUNNING + " a1b2c3d4e5f6");
         runner.answering("container inspect", id + "\n");
         org.fuin.porelo.wire.Sidecar.recordId(
                 context.paths().tasks().taskRecord("porelo-uc-shell"), id);
@@ -14799,7 +14858,11 @@ public class TaskRunCommandTest {
         Files.setPosixFilePermissions(
                 podman, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         final Path helpers = dir.resolve("helpers-porelo");
-        Files.writeString(helpers, "#!/bin/sh\nexit 0\n");
+        Files.writeString(
+                helpers,
+                "#!/bin/sh\n"
+                        + org.fuin.porelo.app.testsupport.NetworkServicesStandIn.serves()
+                        + "exit 0\n");
         Files.setPosixFilePermissions(
                 helpers, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         final String standIn = System.getProperty(org.fuin.porelo.runtime.Podman.NAMED);
@@ -17173,7 +17236,9 @@ public class TaskRunCommandTest {
         final PoreloContext context = context(dir, true);
         final String id = "a".repeat(64);
         TaskIdentityFixture.record(context.paths(), "porelo-uc_shell", "uc", "shell", id);
-        new TaskHelpers(List.of()).writeTo(context.paths().tasks().taskRecord("porelo-uc_shell"));
+        LegacyTaskFixture.resolverAndProxy(
+                context.paths().tasks().containerState("porelo-uc_shell"),
+                context.paths().tasks().taskRecord("porelo-uc_shell"));
         existing("porelo-uc_shell\tExited (0)\t\t\tuc\tguarded\tuc\t\t" + id + "\tshell\n");
         runner.answering("{{.Id}}", id);
         final StartsHolds holds = new StartsHolds(context);

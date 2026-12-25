@@ -338,12 +338,6 @@ public final class EgressReport {
             label = "";
         }
         out.println("               ports 80 and 443; everything else is NXDOMAIN");
-        if (!refused.isEmpty()) {
-            // What a refusal is worth, said where it is made: nothing here pretends it is more.
-            out.println(
-                    "               a refusal is of a name: an address a refused host shares with an"
-                            + " allowed one stays reachable");
-        }
 
         // Said once, here, where the grants are. Not refused: an agent legitimately clones
         // dependencies from a forge.

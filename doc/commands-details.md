@@ -832,8 +832,9 @@ say so; and at a terminal, a passphrase kept in the keyring that no longer opens
 
 ### Logs
 
-**`task logs`** shows the files of the gate, broker, relay, resolver and clearance watcher, not the
-agent's output. `events.jsonl` is what the firewall blocked: look there when a task starts and then
+**`task logs`** shows the files of the gate, broker, relay, resolver, proxy and clearance watcher, not the
+agent's output. `resolver.log` and `proxy.log` are the names the task asked for and connected to, each with `allowed` or
+`refused`. `events.jsonl` is what the firewall blocked: look there when a task starts and then
 does nothing. The logs **do not survive a restart**: `--zip` keeps them, with what `task status`, `task files` and
 `talk log` say about the task, in `porelo-logs-<task>-<UTC time>.zip` here or in the file you name.
 
@@ -1223,7 +1224,6 @@ What a task may resolve and reach. See [the firewall](security.md) and [DNS](sec
 | `porelo shield subscribe` | Follows the blocked connections a running watcher reports. |
 | `porelo shield read` | Reads blocked connections from the firewall log. Started per task. |
 | `porelo shield watch` | Prompts for each blocked connection. Started per task. A watcher following its task's events ends on its own once the container process it was given (`--pid`, with its start instant `--pid-started`) is gone, or a later process took that id; its reader enters that process's network namespace and waits there until the watcher confirmed the run again, and a reader that is not confirmed ends before it reads anything; the task's stop or poststop hook ends it before that. An allow changes the block of the container it was given (`--container`), whose process it asks the container runtime for anew, and changes nothing once that process is not the one that started. |
-| `porelo shield dns` | The task's resolver for allowed domains. Started per task, it enters the process given by `--pid` only while that process still has the start instant given by `--pid-started`, and stops the resolver again when that process is no longer so once the resolver runs. |
 
 ## host
 
@@ -2730,8 +2730,7 @@ does, is in [sending task records](telemetry.md#sending-task-records-to-a-collec
 
 `porelo doctor` reports paths, the daemon's hardening, what the daemon offers and protects a task with, and whether
 this machine can run a task. Each
-dependency is checked by name: podman, the hook registration, podman's rootless network, dnsmasq's
-`nftset` support, `nft`, `git`, `git subtree`, `nsenter`, the SELinux policy and the kernel keyring, beside the vault,
+dependency is checked by name: podman, the hook registration, podman's rootless network, `nft`, `git`, `git subtree`, `nsenter`, the SELinux policy and the kernel keyring, beside the vault,
 the daemon and each project, and what `--keepassxc` needs with an answering ssh-agent, none of which
 makes a machine not ready. Each line has one of four states:
 

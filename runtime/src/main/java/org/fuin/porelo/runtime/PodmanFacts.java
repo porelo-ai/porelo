@@ -16,7 +16,7 @@ import org.fuin.porelo.runtime.container.RuntimeFacts;
  * <ul>
  *   <li>its work kept over a stop: a stopped container keeps its filesystem until it is removed
  *   <li>no new privileges
- *   <li>every capability dropped but SETUID and SETGID
+ *   <li>every capability dropped but SETUID, SETGID and NET_BIND_SERVICE
  *   <li>a private network namespace
  *   <li>an init process that reaps
  *   <li>a memory and a processor limit where the description has one, and always a process limit

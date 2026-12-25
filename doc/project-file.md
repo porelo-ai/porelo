@@ -181,7 +181,7 @@ egress:
   # 'porelo shield sets --verbose' lists every host.
 
   # Names that must never resolve, whatever allows them; also wins under an allowed parent.
-  # It refuses a name, not an address: a host sharing an allowed address stays reachable there.
+  # Neither the task's resolver nor its proxy lets such a name through.
   refused: ["telemetry.nexus.corp.example"]
 
 # Optional. What one task may consume. These are the defaults.

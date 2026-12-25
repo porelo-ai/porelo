@@ -81,7 +81,6 @@ class ProjectDeletionTest {
                         project,
                         "guarded",
                         directory.resolve("r.nft").toString(),
-                        directory.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         directory.toString())
                 .writeTo(directory.resolve("sidecar.json"));

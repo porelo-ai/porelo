@@ -34,9 +34,6 @@ class EgressRulesCheckTest {
                             new HostEndpoint(
                                     "gate", "169.254.1.2", 3000, Destination.Protocol.TCP)),
                     "169.254.1.2",
-                    List.of(),
-                    List.of("192.168.1.1"),
-                    List.of("example.test"),
                     List.of());
 
     @TempDir Path state;

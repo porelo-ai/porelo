@@ -71,7 +71,6 @@ class TaskReportMethodsTest {
                         "uc",
                         "guarded",
                         "/rules",
-                        "/dns",
                         "/porelo",
                         context.paths().tasks().containerState(task).toString())
                 .writeTo(state.resolve("sidecar.json"));

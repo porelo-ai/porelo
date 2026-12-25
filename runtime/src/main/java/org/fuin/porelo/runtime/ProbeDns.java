@@ -18,7 +18,7 @@ import org.fuin.porelo.runtime.container.ProbeResult;
  *       asks it - through the resolver the task's {@code resolv.conf} names - and must be answered
  *       NXDOMAIN, by the task's own resolver at its fixed address and port.
  *   <li>The same name asked straight of each upstream resolver, over udp and over tcp, must get no
- *       answer at all: port 53 to an upstream is Porelo's resolver's alone.
+ *       answer at all: no rule of a task opens port 53 to an upstream.
  * </ol>
  */
 final class ProbeDns {

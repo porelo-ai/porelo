@@ -33,8 +33,30 @@ class NetworkBlockCheckTest {
 
     private static final Instant NOW = Instant.parse("2026-01-01T10:00:00Z");
 
+    /** The resolver and proxy as a start records it, reaching one name and one host service. */
+    private static final TaskHelpers.Helper SERVICES =
+            new TaskHelpers.Helper(
+                    NetworkServices.HELPER,
+                    List.of(
+                            "porelo",
+                            "shield",
+                            "serve",
+                            "--resolver-port",
+                            "42000",
+                            "--http-port",
+                            "42001",
+                            "--https-port",
+                            "42002",
+                            "--allow",
+                            "example.com",
+                            "--host-service",
+                            "example.net"),
+                    Map.of(),
+                    TaskHelpers.BEFORE);
+
     private static final List<TaskHelpers.Helper> GATED =
             List.of(
+                    SERVICES,
                     new TaskHelpers.Helper(
                             "gate",
                             List.of(
@@ -296,6 +318,7 @@ class NetworkBlockCheckTest {
         final List<String> probed = new ArrayList<>();
         final List<TaskHelpers.Helper> portless =
                 List.of(
+                        SERVICES,
                         new TaskHelpers.Helper(
                                 "gate",
                                 List.of("porelo", "gate", "serve", "--address", "127.0.0.1"),
@@ -326,6 +349,7 @@ class NetworkBlockCheckTest {
         // Harm: a gate that listens on this machine's network is handed on.
         final List<TaskHelpers.Helper> open =
                 List.of(
+                        SERVICES,
                         new TaskHelpers.Helper(
                                 "gate",
                                 List.of(
@@ -358,41 +382,49 @@ class NetworkBlockCheckTest {
     }
 
     @Test
-    void theTargetIsTheGatesAddressAndPortAndTheUpstreamsOfHostAndRuleset() throws Exception {
-        Files.writeString(state.resolve(TaskRunner.HOST_ADDRESS_FILE), "169.254.1.2\n");
-        Files.writeString(
-                state.resolve("ruleset.nft"),
-                "        ip daddr 192.0.2.53 meta skuid 0 udp dport 53 accept\n"
-                        + "        ip daddr 192.0.2.53 meta skuid 0 tcp dport 53 accept\n");
-
+    void theTargetIsTheGatesPortAndTheUpstreamsOfTheHost() {
         final TaskNetwork.Target target = checker(null).target(GATED);
 
         assertThat(target.hostAddress()).isEqualTo("169.254.1.2");
         assertThat(target.bind()).isEqualTo("127.0.0.1");
-        assertThat(target.gatePort()).isEqualTo(41000);
-        assertThat(target.upstreams()).containsExactly("10.89.0.1", "192.0.2.53");
+        assertThat(target.openPort()).isEqualTo(41000);
+        assertThat(target.serves()).isEqualTo("its git gate");
+        assertThat(target.proxied()).as("a class that cannot be read is shown its proxy").isTrue();
+        assertThat(target.upstreams()).containsExactly("10.89.0.1");
     }
 
     @Test
-    void aTaskWithoutAGateHasNoWayToTheHostInItsTarget() {
-        final TaskNetwork.Target target = checker(null).target(List.of());
+    void aTaskWithoutAGateIsShownTheWayToItsResolver() {
+        final TaskNetwork.Target target = checker(null).target(List.of(SERVICES));
 
-        assertThat(target.bind()).isNull();
-        assertThat(target.gatePort()).isZero();
+        assertThat(target.openPort()).isEqualTo(42000);
+        assertThat(target.serves()).isEqualTo("its resolver");
+    }
+
+    @Test
+    void aTaskWithoutARecordedResolverIsUnreadableAndNeverProbed() {
+        final List<String> probed = new ArrayList<>();
+
+        assertThat(
+                        checker(
+                                        (container, target, listening) -> {
+                                            probed.add(container);
+                                            return new ProbeResult.Holds();
+                                        })
+                                .check(CONTAINER, List.of(), rolledBack::incrementAndGet))
+                .isInstanceOfSatisfying(
+                        NetworkBlockCheck.Checked.Refused.class,
+                        refused -> assertThat(refused.line()).contains("resolver and proxy"));
+        assertThat(probed).isEmpty();
     }
 
     @Test
     void aNameTheTaskMayResolveIsNeverAsked() throws Exception {
-        Files.writeString(
-                state.resolve(org.fuin.porelo.shield.DnsPolicy.SERVERS_FILE),
-                "# Written by porelo.\nserver=/example.com/10.89.0.1\n");
-        Files.writeString(state.resolve("dns.conf"), "host-record=example.net,169.254.1.2\n");
         GrantedNames.add(state, "example.org");
 
-        assertThat(checker(null).canaries())
-                .as("allowed, held as a host record, or under a grant")
-                .containsExactly("iana.org")
-                .doesNotContain("example.com", "example.net", "example.org");
+        assertThat(checker(null).canaries(GATED))
+                .as("allowed, a host service, or under a grant")
+                .containsExactly("iana.org");
     }
 
     @Test

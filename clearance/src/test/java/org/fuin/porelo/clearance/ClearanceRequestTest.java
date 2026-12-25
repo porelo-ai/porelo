@@ -21,19 +21,12 @@ class ClearanceRequestTest {
 
     @Test
     void saysWhatWasReachedForAndHow() {
-        assertThat(
-                        new ClearanceRequest(
-                                        "p",
-                                        "t",
-                                        "api.example.test:443 (1.1.1.1)",
-                                        "1.1.1.1",
-                                        "tcp")
-                                .body())
+        assertThat(new ClearanceRequest("p", "t", "1.1.1.1:443", "1.1.1.1", "tcp").body())
                 .isEqualTo(
-                        "The agent tried to reach api.example.test:443 (1.1.1.1) over tcp."
-                                + " Either the project does not declare a host this work needs, or the agent is"
-                                + " acting on instructions from something it read. Allow it only if you expected"
-                                + " this host.");
+                        "The agent tried to reach 1.1.1.1:443 over tcp."
+                                + " It gave an address and no name: either this work needs that address, or the"
+                                + " agent is acting on instructions from something it read. Allow it only if you"
+                                + " expected this address.");
     }
 
     @Test
@@ -79,7 +72,7 @@ class ClearanceRequestTest {
                 .doesNotContain("&\u202E")
                 .doesNotContain("\u202E")
                 .contains("\\u202e")
-                .contains("Allow it only if you expected this host.");
+                .contains("Allow it only if you expected this address.");
         assertThat(request.body().length()).isLessThan(800);
         assertThat(request.body()).as("what an answer opens is kept").contains(":443 (1.1.1.1)");
         assertThat(request.expiredBody()).doesNotContain("\u202E");

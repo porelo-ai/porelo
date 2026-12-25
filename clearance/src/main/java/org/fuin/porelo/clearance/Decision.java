@@ -20,19 +20,15 @@ import org.jspecify.annotations.Nullable;
  * @param destination Host or address the task asked for.
  * @param port Port, or {@code 0} when there is none.
  * @param protocol Protocol name.
- * @param shown What the operator was shown, which may carry a resolved name.
+ * @param shown What the operator was shown.
  * @param verdict What was decided.
  * @param source Where the answer came from: {@link #PROMPT}, {@link #CLIENT}, or why nobody was
- *     asked: {@link #GRANTED}, {@link #LIMIT} or {@link #HOST}; {@link #WITHDRAWAL} for an allow a
- *     withdrawal overtook, which is never journaled.
+ *     asked: {@link #LIMIT} or {@link #HOST}.
  * @param by Who answered: from a client, as the connection that brought the answer established
  *     them; at the notification, the person its hub was told answers there. {@code null} for an
  *     answer no caller gave: one nobody was asked for, one that ran out, a fixed answer, or one
  *     read back from the journal. Neither the journal nor the event a subscriber receives carries
  *     it; the account's event log does.
- * @param name The name the destination was resolved to, or {@code null} when nothing resolved one.
- *     Journaled, so a restore of an allow that followed a grant can ask whether the grant still
- *     covers the name; never on the event a subscriber receives.
  */
 public record Decision(
         Instant at,
@@ -45,53 +41,13 @@ public record Decision(
         String shown,
         Verdict verdict,
         String source,
-        @Nullable Caller by,
-        @Nullable String name) {
-
-    /**
-     * Constructor for a decision about a destination nothing resolved a name for.
-     *
-     * @param at When it was decided.
-     * @param project Project the task belongs to.
-     * @param task Task name.
-     * @param key Key the destination is decided under.
-     * @param destination Host or address the task asked for.
-     * @param port Port, or {@code 0} when there is none.
-     * @param protocol Protocol name.
-     * @param shown What the operator was shown.
-     * @param verdict What was decided.
-     * @param source Where the answer came from.
-     * @param by Who answered, or {@code null}.
-     */
-    public Decision(
-            Instant at,
-            String project,
-            String task,
-            String key,
-            String destination,
-            int port,
-            String protocol,
-            String shown,
-            Verdict verdict,
-            String source,
-            @Nullable Caller by) {
-        this(at, project, task, key, destination, port, protocol, shown, verdict, source, by, null);
-    }
+        @Nullable Caller by) {
 
     /** The answer came from the prompt Porelo raised on this machine. */
     public static final String PROMPT = "prompt";
 
     /** The answer came from a client over the clearance socket. */
     public static final String CLIENT = "client";
-
-    /**
-     * Nobody was asked: the name had been granted to this run.
-     *
-     * <p>Recorded as its own source so the audit record says why nothing appeared on anybody's
-     * screen. "Allowed without being asked" and "allowed by somebody" are different events, and the
-     * file is the only place that can tell them apart afterwards.
-     */
-    public static final String GRANTED = "granted";
 
     /**
      * Nobody was asked: the run had asked as many questions as one person is asked, and the
@@ -106,13 +62,6 @@ public record Decision(
      * metadata service. It stays blocked, and no client can allow it.
      */
     public static final String HOST = "host";
-
-    /**
-     * Nothing was decided: a withdrawal of the destination's name overtook its allow, which then
-     * applied nothing. Only told to subscribers, with {@link Verdict#WITHDRAWN}, and never written
-     * to the journal; the destination is asked about again when it comes back.
-     */
-    public static final String WITHDRAWAL = "withdrawal";
 
     /**
      * Returns this decision as the event a subscriber receives.

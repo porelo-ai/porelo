@@ -191,7 +191,7 @@ For `egress`, choose from these options:
 - `--task`: change a running task.
 - `--also-project`: also print the section for the project file.
 
-The `read`, `watch` and `dns` commands are task helpers. The watcher’s `--pid` names its task’s process.
+The `read`, `watch` and `serve` commands are task helpers. The watcher’s `--pid` names its task’s process.
 See [the firewall](security.md) for how access is checked.
 
 | Command | What you get |
@@ -201,7 +201,7 @@ See [the firewall](security.md) for how access is checked.
 | `porelo shield subscribe` | Follows blocked connections. |
 | `porelo shield read` | Task helper: reads blocked connections. |
 | `porelo shield watch` | Task helper: asks about blocked connections. |
-| `porelo shield dns` | Task helper: resolves allowed domain names. |
+| `porelo shield serve` | Task helper: answers name lookups and carries web connections. |
 
 [Options and behavior](commands-details.md#shield).
 

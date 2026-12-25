@@ -373,7 +373,7 @@ class StartExistingPinTest {
                 69,
                 "porelo: the hook descriptors name binaries that are not installed, run 'porelo setup'"
                         + " again\n",
-                "hooks     registered with podman, 7 files\n");
+                "hooks     registered with podman, 6 files\n");
     }
 
     @Test
@@ -388,7 +388,7 @@ class StartExistingPinTest {
                 69,
                 "porelo: the hook descriptors name binaries that are not installed, run 'porelo setup'"
                         + " again\n",
-                "hooks     registered with podman, 7 files\n");
+                "hooks     registered with podman, 6 files\n");
     }
 
     @Test
@@ -641,8 +641,9 @@ class StartExistingPinTest {
         final PoreloContext context = context(dir);
         installHooks(context);
         task(context, STOPPED);
+        runner.answering("{{.State.Pid}}", ProcessHandle.current().pid() + " a1b2c3d4e5f6");
         runner.answering("container inspect", "c0ffeec0ffee");
-        Files.createDirectories(context.paths().tasks().containerState(CONTAINER));
+        LegacyTaskFixture.resolverAndProxy(context, CONTAINER);
 
         final LaunchExisting existing = start(context, request(dir), false);
 
@@ -650,15 +651,18 @@ class StartExistingPinTest {
         assertThat(existing.action()).isEqualTo("RESUME");
         assertThat(existing.reason()).isNull();
         assertThat(err.toString()).isEqualTo("");
-        assertThat(out.toString())
+        assertThat(out.toString().replace(dir.toString(), "<dir>"))
                 .isEqualTo(
-                        "helpers   none recorded, so none were started\n"
-                                + "\n"
-                                + "This task was started by a Porelo that did not record its helpers,\n"
-                                + "or recorded them in a format this version no longer reads.\n"
-                                + "started   "
+                        "started   "
                                 + CONTAINER
-                                + ", with its workspace and nothing else\n");
+                                + "\nhelpers   1 of 1 started\n"
+                                + "workspace kept, with everything the agent had done in it\n"
+                                + "logs      "
+                                + "<dir>/run/porelo/"
+                                + CONTAINER
+                                + "\nattach    porelo task attach "
+                                + CONTAINER
+                                + "\n");
     }
 
     @Test

@@ -228,7 +228,6 @@ class NetworkBlockProofTest {
                 () -> {
                     final Path state = context.paths().tasks().containerState(CONTAINER);
                     assertThat(state.resolve("ruleset.nft")).isRegularFile();
-                    assertThat(state.resolve("dns.conf")).isRegularFile();
                     assertThat(state.resolve("sidecar.json")).isRegularFile();
                     try {
                         assertThat(Files.readString(state.resolve("ruleset.nft")))
@@ -328,7 +327,7 @@ class NetworkBlockProofTest {
             helpers.add(resolver);
             Files.createDirectories(state(CONTAINER));
             HelperPid.record(state(CONTAINER).resolve("reader.pid"), reader.toHandle());
-            HelperPid.record(state(CONTAINER).resolve("dnsmasq.pid"), resolver.toHandle());
+            HelperPid.record(state(CONTAINER).resolve("port-relay.pid"), resolver.toHandle());
 
             final Probe found = proof().probe();
 
@@ -352,7 +351,7 @@ class NetworkBlockProofTest {
         final Path record = state(CONTAINER).resolve("reader.pid");
         Files.createDirectories(record.getParent());
         Files.writeString(record, "a verified helper's record");
-        final Path resolverRecord = state(CONTAINER).resolve("dnsmasq.pid");
+        final Path resolverRecord = state(CONTAINER).resolve("port-relay.pid");
         Files.writeString(resolverRecord, "another verified helper's record");
         final EndRefused helper = new EndRefused(record, 9876L);
         final EndRefused resolver = new EndRefused(resolverRecord, 9877L);
@@ -388,7 +387,7 @@ class NetworkBlockProofTest {
         assertThat(found.state()).isEqualTo(Probe.State.DEGRADED);
         assertThat(found.detail())
                 .contains("helper reader of the throwaway task still runs")
-                .contains("helper dnsmasq of the throwaway task still runs");
+                .contains("helper port-relay of the throwaway task still runs");
         assertThat(found.action())
                 .contains("stop it by its pid " + helper.pid())
                 .contains("stop it by its pid " + resolver.pid());

@@ -606,13 +606,13 @@ class RunPlacesTest {
                         "demo",
                         "guarded",
                         runtime.resolve("ruleset.nft").toString(),
-                        runtime.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         runtime.toString(),
                         task,
                         null,
                         null,
-                        org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                        org.fuin.porelo.wire.Sidecar.NETWORK)
                 .writeTo(durable.resolve("sidecar.json"));
     }
 
@@ -629,7 +629,6 @@ class RunPlacesTest {
                         "demo",
                         "guarded",
                         runtime.resolve("ruleset.nft").toString(),
-                        runtime.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         runtime.toString())
                 .writeTo(durable.resolve("sidecar.json"));

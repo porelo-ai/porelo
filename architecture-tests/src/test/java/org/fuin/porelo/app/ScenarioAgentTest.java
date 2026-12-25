@@ -33,6 +33,7 @@ class ScenarioAgentTest {
                     "task-repository-agent.feature: porelo task start",
                     "task-restart-conversation.feature: porelo task start --restarted",
                     "task-stock-starts.feature: a start in \"released\" from its stock",
+                    "task-web-names.feature: porelo task start {task}",
                     "trying-waiting-work.feature: porelo task start trier");
 
     private static final Pattern STEP = Pattern.compile("(?:Given|When|Then|And|But|\\*) .*");

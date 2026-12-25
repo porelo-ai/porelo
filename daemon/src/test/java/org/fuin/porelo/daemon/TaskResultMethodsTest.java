@@ -46,7 +46,6 @@ class TaskResultMethodsTest {
                         "uc",
                         "guarded",
                         "/rules",
-                        "/dns",
                         "/porelo",
                         context.paths().tasks().containerState(TASK).toString())
                 .writeTo(state.resolve("sidecar.json"));

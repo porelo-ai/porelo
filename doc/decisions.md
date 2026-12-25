@@ -66,7 +66,6 @@ would change the answer.
 | A daemon at rest runs a loop only for what can be waited on | no loop for an exited task or one without an account; under 5 % of one core with exited tasks; about 1 % per project with a transport is left | [entry](#a-daemon-at-rest-runs-a-loop-only-for-what-can-be-waited-on) |
 | A feature is held by a `flock` on its lock file, with a record beside it | a shared `flock(2)` per process on `/run/porelo-features/<feature>.lock`; a removal takes it exclusively without waiting, refuses with 75 while held and 69 when it cannot check; the record only explains | [entry](#a-feature-is-held-by-a-flock-on-its-lock-file-with-a-record-beside-it) |
 | **Egress, the shield and the review** | | |
-| Port 53 to the upstream is the resolver's alone | matched by the resolver's uid 0 in the namespace; the agent's direct query is dropped and logged | [entry](#port-53-to-the-upstream-is-the-resolvers-alone) |
 | Porelo does not claim to detect a prompt injection | it bounds what a convinced agent is worth; each guard says control or accident-catcher | [entry](#porelo-does-not-claim-to-detect-a-prompt-injection) |
 | The provider channel is documented, not bounded and not alerted on | an open path by construction; stated, recorded, no alert | [entry](#the-provider-channel-is-documented-not-bounded-and-not-alerted-on) |
 | What is dangerous by kind is a fixed list that ships with Porelo | never in the repository it judges, never per project | [entry](#what-is-dangerous-by-kind-is-a-fixed-list-that-ships-with-porelo) |
@@ -233,7 +232,7 @@ a pids or memory limit that such a tool reaches before the quota slows it.
 Porelo records the id podman returns at create, in the task's state directory, before the container first starts, and
 treats a container as a task only while its live id is that one. Every act on a task - and every context the CLI or
 the daemon builds - goes by that id, and the OCI hooks compare the runtime's id with the record beside the sidecar
-before giving a container a resolver and rules, or reaping helpers after it stops. Names and podman labels do not
+before giving a container its rules, or reaping helpers after it stops. Names and podman labels do not
 decide it, since anything that runs as the account can give a container both: a container named like a task could
 otherwise have tokens restored, the vault relay and the gate started in its namespace, its guide written, or another
 task's helpers reaped. A container with no record is not a task, and nothing is adopted by name, since an adoption by
@@ -692,20 +691,19 @@ tool of the task.
 ## Declaring a host service opens the host's loopback 443
 
 **Accepted exposure:** whatever listens on the host's loopback TCP 443 is reachable by every task of a project
-that names a service in `egress.host_services`, including an offline task. DNS answers each declared name with the
-gate's address, and the firewall opens that address and port beside the gate. The firewall sees an address and a
-port, not which service a TLS request names: a task that can reach one can ask for another on that listener.
-The address maps to loopback. No declaration adds no host-service rule; other ports keep their existing drops and
-logging.
+that names a service in `egress.host_services`, including an offline task. The task's resolver answers each declared
+name with this host's address, and the firewall opens that address and port. It sees an address and a port, not which
+service a TLS request names: a task that can reach one can ask for another on that listener. No declaration adds no
+host-service rule; other ports keep their existing drops and logging.
 
 **Why it stays:** the host's forge and registry are the reason the key exists. One port, opened by a declaration
-in the signed project file, is a bounded grant a project can review. The names are answered locally, never
-forwarded upstream or added to the ordinary egress allow set, which would also open port 80. TLS passes through
-unchanged, with its declared name and the task's existing certificate trust.
+in the signed project file, is a bounded grant a project can review. The task's proxy could tell the services apart by
+the server name, and does not carry them: it serves the outside alone, and refuses every name that leads to an
+address of this host, which is what keeps a declared name from opening this host's own ports. A host service keeps its
+direct way beside it. TLS passes through unchanged, with its declared name and the task's existing certificate trust.
 
-**What would change the answer:** a second service on loopback 443 that should not be reachable by those tasks,
-or SNI routing that could tell services apart and enforce a grant for each. Either calls for reviewing the
-shared-port exposure rather than assuming a DNS name isolates a service.
+**What would change the answer:** a second service on loopback 443 that should not be reachable by those tasks. A
+grant for each service by its server name would be a function of its own.
 
 ## A feature is held by a `flock` on its lock file, with a record beside it
 
@@ -721,22 +719,6 @@ own; a daemon keeping a list of holders would be a second truth that a crash lea
 locks do not see each other on Linux, the contract names `flock` alone, and porelo takes it through its foreign-function
 interface rather than `FileChannel.lock`. The contract is `doc/feature-locks.md`. **What would change it:** a feature
 on a network file system, where `flock` does not hold across machines, or a holder that cannot reach `flock(2)`.
-
-## Port 53 to the upstream is the resolver's alone
-
-The resolver runs inside the task's network namespace, so its own upstream queries pass the same output chain as the
-agent's traffic. The two port-53 rules to the upstream resolvers therefore match the socket's owner as well as the
-destination (`meta skuid 0`): the resolver runs as the namespace's root, the agent as its own user, with no
-capabilities and no new privileges. Matching the destination alone would let every process in the task ask a public
-resolver directly, carrying data out in query names with no drop and no log line, and confirming whether an
-undeclared host exists. Other ways were weighed and not taken: matching the resolver's cgroup (where a hook-started
-resolver lands under rootless podman is not known), pinning its source port below 1024 (covers UDP only), and moving
-the upstream query out of the namespace (the largest change, and the resolver would no longer be self-contained in
-the task). **The exposure:** a process that runs as the namespace's root - a command an operator runs with
-`podman exec --user root` - can still ask the upstream directly, and a name under a declared domain is still
-forwarded upstream, so a declared domain whose authoritative server the agent controls can carry data in the names
-asked; the resolver logs those. **What would change the answer:** anything the agent can reach running as the
-namespace's root.
 
 ## Porelo does not claim to detect a prompt injection
 
@@ -2025,7 +2007,8 @@ forward, and the reload command.
 
 The operator's decision of 2026-11-13. The tmux server of a task's session runs as the container's root, on a socket
 in a directory only root reaches, and each window leaves root through `setpriv` before it runs anything of the agent's.
-A task container therefore adds back `SETUID` and `SETGID` after `--cap-drop ALL`; no-new-privileges stays. **Why:**
+A task container therefore adds back `SETUID` and `SETGID` after `--cap-drop ALL`, beside the
+`NET_BIND_SERVICE` its forwarder's ports need; no-new-privileges stays. **Why:**
 as the agent, the server was the agent's own. tmux's `server-access` cannot deny a server's own user, so the agent
 could connect between two starts, type into the session and set what the next one started with. **What the two
 capabilities do not give the agent:** after the drop it holds none (`CapPrm`, `CapEff` and `CapAmb` 0,

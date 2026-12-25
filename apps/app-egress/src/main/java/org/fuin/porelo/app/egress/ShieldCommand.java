@@ -10,7 +10,6 @@ import picocli.CommandLine.Command;
         subcommands = {
             ShieldReadCommand.class,
             ShieldWatchCommand.class,
-            ShieldDnsCommand.class,
             ShieldServeCommand.class,
             ShieldSubscribeCommand.class,
             ShieldSetsCommand.class,

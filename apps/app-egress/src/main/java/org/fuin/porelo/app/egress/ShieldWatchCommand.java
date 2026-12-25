@@ -242,133 +242,26 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
     }
 
     /**
-     * Reads the grant sequence a question is raised at, under the task's grant lock, which is
-     * released again before the question is put: never held across a person's answer.
-     *
-     * @return The task's grant sequence now.
-     * @throws java.io.UncheckedIOException The lock or the sequence could not be read.
-     */
-    long grantSequence() {
-        final Path state = socketDirectory();
-        try {
-            return underGrantLock(state, () -> org.fuin.porelo.wire.GrantedNames.sequence(state));
-        } catch (IOException ex) {
-            throw new java.io.UncheckedIOException("cannot read the task's grant sequence", ex);
-        }
-    }
-
-    /** How long a wait on the task's grant lock may take before it is said. */
-    private static final Duration SLOW_GRANT_LOCK = Duration.ofSeconds(3);
-
-    /**
-     * Runs something under the task's grant lock, never making its state directory again, and says
-     * a wait on it that took longer than {@link #SLOW_GRANT_LOCK}: the hub's other questions wait
-     * behind it while the daemon's withdrawal runs its firewall calls.
-     *
-     * @param <T> What it answers.
-     * @param state The task's state directory.
-     * @param locked What runs under the lock.
-     * @return Its answer.
-     * @throws IOException Locking, reading or writing failed.
-     */
-    private <T> T underGrantLock(Path state, org.fuin.porelo.app.base.FileLocks.Locked<T> locked)
-            throws IOException {
-        final long waiting = System.nanoTime();
-        return org.fuin.porelo.app.base.FileLocks.holdingInside(
-                state.resolve(org.fuin.porelo.wire.GrantedNames.LOCK),
-                () -> {
-                    final Duration waited = Duration.ofNanos(System.nanoTime() - waiting);
-                    if (waited.compareTo(SLOW_GRANT_LOCK) > 0) {
-                        final PrintWriter err = spec.commandLine().getErr();
-                        err.println(
-                                "porelo: waited "
-                                        + waited.toSeconds()
-                                        + " s for the task's grant lock");
-                        err.flush();
-                    }
-                    return locked.run();
-                });
-    }
-
-    /**
-     * Applies an allow and records it under the task's grant lock, which the daemon's widen and
-     * narrow hold too: a withdrawal of the name comes wholly before it or wholly after it.
-     *
-     * <p>An allow with a name is checked again first. One that follows a grant needs the grant
-     * still there; one that follows a person's answer needs no withdrawal covering the name after
-     * the question was raised. Either kind refused applies and records nothing. An allow without a
-     * name, and one for a name never granted, is applied as it always was.
+     * Applies an allow of a bare address to the run this watcher follows.
      *
      * @param address The address to allow.
-     * @param name The name it was resolved from, or {@code null}.
-     * @param raised The grant sequence the question was raised at, or {@link ClearanceHub#GRANTED}.
-     * @return Whether it was applied or a withdrawal overtook it.
-     * @throws java.io.UncheckedIOException The lock or the grant records could not be read, the
-     *     task's state directory among them; nothing was applied.
      */
-    ClearanceHub.AllowResult applyAllowance(String address, @Nullable String name, long raised) {
-        final Path state = socketDirectory();
+    void applyAllowance(final String address) {
+        final PrintWriter out = spec.commandLine().getOut();
+        final PrintWriter err = spec.commandLine().getErr();
         try {
-            return underGrantLock(
-                    state,
-                    () -> {
-                        if (name != null
-                                && (raised == ClearanceHub.GRANTED
-                                        ? !org.fuin.porelo.wire.GrantedNames.covers(state, name)
-                                        : org.fuin.porelo.wire.GrantedNames.withdrawnAfter(
-                                                state, name, raised))) {
-                            return ClearanceHub.AllowResult.WITHDRAWN;
-                        }
-                        final PrintWriter out = spec.commandLine().getOut();
-                        final PrintWriter err = spec.commandLine().getErr();
-                        try {
-                            final org.fuin.porelo.shield.Destination destination =
-                                    org.fuin.porelo.shield.Destination.host(address);
-                            // First the run: a late answer for one that ended writes nothing, and
-                            // a pair written for it would hold a later run's withdrawal back.
-                            final org.fuin.porelo.shield.Enforced handle = confirmed();
-                            // Written down before the allow, at the one moment both are known,
-                            // and kept when the allow or its check afterwards fails: an allow that
-                            // reached the firewall but could not be confirmed may be open, and a
-                            // withdrawal removes only what the record names. Resolving the name
-                            // again later to find out what to withdraw was rejected: a CDN, GeoDNS
-                            // or plain round-robin answers Porelo and the container differently,
-                            // and the addresses that differ are exactly the ones left open.
-                            // Once per pair: a resume replays the allow, and the record would
-                            // otherwise grow with every restart.
-                            if (name != null
-                                    && !org.fuin.porelo.wire.GrantedAddresses.forName(state, name)
-                                            .contains(destination.address())) {
-                                try {
-                                    org.fuin.porelo.wire.GrantedAddresses.add(
-                                            state, name, destination.address());
-                                } catch (IOException ex) {
-                                    // Not allowed then: an address no record names is one a
-                                    // withdrawal of the name would leave open.
-                                    throw new org.fuin.porelo.shield.EnforcementException(
-                                            "could not record that it is "
-                                                    + name
-                                                    + ", so a withdrawal could not remove it: "
-                                                    + ex.getMessage());
-                                }
-                            }
-                            handle.allow(destination);
-                            out.println("allowed   " + address);
-                            out.flush();
-                        } catch (RuntimeException ex) {
-                            // Never silent: an allow that did not take effect leaves the person
-                            // believing they unblocked something they did not.
-                            err.println(
-                                    "porelo: DECIDED ALLOW BUT COULD NOT APPLY IT for "
-                                            + address
-                                            + ": "
-                                            + ex.getMessage());
-                            err.flush();
-                        }
-                        return ClearanceHub.AllowResult.APPLIED;
-                    });
-        } catch (IOException ex) {
-            throw new java.io.UncheckedIOException("cannot apply and record the task's allow", ex);
+            confirmed().allow(org.fuin.porelo.shield.Destination.host(address));
+            out.println("allowed   " + address);
+            out.flush();
+        } catch (RuntimeException ex) {
+            // Never silent: an allow that did not take effect leaves the person believing they
+            // unblocked something they did not.
+            err.println(
+                    "porelo: DECIDED ALLOW BUT COULD NOT APPLY IT for "
+                            + address
+                            + ": "
+                            + ex.getMessage());
+            err.flush();
         }
     }
 
@@ -435,19 +328,6 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
                                 }
                             },
                             this::applyAllowance);
-            hub.questionSequence(this::grantSequence);
-            // Nothing decided, so not journaled; said here, and its question ends with a fresh
-            // deadline the next time it is asked.
-            hub.onWithdrawn(
-                    overtaken -> {
-                        deadlines.remove(overtaken.key());
-                        out.println(
-                                "withdrawn "
-                                        + overtaken.shown()
-                                        + "  its name was withdrawn first, so nothing was allowed");
-                        out.flush();
-                    });
-
             // So the task can say it is waiting for a person: written when the question is put and
             // removed when it ends, the prompt and any hold after it, which is the work's own
             // signal - a quiet task is not a waiting one, and anything inferred from a clock would
@@ -492,11 +372,6 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
                             enough.countDown();
                         }
                     });
-
-            // Asked afresh on every event: a grant is made while the task runs, usually seconds
-            // after an agent was refused something, so a list read at start would never hold the
-            // one that matters.
-            hub.granted(name -> org.fuin.porelo.wire.GrantedNames.covers(socketDirectory(), name));
 
             // The firewall opens only the ports Porelo serves on the host; an allow would open the
             // rest. A cloud's metadata service is link-local too.
@@ -595,21 +470,8 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
             if (probesOwn(socketDirectory(), protocol, destination, port, event.get("at"))) {
                 return null;
             }
-            // A bare address is not something an operator can judge. The resolver logged what it
-            // answered, which is the only place to turn the number back into the name the agent
-            // asked for; the address stays visible because the decision is about it.
-            final String name =
-                    events == null
-                            ? null
-                            : org.fuin.porelo.shield.ResolvedNames.lookup(
-                                            events.resolveSibling("dnsmasq.log"), destination)
-                                    .orElse(null);
-            final String shownAddress = port == 0 ? destination : destination + ":" + port;
-            final String shown =
-                    name == null
-                            ? shownAddress
-                            : name + (port == 0 ? "" : ":" + port) + " (" + destination + ")";
-            final Blocked blocked = new Blocked(destination, port, protocol, shown, name);
+            final String shown = port == 0 ? destination : destination + ":" + port;
+            final Blocked blocked = new Blocked(destination, port, protocol, shown);
 
             // Published before it is decided: a subscriber - a terminal watching, or the daemon
             // carrying prompts to an interface - wants the question, and the line below blocks
@@ -617,8 +479,7 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
             //
             // Rebuilt rather than forwarded, and it carries the key: a client answering this has to
             // name the same destination the hub deduplicates on, and deriving that from three
-            // separate fields at the far end is a rule in two places that can drift. The resolved
-            // name comes with it, because an address alone is not something an operator can judge.
+            // separate fields at the far end is a rule in two places that can drift.
             // An answered destination is not a question. The retries of a dropped connection keep
             // arriving here long after somebody decided, and publishing them left an interface
             // showing a settled question with buttons under it - the client cannot tell the two
@@ -637,7 +498,8 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
             prompt.put("address", destination);
             prompt.put("protocol", protocol);
             prompt.put("port", port);
-            prompt.put("name", name == null ? "" : name);
+            // The contract has the member; the filter knows an address alone.
+            prompt.put("name", "");
             prompt.put("shown", shown);
             prompt.put("project", project);
             // Carried through rather than left out. The IDL declares both on Prompt and this event
@@ -675,10 +537,6 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
             service.publish(prompt);
 
             return hub.handle(blocked);
-        } catch (java.io.UncheckedIOException ex) {
-            // The task's grant lock or records cannot be read, its state directory gone among
-            // them: no allow can be ordered against a withdrawal, so this watcher ends, loudly.
-            throw ex;
         } catch (RuntimeException ex) {
             // A line the reader could not have produced is not worth stopping for; a partially
             // written last line is normal when following a file that is still being appended to.

@@ -97,11 +97,6 @@ porelo doctor
 ```
 
 Read the results and follow the commands shown for missing parts.
-Check that this line says `yes`:
-
-```
-dnsmasq nftset      yes
-```
 
 ### Debian and Ubuntu
 

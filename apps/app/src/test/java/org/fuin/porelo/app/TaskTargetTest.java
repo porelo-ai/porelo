@@ -40,13 +40,13 @@ class TaskTargetTest {
                         "website",
                         "guarded",
                         "/rules",
-                        "/dns",
                         "/porelo",
                         context.paths().tasks().containerState(actual).toString(),
                         "work",
                         null,
                         null,
-                        org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                        org.fuin.porelo.wire.Sidecar.NETWORK)
                 .writeTo(state.resolve("sidecar.json"));
         assertThat(new TaskIdentities(context).lookup("work", null))
                 .isEqualTo(new TaskIdentities.Refused(TaskIdentities.Reason.AMBIGUOUS, "work"));
@@ -85,7 +85,6 @@ class TaskTargetTest {
                                 "default",
                                 "guarded",
                                 "/rules",
-                                "/dns",
                                 "/porelo",
                                 context.paths().tasks().containerState(actual).toString())
                         .toJson()

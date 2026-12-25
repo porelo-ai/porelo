@@ -281,15 +281,13 @@ public class ShieldEgressCommand implements Callable<Integer>, PoreloFactory.Con
             label = "";
         }
         if (taken.outcome() == RunningEgress.Outcome.PREVIEWED) {
-            out.printf("%-14s %d would come out of the firewall%n", "addresses", taken.addresses());
             out.println("dry run        nothing was written");
             out.flush();
             return 0;
         }
-        out.printf("%-14s %d removed from the firewall%n", "addresses", taken.addresses());
         // Said every time, because it is the difference between what this did and what somebody may
-        // believe it did. A transfer already running is not cut: the ruleset accepts established
-        // traffic without consulting the set again.
+        // believe it did. A transfer already running is not cut: the task's proxy
+        // carries a connection it opened to its end.
         out.println(
                 "stopped        new connections only - anything already transferring runs to"
                         + " its end; stop the task to end that");

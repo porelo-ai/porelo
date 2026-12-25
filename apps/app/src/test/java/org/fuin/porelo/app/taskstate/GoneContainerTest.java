@@ -72,13 +72,13 @@ class GoneContainerTest {
                             "p",
                             "guarded",
                             runtime.resolve("ruleset.nft").toString(),
-                            runtime.resolve("dns.conf").toString(),
                             "/usr/bin/porelo",
                             runtime.toString(),
                             "c",
                             null,
                             null,
-                            org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                            org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                            Sidecar.NETWORK)
                     .writeTo(folder.resolve("sidecar.json"));
         }
         assertThat(Sidecar.recordedId(runtime)).as("the fixture records the id").isEqualTo(ID);

@@ -43,11 +43,13 @@ description: How porelo's parts behave: containers, firewall, credentials, tasks
 
 ### Firewall, names and SELinux
 
-- **An nftables set holds addresses and a project names hosts**, so a grant and a withdrawal are two operations.
+- **A name is decided on the host, never in the firewall**: `shield serve`, the task's resolver and proxy, reads the
+  grants from the task's state at each question, so a widening needs no signal; the allow sets hold only addresses a
+  person allowed.
+- **A start's order is fixed**: program with its ports, rules, container, loaded rules compared, forwarder as the
+  container's root, probe, helpers. Nothing of the agent's user runs before the forwarder listens.
 - **`nft add element` answers `File exists` for an address already there**, which `EgressPolicy.allow` treats as done.
-- **The resolver re-reads its servers file on `SIGHUP`**, which is how a live widening reaches it.
-- **`dnsmasq --nftset` is what makes a declared name reachable**; `doctor` probes for it, and `no-nftset` contains
-  `nftset`.
+- **A resume takes the recorded ports or is refused**: the loaded rules open these and no other.
 - **SELinux runs `nft` confined, unable to read the operator's files, with the denial unaudited**, so `NftHook` feeds
   the ruleset on stdin.
 - **The hooks and shield run `nsenter` and `nft` from a fixed root-owned directory, never through `PATH`**

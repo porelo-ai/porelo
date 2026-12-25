@@ -109,6 +109,7 @@ class ResumeVaultOfferTest {
                                         Map.of(),
                                         TaskHelpers.BEFORE)))
                 .writeTo(record);
+        LegacyTaskFixture.resolverAndProxy(state(), record);
         LegacyTaskFixture.record(context, TASK, "uc", "c0ffeec0ffee");
         runner.answering("ps", TASK + "\tExited (0)\t\t\tuc\tguarded\tuc\t\tc0ffeec0ffee\n");
         runner.answering("container inspect --format {{.Id}}", "c0ffeec0ffee");
@@ -150,6 +151,7 @@ class ResumeVaultOfferTest {
                                         Map.of(),
                                         TaskHelpers.BEFORE)))
                 .writeTo(gated.paths().tasks().taskRecord(TASK));
+        LegacyTaskFixture.resolverAndProxy(state(), gated.paths().tasks().taskRecord(TASK));
         java.nio.file.Files.writeString(
                 gated.paths()
                         .tasks()
@@ -206,6 +208,7 @@ class ResumeVaultOfferTest {
         assertThat(resume(context)).as(out + "\n" + err).isZero();
 
         assertThat(TaskHelpers.readFrom(state()).helpers())
+                .filteredOn(helper -> "gate".equals(helper.name()))
                 .singleElement()
                 .satisfies(
                         gate ->

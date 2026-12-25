@@ -456,6 +456,7 @@ class StartProgressReviewTest {
         return new TransportTestRunner()
                 .answering("podman version", "5.8.1")
                 .answering("{{.Id}}", "0123456789abcdef")
+                .answering("{{.State.Pid}}", ProcessHandle.current().pid() + " 0123456789abcdef")
                 .answering(
                         "podman ps",
                         "porelo-p-work\tExited (0) 1 minute ago\t1788500000\t1788500060\tp\tguarded\tp\t\t0123456789abcdef\n");
@@ -477,6 +478,7 @@ class StartProgressReviewTest {
         LegacyTaskFixture.record(context, "porelo-p-work", "p", "0123456789abcdef");
         LegacyTaskFixture.inConversation(context, "porelo-p-work", "plan-1");
         installHooks(context);
+        LegacyTaskFixture.resolverAndProxy(context, "porelo-p-work");
         Files.createDirectories(context.paths().tasks().containerState("porelo-p-work"));
         // As its first start recorded it: own work, the parts a start naming none gets.
         RunPlace.recordParts(
@@ -523,6 +525,7 @@ class StartProgressReviewTest {
         final PoreloContext context = context(stoppedMachine());
         LegacyTaskFixture.record(context, "porelo-p-work", "p", "0123456789abcdef");
         installHooks(context);
+        LegacyTaskFixture.resolverAndProxy(context, "porelo-p-work");
         Files.createDirectories(context.paths().tasks().containerState("porelo-p-work"));
         // As its first start recorded it: own work, the parts a start naming none gets.
         RunPlace.recordParts(

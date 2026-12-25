@@ -83,9 +83,23 @@ final class PodmanCommands implements TaskCommands {
     }
 
     @Override
+    public CommandResult askAsRoot(
+            final String container, final List<String> command, final Duration limit) {
+        return settings.runner()
+                .run(Command.of(asRootArguments(container, command)).withTimeout(limit));
+    }
+
+    @Override
     public int asRootDetached(final String container, final List<String> command) {
         return settings.started(
                 asUserDetachedArguments(container, Podman.ROOT_USER, command), null);
+    }
+
+    @Override
+    public int asRootDetached(
+            final String container, final List<String> command, final Duration limit) {
+        return settings.started(
+                asUserDetachedArguments(container, Podman.ROOT_USER, command), null, limit);
     }
 
     @Override

@@ -3,7 +3,6 @@ package org.fuin.porelo.app;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -14,7 +13,6 @@ import org.fuin.porelo.app.egress.RunningEgress;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.taskstate.TaskCertificates;
 import org.fuin.porelo.core.config.XdgPaths;
-import org.fuin.porelo.shield.DnsPolicy;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.Sidecar;
 import org.fuin.porelo.wire.TaskMode;
@@ -61,15 +59,9 @@ class ReachTest {
                         "uc",
                         "guarded",
                         state.resolve("r.nft").toString(),
-                        state.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         state.toString())
                 .writeTo(state.resolve("sidecar.json"));
-        Files.writeString(
-                state.resolve(DnsPolicy.SERVERS_FILE),
-                "server=/declared.test/192.0.2.53\n",
-                StandardCharsets.UTF_8);
-        org.fuin.porelo.wire.HelperPid.record(state.resolve("dnsmasq.pid"));
         new TaskProfile(
                         TaskProfile.VERSION,
                         "example",
@@ -79,6 +71,7 @@ class ReachTest {
                         "2026-09-08T06:00:00Z",
                         clearance)
                 .writeTo(state);
+        LegacyTaskFixture.resolverAndProxy(state, state);
         return state;
     }
 
@@ -167,7 +160,7 @@ class ReachTest {
         final PoreloContext context = context(dir);
         task(context, "allow");
 
-        assertThat(row(rowsOf(context), "A reach for something undeclared").task())
+        assertThat(row(rowsOf(context), "A reach for an address nobody allowed").task())
                 .as("an undeclared reach is let through and nobody is asked")
                 .contains("allow");
     }

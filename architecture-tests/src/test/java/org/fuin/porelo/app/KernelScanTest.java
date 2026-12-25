@@ -44,7 +44,6 @@ class KernelScanTest {
                             + "|\\bDirectories\\b"
                             + "|\\bGrantedNames\\s*(?:\\.|::)\\s*"
                             + "(?:add|remove|withdraw|supersede|\\*)(?!\\w)"
-                            + "|\\bGrantedAddresses\\s*(?:\\.|::)\\s*(?:add|removeCovered|\\*)(?!\\w)"
                             + "|\\bHelperPid\\s*(?:\\.|::)\\s*(?:record|\\*)(?!\\w)"
                             + "|\\bSidecar\\s*(?:\\.|::)\\s*(?:recordId|\\*)(?!\\w)"
                             + "|(?:\\.|::)\\s*(?:writeTo|asking|answered)\\b"
@@ -139,8 +138,6 @@ class KernelScanTest {
                         "GrantedNames.remove(state, name);",
                         "GrantedNames.withdraw(state, name);",
                         "GrantedNames.supersede(state, name);",
-                        "GrantedAddresses.add(state, name, address);",
-                        "GrantedAddresses.removeCovered(state, name, remaining);",
                         "HelperPid.record(file);",
                         "Sidecar.recordId(state, id);",
                         "Sidecar sidecar = value; sidecar.writeTo(file);",
@@ -172,7 +169,6 @@ class KernelScanTest {
                                 .matcher(
                                         "GrantedNames.all(state);"
                                                 + " GrantedNames.withdrawnAfter(state, name, sequence);"
-                                                + " GrantedAddresses.all(state);"
                                                 + " HelperPid.verified(file); Waiting.about(state);"
                                                 + " Sidecar.readFrom(file); TaskProfile.readFrom(state);"
                                                 + " SocketContext.selinuxPresent();")

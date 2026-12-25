@@ -5,7 +5,6 @@
 - [Can an agent reach Maven Central, npm or PyPI while it works?](#can-an-agent-reach-maven-central-npm-or-pypi-while-it-works)
 - [Can a task use a proxy or a mirror instead of the public registries?](#can-a-task-use-a-proxy-or-a-mirror-instead-of-the-public-registries)
 - [Why does an undeclared host fail silently instead of prompting me?](#why-does-an-undeclared-host-fail-silently-instead-of-prompting-me)
-- [Why does the `dnsmasq nftset` line in `porelo doctor` matter?](#why-does-the-dnsmasq-nftset-line-in-porelo-doctor-matter)
 - [What if my repository holds a token or a key?](#what-if-my-repository-holds-a-token-or-a-key)
 - [How do I work on several repositories at once in one task?](#how-do-i-work-on-several-repositories-at-once-in-one-task)
 - [If porelo is a command line tool, why is there a daemon `porelod`?](#if-porelo-is-a-command-line-tool-why-is-there-a-daemon-porelod)
@@ -49,7 +48,7 @@ egress:
 How `egress` works for registries:
 
 - Run `porelo shield sets` to list the available sets, and use `domains` for any host no set covers.
-- Without `egress`, a task can reach only the hosts for its agent and its provider. Allowed hosts are reachable on ports 80 and 443 only.
+- Without `egress`, a task can reach only the hosts for its agent and its provider. Allowed hosts are reachable over HTTP on port 80 and TLS on port 443 only; another protocol on these ports, such as git over ssh, does not get out.
 - An `offline` project cannot declare external `egress` (`sets` or `domains`), only `egress.host_services` on TCP 443 on this host. Pre-fetch external dependencies during the image build instead, which runs outside the firewall.
 
 ## Can a task use a proxy or a mirror instead of the public registries?
@@ -57,20 +56,14 @@ How `egress` works for registries:
 Yes. How you set it up depends on where the mirror runs:
 
 - **A mirror on the network:** add its host name to `egress.domains` and point your build configuration (`settings.xml`, `.npmrc`) at it. Leave out sets like `maven` if all traffic must go through the mirror.
-- **A mirror on this machine:** declare a name for it under `egress.host_services`, which resolves to the host's gate address and opens TCP 443 on the host. Use that name in your build configuration, because container `localhost` is the container itself.
+- **A mirror on this machine:** declare a name for it under `egress.host_services`, which resolves to this host's address and opens TCP 443 on it. Use that name in your build configuration, because container `localhost` is the container itself.
 - **During the image build:** any mirror works, because the image build does not run behind the firewall.
 
 ## Why does an undeclared host fail silently instead of prompting me?
 
-The host name never resolves. The task's resolver answers only for declared domains, so the program gets a DNS error before it can try a connection.
+The host name never resolves. The task's resolver answers only for declared domains, so the program gets a DNS error before it can try a connection. A program that connects anyway is closed by the task's proxy, which logs the name and asks nobody.
 
-Because no connection is tried, there is nothing to prompt about. A clearance prompt appears only when a connection is tried to an address that is not yet allowed. See [DNS](security.md).
-
-## Why does the `dnsmasq nftset` line in `porelo doctor` matter?
-
-Without `nftset` support, a declared domain resolves, but nothing can connect to it and no error message explains why.
-
-If `porelo doctor` shows anything other than `yes`, install `dnsmasq` 2.87 or later with `nftset` support before starting your first task.
+Because no connection is tried, there is nothing to prompt about. A clearance prompt appears only when a connection is tried to a bare address that is not yet allowed. See [names and the web](security.md#names-and-the-web).
 
 ## What if my repository holds a token or a key?
 

@@ -14,32 +14,31 @@ import java.util.List;
  * release adds a set, is the wrong shape for the most dangerous key in the project file.
  *
  * <p><strong>A refusal wins over an allowance</strong>, the project's or the agent's: a name
- * refused here does not resolve inside a task even when an allowed domain is its parent. It is a
- * refusal of a name, not of an address - a host that shares an address with an allowed one is still
- * reachable at that address.
+ * refused here does not resolve inside a task, nor does its proxy let a connection to it through,
+ * even when an allowed domain is its parent.
  *
  * @param sets Names of curated sets the project opts into, in the order written.
  * @param domains Hosts named directly, for the private mirror no shipped set can cover.
- * @param refused Hosts that must not resolve in a task, whatever else allows them.
- * @param hostServices Names answered with this host's gate address, reachable on TCP 443.
+ * @param refused Hosts a task never reaches, whatever else allows them.
+ * @param hostServices Names answered with this host's address, reachable on TCP 443.
  */
 public record Egress(
         List<String> sets, List<String> domains, List<String> refused, List<String> hostServices) {
 
     /**
-     * A name that can be written into a resolver configuration without escaping it.
+     * A name that can be written into a list of names without escaping it.
      *
-     * <p>Deliberately stricter than DNS itself. Each declared domain becomes a {@code server=} and
-     * an {@code nftset=} line in the generated dnsmasq configuration, so a value carrying a newline
-     * or a slash would not be a bad host name - it would be additional configuration, written by
-     * whoever could edit the project file into a file that decides what the container may reach.
+     * <p>Deliberately stricter than DNS itself. The declared names become one argument of the
+     * task's resolver and proxy, separated by commas, so a value carrying a separator would not be
+     * a bad host name - it would be another name, written by whoever could edit the project file
+     * into what decides what the container may reach.
      */
     private static final java.util.regex.Pattern DOMAIN =
             java.util.regex.Pattern.compile(
                     "[a-z0-9]([a-z0-9-]*[a-z0-9])?" + "(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+");
 
     /**
-     * Tells whether a name can be written into the resolver's configuration as it is.
+     * Tells whether a name can be written into a list of names as it is.
      *
      * <p>The one check for every source of a name - a project's egress and an egress set's file
      * alike - so a source that skipped it is not where a line of configuration gets in.

@@ -257,11 +257,8 @@ final class Offers {
                 named.add(word(guarantee));
             }
         }
-        // Its programs are held already, or nothing is named; a resolver that cannot fill the
-        // allow sets refuses no start, since its hook fails soft (SupervisorHook).
-        if (held.contains(Footing.RESOLVER_SETS)) {
-            named.add(EGRESS_ENFORCED);
-        }
+        // Its programs are held already, or nothing is named.
+        named.add(EGRESS_ENFORCED);
         // This build's start hands a task stand-ins and nothing else: no probe reads it.
         named.add(CREDENTIALS_OUTSIDE);
         if (held.contains(Footing.GIT)) {

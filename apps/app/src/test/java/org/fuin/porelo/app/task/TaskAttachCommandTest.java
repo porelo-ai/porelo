@@ -523,7 +523,9 @@ class TaskAttachCommandTest {
                         .resolve("sidecar.json"));
         runner.answering(
                 "ps", LegacyTaskFixture.listed("porelo-uc-shell-1\tExited (0)\n", "a1b2c3d4e5f6"));
+        LegacyTaskFixture.resolverAndProxy(context, "porelo-uc-shell-1");
         runner.answering("{{.Id}}", "a1b2c3d4e5f6");
+        runner.answering("{{.State.Pid}}", ProcessHandle.current().pid() + " a1b2c3d4e5f6");
         final TaskRunRecords records = new TaskRunRecords(context);
         records.started(
                 "porelo-uc-shell-1", "uc", null, java.util.Map.of(), "an-agent", null, "default");

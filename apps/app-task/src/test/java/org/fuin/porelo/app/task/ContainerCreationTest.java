@@ -51,6 +51,9 @@ class ContainerCreationTest {
 
     private final List<String> profileRefs = new ArrayList<>();
 
+    /** What the task's resolver and proxy were started with. */
+    private final List<NetworkServices.Names> names = new ArrayList<>();
+
     private StepWorld world;
 
     private boolean host;
@@ -156,8 +159,11 @@ class ContainerCreationTest {
                     }
 
                     @Override
-                    public void refusing(final List<String> hosts) {
-                        seen.add("refusing");
+                    public TaskWiring networkServices(
+                            final NetworkServices.Names asked, final TaskWiring wiring) {
+                        seen.add("network services");
+                        names.add(asked);
+                        return wiring;
                     }
 
                     @Override
@@ -236,7 +242,12 @@ class ContainerCreationTest {
 
         assertThat(outcome).isEqualTo(new StepOutcome.GoOn<>(new ContainerStarted(null)));
         assertThat(seen)
-                .containsExactly("reachable", "refusing", "held now", "profile", "spend", "start");
+                .as("its resolver and proxy are up before its container is made")
+                .containsExactly(
+                        "reachable", "held now", "profile", "spend", "network services", "start");
+        assertThat(names)
+                .singleElement()
+                .satisfies(given -> assertThat(given.allowed()).containsExactly("example.org"));
         assertThat(started)
                 .singleElement()
                 .satisfies(
@@ -430,7 +441,7 @@ class ContainerCreationTest {
                                                 new LinkedHashMap<>(),
                                                 null)))
                 .hasMessage("podman refused");
-        assertThat(seen).endsWith("spend", "start");
+        assertThat(seen).endsWith("spend", "network services", "start");
 
         world.takeBack();
 

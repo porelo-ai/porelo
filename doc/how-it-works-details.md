@@ -27,7 +27,7 @@ container with any name and any labels.
 **Porelo records the id podman gives the container when it is
 made**, and a container is one of its tasks only while its id is that one. Every act on a task - start,
 stop, remove, attach, its screen - goes to the recorded id, and podman's hooks check it before they give
-a container a resolver and a firewall.
+a container a firewall.
 
 A container that only looks like a task is not listed, not
 stopped and not touched.
@@ -43,8 +43,9 @@ stopped and not touched.
    then the agent, pinned and checked against a fingerprint of its exact bytes, then the project's
    own tools. `--dry-run` shows the recipe without building it.
 
-3. It writes a firewall and a list of allowed names for this one task, and loads them before the
-   agent starts. If that fails, the container does not start at all. This is **failing closed**:
+3. It starts a resolver and a proxy for this one task on your machine, which know the names it may
+   reach, writes a firewall that opens the way to them, and loads it before the agent starts. If any
+   of it fails, the task does not start at all. This is **failing closed**:
    the failure is "nothing runs", never "runs unprotected".
 
 4. It puts a copy of your repository inside as `/workspace`, cloned from the gate rather than from
@@ -426,10 +427,11 @@ connection is even attempted:
 Could not resolve host: repo.maven.apache.org
 ```
 
-An address found some other way opens nothing: the firewall lets through only addresses Porelo's
-resolver handed out or you approved. Declared names open only the web ports 80 and 443, so allowing
-a code-hosting site does not hand the agent an `ssh` channel. Every blocked connection is written
-to the task's log as it happens, whether or not anybody is watching. See [reach](reach.md).
+A declared name leads to the task's **proxy**, a program on your machine that reads which name a
+connection is for and passes on only the declared ones, without opening what is encrypted. An address
+found some other way opens nothing: the firewall lets through only addresses you approved. The proxy
+carries web connections alone, so allowing a code-hosting site does not hand the agent an `ssh` channel.
+Every blocked connection is written to the task's log as it happens, whether or not anybody is watching. See [reach](reach.md).
 
 ### Clearance
 
@@ -499,10 +501,10 @@ task is told, and nothing of the message is kept; see
   is when you install your tools, and it can fetch from anywhere.
 
 - **The Fedora package set cannot be complete.** Fedora's package manager downloads from mirrors
-  that differ by region and by day, and each new one raises a prompt. Debian and Ubuntu are covered.
+  that differ by region and by day, and each one has to be declared. Debian and Ubuntu are covered.
 
-- **A resolver on the internet still answers.** A program can skip Porelo's resolver and ask one
-  outside. The address it gets opens nothing, but the question itself can carry data out.
+- **A declared host sees what is sent to it.** A task can carry data out in what it asks a host you
+  allowed.
 
 ## Glossary
 

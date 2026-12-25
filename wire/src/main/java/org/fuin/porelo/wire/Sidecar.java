@@ -23,7 +23,6 @@ import org.fuin.porelo.contracts.base.JsonException;
  * @param project Project name, for log messages and for the operator reading the file.
  * @param securityClass The project's security class, lower case.
  * @param rulesetFile Path to the generated nftables ruleset the nft hook loads.
- * @param dnsConfigFile Path to the generated dnsmasq configuration the supervisor hook loads.
  * @param poreloBinary Path to the {@code porelo} binary, so a hook can start the long-running
  *     helpers that need it. The hooks are static and make no native calls; anything that does has
  *     to be a separate process, and this is where they find it.
@@ -34,19 +33,27 @@ import org.fuin.porelo.contracts.base.JsonException;
  * @param limits The factors of the Porelo that started the task, which its hooks hand on as the
  *     limits line to whatever they start; written as {@link LimitFactors#line()} and read with
  *     {@link LimitFactors#parse}.
+ * @param network The form of network the task was made with, {@link #NETWORK} for one made now, or
+ *     null for one whose container was made for an earlier form and cannot come back.
  */
 public record Sidecar(
         int version,
         String project,
         String securityClass,
         String rulesetFile,
-        String dnsConfigFile,
         String poreloBinary,
         String stateDirectory,
         @org.jspecify.annotations.Nullable String task,
         @org.jspecify.annotations.Nullable String projectShort,
         @org.jspecify.annotations.Nullable String taskShort,
-        LimitFactors limits) {
+        LimitFactors limits,
+        @org.jspecify.annotations.Nullable String network) {
+
+    /**
+     * The form of network a task is made with now: its names and web connections go to a resolver
+     * and a proxy of its own on this host.
+     */
+    public static final String NETWORK = "by-name";
 
     /**
      * Constructor for a sidecar without an explicit logical task or short spellings, its factors
@@ -57,7 +64,6 @@ public record Sidecar(
             String project,
             String securityClass,
             String rulesetFile,
-            String dnsConfigFile,
             String poreloBinary,
             String stateDirectory) {
         this(
@@ -65,22 +71,21 @@ public record Sidecar(
                 project,
                 securityClass,
                 rulesetFile,
-                dnsConfigFile,
                 poreloBinary,
                 stateDirectory,
                 null,
                 null,
                 null,
-                LimitFactors.DEFAULT);
+                LimitFactors.DEFAULT,
+                NETWORK);
     }
 
     /**
      * Current schema version.
      *
-     * <p>Bumped to 3 when the path to the {@code porelo} binary was added. The hooks are installed
-     * from the same package as the {@code porelo} binary, so the two are never out of step in a
-     * normal installation - and a hook that quietly ignored this field would leave the container
-     * with a resolver address and nothing listening on it, which is worse than refusing to start.
+     * <p>Raised when a hook must not act on an older record. The hooks are installed from the same
+     * package as the {@code porelo} binary, so the two are never out of step in a normal
+     * installation.
      */
     public static final int VERSION = 3;
 
@@ -198,13 +203,13 @@ public record Sidecar(
      * @param project Project name.
      * @param securityClass The project's security class, lower case.
      * @param rulesetFile Path to the generated nftables ruleset.
-     * @param dnsConfigFile Path to the generated dnsmasq configuration.
      * @param poreloBinary Path to the {@code porelo} binary.
      * @param stateDirectory Directory the hooks write their own state into.
      * @param task Logical task, or null.
      * @param projectShort Project spelling fixed when the task was created, or null.
      * @param taskShort Task spelling fixed when the task was created, or null.
      * @param limits The factors of the Porelo that started the task.
+     * @param network The form of network the task was made with, or null for an earlier one.
      */
     public Sidecar {
         if (project.isBlank()) {
@@ -226,13 +231,13 @@ public record Sidecar(
         map.put("project", project);
         map.put("securityClass", securityClass);
         map.put("rulesetFile", rulesetFile);
-        map.put("dnsConfigFile", dnsConfigFile);
         map.put("poreloBinary", poreloBinary);
         map.put("stateDirectory", stateDirectory);
         if (task != null) map.put("task", task);
         if (projectShort != null) map.put("projectShort", projectShort);
         if (taskShort != null) map.put("taskShort", taskShort);
         map.put("limits", limits.line());
+        if (network != null) map.put("network", network);
         return Json.write(map);
     }
 
@@ -264,13 +269,13 @@ public record Sidecar(
                 string(map, "project"),
                 string(map, "securityClass"),
                 string(map, "rulesetFile"),
-                string(map, "dnsConfigFile"),
                 string(map, "poreloBinary"),
                 string(map, "stateDirectory"),
                 optionalString(map, "task"),
                 optionalString(map, "projectShort"),
                 optionalString(map, "taskShort"),
-                limits(map));
+                limits(map),
+                optionalString(map, "network"));
     }
 
     /** The limits line a hook hands on, refused rather than guessed when missing or bad. */

@@ -240,13 +240,13 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
         // Each MCP server outside of Porelo whose tools are no longer the ones it first listed.
         toolChanges(CredentialWiring.mcpJournal(context, task.name()))
                 .forEach(line -> line(out, "mcp tools", warn(line)));
-        // 'off' is the one clearance value that has to be visible wherever a task is: nothing asks
-        // and nothing is refused. It is the other thing on this page worth a colour.
+        // 'off' is the one clearance value that has to be visible wherever a task is: nobody
+        // is asked about what is blocked. It is the other thing on this page worth a colour.
         line(
                 out,
                 "clearance",
                 "off".equals(task.clearance())
-                        ? warn("off - nothing asks and nothing is refused")
+                        ? warn("off - nobody is asked, what nobody allowed stays blocked")
                         : task.clearance());
         // Whatever wrote into the inbox is running in the task: a person should know.
         line(out, "inbox", plantedLine(task.name()));

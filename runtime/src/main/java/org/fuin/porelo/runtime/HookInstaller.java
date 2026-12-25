@@ -64,7 +64,7 @@ public class HookInstaller {
     private static final Map<String, List<String>> HOOKS =
             Map.of(
                     "porelo-hook-nft", List.of(CREATE_RUNTIME, POSTSTOP),
-                    "porelo-hook-supervisor", List.of(CREATE_RUNTIME, POSTSTOP),
+                    "porelo-hook-supervisor", List.of(POSTSTOP),
                     "porelo-hook-reader", List.of(CREATE_RUNTIME, POSTSTOP));
 
     private String descriptor(String binary, String stage) {

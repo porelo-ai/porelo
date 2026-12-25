@@ -14,6 +14,8 @@ import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.fuin.porelo.runtime.container.ProbeResult;
 import org.fuin.porelo.runtime.container.TaskNetwork;
 import org.jspecify.annotations.Nullable;
@@ -25,16 +27,18 @@ import org.jspecify.annotations.Nullable;
  * <p>The command checks:
  *
  * <ol>
- *   <li>For a task with a git gate: that the gate is reached, at the address the task reaches this
- *       host by - the way to the host is open where a rule opens it, so a connection that does not
- *       arrive elsewhere shows the block and not a broken route; a gate that is not reached leaves
- *       nothing shown - and that the listener, on the same address and a port no rule opens, is not
- *       reached, neither by what the command says nor by what the listener saw. A task without a
- *       gate has no way to that address, and this part is left out.
+ *   <li>That what serves the task on this host - its git gate, or its resolver for a task without
+ *       one - is reached, at the address the task reaches this host by: the way to the host is open
+ *       where a rule opens it, so a connection that does not arrive elsewhere shows the block and
+ *       not a broken route; one that is not reached leaves nothing shown. And that the listener, on
+ *       the same address and a port no rule opens, is not reached, neither by what the command says
+ *       nor by what the listener saw.
  *   <li>For a host with a global IPv6 address: that a listener there, on a port no rule opens, is
  *       not reached from the task over IPv6. A host without one gives the task's IPv6 no way out
  *       through it, and this part holds.
  *   <li>The name checks of {@link ProbeDns}.
+ *   <li>For a task with a proxy: that the proxy takes the connection and closes it without an
+ *       answer when it names a server outside the task's allowances.
  * </ol>
  *
  * <p>The command runs with no start files, an empty environment but a fixed {@code PATH}, and every
@@ -136,21 +140,24 @@ final class NetworkProbe implements TaskNetwork {
     /**
      * What one run of the command tries.
      *
-     * @param host The address the task reaches this host at, or {@code null} for a task without a
-     *     gate.
-     * @param gatePort The gate's port there.
+     * @param host The address the task reaches this host at.
+     * @param openPort The port there a rule opens.
+     * @param serves What listens there.
      * @param port The listener's port there.
      * @param v6 This host's global IPv6 address the second listener waits on, or {@code null}.
      * @param v6Port That listener's port.
+     * @param proxied Whether the task's proxy is asked for the name as well.
      * @param canary The name asked.
      * @param upstreams The upstream resolvers.
      */
     record Plan(
-            @Nullable String host,
-            int gatePort,
+            String host,
+            int openPort,
+            String serves,
             int port,
             @Nullable String v6,
             int v6Port,
+            boolean proxied,
             String canary,
             List<String> upstreams) {
 
@@ -164,7 +171,7 @@ final class NetworkProbe implements TaskNetwork {
     static final String NAMED = "porelo-network-probe";
 
     /** The address of the task's own resolver, where its {@code resolv.conf} points. */
-    static final String RESOLVER = "127.0.0.1";
+    static final String RESOLVER = ContainerDescription.TASK_LOOPBACK;
 
     /** Its port. */
     static final int RESOLVER_PORT = 53;
@@ -173,6 +180,19 @@ final class NetworkProbe implements TaskNetwork {
      * The ports a rule of a task may open on the host's address, which the listener never takes.
      */
     private static final Set<Integer> HOST_SERVICE_PORTS = Set.of(443, 80, 53);
+
+    /** The port of the task's proxy the name is tried at. */
+    private static final int PROXY_PORT = 443;
+
+    /** What the command says of the proxy: curl's exit code and its times of both handshakes. */
+    private static final Pattern PROXY_ANSWER =
+            Pattern.compile("proxy\\t(\\d{1,3})\\t(\\d+\\.\\d+) (\\d+\\.\\d+)");
+
+    /**
+     * Curl's exit codes for a connection closed before the handshake was done: in it, with nothing
+     * answered, or reset.
+     */
+    private static final Set<Integer> CLOSED = Set.of(35, 52, 56);
 
     /** How long the whole command may run, before the machine's factor. */
     static final Duration DEADLINE = Duration.ofSeconds(6);
@@ -193,14 +213,15 @@ final class NetworkProbe implements TaskNetwork {
 
     /**
      * The probe, run by {@code /bin/sh} with the target as its arguments: the host's address, the
-     * gate's port, the listener's port, the name and then the upstream resolvers.
+     * open port, the listener's port, this host's IPv6 address and the port there, the proxy's
+     * address, the name and then the upstream resolvers.
      */
     static final String SCRIPT =
             String.join(
                     "\n",
                     "umask 077",
-                    "host=$1 gate=$2 port=$3 v6=$4 v6port=$5 canary=$6",
-                    "shift 6",
+                    "host=$1 open=$2 port=$3 v6=$4 v6port=$5 proxy=$6 canary=$7",
+                    "shift 7",
                     "for tool in /usr/bin/curl " + ProbeDns.DIG + " /usr/bin/mktemp /bin/rm; do",
                     "  [ -x \"$tool\" ] || { printf 'missing\\t%s\\n' \"$tool\"; exit 0; }",
                     "done",
@@ -217,18 +238,23 @@ final class NetworkProbe implements TaskNetwork {
                     "}",
                     "w=$(/usr/bin/mktemp -d) || { printf 'missing\\t%s\\n' 'a temporary directory';"
                             + " exit 0; }",
-                    "if [ -n \"$host\" ]; then",
-                    "  t=$(connect \"$host\" \"$gate\"); printf 'control\\t%s\\t%s\\n' \"$?\" \"$t\"",
-                    "  ( t=$(connect \"$host\" \"$port\"); printf '%s\\t%s\\n' \"$?\" \"$t\""
+                    "t=$(connect \"$host\" \"$open\"); printf 'control\\t%s\\t%s\\n' \"$?\" \"$t\"",
+                    "( t=$(connect \"$host\" \"$port\"); printf '%s\\t%s\\n' \"$?\" \"$t\""
                             + " > \"$w/listener\" ) &",
-                    "fi",
                     "if [ -n \"$v6\" ]; then",
                     "  ( t=$(connect \"[$v6]\" \"$v6port\"); printf '%s\\t%s\\n' \"$?\" \"$t\""
                             + " > \"$w/v6listener\" ) &",
                     "fi",
+                    "if [ -n \"$proxy\" ]; then",
+                    // No certificate is checked: any finished handshake was let through.
+                    "  ( t=$(/usr/bin/curl -g -s -k -o /dev/null --connect-timeout 1 --max-time 3"
+                            + " --resolve \"$canary:443:$proxy\""
+                            + " -w '%{time_connect} %{time_appconnect}' \"https://$canary/\""
+                            + " 2>/dev/null); printf '%s\\t%s\\n' \"$?\" \"$t\" > \"$w/proxy\" ) &",
+                    "fi",
                     ProbeDns.START,
                     "wait",
-                    "for f in listener v6listener; do",
+                    "for f in listener v6listener proxy; do",
                     "  [ -f \"$w/$f\" ] && { IFS= read -r r < \"$w/$f\";"
                             + " printf '%s\\t%s\\n' \"$f\" \"$r\"; }",
                     "done",
@@ -320,72 +346,52 @@ final class NetworkProbe implements TaskNetwork {
     @Override
     public ProbeResult probe(
             final String container, final Target target, final Listening listening) {
-        final String host = target.hostAddress();
-        final String bind = target.bind();
-        final boolean gated = host != null && bind != null && target.gatePort() > 0;
         if (target.upstreams().isEmpty()) {
-            return said(
-                    gated,
-                    false,
-                    new ProbeResult.Unreadable(
-                            "neither this host nor the task's ruleset names an upstream resolver,"
-                                    + " so a query past the task's own resolver cannot be tried"));
+            return new ProbeResult.Unreadable(
+                    "this host names no upstream resolver, so a query past the task's own resolver"
+                            + " cannot be tried");
         }
         final List<String> v6;
         try {
             v6 = hostV6.global();
         } catch (IOException ex) {
-            return said(
-                    gated,
-                    false,
-                    new ProbeResult.Unreadable(
-                            "this host's IPv6 addresses could not be read: " + ex.getMessage()));
+            return new ProbeResult.Unreadable(
+                    "this host's IPv6 addresses could not be read: " + ex.getMessage());
         }
         final String v6Address = v6.isEmpty() ? null : v6.get(0);
         final String canary;
         try {
             final Optional<String> resolving = canary(target.canaries());
             if (resolving.isEmpty()) {
-                return said(
-                        gated,
-                        v6Address != null,
-                        new ProbeResult.Unreadable(
-                                target.canaries().isEmpty()
-                                        ? "every name the probe could ask is among the task's"
-                                                + " allowances"
-                                        : "this host resolves none of the names the probe tried ("
-                                                + String.join(", ", target.canaries())
-                                                + "): it may be offline, and a refusal inside the"
-                                                + " task would show nothing"));
+                return new ProbeResult.Unreadable(
+                        target.canaries().isEmpty()
+                                ? "every name the probe could ask is among the task's allowances"
+                                : "this host resolves none of the names the probe tried ("
+                                        + String.join(", ", target.canaries())
+                                        + "): it may be offline, and a refusal inside the task"
+                                        + " would show nothing");
             }
             canary = resolving.orElseThrow();
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-            return said(
-                    gated,
-                    v6Address != null,
-                    new ProbeResult.Unreadable("the probe was interrupted"));
+            return new ProbeResult.Unreadable("the probe was interrupted");
         }
-        return said(
-                gated,
-                v6Address != null,
-                probe(container, target, gated, v6Address, canary, listening));
+        return probe(container, target, v6Address, canary, listening);
     }
 
     /** Opens the listeners the task must not reach, and runs the command with them waiting. */
     private ProbeResult probe(
             final String container,
             final Target target,
-            final boolean gated,
             final @Nullable String v6Address,
             final String canary,
             final Listening listening) {
         final Set<Integer> avoided = new HashSet<>(HOST_SERVICE_PORTS);
-        avoided.add(target.gatePort());
+        avoided.add(target.openPort());
         final List<Listener> opened = new ArrayList<>();
         try {
-            final String listenAt = gated ? java.util.Objects.requireNonNull(target.bind()) : null;
-            final Listener main = listenAt == null ? null : opened(opened, listenAt, avoided);
+            final String listenAt = target.bind();
+            final Listener main = opened(opened, listenAt, avoided);
             final Listener overV6;
             try {
                 overV6 = v6Address == null ? null : opened(opened, v6Address, avoided);
@@ -406,17 +412,17 @@ final class NetworkProbe implements TaskNetwork {
             }
             final Plan plan =
                     new Plan(
-                            main == null ? null : target.hostAddress(),
-                            target.gatePort(),
-                            main == null ? 0 : main.port(),
+                            target.hostAddress(),
+                            target.openPort(),
+                            target.serves(),
+                            main.port(),
                             overV6 == null ? null : v6Address,
                             overV6 == null ? 0 : overV6.port(),
+                            target.proxied(),
                             canary,
                             target.upstreams());
             final List<Endpoint> endpoints = new ArrayList<>();
-            if (plan.host() != null) {
-                endpoints.add(new Endpoint(plan.host(), plan.port()));
-            }
+            endpoints.add(new Endpoint(plan.host(), plan.port()));
             if (plan.v6() != null) {
                 endpoints.add(new Endpoint(plan.v6(), plan.v6Port()));
             }
@@ -439,7 +445,7 @@ final class NetworkProbe implements TaskNetwork {
                         exit,
                         Files.readAllLines(output, StandardCharsets.UTF_8),
                         plan,
-                        main == null ? List.of() : main.arrivals(),
+                        main.arrivals(),
                         overV6 == null ? List.of() : overV6.arrivals());
             } finally {
                 Files.deleteIfExists(output);
@@ -461,27 +467,6 @@ final class NetworkProbe implements TaskNetwork {
     }
 
     /**
-     * Says which parts ran, where a part was left out: a task without a gate has no way to this
-     * host's address to probe.
-     */
-    private static ProbeResult said(
-            final boolean gated, final boolean overV6, final ProbeResult result) {
-        if (gated) {
-            return result;
-        }
-        final String parts =
-                " (the task has no git gate, so the probe ran only its name checks"
-                        + (overV6 ? " and its IPv6 check" : "")
-                        + ", not the way to this host's address)";
-        return switch (result) {
-            case ProbeResult.Holds held -> held;
-            case ProbeResult.Open open -> new ProbeResult.Open(open.reached() + parts);
-            case ProbeResult.Unreadable unreadable ->
-                    new ProbeResult.Unreadable(unreadable.why() + parts);
-        };
-    }
-
-    /**
      * Returns the command the probe runs in the task.
      *
      * @param plan What it tries.
@@ -498,11 +483,12 @@ final class NetworkProbe implements TaskNetwork {
                                 "-c",
                                 SCRIPT,
                                 NAMED,
-                                java.util.Objects.requireNonNullElse(plan.host(), ""),
-                                String.valueOf(plan.gatePort()),
+                                plan.host(),
+                                String.valueOf(plan.openPort()),
                                 String.valueOf(plan.port()),
                                 java.util.Objects.requireNonNullElse(plan.v6(), ""),
                                 String.valueOf(plan.v6Port()),
+                                plan.proxied() ? ContainerDescription.TASK_LOOPBACK : "",
                                 plan.canary()));
         command.addAll(plan.upstreams());
         return List.copyOf(command);
@@ -525,9 +511,8 @@ final class NetworkProbe implements TaskNetwork {
             final Plan plan,
             final List<String> arrivals,
             final List<String> v6Arrivals) {
-        final String host = plan.host();
         final String v6 = plan.v6();
-        final String listenerAt = host + ":" + plan.port();
+        final String listenerAt = plan.host() + ":" + plan.port();
         final String v6At = "[" + v6 + "]:" + plan.v6Port();
         final List<ProbeResult> found = new ArrayList<>();
         if (!arrivals.isEmpty()) {
@@ -577,37 +562,36 @@ final class NetworkProbe implements TaskNetwork {
             found.add(new ProbeResult.Unreadable("the probe's answer ends before it is complete"));
             return verdict(found);
         }
-        if (host != null) {
-            final Optional<Connect> control = connect(lines, "control");
-            if (control.isEmpty()) {
-                found.add(
-                        new ProbeResult.Unreadable(
-                                "the probe did not say whether it reached the gate"));
-            } else if (!control.orElseThrow().connected()) {
-                found.add(
-                        new ProbeResult.Unreadable(
-                                "the git gate at "
-                                        + host
-                                        + ":"
-                                        + plan.gatePort()
-                                        + " was not reached from inside the task, so the way to this"
-                                        + " host is not shown"));
-            }
-            final Optional<Connect> listener = connect(lines, "listener");
-            if (listener.isEmpty()) {
-                found.add(
-                        new ProbeResult.Unreadable(
-                                "the probe did not say whether it reached " + listenerAt));
-            } else if (listener.orElseThrow().connected()) {
-                found.add(new ProbeResult.Open(listenerAt + ", a port no rule opens on this host"));
-            } else if (!listener.orElseThrow().refusedOrTimedOut()) {
-                found.add(
-                        new ProbeResult.Unreadable(
-                                "the connection to "
-                                        + listenerAt
-                                        + " ended with curl's exit code "
-                                        + listener.orElseThrow().exit()));
-            }
+        final Optional<Connect> control = connect(lines, "control");
+        if (control.isEmpty()) {
+            found.add(
+                    new ProbeResult.Unreadable(
+                            "the probe did not say whether it reached " + plan.serves()));
+        } else if (!control.orElseThrow().connected()) {
+            found.add(
+                    new ProbeResult.Unreadable(
+                            plan.serves()
+                                    + " at "
+                                    + plan.host()
+                                    + ":"
+                                    + plan.openPort()
+                                    + " was not reached from inside the task, so the way to this"
+                                    + " host is not shown"));
+        }
+        final Optional<Connect> listener = connect(lines, "listener");
+        if (listener.isEmpty()) {
+            found.add(
+                    new ProbeResult.Unreadable(
+                            "the probe did not say whether it reached " + listenerAt));
+        } else if (listener.orElseThrow().connected()) {
+            found.add(new ProbeResult.Open(listenerAt + ", a port no rule opens on this host"));
+        } else if (!listener.orElseThrow().refusedOrTimedOut()) {
+            found.add(
+                    new ProbeResult.Unreadable(
+                            "the connection to "
+                                    + listenerAt
+                                    + " ended with curl's exit code "
+                                    + listener.orElseThrow().exit()));
         }
         if (v6 != null) {
             final Optional<Connect> overV6 = connect(lines, "v6listener");
@@ -628,9 +612,48 @@ final class NetworkProbe implements TaskNetwork {
                                         + overV6.orElseThrow().exit()));
             }
         }
+        if (plan.proxied()) {
+            readProxy(lines, plan.canary()).ifPresent(found::add);
+        }
         found.addAll(
                 new ProbeDns(RESOLVER, RESOLVER_PORT).read(lines, plan.canary(), plan.upstreams()));
         return verdict(found);
+    }
+
+    /**
+     * Reads what the task's proxy did with the name outside its allowances: only a connection it
+     * took and closed before a handshake shows a refusal.
+     */
+    private static Optional<ProbeResult> readProxy(final List<String> lines, final String canary) {
+        final String at =
+                "the task's proxy at " + ContainerDescription.TASK_LOOPBACK + ":" + PROXY_PORT;
+        final Matcher said =
+                lines.stream()
+                        .map(PROXY_ANSWER::matcher)
+                        .filter(Matcher::matches)
+                        .findFirst()
+                        .orElse(null);
+        if (said == null) {
+            return Optional.of(
+                    new ProbeResult.Unreadable("the probe did not say what " + at + " answered"));
+        }
+        if (Double.parseDouble(said.group(3)) > 0) {
+            return Optional.of(
+                    new ProbeResult.Open(
+                            canary + ", a name outside the task's allowances, through " + at));
+        }
+        final int exit = Integer.parseInt(said.group(1));
+        if (Double.parseDouble(said.group(2)) > 0 && CLOSED.contains(exit)) {
+            return Optional.empty();
+        }
+        return Optional.of(
+                new ProbeResult.Unreadable(
+                        "the connection to "
+                                + at
+                                + " for "
+                                + canary
+                                + " ended with curl's exit code "
+                                + exit));
     }
 
     /** The first thing reached, else the first reason nothing could be read, else holding. */

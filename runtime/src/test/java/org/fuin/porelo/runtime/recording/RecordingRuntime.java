@@ -176,7 +176,7 @@ public final class RecordingRuntime implements ContainerRuntime {
         /** What its session received, in order: each typed line, and {@code Enter} per press. */
         public final List<String> received = new ArrayList<>();
 
-        /** How a command answers, by its first word; any other answers nothing with 0. */
+        /** How a command answers, by its program's name; any other answers nothing with 0. */
         public final Map<String, Reply> answers = new LinkedHashMap<>();
 
         /** The commands that reached it, in order. */

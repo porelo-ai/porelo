@@ -11,7 +11,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.egress.RunningEgress;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
-import org.fuin.porelo.shield.DnsPolicy;
+import org.fuin.porelo.shield.NamePolicy;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.GrantedNames;
 import org.fuin.porelo.wire.Sidecar;
@@ -43,15 +43,15 @@ class RunningEgressTest {
                 .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
-    /** The process recorded as the task's resolver: this one. */
-    private static final long RESOLVER = ProcessHandle.current().pid();
+    /** The task's process: this one. */
+    private static final long PROCESS = ProcessHandle.current().pid();
 
-    /** A running task with the two files a live widening touches. */
+    /** A running task. */
     private Path task(String container, String securityClass) throws IOException {
         runner.answering("ps", container + "\tUp 4 minutes\t1788500000\t0\n");
         // As podman answers for a running container: its id, and its process, a live one here.
         runner.answering("{{.Id}}", ID + "\n");
-        runner.answering("{{.State.Pid}}", RESOLVER + " " + ID + "\n");
+        runner.answering("{{.State.Pid}}", PROCESS + " " + ID + "\n");
         final Path state = root.resolve("run/porelo").resolve(container);
         Files.createDirectories(state);
         new Sidecar(
@@ -59,17 +59,44 @@ class RunningEgressTest {
                         "uc",
                         securityClass,
                         state.resolve("r.nft").toString(),
-                        state.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         state.toString())
                 .writeTo(state.resolve("sidecar.json"));
-        Files.writeString(
-                state.resolve(DnsPolicy.SERVERS_FILE),
-                "# written by porelo\nserver=/declared.test/192.0.2.53\n",
-                StandardCharsets.UTF_8);
-        // A live process stands in for the resolver: the record is verified before it is signalled.
-        org.fuin.porelo.wire.HelperPid.record(state.resolve("dnsmasq.pid"));
+        LegacyTaskFixture.resolverAndProxy(state, state);
         return state;
+    }
+
+    @Test
+    void aTaskWithoutAResolverAndProxyIsNeitherWidenedNorNarrowedAndSaysWhy(@TempDir Path dir)
+            throws IOException {
+        // Harm: a success for a change nothing of the running task reads.
+        final PoreloContext context = context(dir);
+        final Path state = task("porelo-uc-shell-1", "guarded");
+        new org.fuin.porelo.app.taskstate.TaskHelpers(List.of()).writeTo(state);
+        GrantedNames.add(state, "granted.example.test");
+
+        for (final boolean dryRun : new boolean[] {true, false}) {
+            final RunningEgress.Effect widened =
+                    new RunningEgress(context)
+                            .widen(
+                                    "porelo-uc-shell-1",
+                                    List.of("docs.example.test"),
+                                    RunningEgress.Scope.RUN,
+                                    dryRun);
+            final RunningEgress.Withdrawal narrowed =
+                    new RunningEgress(context)
+                            .narrow(
+                                    "porelo-uc-shell-1",
+                                    List.of("granted.example.test"),
+                                    RunningEgress.Scope.RUN,
+                                    dryRun);
+
+            assertThat(widened.outcome()).isEqualTo(RunningEgress.Outcome.FAILED);
+            assertThat(widened.detail()).contains("made by an earlier Porelo", "start a new task");
+            assertThat(narrowed.outcome()).isEqualTo(RunningEgress.Outcome.FAILED);
+            assertThat(narrowed.detail()).contains("made by an earlier Porelo", "start a new task");
+        }
+        assertThat(GrantedNames.all(state)).containsExactly("granted.example.test");
     }
 
     private RunningEgress.Effect widen(PoreloContext context, String... names) {
@@ -78,34 +105,38 @@ class RunningEgressTest {
     }
 
     @Test
-    void tellsTheResolverAndRecordsTheGrant(@TempDir Path dir) throws IOException {
+    void aWidenedNameIsLetThroughAtItsFirstConnection(@TempDir Path dir) throws IOException {
 
         final PoreloContext context = context(dir);
         final Path state = task("porelo-uc-shell-1", "guarded");
+        assertThat(reached(state, "docs.example.test")).isEqualTo(NamePolicy.Answer.REFUSED);
 
         assertThat(widen(context, "docs.example.test").outcome())
                 .isEqualTo(RunningEgress.Outcome.WIDENED);
 
-        // Appended to the file dnsmasq re-reads, with the upstream this task already forwards to.
-        assertThat(Files.readString(state.resolve(DnsPolicy.SERVERS_FILE)))
-                .contains("server=/docs.example.test/192.0.2.53");
-        // And signalled rather than restarted: a restart is a window in which nothing resolves.
-        assertThat(runner.lines()).anyMatch(line -> line.equals("kill -HUP " + RESOLVER));
-        // The watcher reads this and lets the first connection through without asking.
-        assertThat(GrantedNames.all(state)).containsExactly("docs.example.test");
+        assertThat(reached(state, "docs.example.test"))
+                .as("what the task's resolver and proxy decide right after")
+                .isEqualTo(NamePolicy.Answer.REACHED);
+        assertThat(runner.lines())
+                .as("nothing has to be told: the program reads the task's state at each decision")
+                .noneMatch(line -> line.startsWith("kill") || line.contains("nft"));
     }
 
-    @Test
-    void takesTheUpstreamThisTaskAlreadyUses(@TempDir Path dir) throws IOException {
-
-        // Not the host's resolvers as they are now: a task keeps the upstreams it was started with,
-        // and the host's may have changed since.
-        final PoreloContext context = context(dir);
-        final Path state = task("porelo-uc-shell-1", "guarded");
-
-        widen(context, "docs.example.test");
-
-        assertThat(Files.readString(state.resolve(DnsPolicy.SERVERS_FILE))).contains("/192.0.2.53");
+    /** What the task's resolver and proxy decide on a name, from the state a widening writes. */
+    private static NamePolicy.Answer reached(final Path state, final String name) {
+        return new NamePolicy(
+                        List.of("declared.test"),
+                        List.of("telemetry.example"),
+                        List.of(),
+                        () -> {
+                            try {
+                                return new NamePolicy.Changes(
+                                        GrantedNames.all(state), GrantedNames.withdrawn(state));
+                            } catch (IOException ex) {
+                                throw new java.io.UncheckedIOException(ex);
+                            }
+                        })
+                .of(name);
     }
 
     @Test
@@ -138,10 +169,7 @@ class RunningEgressTest {
 
         assertThat(effect.outcome()).isEqualTo(RunningEgress.Outcome.REFUSED_BY_CLASS);
         assertThat(effect.detail()).contains("offline");
-        assertThat(Files.readString(state.resolve(DnsPolicy.SERVERS_FILE)))
-                .doesNotContain("docs.example.test");
         assertThat(GrantedNames.all(state)).isEmpty();
-        assertThat(runner.lines()).noneMatch(line -> line.startsWith("kill"));
     }
 
     @Test
@@ -162,8 +190,6 @@ class RunningEgressTest {
 
         assertThat(effect.outcome()).isEqualTo(RunningEgress.Outcome.PREVIEWED);
         assertThat(effect.opens()).containsExactly("docs.example.test");
-        assertThat(Files.readString(state.resolve(DnsPolicy.SERVERS_FILE)))
-                .doesNotContain("docs.example.test");
         assertThat(GrantedNames.all(state)).isEmpty();
     }
 
@@ -171,16 +197,12 @@ class RunningEgressTest {
     void sayingWhatIsAlreadyGrantedChangesNothing(@TempDir Path dir) throws IOException {
 
         final PoreloContext context = context(dir);
-        task("porelo-uc-shell-1", "guarded");
+        final Path state = task("porelo-uc-shell-1", "guarded");
         widen(context, "docs.example.test");
-        final long signalsAfterTheFirst =
-                runner.lines().stream().filter(line -> line.startsWith("kill")).count();
 
         assertThat(widen(context, "docs.example.test").outcome())
                 .isEqualTo(RunningEgress.Outcome.NO_CHANGE);
-        // The resolver is not signalled a second time for something it was already told.
-        assertThat(runner.lines().stream().filter(line -> line.startsWith("kill")).count())
-                .isEqualTo(signalsAfterTheFirst);
+        assertThat(GrantedNames.all(state)).containsExactly("docs.example.test");
     }
 
     @Test
@@ -259,10 +281,8 @@ class RunningEgressTest {
     }
 
     @Test
-    void takesTheNameOutOfTheResolverAndTheGrant(@TempDir Path dir) throws IOException {
+    void aNarrowedNameIsRefusedFromTheNextConnectionOn(@TempDir Path dir) throws IOException {
 
-        // Appending cannot remove a line, so the servers file is rewritten and the resolver
-        // signalled. A line still in it is a name dnsmasq still answers.
         final PoreloContext context = context(dir);
         final Path state = task("porelo-uc-shell-1", "guarded");
         widen(context, "example.test");
@@ -271,82 +291,31 @@ class RunningEgressTest {
 
         assertThat(taken.outcome()).isEqualTo(RunningEgress.Outcome.NARROWED);
         assertThat(taken.closes()).containsExactly("example.test");
-        assertThat(Files.readString(state.resolve(DnsPolicy.SERVERS_FILE)))
-                .doesNotContain("server=/example.test/")
+        assertThat(reached(state, "example.test")).isEqualTo(NamePolicy.Answer.REFUSED);
+        assertThat(reached(state, "declared.test"))
                 .as("a name nobody withdrew is untouched")
-                .contains("server=/declared.test/");
-        assertThat(org.fuin.porelo.wire.GrantedNames.all(state)).doesNotContain("example.test");
-        assertThat(runner.lines()).anyMatch(line -> line.contains("kill -HUP " + RESOLVER));
+                .isEqualTo(NamePolicy.Answer.REACHED);
+        assertThat(runner.lines())
+                .as("the firewall holds no address of a name")
+                .noneMatch(line -> line.contains("nft"));
     }
 
     @Test
-    void removesTheAddressesThatWereRecordedWhenTheGrantWasApplied(@TempDir Path dir)
-            throws IOException {
+    void withdrawingAParentKeepsASubdomainGrantedOnItsOwn(@TempDir Path dir) throws IOException {
 
-        // The load-bearing claim. Resolving the name again here was rejected: a CDN, GeoDNS or
-        // round-robin answers Porelo and the container differently, and the addresses that differ
-        // are exactly the ones a withdrawal would leave open. So what comes out of the firewall is
-        // what went in, recorded at the moment it did.
         final PoreloContext context = context(dir);
         final Path state = task("porelo-uc-shell-1", "guarded");
-        widen(context, "example.test");
-        org.fuin.porelo.wire.GrantedAddresses.add(state, "example.test", "203.0.113.7");
-        org.fuin.porelo.wire.GrantedAddresses.add(state, "example.test", "203.0.113.8");
-        org.fuin.porelo.wire.GrantedAddresses.add(state, "other.test", "198.51.100.1");
-        // A live process: the firewall is changed only while the task's process is the one found.
-        runner.answering("{{.State.Pid}}", ProcessHandle.current().pid() + " a1b2c3d4e5f6");
-        runner.answering("inspect", ProcessHandle.current().pid() + "\n");
-
-        final RunningEgress.Withdrawal taken = narrow(context, "example.test");
-
-        assertThat(taken.addresses()).isEqualTo(2);
-        assertThat(runner.lines())
-                .anyMatch(line -> line.contains("delete element") && line.contains("203.0.113.7"));
-        assertThat(runner.lines())
-                .anyMatch(line -> line.contains("delete element") && line.contains("203.0.113.8"));
-        assertThat(runner.lines()).noneMatch(line -> line.contains("198.51.100.1"));
-    }
-
-    @Test
-    void withdrawingAParentKeepsTheAddressesAndRecordsOfASubdomainGrantedOnItsOwn(@TempDir Path dir)
-            throws IOException {
-
-        // The withdrawal covers the parent's subdomain addresses, but a subdomain granted on its
-        // own stays granted: its address stays open and recorded, so a later withdrawal of it
-        // still finds it.
-        final PoreloContext context = context(dir);
-        final Path state = task("porelo-uc-shell-1", "guarded");
-        // The subdomain FIRST. The other order is not a scenario at all: once example.test is
-        // granted, GrantedNames.covers answers for api.example.test and widening it is a no-op -
-        // which this test discovered by failing on correct code.
+        // The subdomain first: once example.test is granted, it covers api.example.test, and
+        // widening that changes nothing.
         widen(context, "api.example.test");
-        new RunningEgress(context)
-                .widen(
-                        "porelo-uc-shell-1",
-                        List.of("example.test"),
-                        RunningEgress.Scope.RUN,
-                        false);
-        org.fuin.porelo.wire.GrantedAddresses.add(state, "example.test", "203.0.113.7");
-        org.fuin.porelo.wire.GrantedAddresses.add(state, "api.example.test", "203.0.113.9");
-        // A live process: the firewall is changed only while the task's process is the one found.
-        runner.answering("{{.State.Pid}}", ProcessHandle.current().pid() + " a1b2c3d4e5f6");
-        runner.answering("inspect", ProcessHandle.current().pid() + "\n");
+        widen(context, "example.test");
 
-        final RunningEgress.Withdrawal taken = narrow(context, "example.test");
+        narrow(context, "example.test");
 
-        assertThat(taken.addresses()).as("the parent's only").isEqualTo(1);
-        assertThat(runner.lines())
-                .anyMatch(line -> line.contains("delete element") && line.contains("203.0.113.7"));
-        assertThat(runner.lines())
-                .as("the still granted subdomain's address stays open")
-                .noneMatch(line -> line.contains("delete element") && line.contains("203.0.113.9"));
-        assertThat(org.fuin.porelo.wire.GrantedAddresses.forName(state, "example.test")).isEmpty();
-        assertThat(org.fuin.porelo.wire.GrantedAddresses.forName(state, "api.example.test"))
-                .as("and stays recorded")
-                .containsExactly("203.0.113.9");
-        assertThat(org.fuin.porelo.wire.GrantedNames.all(state))
-                .as("and the subdomain is still granted")
-                .containsExactly("api.example.test");
+        assertThat(reached(state, "cdn.example.test")).isEqualTo(NamePolicy.Answer.REFUSED);
+        assertThat(reached(state, "api.example.test"))
+                .as("still granted on its own")
+                .isEqualTo(NamePolicy.Answer.REACHED);
     }
 
     @Test
@@ -360,7 +329,6 @@ class RunningEgressTest {
         final RunningEgress.Withdrawal taken = narrow(context, "never-granted.test");
 
         assertThat(taken.outcome()).isEqualTo(RunningEgress.Outcome.NO_CHANGE);
-        assertThat(taken.addresses()).isZero();
     }
 
     @Test
@@ -369,7 +337,7 @@ class RunningEgressTest {
         final PoreloContext context = context(dir);
         final Path state = task("porelo-uc-shell-1", "guarded");
         widen(context, "example.test");
-        org.fuin.porelo.wire.GrantedAddresses.add(state, "example.test", "203.0.113.7");
+        final java.util.Map<Path, String> before = files(state);
 
         final RunningEgress.Withdrawal taken =
                 new RunningEgress(context)
@@ -381,60 +349,8 @@ class RunningEgressTest {
 
         assertThat(taken.outcome()).isEqualTo(RunningEgress.Outcome.PREVIEWED);
         assertThat(taken.closes()).containsExactly("example.test");
-        assertThat(taken.addresses()).as("what it would remove").isEqualTo(1);
-        assertThat(Files.readString(state.resolve(DnsPolicy.SERVERS_FILE)))
-                .as("still resolving")
-                .contains("server=/example.test/");
-        assertThat(org.fuin.porelo.wire.GrantedNames.all(state)).contains("example.test");
-        assertThat(runner.lines()).noneMatch(line -> line.contains("delete element"));
-    }
-
-    @Test
-    void narrowingOverARuntimeWithoutTheProcessRoleFailsBeforeItsLockAndChangesNothing(
-            @TempDir Path dir) throws IOException {
-
-        // Harm: the grants lock is made for a block that cannot be entered, and a preview promises
-        // a withdrawal that could never be applied.
-        final PoreloContext context = context(dir);
-        final Path state = task("porelo-uc-shell-1", "guarded");
-        widen(context, "example.test");
-        org.fuin.porelo.wire.GrantedAddresses.add(state, "example.test", "203.0.113.7");
-        // The widening's own lock, so that one made by the narrowing shows.
-        Files.deleteIfExists(state.resolve(GrantedNames.LOCK));
-        final org.fuin.porelo.runtime.recording.LackingRuntime lacking =
-                org.fuin.porelo.runtime.recording.LackingRuntime.withoutProcesses();
-        final org.fuin.porelo.runtime.recording.RecordingRuntime.Task running =
-                new org.fuin.porelo.runtime.recording.RecordingRuntime.Task(
-                        "porelo-uc-shell-1", ID);
-        running.running = true;
-        lacking.state().tasks.put("porelo-uc-shell-1", running);
-        final PoreloContext without = context.withRuntimes(settings -> lacking);
-        final java.util.Map<Path, String> before = files(state);
-        final int ran = runner.lines().size();
-
-        for (final boolean dryRun : List.of(false, true)) {
-            final RunningEgress.Withdrawal taken =
-                    new RunningEgress(without)
-                            .narrow(
-                                    "porelo-uc-shell-1",
-                                    List.of("example.test"),
-                                    RunningEgress.Scope.RUN,
-                                    dryRun);
-
-            assertThat(taken.outcome())
-                    .as("dry run %s", dryRun)
-                    .isEqualTo(RunningEgress.Outcome.FAILED);
-            assertThat(taken.detail()).as("dry run %s", dryRun).contains("process role");
-            assertThat(state.resolve(GrantedNames.LOCK))
-                    .as("no grants lock, dry run %s", dryRun)
-                    .doesNotExist();
-            assertThat(files(state))
-                    .as("its state files as they were, dry run %s", dryRun)
-                    .isEqualTo(before);
-        }
-        assertThat(runner.lines().subList(ran, runner.lines().size()))
-                .as("nothing signalled or run")
-                .isEmpty();
+        assertThat(files(state)).isEqualTo(before);
+        assertThat(reached(state, "example.test")).isEqualTo(NamePolicy.Answer.REACHED);
     }
 
     /** Every file under a directory, by its path, with its content. */
@@ -461,63 +377,48 @@ class RunningEgressTest {
     }
 
     @Test
-    void aGrantedNameWithNoRecordedAddressIsStillClosed(@TempDir Path dir) throws IOException {
-
-        // A real state, not an edge case: the name was granted and the container never reached it,
-        // so nothing was ever put in the firewall. The name must still stop resolving, and
-        // 'addresses: 0' beside a non-empty 'closes' is the honest report of that.
+    void aNameThatIsNoHostNameIsNotRecorded(@TempDir Path dir) throws IOException {
+        // The record is one name a line: a line break would grant a name nobody was shown.
         final PoreloContext context = context(dir);
         final Path state = task("porelo-uc-shell-1", "guarded");
-        widen(context, "example.test");
 
-        final RunningEgress.Withdrawal taken = narrow(context, "example.test");
-
-        assertThat(taken.outcome()).isEqualTo(RunningEgress.Outcome.NARROWED);
-        assertThat(taken.addresses()).isZero();
-        assertThat(Files.readString(state.resolve(DnsPolicy.SERVERS_FILE)))
-                .doesNotContain("server=/example.test/");
-    }
-
-    @Test
-    void aNameThatIsNoHostNameWritesNothingTheResolverReads(@TempDir Path dir) throws IOException {
-        // Written into the servers file as it came, 'example.test/#' became
-        // 'server=/example.test/#/...', and dnsmasq forwards every name under '#': one widening
-        // took away the task's whole list. A line break wrote a line of its own.
-        final PoreloContext context = context(dir);
-        final Path state = task("porelo-uc-shell-1", "guarded");
-        final String servers = Files.readString(state.resolve(DnsPolicy.SERVERS_FILE));
-
-        for (final String name :
-                List.of("example.test/#", "#", "example.test\naddress=/#/192.0.2.1")) {
+        for (final String name : List.of("example.test/#", "#", "example.test\nother.test")) {
             final RunningEgress.Effect effect = widen(context, name);
 
             assertThat(effect.outcome()).as(name).isEqualTo(RunningEgress.Outcome.REFUSED_NAME);
             assertThat(effect.detail()).as(name).contains("is not a host name");
         }
-        assertThat(Files.readString(state.resolve(DnsPolicy.SERVERS_FILE))).isEqualTo(servers);
         assertThat(GrantedNames.all(state)).isEmpty();
-        assertThat(runner.lines()).noneMatch(line -> line.startsWith("kill"));
     }
 
     @Test
     void doesNotWidenANameTheTaskRefusesNorOneUnderIt(@TempDir Path dir) throws IOException {
-        // Measured on dnsmasq: a refusal in the configuration wins over a widening appended to the
-        // servers file, so a success reported here would be one the resolver does not honour.
+        // A refusal wins over a grant in the task's resolver and proxy, so a success reported here
+        // would be one they do not honour.
         final PoreloContext context = context(dir);
         final Path state = task("porelo-uc-shell-1", "guarded");
-        Files.writeString(
-                state.resolve("dns.conf"),
-                "address=/#/\naddress=/telemetry.example/\n",
-                StandardCharsets.UTF_8);
-        final String servers = Files.readString(state.resolve(DnsPolicy.SERVERS_FILE));
+        new org.fuin.porelo.app.taskstate.TaskHelpers(
+                        List.of(
+                                new org.fuin.porelo.app.taskstate.TaskHelpers.Helper(
+                                        "egress",
+                                        List.of(
+                                                "/usr/bin/porelo",
+                                                "shield",
+                                                "serve",
+                                                "--refuse",
+                                                "ads.example,Telemetry.Example"),
+                                        java.util.Map.of(),
+                                        org.fuin.porelo.app.taskstate.TaskHelpers.BEFORE)))
+                .writeTo(state);
 
-        final RunningEgress.Effect effect = widen(context, "eu.telemetry.example");
+        for (final String name : List.of("eu.telemetry.example", "EU.Telemetry.example.")) {
+            final RunningEgress.Effect effect = widen(context, name);
 
-        assertThat(effect.outcome()).isEqualTo(RunningEgress.Outcome.REFUSED_NAME);
-        assertThat(effect.detail())
-                .contains("eu.telemetry.example is refused for this task, under telemetry.example");
-        assertThat(Files.readString(state.resolve(DnsPolicy.SERVERS_FILE))).isEqualTo(servers);
-        assertThat(runner.lines()).noneMatch(line -> line.startsWith("kill"));
+            assertThat(effect.outcome()).as(name).isEqualTo(RunningEgress.Outcome.REFUSED_NAME);
+            assertThat(effect.detail())
+                    .contains(name + " is refused for this task, under Telemetry.Example");
+        }
+        assertThat(GrantedNames.all(state)).isEmpty();
     }
 
     /** The id podman and the task's record agree on, which is what lets a task be found by name. */
@@ -544,13 +445,13 @@ class RunningEgressTest {
                         project,
                         "guarded",
                         state.resolve("r.nft").toString(),
-                        state.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         state.toString(),
                         name,
                         null,
                         null,
-                        org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                        Sidecar.NETWORK)
                 .writeTo(state.resolve("sidecar.json"));
         Sidecar.recordId(state, ID);
         return state;
@@ -574,10 +475,7 @@ class RunningEgressTest {
         assertThat(effect.outcome())
                 .as("%s", effect.detail())
                 .isEqualTo(RunningEgress.Outcome.WIDENED);
-        assertThat(Files.readString(state.resolve(DnsPolicy.SERVERS_FILE)))
-                .contains("server=/docs.example.test/192.0.2.53");
         assertThat(GrantedNames.all(state)).containsExactly("docs.example.test");
-        assertThat(runner.lines()).anyMatch(line -> line.equals("kill -HUP " + RESOLVER));
     }
 
     @Test
@@ -612,8 +510,6 @@ class RunningEgressTest {
                 .as("%s", taken.detail())
                 .isEqualTo(RunningEgress.Outcome.NARROWED);
         assertThat(taken.closes()).containsExactly("example.test");
-        assertThat(Files.readString(state.resolve(DnsPolicy.SERVERS_FILE)))
-                .doesNotContain("server=/example.test/");
         assertThat(GrantedNames.all(state)).doesNotContain("example.test");
     }
 
@@ -639,6 +535,5 @@ class RunningEgressTest {
         assertThat(narrowed.outcome()).isEqualTo(RunningEgress.Outcome.NOT_RUNNING);
         assertThat(narrowed.detail()).isEqualTo("no running task called cnt-3");
         assertThat(GrantedNames.all(state)).isEmpty();
-        assertThat(runner.lines()).noneMatch(line -> line.startsWith("kill"));
     }
 }

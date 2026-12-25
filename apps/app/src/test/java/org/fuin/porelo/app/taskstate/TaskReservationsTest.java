@@ -1070,7 +1070,6 @@ class TaskReservationsTest {
                             "web",
                             "guarded",
                             "ruleset.nft",
-                            "dns.conf",
                             "porelo",
                             context.paths().tasks().containerState(container).toString())
                     .writeTo(directory.resolve("sidecar.json"));

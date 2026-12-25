@@ -185,9 +185,7 @@ class EgressReportTest {
         assertThat(report.lines().map(line -> line.replaceAll("\\s+", " ").strip()))
                 .contains(
                         "reachable example.com agent stub",
-                        "example.net refused on purpose by agent stub")
-                .contains(
-                        "a refusal is of a name: an address a refused host shares with an allowed one stays reachable");
+                        "example.net refused on purpose by agent stub");
     }
 
     @Test

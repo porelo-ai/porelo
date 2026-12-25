@@ -13,70 +13,52 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Tests for {@link SupervisorHook}: the resolver that decides what a task's names resolve to is
- * started by a fixed path, not by whatever {@code PATH} finds first.
+ * Tests for {@link SupervisorHook}. Harm: a helper that runs on after its task's container is gone.
  */
 class SupervisorHookTest {
 
     @Test
-    void theResolverCommandUsesCheckedAbsolutePrograms() {
-        assertThat(
-                        SupervisorHook.resolverCommand(
-                                4711, Path.of("/run/dns.conf"), name -> Path.of("/usr/sbin", name)))
-                .as("PATH must not choose the program that enters the namespace, nor the resolver")
-                .containsExactly(
-                        "/usr/sbin/nsenter",
-                        "--target",
-                        "4711",
-                        "--net",
-                        "/usr/sbin/dnsmasq",
-                        "--keep-in-foreground",
-                        "--conf-file=/run/dns.conf");
-    }
-
-    @Test
-    void anUnsafeResolverStartsNothingAndTheLogNamesThePath(@TempDir final Path dir)
-            throws Exception {
-        Files.writeString(dir.resolve("dns.conf"), "port=53\n");
+    void theDescriptorOfAnEarlierInstallationCallsItBeforeTheStartWhichGoesOnWithItsHelpers(
+            @TempDir final Path dir) throws Exception {
+        // Harm: an upgrade leaves the descriptor behind, and no task starts, or its resolver and
+        // proxy are ended before it runs.
+        final Path sidecar = dir.resolve("sidecar.json");
         new Sidecar(
                         Sidecar.VERSION,
                         "uc",
                         "guarded",
                         dir.resolve("ruleset.nft").toString(),
-                        dir.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         dir.toString())
-                .writeTo(dir.resolve("sidecar.json"));
+                .writeTo(sidecar);
         Sidecar.recordId(dir, "abc123abc123");
-        final String state =
-                "{\"id\":\"abc123abc123\",\"pid\":4711,\"annotations\":{\""
-                        + Sidecar.ANNOTATION
-                        + "\":\""
-                        + dir.resolve("sidecar.json")
-                        + "\"}}";
-        final SupervisorHook hook =
-                new SupervisorHook(
-                        name -> {
-                            if ("nsenter".equals(name)) {
-                                return Path.of("/usr/sbin", name);
-                            }
-                            final String reason =
-                                    "Refusing /usr/sbin/" + name + ": not owned by root";
-                            throw new java.io.UncheckedIOException(
-                                    reason, new java.io.IOException(reason));
-                        });
+        final Process helper = new ProcessBuilder("sleep", "60").start();
+        try {
+            org.fuin.porelo.wire.HelperPid.record(dir.resolve("egress.pid"), helper.toHandle());
+            final String state =
+                    "{\"id\":\"abc123abc123\",\"pid\":0,\"annotations\":{\""
+                            + Sidecar.ANNOTATION
+                            + "\":\""
+                            + sidecar
+                            + "\"}}";
 
-        final int exit =
-                hook.execute(
-                        new String[] {"createRuntime"},
-                        new ByteArrayInputStream(state.getBytes(StandardCharsets.UTF_8)),
-                        new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
+            final int exit =
+                    new SupervisorHook()
+                            .execute(
+                                    new String[] {"createRuntime"},
+                                    new ByteArrayInputStream(
+                                            state.getBytes(StandardCharsets.UTF_8)),
+                                    new PrintStream(
+                                            new ByteArrayOutputStream(),
+                                            true,
+                                            StandardCharsets.UTF_8));
 
-        assertThat(exit).as("soft-fail: the container starts without its resolver").isZero();
-        assertThat(dir.resolve(SupervisorHook.PID_FILE)).as("no resolver ran").doesNotExist();
-        assertThat(Files.readString(dir.resolve("hooks.log")))
-                .as("the operator needs the unsafe path and the reason")
-                .contains("createRuntime failed: Refusing /usr/sbin/dnsmasq: not owned by root");
+            assertThat(exit).as("the container starts").isZero();
+            assertThat(helper.waitFor(500, java.util.concurrent.TimeUnit.MILLISECONDS)).isFalse();
+            assertThat(dir.resolve("egress.pid")).exists();
+        } finally {
+            helper.destroyForcibly();
+        }
     }
 
     @Test
@@ -91,7 +73,6 @@ class SupervisorHookTest {
                                 "uc",
                                 "guarded",
                                 dir.resolve("ruleset.nft").toString(),
-                                dir.resolve("dns.conf").toString(),
                                 "/usr/bin/porelo",
                                 dir.toString())
                         .toJson()
@@ -109,7 +90,7 @@ class SupervisorHookTest {
                             + "\"}}";
 
             final int exit =
-                    new SupervisorHook(name -> Path.of("/usr/sbin", name))
+                    new SupervisorHook()
                             .execute(
                                     new String[] {"poststop"},
                                     new ByteArrayInputStream(

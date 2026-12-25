@@ -464,6 +464,9 @@ public final class TaskLaunch {
      */
     private org.fuin.porelo.shield.EgressEnforcement.@Nullable Prepared prepared;
 
+    /** Where this start's resolver and proxy listen, or {@code null} before they are up. */
+    private NetworkServices.@Nullable Ports networkPorts;
+
     /** What takes back what the current launch made, run when it ends. */
     private LaunchUndo undo = new LaunchUndo();
 
@@ -3719,6 +3722,7 @@ public final class TaskLaunch {
                             () -> settleEnvironment(agents, container, reporter),
                             () -> certifyAndStart(runner, container, reporter),
                             () -> verifyEgressRules(runner, container, reporter),
+                            () -> forwardNetwork(container),
                             () -> finishStart(runner, container, reporter),
                             () -> startHelpers(runner, container, reporter),
                             () -> showNetworkBlock(runner, container, reporter),
@@ -3798,6 +3802,16 @@ public final class TaskLaunch {
             // Said where it happened; a start without the broker it asked for is no start.
             steps.reasoned(java.util.List.of(String.valueOf(ex.getMessage())));
             return failed(runner, container, reporter, StartRefusal.BROKER_DOWN);
+        } catch (NetworkServices.Down ex) {
+            // Removed, never kept: this start made the task, and nobody worked in it.
+            cleanup.removeOnRefusal();
+            steps.reasoned(java.util.List.of(String.valueOf(ex.getMessage())));
+            return failed(
+                    runner,
+                    container,
+                    reporter,
+                    StartRefusal.SETUP_FAILED,
+                    String.valueOf(ex.getMessage()));
         } catch (McpWiring.Refused ex) {
             steps.reasoned(java.util.List.of(String.valueOf(ex.getMessage())));
             return failed(
@@ -5015,12 +5029,6 @@ public final class TaskLaunch {
 
                                     /** {@inheritDoc} */
                                     @Override
-                                    public void refusing(final java.util.List<String> hosts) {
-                                        runner.refusing(hosts);
-                                    }
-
-                                    /** {@inheritDoc} */
-                                    @Override
                                     public @Nullable String heldNow() {
                                         return held(runsUnattended());
                                     }
@@ -5075,6 +5083,20 @@ public final class TaskLaunch {
                                     @Override
                                     public void spendDrawn() {
                                         TaskLaunch.this.spendDrawn();
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public org.fuin.porelo.app.taskstate.TaskWiring networkServices(
+                                            final NetworkServices.Names names,
+                                            final org.fuin.porelo.app.taskstate.TaskWiring wiring) {
+                                        final NetworkServices.Ports made =
+                                                taskServices()
+                                                        .start(container, names, wiring.gatePort());
+                                        networkPorts = made;
+                                        return wiring.withServices(
+                                                NetworkServices.endpoints(
+                                                        made, names.securityClass()));
                                     }
 
                                     /** {@inheritDoc} */
@@ -5163,8 +5185,25 @@ public final class TaskLaunch {
     }
 
     /**
-     * Finishes the container's start once its loaded rules are the prepared ones: the first that
-     * enters it, its authority, the account's tmux settings and its screen writer.
+     * Starts the task's forwarder to its resolver and its proxy, the first that enters the
+     * container: before anything of the agent's user runs there, which could bind its ports.
+     */
+    private java.util.Optional<StartResult> forwardNetwork(final String container) {
+        final NetworkServices.Ports ports = networkPorts;
+        if (ports == null) {
+            throw new NetworkServices.Down("the task's resolver and proxy were not started");
+        }
+        taskServices().forward(container, ports, underway.project().securityClass());
+        return CARRY_ON;
+    }
+
+    private NetworkServices taskServices() {
+        return NetworkServices.of(context, this::recordHelper, cleanup::startHelper);
+    }
+
+    /**
+     * Finishes the container's start once its loaded rules are the prepared ones and its forwarder
+     * listens: its authority, the account's tmux settings and its screen writer.
      */
     private java.util.Optional<StartResult> finishStart(
             final TaskRunner runner, final String container, final LaunchReporter reporter) {

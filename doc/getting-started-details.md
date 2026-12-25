@@ -54,7 +54,7 @@ option and starts nothing, so a task fails rather than run with changed argument
 
 ### Host programs and init
 
-Porelo calls `podman`, `nft`, `dnsmasq`, `git` and `nsenter`. Task containers also need
+Porelo calls `podman`, `nft`, `git` and `nsenter`. Task containers also need
 `catatonit`, the default host init used by `podman --init`. The packages declare these needs. The Debian package
 requires `catatonit` even when installing without recommended packages. A start checks Podman's rootless
 configuration before preparing a task: a missing configured `init_path` is named, and an absent default init
@@ -139,12 +139,8 @@ Each step runs only when needed, so setup can be repeated.
 ## Machine checks
 
 `porelo doctor` reports locations, missing dependencies, and commands to fix them.
-The `dnsmasq nftset` line must say `yes`: dnsmasq adds each
-address it answers to the firewall's allow set. A dnsmasq without it fails silently. Names
-resolve, nothing connects, and no error says why. If that line says anything but `yes`, install a
-dnsmasq with nftset support (2.87 or later).
 
-The `network block` line is the proof beside these parts: doctor makes a throwaway task from the
+The `network block` line is the proof that these parts work together: doctor makes a throwaway task from the
 task image built last here, gives it a ruleset as a task gets one, probes it from inside as a task
 start does, and removes it whatever the probe showed. `held` means a task's block holds on this
 machine; `MISSING` names what the probe reached. Before the first task has built an image, the line
@@ -369,21 +365,22 @@ the branch under your working copy. The work stays pending until one approve suc
 every undeclared name, so no connection is even tried. **If your build needs that host, declare it** in `project.yml` rather than allowing it by hand.
 The declaration is reviewed and applies to everyone.
 `porelo shield egress --add-set maven --add-domain nexus.corp.example` shows the hosts and the
-`egress` section to write; it does not change `project.yml`. The change applies to the next task. Only ports 80 and 443 open; declaring a forge does not
-open ssh. A project in `default` uses Porelo's settings: to reach more, make a project of your
+`egress` section to write; it does not change `project.yml`. The change applies to the next task. A declared host is reached over HTTP on port 80 and TLS on
+port 443; declaring a forge does not open ssh, on 443 neither. A project in `default` uses Porelo's settings: to reach more, make a project of your
 own.
 
 ### Clearance and logging
 
-**The clearance prompt** is for the other case: a name that resolved to an address the
-firewall does not allow yet. You get a desktop notification with Allow and Deny, once per
+**The clearance prompt** is for the other case: a connection to a bare address nobody allowed yet, never
+one by name. You get a desktop notification with Allow and Deny, once per
 destination. `--clearance` on `task start` sets `prompt` (default), `allow`, `deny` or `off`.
 Without a desktop session, `prompt` puts each question to the interface instead: it waits 60 seconds there, and
 `porelo task list` shows the task waiting for it. **On a machine nobody watches, use one of the last three.**
 
 Every connection attempt the firewall stops is one line in `events.jsonl` in the task's state directory
 (`/run/user/<uid>/porelo/<container>/`, cleared when your session ends): when it was stopped, where it went, and its
-source port. A client sending the same attempt again is not a second line. Every decision is in
+source port. A client sending the same attempt again is not a second line.
+What the task asked for by name is in `resolver.log` and `proxy.log` beside it, each name with `allowed` or `refused`. Every decision is in
 `$XDG_STATE_HOME/porelo/clearance/<container>.jsonl`, which outlives the task. A resumed task
 does not ask again what you already answered. The full picture is in
 [what a task can reach](reach.md).

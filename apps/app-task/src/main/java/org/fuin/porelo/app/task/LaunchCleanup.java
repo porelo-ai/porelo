@@ -155,8 +155,9 @@ final class LaunchCleanup {
 
     /**
      * Makes a start that fails from now on remove the task it made rather than keep it: one whose
-     * network block was not shown to hold, which nobody worked in and nothing may bring back as it
-     * is. Only the container this start created is removed; one it did not make is not touched.
+     * network block was not shown to hold or whose resolver, proxy or forwarder did not come up,
+     * which nobody worked in and nothing may bring back as it is. Only the container this start
+     * created is removed; one it did not make is not touched.
      */
     void removeOnRefusal() {
         removing = true;

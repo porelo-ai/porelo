@@ -18,7 +18,6 @@ class NativeEgressCommandsTest {
     private static final List<Object> COMMANDS =
             List.of(
                     ShieldCommand.class,
-                    ShieldDnsCommand.class,
                     ShieldEgressCommand.class,
                     ShieldReadCommand.class,
                     ShieldServeCommand.class,

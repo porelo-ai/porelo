@@ -745,6 +745,16 @@ def main():
         watches(state)
     elif action == "resume":
         run("porelo", "task", "stop", OLD)
+        # Its container is of the earlier form of network, which nothing serves any more: refused
+        # before anything starts, and its files come out as the refusal says.
+        refused = run("porelo", "task", "resume", OLD, ok=False)
+        require(refused.returncode == 69 and "an earlier form of its network" in refused.stderr
+                and f"podman cp {OLD}:/workspace" in refused.stderr,
+                f"the resume of the earlier form ended with {refused.returncode}: {refused.stderr[:2000]}")
+        require(not inspect(OLD)["State"]["Running"], "the refused resume started the old container")
+        recovered = ROOT / "recovered"
+        run("podman", "cp", f"{OLD}:/workspace", str(recovered))
+        require((recovered / ".git").is_dir(), "the old task's files did not come out")
         # By logical name, through porelod as its first start was: the predecessor's broker key is the
         # provider's name, which is never lent, so the start asks for a sign-in and creates nothing.
         reply = answer("TaskControl/Start", {"task": "kept", "project": "porelo", "repository": "porelo",

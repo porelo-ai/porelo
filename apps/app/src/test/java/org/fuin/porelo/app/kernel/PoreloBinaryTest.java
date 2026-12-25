@@ -21,6 +21,9 @@ class PoreloBinaryTest {
 
     @Test
     void withNothingNamedATestsJvmStartsNoPoreloOfThePersons() {
+        // The stand-in every test is given names its own program.
+        System.clearProperty(PoreloBinary.NAMED);
+
         // A test's JVM is 'java', with no 'porelo' beside it; a real run's fallback here, the one
         // on the path, would run the installed release on the person's account.
         assertThat(java.nio.file.Path.of(PoreloBinary.path()))

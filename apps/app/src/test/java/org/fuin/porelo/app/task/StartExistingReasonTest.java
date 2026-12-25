@@ -156,6 +156,7 @@ class StartExistingReasonTest {
         final PoreloContext context = context(dir);
         installHooks(context);
         task(context, STOPPED);
+        runner.answering("{{.State.Pid}}", ProcessHandle.current().pid() + " a1b2c3d4e5f6");
         runner.answering("container inspect", "c0ffeec0ffee");
         final Path record = context.paths().tasks().workRecord(CONTAINER);
         Files.createDirectories(record.getParent());
@@ -166,7 +167,7 @@ class StartExistingReasonTest {
                         + "\", \"project\": \"p\", \"startedAt\": \"2026-01-01T00:00:00Z\","
                         + " \"endedAt\": \"2026-01-01T01:00:00Z\", \"end\": \"stopped\"}");
 
-        Files.createDirectories(context.paths().tasks().containerState(CONTAINER));
+        LegacyTaskFixture.resolverAndProxy(context, CONTAINER);
         final LaunchExisting existing =
                 new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
 
@@ -243,7 +244,7 @@ class StartExistingReasonTest {
         assertThat(notices)
                 .as("what it says and what it refuses with are notices of their own kinds")
                 .containsExactly(
-                        Notice.said("hooks     registered with podman, 7 files"),
+                        Notice.said("hooks     registered with podman, 6 files"),
                         Notice.warning(
                                 "porelo: the hook descriptors name binaries that are not"
                                         + " installed, run 'porelo setup' again"));
@@ -711,9 +712,10 @@ class StartExistingReasonTest {
         final PoreloContext context = context(dir);
         installHooks(context);
         task(context, STOPPED);
-        Files.createDirectories(context.paths().tasks().containerState(CONTAINER));
+        LegacyTaskFixture.resolverAndProxy(context, CONTAINER);
         new RunPlace(TaskParts.anothersWork(List.of()), null, "work")
                 .writeTo(context.paths().tasks().taskRecord(CONTAINER));
+        runner.answering("{{.State.Pid}}", ProcessHandle.current().pid() + " a1b2c3d4e5f6");
         runner.answering("container inspect", "c0ffeec0ffee");
 
         final LaunchExisting existing =

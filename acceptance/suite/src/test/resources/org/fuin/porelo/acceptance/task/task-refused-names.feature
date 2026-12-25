@@ -5,8 +5,8 @@ Feature: A name refused by declaration does not resolve, whatever allows it
     An agent declares the names it asks for and is deliberately not given, and a project can refuse a
     name as well. The declaration is a promise only if something keeps it: the task's resolver answers
     each refused name NXDOMAIN, also under an allowed parent and also when the same name is allowed
-    elsewhere, and a widening of a running task does not take a refusal back. It refuses a name, not
-    an address, and the start says so.
+    elsewhere, its proxy closes a connection to it, and a widening of a running task does not take a
+    refusal back.
 
     Background:
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
@@ -24,7 +24,6 @@ Feature: A name refused by declaration does not resolve, whatever allows it
         When a task called "names" is started in "refusing" for the "stub" agent and left running
         Then its output has a line matching "www\.iana\.org +refused on purpose by project"
         And its output has a line matching "example\.net +refused on purpose by agent stub"
-        And its output contains "a refusal is of a name"
         When a script runs about the task:
             """
             for host in iana.org www.iana.org example.net; do

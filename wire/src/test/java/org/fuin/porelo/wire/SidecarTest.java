@@ -19,7 +19,6 @@ class SidecarTest {
                     "uc",
                     "guarded",
                     "/run/user/1000/porelo/uc/ruleset.nft",
-                    "/run/user/1000/porelo/uc/dns.conf",
                     "/usr/bin/porelo",
                     "/run/user/1000/porelo/uc");
 

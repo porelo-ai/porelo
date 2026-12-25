@@ -662,14 +662,14 @@ class VerifySignatureMethodTest {
                         "demo",
                         "guarded",
                         state.resolve("ruleset.nft").toString(),
-                        state.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         state.toString(),
                         // A container named the old way says its task by its name alone.
                         container.equals(CONTAINER) ? null : "fix",
                         projectShort,
                         taskShort,
-                        LimitFactors.DEFAULT)
+                        LimitFactors.DEFAULT,
+                        Sidecar.NETWORK)
                 .writeTo(record.resolve("sidecar.json"));
         RunPlace.recordParts(
                 record,

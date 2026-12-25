@@ -132,7 +132,7 @@ class EgressRequestsPinTest {
         return file;
     }
 
-    /** A running task whose resolver a widening tells, and whose names a narrowing takes back. */
+    /** A running task whose names a widening adds and a narrowing takes back. */
     private Path running() throws Exception {
         runningTask("c".repeat(64));
         final Path state = Files.createDirectories(dir.resolve("run/porelo").resolve(TASK));
@@ -141,15 +141,18 @@ class EgressRequestsPinTest {
                         PROJECT,
                         "guarded",
                         state.resolve("r.nft").toString(),
-                        state.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         state.toString())
                 .writeTo(state.resolve("sidecar.json"));
-        Files.writeString(
-                state.resolve(org.fuin.porelo.shield.DnsPolicy.SERVERS_FILE),
-                "server=/declared.test/192.0.2.53\n");
-        // A live process stands in for the resolver: its record is verified before it is signalled.
-        org.fuin.porelo.wire.HelperPid.record(state.resolve("dnsmasq.pid"));
+        new org.fuin.porelo.app.taskstate.TaskHelpers(
+                        List.of(
+                                new org.fuin.porelo.app.taskstate.TaskHelpers.Helper(
+                                        "egress",
+                                        org.fuin.porelo.app.testsupport.NetworkServicesStandIn
+                                                .recorded(state),
+                                        Map.of(),
+                                        org.fuin.porelo.app.taskstate.TaskHelpers.BEFORE)))
+                .writeTo(state);
         return state;
     }
 
@@ -161,8 +164,8 @@ class EgressRequestsPinTest {
         return task;
     }
 
-    private static String servers(final Path state) throws Exception {
-        return Files.readString(state.resolve(org.fuin.porelo.shield.DnsPolicy.SERVERS_FILE));
+    private static List<String> granted(final Path state) {
+        return org.fuin.porelo.wire.GrantedNames.all(state);
     }
 
     @Test
@@ -323,12 +326,10 @@ class EgressRequestsPinTest {
                                             "scope",
                                             "RUN"));
                     assertThat(narrowed)
-                            .containsOnlyKeys(
-                                    "outcome", "closes", "addresses", "persisted", "detail")
+                            .containsOnlyKeys("outcome", "closes", "persisted", "detail")
                             .containsEntry("outcome", "NOT_RUNNING")
                             .containsEntry("closes", List.of())
                             .containsEntry("persisted", false);
-                    assertThat(((Number) narrowed.get("addresses")).intValue()).isZero();
                     assertThat(narrowed.get("detail")).asString().contains("porelo-uc-gone");
 
                     final Map<String, Object> widened =
@@ -368,9 +369,9 @@ class EgressRequestsPinTest {
                                     "dryRun",
                                     "true"),
                             "dryRun");
-                    assertThat(servers(state))
+                    assertThat(granted(state))
                             .as("a refused widening opens nothing")
-                            .doesNotContain("server=/docs.example.test/192.0.2.53");
+                            .doesNotContain("docs.example.test");
                     assertThat(
                                     call(
                                             client,
@@ -385,7 +386,7 @@ class EgressRequestsPinTest {
                             .containsEntry("outcome", "WIDENED")
                             .containsEntry("opens", List.of("docs.example.test"))
                             .containsEntry("detail", "");
-                    assertThat(servers(state)).contains("server=/docs.example.test/192.0.2.53");
+                    assertThat(granted(state)).contains("docs.example.test");
 
                     assertThat(
                                     call(
@@ -565,14 +566,7 @@ class EgressRequestsPinTest {
         final Path state = Files.createDirectories(dir.resolve("run/porelo").resolve(TASK));
         final List<String> allowed = new CopyOnWriteArrayList<>();
         final ClearanceHub hub =
-                new ClearanceHub(
-                        PROJECT,
-                        "shell",
-                        request -> Verdict.TIMEOUT,
-                        (address, name, sequence) -> {
-                            allowed.add(address);
-                            return ClearanceHub.AllowResult.APPLIED;
-                        });
+                new ClearanceHub(PROJECT, "shell", request -> Verdict.TIMEOUT, allowed::add);
         try (ClearanceService watcher =
                 new ClearanceService(state.resolve("clearance.sock"), hub)) {
             watcher.start();

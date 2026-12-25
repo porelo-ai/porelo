@@ -250,7 +250,7 @@ daemon, and removes only its recorded tasks. It uses the kit's one SSH connectio
 provider, a queue transport that always defers delivery, and the installed MCP helper. Nothing calls a paid provider.
 
 1. Prepare a dedicated, unprivileged account on a Debian or Ubuntu VM using the normal
-   [machine preparation](running.md#preparing-a-machine) and `deploy --account` path above. An administrator must already have installed podman 5 or later, nftables, dnsmasq with nftset support, rootless
+   [machine preparation](running.md#preparing-a-machine) and `deploy --account` path above. An administrator must already have installed podman 5 or later, nftables, rootless
    uid/gid mappings, the kernel-keyring library, systemd user services, `python3` (the scenario's driver runs on
    the VM), OpenSSL and `dpkg-deb`, and enabled lingering.
 

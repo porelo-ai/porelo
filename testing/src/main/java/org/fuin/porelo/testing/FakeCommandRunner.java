@@ -44,6 +44,19 @@ public class FakeCommandRunner implements CommandRunner {
     }
 
     /**
+     * As {@link #answering(String, String)}, unless the text has an answer already.
+     *
+     * @param match Text that must appear in the command line.
+     * @param standardOutput Output to return.
+     * @return This instance.
+     */
+    public FakeCommandRunner answeringOtherwise(String match, String standardOutput) {
+        answers.putIfAbsent(
+                match, new CommandResult(Command.of("placeholder"), 0, standardOutput, ""));
+        return this;
+    }
+
+    /**
      * Answers any command containing the given text with a successful result that also says
      * something on its error.
      *

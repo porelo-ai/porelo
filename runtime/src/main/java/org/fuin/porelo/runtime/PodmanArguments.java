@@ -61,15 +61,16 @@ public final class PodmanArguments {
         arguments.add("--security-opt");
         arguments.add("no-new-privileges");
 
-        // Every capability goes, but two. Porelo's tmux server runs as the container's root and
+        // Every capability goes, but three. Porelo's tmux server runs as the container's root and
         // drops each pane to the agent with setpriv, which needs SETUID and SETGID; after the drop
         // the agent holds no capability at all, and no-new-privileges keeps it from gaining one.
-        // Nothing else is added back: the root these two belong to has no capability to read,
-        // write or signal what is not its own.
+        // Its forwarder binds the task's ports 53, 80 and 443 with NET_BIND_SERVICE. Nothing else
+        // is added back: the root these belong to has no capability to read, write or signal what
+        // is not its own.
         arguments.add("--cap-drop");
         arguments.add("ALL");
         arguments.add("--cap-add");
-        arguments.add("SETUID,SETGID");
+        arguments.add("SETUID,SETGID,NET_BIND_SERVICE");
 
         // The container's own user is root, and every exec names its user. Measured with podman
         // 5.7: in a container whose user is not root, podman puts every added capability into the

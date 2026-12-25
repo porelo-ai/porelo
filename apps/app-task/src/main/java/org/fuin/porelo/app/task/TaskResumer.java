@@ -288,6 +288,16 @@ final class TaskResumer {
         } catch (final org.fuin.porelo.core.process.CommandException ex) {
             return unreachable(ex.getMessage(), recorded.helpers().size(), logs);
         }
+        final String earlier = earlierNetwork(container);
+        if (earlier != null) {
+            return new Resumed(
+                    Outcome.GUARANTEE_MISSING,
+                    0,
+                    recorded.helpers().size(),
+                    null,
+                    logs,
+                    List.of(earlier));
+        }
         if (up) {
             // Up already, and an agent's session may come up in it next: its loaded rules are
             // compared with the recorded ones first, and it is stopped, never removed, where they
@@ -308,6 +318,24 @@ final class TaskResumer {
             }
             return new Resumed(
                     Outcome.ALREADY_RUNNING, 0, recorded.helpers().size(), null, logs, List.of());
+        }
+
+        final TaskHelpers known =
+                Files.isDirectory(state)
+                        ? recorded
+                        : TaskHelpers.readFrom(context.paths().tasks().taskRecord(container));
+        final java.util.Optional<NetworkServices.Ports> networkPorts =
+                NetworkServices.recorded(known.helpers());
+        final String portTaken = networkPorts.map(NetworkServices::taken).orElse(null);
+        if (portTaken != null
+                && !TaskLifecycle.alive(state.resolve(NetworkServices.HELPER + ".pid"))) {
+            return new Resumed(
+                    Outcome.HELPERS_INCOMPLETE,
+                    0,
+                    known.helpers().size(),
+                    null,
+                    logs,
+                    List.of(portTaken));
         }
 
         // Stopped, it comes back only as the same container, which a runtime may not start again:
@@ -613,6 +641,23 @@ final class TaskResumer {
                     rulesDiffer(container, state, own, started, recorded, drift, logs, problems);
             if (differ != null) {
                 return differ;
+            }
+            if (networkPorts.isPresent()) {
+                try {
+                    NetworkServices.unrecorded(context)
+                            .forward(container, networkPorts.get(), securityClass(container));
+                } catch (final NetworkServices.Down ex) {
+                    problems.add(String.valueOf(ex.getMessage()));
+                    return new Resumed(
+                            unwind(container, state, own, true, problems)
+                                    ? Outcome.HELPERS_INCOMPLETE
+                                    : Outcome.NOT_TAKEN_BACK,
+                            started,
+                            recorded.helpers().size(),
+                            drift,
+                            logs,
+                            List.copyOf(problems));
+                }
             }
             TaskRunner.of(context).trustCertificates(container);
             TaskRunner.of(context).startScreenWriter(container);
@@ -1238,12 +1283,16 @@ final class TaskResumer {
                         context.limits().machines(GateWiring.HELPER_PATIENCE));
         for (final java.util.Map.Entry<String, Process> each : coming) {
             final String name = each.getKey();
-            if (org.fuin.porelo.wire.HelperPid.await(
-                            state.resolve(name + ".pid"), deadline, context.limits())
-                    .isPresent()) {
+            if (cameUp(each.getValue(), state.resolve(name + ".pid"), deadline)) {
                 started++;
                 own.add(each.getValue().toHandle());
             } else {
+                final String taken =
+                        NetworkServices.HELPER.equals(name) && !each.getValue().isAlive()
+                                ? NetworkServices.recorded(recorded.helpers())
+                                        .map(NetworkServices::taken)
+                                        .orElse(null)
+                                : null;
                 // Signalled is not yet gone: the resume answers once it no longer runs, killed
                 // when it did not go when asked.
                 org.fuin.porelo.wire.HelperPid.end(
@@ -1251,10 +1300,38 @@ final class TaskResumer {
                         context.limits().machines(GateWiring.HELPER_GRACE),
                         context.limits());
                 problems.add(
-                        "the " + name + " did not come up; see " + state.resolve(name + ".log"));
+                        taken == null
+                                ? "the "
+                                        + name
+                                        + " did not come up; see "
+                                        + state.resolve(name + ".log")
+                                : taken);
             }
         }
         return started;
+    }
+
+    /** Waits until a helper recorded its pid, no longer than it runs. */
+    private boolean cameUp(final Process begun, final Path pid, final long deadline) {
+        while (true) {
+            // Asked first: one that ended may have recorded itself right before.
+            final boolean runs = begun.isAlive();
+            final long look =
+                    Math.min(
+                            deadline,
+                            org.fuin.porelo.wire.HelperPid.deadline(
+                                    java.time.Duration.ofMillis(200)));
+            if (org.fuin.porelo.wire.HelperPid.await(
+                            pid, runs ? look : System.nanoTime(), context.limits())
+                    .isPresent()) {
+                return true;
+            }
+            if (!runs
+                    || System.nanoTime() - deadline >= 0
+                    || Thread.currentThread().isInterrupted()) {
+                return false;
+            }
+        }
     }
 
     /**
@@ -1330,6 +1407,34 @@ final class TaskResumer {
     }
 
     /**
+     * Says that a task's container was made for an earlier form of network, which nothing serves
+     * any more, so it can never come back; its files stay.
+     *
+     * @param container The task.
+     * @return The refusal, or {@code null} for a task of today's form or one without a record,
+     *     whose container its hooks refuse.
+     */
+    private @Nullable String earlierNetwork(final String container) {
+        final org.fuin.porelo.wire.Sidecar sidecar = sidecar(container);
+        return sidecar == null || org.fuin.porelo.wire.Sidecar.NETWORK.equals(sidecar.network())
+                ? null
+                : container
+                        + " was made with an earlier form of its network, which this Porelo no"
+                        + " longer serves, so it cannot run again; take its files out with 'podman"
+                        + " cp "
+                        + container
+                        + ":/workspace ./recovered' and start the task anew";
+    }
+
+    /** The class a task was started with; one that is not recorded is taken as one with a proxy. */
+    private org.fuin.porelo.core.project.SecurityClass securityClass(final String container) {
+        final org.fuin.porelo.wire.Sidecar sidecar = sidecar(container);
+        return sidecar != null && "offline".equals(sidecar.securityClass())
+                ? org.fuin.porelo.core.project.SecurityClass.OFFLINE
+                : org.fuin.porelo.core.project.SecurityClass.GUARDED;
+    }
+
+    /**
      * Returns the project a task was started for, as its own records say, or {@code null} when none
      * is left.
      *
@@ -1338,6 +1443,11 @@ final class TaskResumer {
      */
     @org.jspecify.annotations.Nullable
     String projectOf(String container) {
+        final org.fuin.porelo.wire.Sidecar sidecar = sidecar(container);
+        return sidecar == null ? null : sidecar.project();
+    }
+
+    private org.fuin.porelo.wire.@Nullable Sidecar sidecar(final String container) {
         for (final java.nio.file.Path record :
                 List.of(
                         context.paths().tasks().containerState(container),
@@ -1345,10 +1455,10 @@ final class TaskResumer {
             final java.nio.file.Path file = record.resolve("sidecar.json");
             try {
                 if (java.nio.file.Files.isRegularFile(file)) {
-                    return org.fuin.porelo.wire.Sidecar.readFrom(file).project();
+                    return org.fuin.porelo.wire.Sidecar.readFrom(file);
                 }
             } catch (java.io.IOException | RuntimeException ex) {
-                // An unreadable record names no project; the next one may.
+                // An unreadable record says nothing; the next one may.
             }
         }
         return null;

@@ -204,7 +204,6 @@ final class EgressMethods implements EgressServer {
         return NarrowTaskAnswer.builder()
                 .outcome(taken.outcome().name())
                 .closes(taken.closes())
-                .addresses(taken.addresses())
                 .persisted(taken.persisted())
                 .detail(orEmpty(taken.detail()))
                 .build();
@@ -320,9 +319,8 @@ final class EgressMethods implements EgressServer {
                                             .build(),
                                     Limits.within(context.limits().call()));
         }
-        // The watcher's own words for an answer it did not take, a withdrawal of the name
-        // among them: dropped, an interface could only say "not taken" without why. One line,
-        // escaped, since a client shows it as it stands.
+        // The watcher's own words for an answer it did not take: dropped, an interface could only
+        // say "not taken" without why. One line, escaped, since a client shows it as it stands.
         final String reason = answer.error();
         return DecideAnswer.builder()
                 .ok(answer.ok())

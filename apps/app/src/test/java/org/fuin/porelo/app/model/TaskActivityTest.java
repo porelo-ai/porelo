@@ -59,7 +59,6 @@ class TaskActivityTest {
                         "uc",
                         "guarded",
                         state.resolve("r.nft").toString(),
-                        state.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         state.toString())
                 .writeTo(state.resolve("sidecar.json"));
@@ -305,7 +304,8 @@ class TaskActivityTest {
     @Test
     void saysWhenNothingIsEnforcingItsEgress(@TempDir Path dir) throws IOException {
 
-        // The most consequential state a task can be in - nothing asks and nothing is refused - and
+        // The most consequential state a task can be in - nobody is asked about what is blocked -
+        // and
         // until it was recorded nothing an interface listed could mark it.
         final PoreloContext context = context(dir);
         final Path state = task("porelo-uc-shell-1", "Up 4 minutes", "1788500000", "0");

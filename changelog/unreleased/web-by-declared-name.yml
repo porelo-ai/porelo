@@ -1,0 +1,2 @@
+title: "A task reaches the web by the names it declared, never by an address: a resolver and a proxy of its own on this host decide each lookup and each connection by name, so another name at a declared host's address is closed, a widening holds from the first connection on, and a protocol other than HTTP on port 80 or TLS with a server name on 443 does not get out; no tool in the task needs a proxy setting, and dnsmasq is no longer needed"
+type: security

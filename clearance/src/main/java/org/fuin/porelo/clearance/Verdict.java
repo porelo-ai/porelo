@@ -10,10 +10,7 @@ public enum Verdict {
     DENY,
 
     /** No answer arrived in time. Treated as {@link #DENY}, but recorded differently. */
-    TIMEOUT,
-
-    /** A withdrawal overtook this allow; never stored as a decision or in the journal. */
-    WITHDRAWN;
+    TIMEOUT;
 
     /**
      * Tells whether the destination should be added to the allow set.

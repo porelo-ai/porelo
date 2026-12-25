@@ -30,7 +30,6 @@ class NftHookTest {
                         "uc",
                         "guarded",
                         dir.resolve("ruleset.nft").toString(),
-                        dir.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         dir.toString())
                 .writeTo(sidecar);
@@ -78,7 +77,6 @@ class NftHookTest {
                         "uc",
                         "guarded",
                         dir.resolve("ruleset.nft").toString(),
-                        dir.resolve("dns.conf").toString(),
                         "/usr/bin/porelo",
                         dir.toString())
                 .writeTo(sidecar);
