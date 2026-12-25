@@ -66,7 +66,8 @@ Feature: A task whose agent the kernel ended for memory says so and names the li
             c=porelo-hungry_small
             for i in $(seq 300); do podman top "$c" args 2>/dev/null | grep -q 'sleep 600' && break; sleep 1; done
             podman top "$c" args 2>/dev/null | grep -q 'sleep 600' && echo "the run is under way"
-            podman exec "$c" sh -c 'head -c 805306368 /dev/zero | tail -n 1 >/dev/null'; echo "the program ended with $?"
+            # The kernel can end a second program before the memory is free: it finds these first, not the agent.
+            podman exec "$c" sh -c 'echo 1000 > /proc/self/oom_score_adj; head -c 805306368 /dev/zero | tail -n 1 >/dev/null'; echo "the program ended with $?"
             porelo task status "$c" >/dev/null 2>&1
             sleep 15
             podman top "$c" args 2>/dev/null | grep -q 'sleep 600' && echo "the run goes on"
