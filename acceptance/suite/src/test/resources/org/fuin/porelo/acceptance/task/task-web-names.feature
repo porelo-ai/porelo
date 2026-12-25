@@ -229,6 +229,7 @@ Feature: A task reaches the web by the names it declared, through a resolver and
             egress:
               domains: [salsa.debian.org]
             """
+        And a daemon of this scenario's own
         When a task called "held" is started in "webheld" for the "stub" agent and left running
         And a script runs about the task:
             """
