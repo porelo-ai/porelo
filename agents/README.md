@@ -164,6 +164,8 @@ usage:                        # optional; the requests porelo observes for usage
   headers: [retry-after]                   # response headers read-usage receives; none that carries a credential
 
 provider:
+  dialect: openai               # wire format the agent speaks, or 'native'
+  endpoint: url                 # required when brokered; 'socket' or missing is refused
   token_env:
     oauth: EXAMPLE_OAUTH_TOKEN
     _default: EXAMPLE_API_KEY
@@ -185,6 +187,11 @@ install:                      # what the image build fetches, pinned and verifie
   as_root: |                  # anything else; shell, unavoidably
     RUN mkdir -p /opt/example && chown agent /opt/example
 ```
+
+**`provider.endpoint` must be `url` for a brokered provider.** Every task reaches its credential broker at a host
+address, and Porelo mounts or binds no socket for an agent. A definition whose `provider` declares a `dialect` and
+sets `endpoint: socket` or leaves `endpoint` out is refused with a message naming `url` and `base_url_env`. A
+`provider` block with only `token_env` is not brokered and stays accepted.
 
 `login.flow` declares how the person authorizes the sign-in. `paste-code` opens a page and asks the person to
 paste the returned code into the sign-in; `device-code` asks them to authorize the displayed device code in a

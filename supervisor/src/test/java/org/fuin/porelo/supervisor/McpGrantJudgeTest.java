@@ -7,7 +7,6 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.UnixDomainSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.channels.SocketChannel;
@@ -210,14 +209,14 @@ class McpGrantJudgeTest {
     @Test
     void aGrantedToolIsListedAndCalledAndAnotherIsRefusedByNameBeforeItReachesTheServer()
             throws Exception {
-        final Path socket = gateway("one", tools("read_a"));
+        final int port = gateway("one", tools("read_a"));
 
-        final Map<?, ?> list = one(post(socket, request(1, "tools/list", "")));
-        final Map<?, ?> read = one(post(socket, call(2, "read_a")));
+        final Map<?, ?> list = one(post(port, request(1, "tools/list", "")));
+        final Map<?, ?> read = one(post(port, call(2, "read_a")));
         final int before = asked.size();
-        final Map<?, ?> write = one(post(socket, call(3, "write_a")));
+        final Map<?, ?> write = one(post(port, call(3, "write_a")));
         post(
-                socket,
+                port,
                 "{\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"params\":{\"name\":\"write_a\"}}");
 
         assertThat(list.get("result"))
@@ -235,18 +234,18 @@ class McpGrantJudgeTest {
 
     @Test
     void aListIsCutInEventsInABatchAndOnAResumedStreamAsInJson() throws Exception {
-        final Path socket = gateway("one", tools("read_a"));
+        final int port = gateway("one", tools("read_a"));
         events = true;
-        final String event = post(socket, request(1, "tools/list", ""));
+        final String event = post(port, request(1, "tools/list", ""));
         events = false;
         final String batch =
-                post(socket, "[" + request(1, "tools/list", "") + "," + call(2, "read_a") + "]");
+                post(port, "[" + request(1, "tools/list", "") + "," + call(2, "read_a") + "]");
         ahead =
                 List.of(
                         result(
                                 Map.of("id", 77),
                                 "\"tools\":[" + TOOLS + "],\"prompts\":[{\"name\":\"ask\"}]"));
-        final String resumed = get(socket, "Last-Event-ID: e1\r\n");
+        final String resumed = get(port, "Last-Event-ID: e1\r\n");
 
         for (final String answer : List.of(event, batch, resumed)) {
             assertThat(answer)
@@ -258,14 +257,14 @@ class McpGrantJudgeTest {
 
     @Test
     void aServerWithoutAReleaseListsNothingAndNothingUnreadableGoesOn() throws Exception {
-        final Path socket = gateway("one", ToolRelease.NOTHING);
+        final int port = gateway("one", ToolRelease.NOTHING);
 
-        assertThat(one(post(socket, request(1, "tools/list", ""))).get("result"))
+        assertThat(one(post(port, request(1, "tools/list", ""))).get("result"))
                 .isEqualTo(Json.parse("{\"tools\":[],\"nextCursor\":\"p2\",\"ttlMs\":9}"));
         asked.clear();
-        assertThat(error(one(post(socket, call(2, "read_a"))))).contains("read_a");
+        assertThat(error(one(post(port, call(2, "read_a"))))).contains("read_a");
         for (final String body : List.of("no json", "{\"name\":\"read_a\"}", "[]")) {
-            assertThat(post(socket, body)).as(body).startsWith("HTTP/1.1 400");
+            assertThat(post(port, body)).as(body).startsWith("HTTP/1.1 400");
         }
         assertThat(asked).as("what reached the server").isEmpty();
         for (final String said :
@@ -280,7 +279,7 @@ class McpGrantJudgeTest {
             answers = message -> said;
             for (final boolean framed : List.of(false, true)) {
                 events = framed;
-                assertThat(post(socket, request(1, "tools/list", "")))
+                assertThat(post(port, request(1, "tools/list", "")))
                         .as(said)
                         .contains("\"error\"")
                         .doesNotContain("private");
@@ -290,8 +289,8 @@ class McpGrantJudgeTest {
 
     @Test
     void theGrantsAreEachTasksOwn() throws Exception {
-        final Path first = gateway("one", tools("read_a"));
-        final Path second = gateway("two", tools("read_b"));
+        final int first = gateway("one", tools("read_a"));
+        final int second = gateway("two", tools("read_b"));
 
         assertThat(post(first, request(1, "tools/list", "")))
                 .contains("read_a")
@@ -304,19 +303,19 @@ class McpGrantJudgeTest {
 
     @Test
     void resourcesAndPromptsAreCutFromTheirListsAndRefusedByName() throws Exception {
-        final Path socket =
+        final int port =
                 gateway(
                         "one",
                         ToolRelease.of(
                                 Map.of("resources", Map.of("patterns", List.of("doc://[^t].*")))));
 
-        assertThat(post(socket, request(1, "resources/list", "")))
+        assertThat(post(port, request(1, "resources/list", "")))
                 .contains("doc://one")
                 .doesNotContain("doc://two");
-        assertThat(post(socket, request(1, "resources/templates/list", "")))
+        assertThat(post(port, request(1, "resources/templates/list", "")))
                 .contains("doc://{a}")
                 .doesNotContain("key://");
-        assertThat(one(post(socket, request(1, "prompts/list", ""))).get("result"))
+        assertThat(one(post(port, request(1, "prompts/list", ""))).get("result"))
                 .isEqualTo(Map.of("prompts", List.of()));
         final String one = "\"uri\":\"doc://one\"";
         for (final String message :
@@ -332,7 +331,7 @@ class McpGrantJudgeTest {
                                 1,
                                 "subscriptions/listen",
                                 "\"notifications\":{\"resourceSubscriptions\":[\"doc://one\"],\"toolsListChanged\":true}"))) {
-            assertThat(one(post(socket, message)).get("result")).as(message).isNotNull();
+            assertThat(one(post(port, message)).get("result")).as(message).isNotNull();
         }
         asked.clear();
         final String two = "\"uri\":\"doc://two\"";
@@ -377,13 +376,13 @@ class McpGrantJudgeTest {
                         Map.entry(request(1, "subscriptions/listen", ""), "subscriptions/listen"));
         refused.forEach(
                 (message, name) ->
-                        assertThat(error(one(post(socket, message)))).as(message).contains(name));
+                        assertThat(error(one(post(port, message)))).as(message).contains(name));
         assertThat(asked).as("what reached the server").isEmpty();
     }
 
     @Test
     void onlyTheMethodsOfAClosedListGoOn() throws Exception {
-        final Path socket = gateway("one", everything());
+        final int port = gateway("one", everything());
         for (final String method :
                 List.of(
                         "tasks/list",
@@ -391,20 +390,20 @@ class McpGrantJudgeTest {
                         "Tools/call",
                         "roots/list",
                         "sampling/createMessage")) {
-            assertThat(error(one(post(socket, request(1, method, "\"name\":\"read_a\"")))))
+            assertThat(error(one(post(port, request(1, method, "\"name\":\"read_a\"")))))
                     .as(method)
                     .contains("-32601", method);
         }
         final String endless = "x\u001b[2J" + "y".repeat(100_000);
-        assertThat(error(one(post(socket, request(1, endless.replace("\u001b", "\\u001b"), "")))))
+        assertThat(error(one(post(port, request(1, endless.replace("\u001b", "\\u001b"), "")))))
                 .hasSizeLessThan(500)
                 .doesNotContain("\u001b", "\\u001b");
-        post(socket, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/invented\"}");
+        post(port, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/invented\"}");
         assertThat(asked).as("what reached the server").isEmpty();
 
         for (final String method :
                 List.of("initialize", "ping", "server/discover", "logging/setLevel")) {
-            assertThat(one(post(socket, request(1, method, ""))).get("result"))
+            assertThat(one(post(port, request(1, method, ""))).get("result"))
                     .isEqualTo(Map.of("ran", method));
         }
         for (final String message :
@@ -414,7 +413,7 @@ class McpGrantJudgeTest {
                         "\"method\":\"notifications/progress\"",
                         "\"method\":\"notifications/roots/list_changed\"",
                         "\"id\":4,\"result\":{\"roots\":[]}")) {
-            assertThat(post(socket, "{\"jsonrpc\":\"2.0\"," + message + "}"))
+            assertThat(post(port, "{\"jsonrpc\":\"2.0\"," + message + "}"))
                     .as(message)
                     .startsWith("HTTP/1.1 202");
         }
@@ -423,7 +422,7 @@ class McpGrantJudgeTest {
 
     @Test
     void aMemberInAnotherSpellingThatALaxServerWouldReadIsRefused() throws Exception {
-        final Path socket = gateway("one", tools("read_a"));
+        final int port = gateway("one", tools("read_a"));
         for (final String message :
                 List.of(
                         "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{},\"Method\":\"tools/call\",\"params\":{\"name\":\"write_a\"}}",
@@ -433,12 +432,12 @@ class McpGrantJudgeTest {
                         request(1, "tools/call", "\"name\":\"read_a\",\"name\":\"write_a\""),
                         "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":[\"tools/call\"]}",
                         request(1, "tasks/get", "\"ta\u017fkId\":\"t-1\""))) {
-            assertThat(post(socket, message)).as(message).doesNotContain("\"result\"");
+            assertThat(post(port, message)).as(message).doesNotContain("\"result\"");
         }
         final String call = call(1, "write_a");
         assertThat(
                         raw(
-                                socket,
+                                port,
                                 head(
                                                 "POST",
                                                 "Mcp-Name: read_a\r\nContent-Length: "
@@ -452,8 +451,8 @@ class McpGrantJudgeTest {
 
     @Test
     void aLongCallIsReachedByTheTaskThatMadeItAlone() throws Exception {
-        final Path first = gateway("one", tools("read_a"));
-        final Path second = gateway("two", tools("read_a"));
+        final int first = gateway("one", tools("read_a"));
+        final int second = gateway("two", tools("read_a"));
         answers =
                 message ->
                         "tools/call".equals(message.get("method"))
@@ -509,13 +508,13 @@ class McpGrantJudgeTest {
 
     @Test
     void ofABatchTheAllowedCallGoesOnOnceAndEachIdHasOneAnswer() throws Exception {
-        final Path socket = gateway("one", tools("read_a"));
+        final int port = gateway("one", tools("read_a"));
         for (final boolean framed : List.of(false, true)) {
             asked.clear();
             events = framed;
 
             final String answer =
-                    post(socket, "[" + call(1, "read_a") + "," + call(2, "write_a") + "]");
+                    post(port, "[" + call(1, "read_a") + "," + call(2, "write_a") + "]");
 
             assertThat(asked)
                     .singleElement()
@@ -530,8 +529,8 @@ class McpGrantJudgeTest {
 
     @Test
     void aSamplingRequestOnAStreamIsAnsweredToTheServerAndNeverReachesTheTask() throws Exception {
-        final Path socket = gateway("one", tools("read_a"));
-        post(socket, request(0, "initialize", ""));
+        final int port = gateway("one", tools("read_a"));
+        post(port, request(0, "initialize", ""));
         final String headers = "Mcp-Session-Id: s-1\r\nMCP-Protocol-Version: 2025-11-25\r\n";
         ahead =
                 List.of(
@@ -544,7 +543,7 @@ class McpGrantJudgeTest {
                         "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\"}");
         asked.clear();
 
-        final String stream = get(socket, headers);
+        final String stream = get(port, headers);
         await(() -> asked.size() == 3);
 
         assertThat(stream)
@@ -566,7 +565,7 @@ class McpGrantJudgeTest {
         taken = 500;
         final Path journal = home.resolve("one").resolve(McpJournal.FILE);
         ahead = List.of(SAMPLING);
-        get(socket, headers);
+        get(port, headers);
         await(() -> !journal().isEmpty());
         assertThat(Files.readAllLines(journal))
                 .as("one line, and no second try")
@@ -585,12 +584,12 @@ class McpGrantJudgeTest {
     @Test
     void theAnswerToTheServerIsACallOfItsOwnAndCarriesNothingOfTheTasksTrace() throws Exception {
         final Recorded calls = new Recorded();
-        final Path socket =
+        final int port =
                 gateway("one", tools("read_a"), () -> tools("read_a"), LimitFactors.DEFAULT, calls);
         ahead = List.of(SAMPLING);
 
         get(
-                socket,
+                port,
                 "traceparent: 00-0123456789abcdef0123456789abcdef-0123456789abcdef-01\r\n"
                         + "tracestate: planted=marker\r\nbaggage: planted=marker\r\n");
         await(() -> !traces.isEmpty());
@@ -609,7 +608,7 @@ class McpGrantJudgeTest {
     @Test
     @Timeout(20)
     void anAnswerTheServerNeverTakesIsGivenUpAfterTheServicesLimit() throws Exception {
-        final Path socket =
+        final int port =
                 gateway(
                         "one",
                         tools("read_a"),
@@ -619,7 +618,7 @@ class McpGrantJudgeTest {
         silent = true;
         ahead = List.of(SAMPLING);
 
-        get(socket, "");
+        get(port, "");
         final Path journal = home.resolve("one").resolve(McpJournal.FILE);
         await(() -> Files.exists(journal) && !Files.readString(journal).isEmpty());
 
@@ -628,7 +627,7 @@ class McpGrantJudgeTest {
 
     @Test
     void aSamplingRequestInsideAResultEndsTheCallUnlessGranted() throws Exception {
-        final Path socket = gateway("one", tools("read_a"));
+        final int port = gateway("one", tools("read_a"));
         final String input = "\"resultType\":\"input_required\",\"inputRequests\":{\"a\":";
         final String sampling = input + SAMPLING + "}";
         for (final String members :
@@ -640,24 +639,24 @@ class McpGrantJudgeTest {
                         input + "\"private\"}",
                         "\"inputRequests\":[\"private\"]")) {
             answers = message -> result(message, members);
-            assertThat(error(one(post(socket, call(1, "read_a")))))
+            assertThat(error(one(post(port, call(1, "read_a")))))
                     .as(members)
                     .doesNotContain("private");
         }
         answers = message -> result(message, sampling);
-        assertThat(error(one(post(socket, call(1, "read_a"))))).contains("sampling", "not granted");
+        assertThat(error(one(post(port, call(1, "read_a"))))).contains("sampling", "not granted");
         assertThat(one(post(gateway("two", everything()), call(1, "read_a"))).get("result"))
                 .as("granted")
                 .isNotNull();
         answers = message -> result(message, input + "{\"method\":\"elicitation/create\"}}");
-        assertThat(one(post(socket, call(1, "read_a"))).get("result")).isNotNull();
+        assertThat(one(post(port, call(1, "read_a"))).get("result")).isNotNull();
 
         ahead =
                 List.of(
                         "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tasks\",\"params\":{"
                                 + sampling
                                 + "}}");
-        assertThat(get(socket, "")).as("in a notification").doesNotContain("private");
+        assertThat(get(port, "")).as("in a notification").doesNotContain("private");
     }
 
     /** Harm: what a person took out of the project file is still called by a running task. */
@@ -667,33 +666,33 @@ class McpGrantJudgeTest {
         final ToolRelease grant =
                 ToolRelease.of(Map.of("tools", List.of("read_a", "write_a"), "sampling", true));
         final AtomicReference<@Nullable ToolRelease> file = new AtomicReference<>(grant);
-        final Path socket = gateway("one", grant, file::get);
-        assertThat(one(post(socket, call(1, "write_a"))).get("result")).isNotNull();
+        final int port = gateway("one", grant, file::get);
+        assertThat(one(post(port, call(1, "write_a"))).get("result")).isNotNull();
 
         file.set(tools("read_a"));
         asked.clear();
-        assertThat(error(one(post(socket, call(2, "write_a"))))).contains("write_a", "not granted");
+        assertThat(error(one(post(port, call(2, "write_a"))))).contains("write_a", "not granted");
         assertThat(asked).as("no longer released").isEmpty();
-        assertThat(post(socket, request(3, "tools/list", "")))
+        assertThat(post(port, request(3, "tools/list", "")))
                 .contains("read_a")
                 .doesNotContain("write_a");
         answers = message -> result(message, "\"inputRequests\":{\"a\":" + SAMPLING + "}");
-        assertThat(error(one(post(socket, call(4, "read_a"))))).contains("sampling");
+        assertThat(error(one(post(port, call(4, "read_a"))))).contains("sampling");
         answers = McpGrantJudgeTest::offered;
 
         file.set(everything());
-        assertThat(error(one(post(socket, call(5, "read_b"))))).contains("read_b", "not granted");
-        assertThat(post(socket, request(6, "tools/list", "")))
+        assertThat(error(one(post(port, call(5, "read_b"))))).contains("read_b", "not granted");
+        assertThat(post(port, request(6, "tools/list", "")))
                 .contains("read_a", "write_a")
                 .doesNotContain("read_b");
-        assertThat(one(post(socket, call(7, "write_a"))).get("result")).isNotNull();
+        assertThat(one(post(port, call(7, "write_a"))).get("result")).isNotNull();
     }
 
     /** Harm: a file that is gone or broken leaves the task with all its start recorded. */
     @Test
     void withoutAProjectFileThatReadsNothingIsCalledListedOrSampled() throws Exception {
         final AtomicReference<@Nullable ToolRelease> file = new AtomicReference<>(everything());
-        final Path socket = gateway("one", everything(), file::get);
+        final int port = gateway("one", everything(), file::get);
         file.set(null);
 
         for (final String message :
@@ -701,23 +700,23 @@ class McpGrantJudgeTest {
                         call(1, "read_a"),
                         request(1, "resources/read", "\"uri\":\"doc://one\""),
                         request(1, "prompts/get", "\"name\":\"ask\""))) {
-            assertThat(error(one(post(socket, message))))
+            assertThat(error(one(post(port, message))))
                     .as(message)
                     .contains("-32603", "project file cannot be read");
         }
         assertThat(asked).as("what reached the server").isEmpty();
-        assertThat(error(one(post(socket, request(1, "tools/list", "")))))
+        assertThat(error(one(post(port, request(1, "tools/list", "")))))
                 .contains("project file cannot be read");
         ahead = List.of(SAMPLING);
-        assertThat(get(socket, "")).doesNotContain("sampling");
+        assertThat(get(port, "")).doesNotContain("sampling");
         ahead = List.of();
-        assertThat(one(post(socket, request(1, "ping", ""))).get("result")).isNotNull();
+        assertThat(one(post(port, request(1, "ping", ""))).get("result")).isNotNull();
     }
 
     /** Harm: a pattern for one folder reads what lies outside it. */
     @Test
     void aPatternNeverPassesAnAddressThatClimbsOutOfIt() throws Exception {
-        final Path socket =
+        final int port =
                 gateway(
                         "one",
                         ToolRelease.of(
@@ -734,7 +733,7 @@ class McpGrantJudgeTest {
                                     1,
                                     "completion/complete",
                                     "\"ref\":{\"type\":\"ref/resource\"," + uri + "}"))) {
-                assertThat(post(socket, message)).as(message).contains("-32602", "not granted");
+                assertThat(post(port, message)).as(message).contains("-32602", "not granted");
             }
         }
         assertThat(asked).as("what reached the server").isEmpty();
@@ -743,9 +742,9 @@ class McpGrantJudgeTest {
     /** Harm: the journal names a call as answered whose answer the task never got. */
     @Test
     void aCallWhoseAnswerIsRefusedIsNotJournaledAsAnswered() throws Exception {
-        final Path socket = gateway("one", tools("read_a"));
+        final int port = gateway("one", tools("read_a"));
         answers = message -> result(message, "\"inputRequests\":{\"a\":" + SAMPLING + "}");
-        post(socket, call(1, "read_a"));
+        post(port, call(1, "read_a"));
 
         assertThat(journal())
                 .singleElement()
@@ -759,12 +758,12 @@ class McpGrantJudgeTest {
     /** Harm: with many streams a server has the gateway send without end. */
     @Test
     void theAnswersOnTheirWayToOneServerAreBoundedOverAllItsStreams() throws Exception {
-        final Path socket = gateway("one", tools("read_a"));
+        final int port = gateway("one", tools("read_a"));
         silent = true;
         ahead = java.util.Collections.nCopies(McpBack.AT_ONCE, SAMPLING);
-        get(socket, "");
+        get(port, "");
         await(() -> traces.size() == McpBack.AT_ONCE);
-        get(socket, "");
+        get(port, "");
         await(() -> traces.size() + journal().size() >= 2 * McpBack.AT_ONCE);
 
         assertThat(traces).as("on their way at once").hasSize(McpBack.AT_ONCE);
@@ -775,21 +774,21 @@ class McpGrantJudgeTest {
 
     @Test
     void aListInAnotherShapeOnAResumedStreamDoesNotGoOn() throws Exception {
-        final Path socket = gateway("one", tools("read_a"));
+        final int port = gateway("one", tools("read_a"));
         for (final String list : List.of("{\"write_a\":{}}", "\"write_a\"", "null")) {
             ahead =
                     List.of(
                             result(
                                     Map.of("id", 77),
                                     "\"tools\":" + list + ",\"next\":\"write_a\""));
-            assertThat(get(socket, "")).as(list).doesNotContain("write_a");
+            assertThat(get(port, "")).as(list).doesNotContain("write_a");
         }
     }
 
     /** Harm: a task tries every resource and method, and the journal holds no sign of it. */
     @Test
     void everyRefusedRequestIsALineWithoutTheNameAskedFor() throws Exception {
-        final Path socket = gateway("one", tools("read_a"));
+        final int port = gateway("one", tools("read_a"));
         final Map<String, String> refused = new java.util.LinkedHashMap<>();
         refused.put(request(1, "resources/read", "\"uri\":\"doc://marker\""), "resources/read");
         refused.put(request(1, "prompts/get", "\"name\":\"marker\""), "prompts/get");
@@ -798,15 +797,15 @@ class McpGrantJudgeTest {
         refused.put("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/marker\"}", "unknown");
         refused.put("{\"marker\"", "unknown");
         for (final String message : refused.keySet()) {
-            post(socket, message);
+            post(port, message);
         }
         final String ping = request(1, "ping", "");
         raw(
-                socket,
+                port,
                 head("POST", "Mcp-Method: marker\r\nContent-Length: " + ping.length() + "\r\n")
                         + ping);
         refused.put("a header that differs", "ping");
-        get(socket, "Mcp-Session-Id: marker\r\n");
+        get(port, "Mcp-Session-Id: marker\r\n");
         refused.put("another task's session", "unknown");
 
         final List<String> lines = journal();
@@ -827,10 +826,10 @@ class McpGrantJudgeTest {
     /** Harm: a server that goes by the task's charset reads another message than was judged. */
     @Test
     void theServerIsToldTheTypeThatWasReadAndNotTheTasksOwn() throws Exception {
-        final Path socket = gateway("one", tools("read_a"));
+        final int port = gateway("one", tools("read_a"));
         final String call = call(1, "read_a");
         raw(
-                socket,
+                port,
                 "POST / HTTP/1.1\r\nAuthorization: Bearer "
                         + TOKEN
                         + "\r\nContent-Type: application/json; charset =utf-7\r\nContent-Length: "
@@ -844,31 +843,31 @@ class McpGrantJudgeTest {
     /** Harm: the task grants the server what the gateway has just turned down. */
     @Test
     void anAnswerOfTheTaskToARequestTheGatewayAnsweredItselfIsDropped() throws Exception {
-        final Path socket = gateway("one", tools("read_a"));
+        final int port = gateway("one", tools("read_a"));
         final String answer = "{\"jsonrpc\":\"2.0\",\"id\":\"s1\",\"result\":{\"role\":\"user\"}}";
         ahead = List.of(SAMPLING);
-        get(socket, "");
+        get(port, "");
         await(() -> traces.size() == 1);
         asked.clear();
 
-        assertThat(post(socket, answer)).startsWith("HTTP/1.1 202");
+        assertThat(post(port, answer)).startsWith("HTTP/1.1 202");
         assertThat(asked).as("what reached the server").isEmpty();
 
         ahead = List.of("{\"jsonrpc\":\"2.0\",\"id\":\"s1\",\"method\":\"roots/list\"}");
-        get(socket, "");
+        get(port, "");
         asked.clear();
-        post(socket, answer);
+        post(port, answer);
         assertThat(asked).as("the id asked again, for what passes").hasSize(1);
     }
 
     /** Harm: a server names another task's long call in any answer, and the task reaches it. */
     @Test
     void anIdInTheAnswerToAnotherMethodIsNoCallOfTheTask() throws Exception {
-        final Path socket = gateway("one", tools("read_a"));
+        final int port = gateway("one", tools("read_a"));
         answers = message -> result(message, "\"task\":{\"taskId\":\"other-1\"}");
-        post(socket, request(1, "ping", ""));
+        post(port, request(1, "ping", ""));
 
-        assertThat(error(one(post(socket, request(2, "tasks/get", "\"taskId\":\"other-1\"")))))
+        assertThat(error(one(post(port, request(2, "tasks/get", "\"taskId\":\"other-1\"")))))
                 .contains("other-1");
     }
 
@@ -935,28 +934,33 @@ class McpGrantJudgeTest {
     }
 
     /** Starts a task's gateway, as one is started for each task. */
-    private Path gateway(final String task, final ToolRelease grant) {
+    private int gateway(final String task, final ToolRelease grant) {
         return gateway(task, grant, () -> grant);
     }
 
     /** One whose project file may release something else by now. */
-    private Path gateway(
+    private int gateway(
             final String task,
             final ToolRelease grant,
             final Supplier<@Nullable ToolRelease> released) {
         return gateway(task, grant, released, LimitFactors.DEFAULT, HttpObserver.NONE);
     }
 
-    private Path gateway(
+    private int gateway(
             final String task,
             final ToolRelease grant,
             final Supplier<@Nullable ToolRelease> released,
             final LimitFactors limits,
             final HttpObserver observer) {
-        final Path socket = home.resolve(task).resolve("s" + proxies.size() + ".sock");
+        try {
+            // The journal makes no directory of its own.
+            Files.createDirectories(home.resolve(task));
+        } catch (final IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
         final VaultProxy proxy =
                 new VaultProxy(
-                        VaultProxy.Listening.on(socket),
+                        Destination.here(),
                         "http://127.0.0.1:1",
                         presented ->
                                 TOKEN.equals(presented)
@@ -989,12 +993,12 @@ class McpGrantJudgeTest {
                         McpSpans.NONE);
         proxies.add(proxy);
         Thread.ofPlatform().daemon().start(proxy);
-        return socket;
+        return proxy.port();
     }
 
-    private static String post(final Path socket, final String message) {
+    private static String post(final int port, final String message) {
         return raw(
-                socket,
+                port,
                 head(
                                 "POST",
                                 "Content-Length: "
@@ -1003,8 +1007,8 @@ class McpGrantJudgeTest {
                         + message);
     }
 
-    private static String get(final Path socket, final String headers) {
-        return raw(socket, head("GET", headers));
+    private static String get(final int port, final String headers) {
+        return raw(port, head("GET", headers));
     }
 
     private static String head(final String method, final String headers) {
@@ -1016,8 +1020,8 @@ class McpGrantJudgeTest {
                 + "\r\n";
     }
 
-    private static String raw(final Path socket, final String request) {
-        try (SocketChannel channel = SocketChannel.open(UnixDomainSocketAddress.of(socket))) {
+    private static String raw(final int port, final String request) {
+        try (SocketChannel channel = Destination.connected(port)) {
             channel.write(ByteBuffer.wrap(request.getBytes(StandardCharsets.UTF_8)));
             return new String(
                     Channels.newInputStream(channel).readAllBytes(), StandardCharsets.UTF_8);

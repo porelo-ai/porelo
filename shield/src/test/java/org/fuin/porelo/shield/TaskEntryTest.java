@@ -128,7 +128,6 @@ class TaskEntryTest {
         final TaskEntry entry = current();
 
         assertThat(entry.option(TaskEntry.PID)).containsExactly("--pid", "4711");
-        assertThat(entry.option(TaskEntry.BIND_IN)).containsExactly("--bind-in", "4711");
         assertThat(entry.option(TaskEntry.PID_STARTED))
                 .containsExactly("--pid-started", Long.toString(FIRST));
         assertThatThrownBy(() -> entry.option("--at")).isInstanceOf(IllegalArgumentException.class);
@@ -145,14 +144,12 @@ class TaskEntryTest {
                         "11",
                         "--net",
                         "/usr/bin/porelo",
-                        "vault",
-                        "relay",
+                        "forward",
+                        "port-relay",
                         "--pid-started",
                         "11",
-                        "--bind-in",
-                        "11",
-                        "--at",
-                        "/run/porelo/vault.sock");
+                        "--pid",
+                        "11");
 
         assertThat(current().rewrite(saved))
                 .containsExactly(
@@ -163,14 +160,12 @@ class TaskEntryTest {
                         "4711",
                         "--net",
                         "/usr/bin/porelo",
-                        "vault",
-                        "relay",
+                        "forward",
+                        "port-relay",
                         "--pid-started",
                         Long.toString(FIRST),
-                        "--bind-in",
-                        "4711",
-                        "--at",
-                        "/run/porelo/vault.sock");
+                        "--pid",
+                        "4711");
     }
 
     @Test
@@ -189,9 +184,8 @@ class TaskEntryTest {
                                 name -> Path.of("/usr/bin", name))
                         .orElseThrow();
 
-        assertThat(TaskEntry.entersNetwork(entered)).isTrue();
-        assertThat(TaskEntry.entersNetwork(List.of("/usr/bin/porelo", "watch", "--pid", "4711")))
-                .as("a helper on the host, told the process")
-                .isFalse();
+        assertThat(entered)
+                .containsSequence("--target", "4711")
+                .endsWith("/usr/bin/porelo", "read");
     }
 }

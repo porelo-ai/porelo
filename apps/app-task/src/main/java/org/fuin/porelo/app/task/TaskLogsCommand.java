@@ -30,10 +30,10 @@ import picocli.CommandLine.Spec;
  * Shows what a task's host-side helpers wrote.
  *
  * <p><strong>These are the node's logs, not the container's.</strong> The gate, the credential
- * broker, the relay, the resolver and the clearance watcher all run on this machine; what the agent
- * itself printed went to whoever was attached. So this is where an operator looks when a task
- * started and then did nothing. An unattended agent's output is kept here too, in {@code task.log};
- * at a terminal the agent puts it into words.
+ * broker, the resolver and the clearance watcher all run on this machine; what the agent itself
+ * printed went to whoever was attached. So this is where an operator looks when a task started and
+ * then did nothing. An unattended agent's output is kept here too, in {@code task.log}; at a
+ * terminal the agent puts it into words.
  *
  * <p><strong>Why it had to exist.</strong> {@code Logs} and {@code Tail} have been on the contract
  * for a while, so an interface on another machine could read these and a person sitting at the

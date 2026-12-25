@@ -104,7 +104,8 @@ class ContainerCreationTest {
                         List.of("example.org"),
                         Map.of(),
                         null,
-                        plumbing),
+                        plumbing,
+                        List.of()),
                 new PrintWriter(new StringWriter()));
     }
 
@@ -489,9 +490,7 @@ class ContainerCreationTest {
         extras.put("other", FORGE_A);
         final CredentialWiring.CredentialPlumbing plumbing =
                 new CredentialWiring.CredentialPlumbing(
-                        dir.resolve("vault.sock"),
-                        "api.example",
-                        Map.of("PORELO_TOKEN_FORGE", "phantom"));
+                        "api.example", Map.of("PORELO_TOKEN_FORGE", "phantom"));
 
         run(
                 asked(

@@ -7,17 +7,14 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.UnixDomainSocketAddress;
 import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Tests for where a key goes: a header nobody else uses, or the URL - and that neither reaches the
@@ -63,10 +60,10 @@ class VaultProxyKeyPlacementTest {
         upstream.stop(0);
     }
 
-    private VaultProxy proxy(Path socket, String header, String query) {
+    private VaultProxy proxy(String header, String query) {
         final VaultProxy proxy =
                 new VaultProxy(
-                        socket,
+                        Destination.here(),
                         "http://127.0.0.1:" + upstream.getAddress().getPort(),
                         presented ->
                                 PHANTOM.equals(presented)
@@ -80,8 +77,8 @@ class VaultProxyKeyPlacementTest {
         return proxy;
     }
 
-    private static String send(Path socket, String request) throws IOException {
-        try (SocketChannel channel = SocketChannel.open(UnixDomainSocketAddress.of(socket))) {
+    private static String send(int port, String request) throws IOException {
+        try (SocketChannel channel = Destination.connected(port)) {
             channel.write(java.nio.ByteBuffer.wrap(request.getBytes(StandardCharsets.UTF_8)));
             final java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
             final InputStream in = java.nio.channels.Channels.newInputStream(channel);
@@ -91,8 +88,7 @@ class VaultProxyKeyPlacementTest {
     }
 
     @Test
-    void aTargetThatIsNotAUriIsRefusedWithoutTheRealKeyAppearingAnywhere(@TempDir Path dir)
-            throws Exception {
+    void aTargetThatIsNotAUriIsRefusedWithoutTheRealKeyAppearingAnywhere() throws Exception {
 
         // The key went into the address before the address was parsed, so the parser's complaint
         // repeated it - and a thread's uncaught exception goes to stderr, which is the broker's
@@ -102,11 +98,10 @@ class VaultProxyKeyPlacementTest {
         final String answer;
         System.setErr(new java.io.PrintStream(stderr, true, StandardCharsets.UTF_8));
         try {
-            final Path socket = dir.resolve("vault.sock");
-            proxy(socket, "x-goog-api-key", "key");
+            final VaultProxy proxy = proxy("x-goog-api-key", "key");
             answer =
                     send(
-                            socket,
+                            proxy.port(),
                             "GET /v1/models?f={a}&key=" + PHANTOM + " HTTP/1.1\r\nHost: x\r\n\r\n");
             Thread.sleep(200);
         } finally {
@@ -120,14 +115,13 @@ class VaultProxyKeyPlacementTest {
     }
 
     @Test
-    void aReasonFromElsewhereIsSaidAsValidJson(@TempDir Path dir) throws Exception {
+    void aReasonFromElsewhereIsSaidAsValidJson() throws Exception {
 
         // The reason was written into the JSON as it came, and it can carry an authorization
         // server's own words.
-        final Path socket = dir.resolve("vault.sock");
         final VaultProxy proxy =
                 new VaultProxy(
-                        socket,
+                        Destination.here(),
                         "http://127.0.0.1:" + upstream.getAddress().getPort(),
                         presented ->
                                 new TokenExchange.Unavailable("the server said \"no\" \\ twice"),
@@ -138,7 +132,7 @@ class VaultProxyKeyPlacementTest {
         Thread.ofPlatform().daemon().start(proxy);
 
         final String answer =
-                send(socket, "GET /v1/models HTTP/1.1\r\nx-api-key: " + PHANTOM + "\r\n\r\n");
+                send(proxy.port(), "GET /v1/models HTTP/1.1\r\nx-api-key: " + PHANTOM + "\r\n\r\n");
         final String body = answer.substring(answer.indexOf("\r\n\r\n") + 4);
 
         assertThat(answer).startsWith("HTTP/1.1 503");
@@ -148,15 +142,14 @@ class VaultProxyKeyPlacementTest {
     }
 
     @Test
-    void aKeyInTheRoutesOwnHeaderIsThisTasksToken(@TempDir Path dir) throws IOException {
+    void aKeyInTheRoutesOwnHeaderIsThisTasksToken() throws IOException {
 
         // Read from the code on 2026-09-09: only four header names were looked at, so a key where
         // Google says to put it was refused as "not this task's token" - which was false.
-        final Path socket = dir.resolve("vault.sock");
-        try (VaultProxy proxy = proxy(socket, "x-goog-api-key", null)) {
+        try (VaultProxy proxy = proxy("x-goog-api-key", null)) {
             final String response =
                     send(
-                            socket,
+                            proxy.port(),
                             "GET /v1/models HTTP/1.1\r\nx-goog-api-key: " + PHANTOM + "\r\n\r\n");
 
             assertThat(response).startsWith("HTTP/1.1 200");
@@ -171,13 +164,14 @@ class VaultProxyKeyPlacementTest {
     }
 
     @Test
-    void aKeyThatBelongsInTheUrlIsTakenOutAndTheRealOnePutIn(@TempDir Path dir) throws IOException {
+    void aKeyThatBelongsInTheUrlIsTakenOutAndTheRealOnePutIn() throws IOException {
 
         // Forwarded as it came, the phantom travelled upstream beside the real key.
-        final Path socket = dir.resolve("vault.sock");
-        try (VaultProxy proxy = proxy(socket, "x-api-key", "key")) {
+        try (VaultProxy proxy = proxy("x-api-key", "key")) {
             final String response =
-                    send(socket, "GET /v1/models?alt=json&key=" + PHANTOM + " HTTP/1.1\r\n\r\n");
+                    send(
+                            proxy.port(),
+                            "GET /v1/models?alt=json&key=" + PHANTOM + " HTTP/1.1\r\n\r\n");
 
             assertThat(response).startsWith("HTTP/1.1 200");
             assertThat(received)
@@ -195,13 +189,12 @@ class VaultProxyKeyPlacementTest {
     }
 
     @Test
-    void noValueInTheQueryStringReachesTheLog(@TempDir Path dir) throws IOException {
+    void noValueInTheQueryStringReachesTheLog() throws IOException {
 
         // A key in the URL is a key in the log: every line names the request's target.
-        final Path socket = dir.resolve("vault.sock");
-        try (VaultProxy proxy = proxy(socket, "x-api-key", "key")) {
-            send(socket, "GET /v1/models?key=" + PHANTOM + "&alt=json HTTP/1.1\r\n\r\n");
-            send(socket, "GET /v1/models?key=somebody-elses HTTP/1.1\r\n\r\n");
+        try (VaultProxy proxy = proxy("x-api-key", "key")) {
+            send(proxy.port(), "GET /v1/models?key=" + PHANTOM + "&alt=json HTTP/1.1\r\n\r\n");
+            send(proxy.port(), "GET /v1/models?key=somebody-elses HTTP/1.1\r\n\r\n");
         }
 
         assertThat(logged).isNotEmpty();
@@ -217,17 +210,15 @@ class VaultProxyKeyPlacementTest {
     }
 
     @Test
-    void aTargetThatNamesAnotherHostIsRefusedAndTheKeyGoesNowhere(@TempDir Path dir)
-            throws Exception {
+    void aTargetThatNamesAnotherHostIsRefusedAndTheKeyGoesNowhere() throws Exception {
 
         // The address was the upstream with the agent's target appended: '@localhost:<port>/x' made
         // the upstream's host the user part and sent the real key to a host the agent chose;
         // '.attacker.example/x' does the same.
-        final Path socket = dir.resolve("vault.sock");
-        proxy(socket, "x-goog-api-key", "");
+        final VaultProxy proxy = proxy("x-goog-api-key", "");
         final String answer =
                 send(
-                        socket,
+                        proxy.port(),
                         "GET @localhost:"
                                 + upstream.getAddress().getPort()
                                 + "/v1/models HTTP/1.1\r\nHost: x\r\nx-goog-api-key: "

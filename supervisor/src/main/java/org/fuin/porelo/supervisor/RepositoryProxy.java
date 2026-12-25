@@ -11,7 +11,6 @@ import java.nio.channels.Channels;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -21,17 +20,23 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.fuin.porelo.forge.http.HttpObserver;
+import org.fuin.porelo.vault.PhantomToken;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Reads a company's package repository for a task, with a credential the task never holds.
  *
  * <p>The second kind of broker beside {@link VaultProxy}, and not a mode of it: that one picks its
- * route by a phantom token and answers only what its scan can read; a package repository is read by
- * a build tool that sends no token, and answers jars. So this one carries <strong>no token at
- * all</strong>. The task is known by its own socket, as the agent's broker knows it; the path's
- * first segment names the repository; the vault's credential is added, and every credential header
- * the task sent is dropped.
+ * route by a phantom token in a header and answers only what its scan can read; a package
+ * repository is read by a build tool that knows an address alone, and answers jars. So here the
+ * task's token is the <strong>first part of the path</strong>, {@code /<token>/<name>/...}: it is
+ * compared and taken off before anything else is read of the request. A request without it is
+ * answered 403, and neither its method nor its path is logged, since the first part may be another
+ * task's token. What follows names the repository; the vault's credential is added, and every
+ * credential header the task sent is dropped.
+ *
+ * <p><strong>The token stays here.</strong> A header that carries it, such as a {@code Referer}, is
+ * dropped; a path or a query that carries it a second time is refused. It is never logged.
  *
  * <p><strong>Read only, and only under the prefix.</strong> GET and HEAD pass, every other method
  * is refused, so a task cannot deploy with the company's credential. The rest of the path is held
@@ -51,8 +56,9 @@ import org.jspecify.annotations.Nullable;
  * chooses, is the control. Every request is logged by its method, its path and the status, never a
  * header, a query or a credential.
  *
- * <p>Its socket is bound as the agent broker's is ({@link VaultProxy#bind}). One request per
- * connection, answered with {@code Connection: close}.
+ * <p>It listens as the agent's broker does ({@link VaultProxy}): on a port of this host's loopback,
+ * for the connections of this account alone, {@link VaultProxy#AT_ONCE} of them at once. One
+ * request per connection, answered with {@code Connection: close}.
  */
 public final class RepositoryProxy implements AutoCloseable, Runnable {
 
@@ -128,9 +134,14 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
         }
     }
 
-    private final Path socket;
+    private final PhantomToken token;
 
-    private final ServerSocketChannel server;
+    /** The token, in the form an answer's scan takes what it looks for. */
+    private final List<String> own;
+
+    private final int port;
+
+    private final Acceptor acceptor;
 
     private final Map<String, Repository> repositories;
 
@@ -146,19 +157,27 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
     private volatile boolean running = true;
 
     /**
-     * Binds the socket. Nothing is served until {@link #run()} is called.
+     * Binds the port. Nothing is served until {@link #run()} is called.
      *
-     * @param socket Path to bind.
+     * @param token The task's token, the first part of every path.
+     * @param listening The port, and whose connections are served.
      * @param repositories What the task reads, by name.
      * @param log Receives one line per request, and one per answer cut off.
      * @param authorities The account's added certificate authorities.
      */
     public RepositoryProxy(
-            Path socket,
+            PhantomToken token,
+            VaultProxy.Port listening,
             List<Repository> repositories,
             java.util.function.Consumer<String> log,
             Path authorities) {
-        this(socket, repositories, log, authorities, org.fuin.porelo.wire.LimitFactors.DEFAULT);
+        this(
+                token,
+                listening,
+                repositories,
+                log,
+                authorities,
+                org.fuin.porelo.wire.LimitFactors.DEFAULT);
     }
 
     /** How long the broker's connect to a repository's host may take. */
@@ -175,29 +194,32 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
     }
 
     /**
-     * Binds the socket, its time limits under the account's factors. Nothing is served until {@link
+     * Binds the port, its time limits under the account's factors. Nothing is served until {@link
      * #run()} is called.
      *
-     * @param socket Path to bind.
+     * @param token The task's token, the first part of every path.
+     * @param listening The port, and whose connections are served.
      * @param repositories What the task reads, by name.
      * @param log Receives one line per request, and one per answer cut off.
      * @param authorities The account's added certificate authorities.
      * @param limits The factors.
      */
     public RepositoryProxy(
-            Path socket,
+            PhantomToken token,
+            VaultProxy.Port listening,
             List<Repository> repositories,
             java.util.function.Consumer<String> log,
             Path authorities,
             org.fuin.porelo.wire.LimitFactors limits) {
-        this(socket, repositories, log, authorities, limits, HttpObserver.NONE);
+        this(token, listening, repositories, log, authorities, limits, HttpObserver.NONE);
     }
 
     /**
-     * Binds the socket as the constructor above does, an observer told of every request sent to a
+     * Binds the port as the constructor above does, an observer told of every request sent to a
      * repository: the repository's name, never what the task asked there.
      *
-     * @param socket Path to bind.
+     * @param token The task's token, the first part of every path.
+     * @param listening The port, and whose connections are served.
      * @param repositories What the task reads, by name.
      * @param log Receives one line per request, and one per answer cut off.
      * @param authorities The account's added certificate authorities.
@@ -205,7 +227,8 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
      * @param observer What is told of every request.
      */
     public RepositoryProxy(
-            Path socket,
+            PhantomToken token,
+            VaultProxy.Port listening,
             List<Repository> repositories,
             java.util.function.Consumer<String> log,
             Path authorities,
@@ -216,47 +239,50 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
         repositories.forEach(repository -> byName.put(repository.name(), repository));
         this.repositories = Map.copyOf(byName);
         this.log = log;
-        this.socket = socket;
+        this.token = token;
+        this.own = List.of(token.value());
         this.http =
                 org.fuin.porelo.core.net.TrustedCertificates.builder(authorities)
                         .connectTimeout(connect(limits))
                         // Followed here, and only while under the prefix.
                         .followRedirects(HttpClient.Redirect.NEVER)
                         .build();
-        this.server = VaultProxy.bind(socket, "repository broker", "repository socket");
+        final ServerSocketChannel listener =
+                VaultProxy.bind(listening.number(), "repository broker");
+        this.port = listener.socket().getLocalPort();
+        this.acceptor = VaultProxy.acceptor(listener, listening.account());
     }
 
     /**
-     * Returns the socket being served.
+     * Returns the port being served, which matters when zero was asked for.
      *
-     * @return Socket path.
+     * @return The port.
      */
-    public Path socket() {
-        return socket;
+    public int port() {
+        return port;
     }
 
-    /** Serves until closed, each connection on its own virtual thread. */
+    /**
+     * Tells whether it was closed, or ended by itself.
+     *
+     * @return {@code true} once {@link #close()} was called.
+     */
+    public boolean closed() {
+        return !running;
+    }
+
+    /** Serves until closed, or until its listener keeps failing. */
     @Override
     public void run() {
-        while (running) {
-            final SocketChannel channel;
-            try {
-                channel = server.accept();
-            } catch (IOException ex) {
-                // Closing the server socket lands here, which is the normal way out.
-                return;
-            }
-            Thread.ofVirtual()
-                    .start(
-                            () -> {
-                                try (SocketChannel open = channel) {
-                                    handle(open);
-                                } catch (IOException ex) {
-                                    // A client that goes away is not the accept loop's to answer.
-                                    return;
-                                }
-                            });
-        }
+        acceptor.serve(
+                channel -> {
+                    try {
+                        handle(channel);
+                    } catch (RuntimeException ex) {
+                        // Its kind alone: its words may quote the request, the token in it.
+                        log.accept("a request failed: " + ex.getClass().getSimpleName());
+                    }
+                });
     }
 
     private void handle(SocketChannel channel) throws IOException {
@@ -266,13 +292,23 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
         if (head == null) {
             return;
         }
+        final String asked = withoutToken(head.target());
+        if (asked == null) {
+            // Nothing of the request: what stands in the token's place may be another task's.
+            refuse(out, 403, "Forbidden", "the address carries no token of this task");
+            return;
+        }
+        if (carries(head.method(), own) || carries(asked, own)) {
+            refuse(out, 400, "Bad Request", "the request carries the task's token a second time");
+            return;
+        }
         final String method = head.method().toUpperCase(Locale.ROOT);
-        final String shown = shown(head.target());
+        final String shown = shown(asked);
         if (!METHODS.contains(method)) {
             refuse(out, 405, "Method Not Allowed", method, shown, "only GET and HEAD are read");
             return;
         }
-        final Target target = target(head.target());
+        final Target target = target(asked);
         if (target == null) {
             refuse(
                     out,
@@ -288,7 +324,13 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
             refuse(out, 404, "Not Found", method, shown, "no repository of that name");
             return;
         }
-        @Nullable URI next = URI.create(repository.prefix() + target.rest() + target.query());
+        @Nullable URI next;
+        try {
+            next = URI.create(repository.prefix() + target.rest() + target.query());
+        } catch (IllegalArgumentException ex) {
+            refuse(out, 400, "Bad Request", method, shown, "the address is none a client can ask");
+            return;
+        }
         for (int hop = 0; next != null; hop++) {
             final PassedOn passed = new PassedOn(observer, destination(repository), method);
             passing.add(passed);
@@ -303,6 +345,15 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
                 passing.remove(passed);
             }
         }
+    }
+
+    /**
+     * Returns a request's target without the task's token, or {@code null} when its first part is
+     * not that token as it was given: an encoded one is another.
+     */
+    private @Nullable String withoutToken(String raw) {
+        final int end = raw.startsWith("/") ? raw.indexOf('/', 1) : -1;
+        return end > 0 && token.matches(raw.substring(1, end)) ? raw.substring(end) : null;
     }
 
     /** Sends one request, and returns where the repository redirects it to, if it may go there. */
@@ -459,11 +510,10 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
                 : "(a target of " + raw.length() + " characters)";
     }
 
-    private static HttpRequest request(
-            HttpHead head, String method, URI uri, Repository repository) {
+    private HttpRequest request(HttpHead head, String method, URI uri, Repository repository) {
         final HttpRequest.Builder builder =
                 HttpRequest.newBuilder(uri).method(method, HttpRequest.BodyPublishers.noBody());
-        final String own = repository.header().toLowerCase(Locale.ROOT);
+        final String credential = repository.header().toLowerCase(Locale.ROOT);
         for (int at = 0; at < head.names().size(); at++) {
             final String name = head.names().get(at);
             final String lower = name.toLowerCase(Locale.ROOT);
@@ -471,7 +521,9 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
                     || VaultProxy.CREDENTIAL_HEADERS.contains(lower)
                     || VaultProxy.TRACE_HEADERS.contains(lower)
                     || DROPPED.contains(lower)
-                    || lower.equals(own)) {
+                    || lower.equals(credential)
+                    || carries(name, own)
+                    || carries(head.values().get(at), own)) {
                 continue;
             }
             builder.header(name, head.values().get(at));
@@ -529,7 +581,18 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
     private void refuse(
             OutputStream out, int status, String reason, String method, String shown, String why)
             throws IOException {
-        log.accept(method + " " + shown + " -> " + status + " " + why);
+        refuse(out, status, reason, method + " " + shown + " ->", why);
+    }
+
+    /** Refuses a request of which nothing is said. */
+    private void refuse(OutputStream out, int status, String reason, String why)
+            throws IOException {
+        refuse(out, status, reason, "a request ->", why);
+    }
+
+    private void refuse(OutputStream out, int status, String reason, String what, String why)
+            throws IOException {
+        log.accept(what + " " + status + " " + why);
         out.write(HttpHead.response(status, reason, "{\"error\":\"porelo: " + why + "\"}"));
         out.flush();
     }
@@ -688,6 +751,10 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
         }
     }
 
+    private static boolean carries(final String text, final List<String> secrets) {
+        return carries(text.getBytes(StandardCharsets.ISO_8859_1), secrets);
+    }
+
     private static boolean scanned(
             final InputStream body, final OutputStream out, final List<byte[]> needles)
             throws IOException {
@@ -834,21 +901,12 @@ public final class RepositoryProxy implements AutoCloseable, Runnable {
     @Override
     public void close() {
         running = false;
-        try {
-            server.close();
-        } catch (IOException ex) {
-            // Nothing useful to do while shutting down.
-        }
+        acceptor.close();
         http.shutdownNow();
         for (final PassedOn each : List.copyOf(passing)) {
             each.brokenOff("Closed");
             each.close();
         }
         http.close();
-        try {
-            Files.deleteIfExists(socket);
-        } catch (IOException ex) {
-            // The socket lives in the runtime directory, which the kernel clears at session end.
-        }
     }
 }

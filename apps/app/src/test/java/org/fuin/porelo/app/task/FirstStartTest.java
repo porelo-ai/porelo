@@ -2201,7 +2201,7 @@ class FirstStartTest {
                         startedProject(),
                         context.paths().adapterRoots(),
                         configuring(asked, new ArrayList<>()),
-                        java.util.Set.of());
+                        java.util.Map.of());
 
         assertThat(asked)
                 .as("the draft names no credential: the one recorded at its address reads it")
@@ -2244,7 +2244,7 @@ class FirstStartTest {
                         startedProject(),
                         context.paths().adapterRoots(),
                         configuring(new ArrayList<>(), blocks),
-                        java.util.Set.of());
+                        java.util.Map.of());
 
         assertThat(blocks)
                 .singleElement()
@@ -2268,7 +2268,7 @@ class FirstStartTest {
                 startedProject(),
                 context.paths().adapterRoots(),
                 configuring(asked, new ArrayList<>()),
-                java.util.Set.of());
+                java.util.Map.of());
 
         assertThat(asked)
                 .containsExactly(

@@ -209,7 +209,7 @@ class LiveTaskStepsTest {
         world.remember("KEY", SECRET);
         final Map<String, String> files = new LinkedHashMap<>();
         files.put(
-                "/state/relay.log",
+                "/state/repository.log",
                 "request POST /v1\nauth "
                         + SECRET.substring(0, 10)
                         + "\n"
@@ -221,7 +221,7 @@ class LiveTaskStepsTest {
                 .as("line by line, the split value is invisible - which is why the check exists")
                 .isEmpty();
         assertThat(LiveTaskSteps.leaks(files, text -> world.containsAcrossLines("KEY", text)))
-                .containsExactly("/state/relay.log");
+                .containsExactly("/state/repository.log");
     }
 
     @Test

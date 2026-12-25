@@ -15,8 +15,7 @@ For commands and examples, see [Credentials](credentials.md).
 
 - The agent gets a **phantom token**: random, scoped to its one task, and accepted for a bounded time
   (`--token-hours`, eight by default). It presents that to a proxy on this host, at
-  `http://host.containers.internal:<port>`, an address of the task's own. An agent that takes a socket instead gets
-  one inside the container, bound there by Porelo's relay, which forwards to the same proxy.
+  `http://host.containers.internal:<port>`, an address of the task's own.
 - Per request, the proxy reads the real credential, drops every credential header the agent sent
   (`authorization`, `x-api-key`, `private-token`, `proxy-authorization`), adds the right one, and sends the
   request upstream over TLS. A leaked phantom token stops working when the task ends.
@@ -33,9 +32,6 @@ For commands and examples, see [Credentials](credentials.md).
   says what remains.
 - **64 requests at once.** The next one waits until one of them has ended, so a task that fills them holds up itself
   and no other.
-- **A socket, for an agent that takes one.** There the filesystem decides who may connect: the socket is
-  world-writable and its parent directory is `0700`, because a rootless container's user is a subordinate uid that
-  cannot open a `0600` socket.
 - **The address and the token stay the same for the container's life.** A task brought back finds its proxy on the port
   it had and with the token it holds. Where another program or another running task has the port, the task is not
   brought back and the port is named. A token file that is missing is put back from the vault; one the vault does not
@@ -772,8 +768,8 @@ auth_prefix: "Bearer "
 - **A streamed answer (`text/event-stream`) is passed on event by event**, as from an https destination. An answer
   framed by neither `Content-Length` nor chunks, by both, by a transfer coding other than chunked, or with a head that
   is not HTTP/1.1 is refused with `502` before anything reaches the task; one that breaks its chunks later is cut off.
-- **No firewall rule is involved**: the task reaches only the gateway's own socket, and the gateway reaches this one
-  on the host, with no address on either side.
+- **No additional egress rule is involved**: the task reaches only its broker's port on this host, and the gateway
+  reaches the MCP server's socket on the host.
 
 **The token decides where a request goes, never the request.** A key held for one service cannot be
 attached to a request for another. A tool whose address is compiled in and cannot be pointed at
@@ -1157,6 +1153,15 @@ printf %s "$KEY" | porelo credentials declare --id corp-artifactory \
   secret. It reads the record, refuses it unless the repository's address and path lie under the record's, and
   reads the secret by the id; a credential is therefore never sent beyond the address and path it was recorded
   for.
+- **A task reaches each served repository at `http://host.containers.internal:<port>/<token>/<name>/`.** The broker
+  listens on `127.0.0.1` of this host on a port held with the task's other ports, looks up each connection's account
+  and closes one of another account unread, and requires the task's token as the first path segment; a request
+  without it is answered `403` and never forwarded, and nothing sent to the repository's server carries the token.
+- **The token stays with the task for its life.** The broker mints one token per task, writes it to an owner-only
+  file (`repository.token`), and Porelo keeps it in the vault for a resume so a resumed task has the same port and
+  address. The token stands in no line Porelo writes, though what a program in the task prints (such as Maven
+  printing download addresses) stays as printed in the run's log and `porelo task logs`, where the token is worth
+  nothing outside this account and nothing after the task ends.
 - **A credential found in a build tool's settings is offered when a project file is drafted.** An ecosystem
   adapter that serves `offered-credentials` names, for each repository and mirror, the address with its path,
   the kind, the login or header name, where the settings hold it and whose they are, and a suggested id (the

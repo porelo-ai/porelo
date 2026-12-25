@@ -206,7 +206,7 @@ class ReviewerStartTest {
                         Map.of(),
                         Map.of(),
                         Map.of(),
-                        ProviderRoute.Endpoint.SOCKET,
+                        ProviderRoute.Endpoint.URL,
                         "",
                         Map.of()));
     }

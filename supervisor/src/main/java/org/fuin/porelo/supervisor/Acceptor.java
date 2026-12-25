@@ -3,7 +3,6 @@ package org.fuin.porelo.supervisor;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
-import java.net.UnixDomainSocketAddress;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 import java.time.Duration;
@@ -23,9 +22,6 @@ import org.jspecify.annotations.Nullable;
  * <p>All that wait are taken together and looked up in one reading, and those of another account
  * are closed unread before any of the others waits for a place. So another account's connections
  * never have one, and they delay the rest by no more than that reading.
- *
- * <p>Whoever reaches a listener on a socket file was let in by the file's directory; no owner is
- * looked up there.
  */
 final class Acceptor implements AutoCloseable {
 
@@ -41,6 +37,19 @@ final class Acceptor implements AutoCloseable {
          * @return Those of this account; one that cannot be told is not among them.
          */
         Set<InetSocketAddress> admitted(Set<InetSocketAddress> peers, InetSocketAddress here);
+    }
+
+    /** Answers one connection. */
+    @FunctionalInterface
+    interface Answering {
+
+        /**
+         * Reads what was asked and answers it.
+         *
+         * @param client The connection, closed once this returns.
+         * @throws IOException When the client went away, which ends this connection alone.
+         */
+        void answer(SocketChannel client) throws IOException;
     }
 
     /** How many accepts in a row may fail before this gives up. */
@@ -67,7 +76,7 @@ final class Acceptor implements AutoCloseable {
      * Constructor.
      *
      * @param listener The bound listener, which this closes.
-     * @param accounts Whose connections are served, for a listener on a port.
+     * @param accounts Whose connections are served.
      * @param together How many connections are taken at most before their owners are looked up.
      * @param places One is taken for each connection served, and given back by whoever serves it.
      * @param look How long it waits for a place at most before it looks at an end again.
@@ -119,6 +128,33 @@ final class Acceptor implements AutoCloseable {
         }
     }
 
+    /**
+     * Serves until it is closed, or until accepting keeps failing: each connection that has a place
+     * on a virtual thread of its own, so a slow one does not stall the next.
+     *
+     * @param answering Answers one connection; its place is given back after it.
+     */
+    void serve(Answering answering) {
+        try {
+            accept(client -> Thread.ofVirtual().start(() -> answered(client, answering)));
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        } finally {
+            close();
+        }
+    }
+
+    private void answered(SocketChannel client, Answering answering) {
+        try (client) {
+            answering.answer(client);
+        } catch (IOException ex) {
+            // A client that goes away while it is answered is not the broker's to solve.
+            return;
+        } finally {
+            places.release();
+        }
+    }
+
     /** Waits for one connection and takes with it those that wait already. */
     private void take(List<SocketChannel> taken) throws IOException {
         listener.configureBlocking(true);
@@ -144,9 +180,6 @@ final class Acceptor implements AutoCloseable {
     /** Closes every connection of another account, unread, and returns the others. */
     private List<SocketChannel> ofThisAccount(List<SocketChannel> taken) {
         final SocketAddress here = here();
-        if (here instanceof UnixDomainSocketAddress) {
-            return taken;
-        }
         final Set<InetSocketAddress> from = new HashSet<>();
         for (final SocketChannel client : taken) {
             final InetSocketAddress peer = peer(client);

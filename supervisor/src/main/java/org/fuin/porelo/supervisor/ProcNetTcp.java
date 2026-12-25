@@ -53,7 +53,7 @@ import java.util.concurrent.TimeUnit;
  */
 public final class ProcNetTcp implements PeerOwners {
 
-    /** How many lookups run at once, across every relay that shares this reader. */
+    /** How many lookups run at once, across every listener that shares this reader. */
     static final int LOOKUPS = 2;
 
     /** How long a lookup waits for its turn before it fails. */

@@ -36,7 +36,8 @@ class EnvironmentRecordsToStringTest {
                 List.of("example.org"),
                 Map.of(),
                 null,
-                null);
+                null,
+                List.of());
     }
 
     @Test
@@ -58,7 +59,6 @@ class EnvironmentRecordsToStringTest {
                                     StepWorld.CONTAINER,
                                     request,
                                     TaskParts.ownWork(),
-                                    List.of(),
                                     Map.of(),
                                     wired())
                             .toString();
@@ -96,5 +96,17 @@ class EnvironmentRecordsToStringTest {
 
         assertThat(set).contains("set").doesNotContain(MARKER);
         assertThat(none).contains("none").doesNotContain(MARKER);
+    }
+
+    @Test
+    void theAddressesOfATasksRepositoriesAreNamedAndNeverPrinted() {
+        final String text =
+                new EnvironmentSettled(
+                                new CredentialWiring.RepositoryPlumbing(
+                                        Map.of("corp", "http://127.0.0.1:1/" + MARKER + "/corp/"),
+                                        Map.of(KEY, "http://127.0.0.1:1/" + MARKER + "/corp/")))
+                        .toString();
+
+        assertThat(text).contains("corp").doesNotContain(MARKER);
     }
 }

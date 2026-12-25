@@ -67,7 +67,7 @@ Feature: The AppArmor profile a task runs in, on a machine Porelo was installed 
         Then its output has a line matching "apparmor profile +DEGRADED - loaded, but this binary is not in plain porelo \(.+\); the lock is not held here; an account install .*"
         And its output has a line matching "-> use the machine-wide package.*"
 
-    Scenario: a task's agent runs in porelo-task and reaches the vault proxy through its socket
+    Scenario: a task's agent runs in porelo-task and reaches the vault proxy at its address
         Given the suite runs as an unprivileged user
         And the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a script runs "porelo task remove porelo-armored_kept --force; porelo task remove porelo-armored_asked --force"

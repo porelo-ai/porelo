@@ -174,7 +174,7 @@ class AgentDefinitionReaderTest {
                 provider:
                   default: example
                   dialect: openai
-                  endpoint: socket
+                  endpoint: url
                   socket_env: EXAMPLE_UNIX_SOCKET
                   base_url_env: EXAMPLE_BASE_URL
                   token_env:
@@ -252,6 +252,7 @@ class AgentDefinitionReaderTest {
                                 + """
                 provider:
                   dialect: openai
+                  endpoint: url
                   base_url_env: EXAMPLE_BASE_URL
                   token_env:
                     oauth: EXAMPLE_OAUTH_TOKEN
@@ -389,19 +390,29 @@ class AgentDefinitionReaderTest {
     }
 
     @Test
-    void defaultsToASocketEndpoint() {
-
-        // The safer one, and what every agent gets unless it says it cannot use a socket.
-        final AgentDefinition definition =
-                read(
-                        MINIMAL
-                                + """
+    void refusesAnEndpointATaskHasNone() {
+        // Harm: an agent waits at a socket no task has, or talks straight to its provider. One that
+        // names no endpoint meant a socket too.
+        final String declaresNone =
+                MINIMAL
+                        + """
                 provider:
                   dialect: openai
                   socket_env: UC_SOCKET
-                """);
+                """;
+        final String declaresASocket = declaresNone + "  endpoint: Socket\n";
 
-        assertThat(definition.provider().endpoint()).isEqualTo(ProviderRoute.Endpoint.SOCKET);
+        assertThatThrownBy(() -> read(declaresNone))
+                .isInstanceOf(AgentException.class)
+                .hasMessageContaining(
+                        "'provider.endpoint' is missing; declare 'url' and name the variable for it"
+                                + " in 'base_url_env'");
+        assertThatThrownBy(() -> read(declaresASocket))
+                .isInstanceOf(AgentException.class)
+                .hasMessageContaining(
+                        "'provider.endpoint' is 'socket', but a task reaches its broker only at an"
+                                + " address; declare 'url' and name the variable for it in"
+                                + " 'base_url_env'");
     }
 
     @Test
@@ -422,8 +433,7 @@ class AgentDefinitionReaderTest {
     @Test
     void refusesAnEndpointItCannotServe() {
 
-        // Named rather than ignored: an unknown endpoint would otherwise fall back to a socket and
-        // the agent would be pointed at something it cannot address.
+        // Named rather than ignored: the agent would be pointed at something it cannot address.
         assertThatThrownBy(
                         () ->
                                 read(
@@ -434,7 +444,7 @@ class AgentDefinitionReaderTest {
                   endpoint: carrier-pigeon
                 """))
                 .isInstanceOf(AgentException.class)
-                .hasMessageContaining("must be 'socket' or 'url'");
+                .hasMessageContaining("'provider.endpoint' must be 'url', not 'carrier-pigeon'");
     }
 
     @Test

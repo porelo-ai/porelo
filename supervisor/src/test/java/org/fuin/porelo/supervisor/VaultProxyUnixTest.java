@@ -69,7 +69,7 @@ class VaultProxyUnixTest {
                                                                 + answer)
                                                         .getBytes(StandardCharsets.UTF_8)));
                 VaultProxy proxy = proxy(dir, endpoint.socket)) {
-            relayed = send(proxy.socket(), request());
+            relayed = send(proxy.port(), request());
         }
 
         assertThat(relayed).startsWith("HTTP/1.1 200").contains(answer).contains("s-1");
@@ -105,8 +105,7 @@ class VaultProxyUnixTest {
                                     out.flush();
                                 });
                 VaultProxy proxy = proxy(dir, endpoint.socket);
-                SocketChannel agent =
-                        SocketChannel.open(UnixDomainSocketAddress.of(proxy.socket()))) {
+                SocketChannel agent = Destination.connected(proxy.port())) {
             agent.write(ByteBuffer.wrap(request().getBytes(StandardCharsets.UTF_8)));
             final InputStream in = Channels.newInputStream(agent);
             final byte[] buffer = new byte[4096];
@@ -153,7 +152,7 @@ class VaultProxyUnixTest {
         try (Endpoint endpoint =
                         endpoint(dir, out -> out.write(answer.getBytes(StandardCharsets.UTF_8)));
                 VaultProxy proxy = proxy(dir, endpoint.socket)) {
-            relayed = send(proxy.socket(), request());
+            relayed = send(proxy.port(), request());
         }
 
         assertThat(relayed)
@@ -179,7 +178,7 @@ class VaultProxyUnixTest {
                                                     .getBytes(StandardCharsets.UTF_8));
                                 });
                 VaultProxy proxy = proxy(dir, endpoint.socket)) {
-            relayed = send(proxy.socket(), request());
+            relayed = send(proxy.port(), request());
         }
 
         // Cut off: the agent never reads the last chunk that would say the answer was whole.
@@ -205,7 +204,7 @@ class VaultProxyUnixTest {
         final String relayed;
         try (Endpoint endpoint = endpoint(dir, out -> {});
                 VaultProxy proxy = proxy(dir, endpoint.socket)) {
-            relayed = send(proxy.socket(), request(target));
+            relayed = send(proxy.port(), request(target));
         }
 
         assertThat(relayed).startsWith("HTTP/1.1 400").doesNotContain(KEY);
@@ -301,7 +300,7 @@ class VaultProxyUnixTest {
         final String relayed;
         try (Endpoint endpoint = endpoint(dir, out -> {});
                 VaultProxy proxy = proxy(dir, link(dir, endpoint.socket))) {
-            relayed = send(proxy.socket(), request());
+            relayed = send(proxy.port(), request());
         }
 
         assertThat(relayed).startsWith("HTTP/1.1 502");
@@ -347,7 +346,7 @@ class VaultProxyUnixTest {
                                 : new TokenExchange.Rejected();
         final VaultProxy proxy =
                 new VaultProxy(
-                        dir.resolve("gateway/vault.sock"),
+                        Destination.here(),
                         "https://provider.invalid",
                         exchange,
                         "x-api-key",
@@ -362,8 +361,8 @@ class VaultProxyUnixTest {
         return proxy;
     }
 
-    private static String send(Path socket, String request) throws IOException {
-        try (SocketChannel channel = SocketChannel.open(UnixDomainSocketAddress.of(socket))) {
+    private static String send(int port, String request) throws IOException {
+        try (SocketChannel channel = Destination.connected(port)) {
             channel.write(ByteBuffer.wrap(request.getBytes(StandardCharsets.UTF_8)));
             final ByteArrayOutputStream out = new ByteArrayOutputStream();
             Channels.newInputStream(channel).transferTo(out);

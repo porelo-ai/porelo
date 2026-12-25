@@ -7,17 +7,14 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.UnixDomainSocketAddress;
 import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 /** Tests for a task that holds more than one credential: the token picks the route. */
 class VaultProxyRoutesTest {
@@ -73,7 +70,7 @@ class VaultProxyRoutesTest {
         return server;
     }
 
-    private VaultProxy proxy(Path socket) {
+    private VaultProxy proxy() {
         // What vault serve does: each token is scoped to its credential, and the grant says which.
         final TokenExchange exchange =
                 presented ->
@@ -84,7 +81,7 @@ class VaultProxyRoutesTest {
                         };
         final VaultProxy proxy =
                 new VaultProxy(
-                        socket,
+                        Destination.here(),
                         "http://127.0.0.1:" + provider.getAddress().getPort(),
                         exchange,
                         "x-api-key",
@@ -102,8 +99,8 @@ class VaultProxyRoutesTest {
         return proxy;
     }
 
-    private static String send(Path socket, String request) throws IOException {
-        try (SocketChannel channel = SocketChannel.open(UnixDomainSocketAddress.of(socket))) {
+    private static String send(int port, String request) throws IOException {
+        try (SocketChannel channel = Destination.connected(port)) {
             channel.write(java.nio.ByteBuffer.wrap(request.getBytes(StandardCharsets.UTF_8)));
             final java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
             final InputStream in = java.nio.channels.Channels.newInputStream(channel);
@@ -113,19 +110,18 @@ class VaultProxyRoutesTest {
     }
 
     @Test
-    void eachTokenReachesItsOwnServiceWithItsOwnKey(@TempDir Path dir) throws IOException {
-        final Path socket = dir.resolve("vault.sock");
-        try (VaultProxy proxy = proxy(socket)) {
+    void eachTokenReachesItsOwnServiceWithItsOwnKey() throws IOException {
+        try (VaultProxy proxy = proxy()) {
             assertThat(
                             send(
-                                    socket,
+                                    proxy.port(),
                                     "POST /v1/messages HTTP/1.1\r\nx-api-key: "
                                             + AGENT_TOKEN
                                             + "\r\ncontent-length: 0\r\n\r\n"))
                     .startsWith("HTTP/1.1 200");
             assertThat(
                             send(
-                                    socket,
+                                    proxy.port(),
                                     "GET /res/v1/web/search?q=porelo HTTP/1.1\r\nX-Subscription-Token: "
                                             + SEARCH_TOKEN
                                             + "\r\n\r\n"))
@@ -151,14 +147,13 @@ class VaultProxyRoutesTest {
     }
 
     @Test
-    void aTokenCannotCarryItsKeyToAnotherService(@TempDir Path dir) throws IOException {
+    void aTokenCannotCarryItsKeyToAnotherService() throws IOException {
 
         // The search token presented in the provider's header, on the provider's path: it still
         // goes to search, with the search key, and the provider never sees it.
-        final Path socket = dir.resolve("vault.sock");
-        try (VaultProxy proxy = proxy(socket)) {
+        try (VaultProxy proxy = proxy()) {
             send(
-                    socket,
+                    proxy.port(),
                     "POST /v1/messages HTTP/1.1\r\nx-api-key: "
                             + SEARCH_TOKEN
                             + "\r\ncontent-length: 0\r\n\r\n");

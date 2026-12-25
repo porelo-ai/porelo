@@ -110,8 +110,8 @@ Feature: The commands a machine answers about itself
 
     # Guards the daemon being reachable from the network: whatever can reach its socket can start tasks and spend the
     # vault's credentials, so it listens on its owner-only socket and on no port. Asked of the daemon's own unit only: a
-    # task's relay binds an address, but inside that task's network namespace. The daemon is not dumpable, so ss cannot
-    # name its pid; the kernel still names the control group each socket was made in, and the unit has its own.
+    # task's brokers and its gate listen on this host's loopback too, outside that unit. The daemon is not dumpable, so ss
+    # cannot name its pid; the kernel still names the control group each socket was made in, and the unit has its own.
     Scenario: the daemon listens on its own socket and on no network port
         # A machine where nothing asked for the daemon yet runs none: the scenario starts its own, as a rented leg needs.
         Given a daemon of this scenario's own

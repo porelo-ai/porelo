@@ -8,7 +8,6 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.UnixDomainSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.channels.SocketChannel;
@@ -141,14 +140,14 @@ class VaultProxyMcpTest {
                                 request.body().contains("tools/list")
                                         ? list(1, TOOLS)
                                         : result(2, "\"content\":[{\"text\":\"private-result\"}]"));
-        final Path socket = gateway("one");
+        final int port = gateway("one");
 
-        final String listed = post(socket, TOKEN, request(1, "tools/list", ""));
+        final String listed = post(port, TOKEN, request(1, "tools/list", ""));
         final String call =
                 request(2, "tools/call", "\"name\":\"read_a\",\"arguments\":{\"q\":\"private\"}");
-        final String called = post(socket, TOKEN, call);
-        post(socket, OTHER_TOKEN, request(3, "tools/list", ""));
-        post(socket, OTHER_TOKEN, call);
+        final String called = post(port, TOKEN, call);
+        post(port, OTHER_TOKEN, request(3, "tools/list", ""));
+        post(port, OTHER_TOKEN, call);
 
         assertThat(body(listed)).as("the list, byte for byte").isEqualTo(list(1, TOOLS));
         assertThat(body(called)).as("the result").contains("private-result");
@@ -187,11 +186,10 @@ class VaultProxyMcpTest {
     @Test
     void aServerWithoutAKeyIsReachedWithTheTokenAndNothingIsAttached() throws Exception {
         answers = request -> json(list(1, TOOLS));
-        final Path socket = gateway("one");
+        final int port = gateway("one");
 
-        assertThat(post(socket, OPEN_TOKEN, request(1, "tools/list", "")))
-                .startsWith("HTTP/1.1 200");
-        assertThat(post(socket, "porelo_wrong", request(1, "tools/list", "")))
+        assertThat(post(port, OPEN_TOKEN, request(1, "tools/list", ""))).startsWith("HTTP/1.1 200");
+        assertThat(post(port, "porelo_wrong", request(1, "tools/list", "")))
                 .startsWith("HTTP/1.1 401");
 
         assertThat(asked)
@@ -201,22 +199,22 @@ class VaultProxyMcpTest {
 
     @Test
     void anotherAddressOrMethodIsRefusedBeforeTheKeyIsAttached() throws Exception {
-        final Path socket = gateway("one");
+        final int port = gateway("one");
         final String message = request(1, "tools/list", "");
         for (final String target :
                 List.of("/../admin", "/admin", "/?x=1", "/?", "//", "/%2e%2e/admin", "/mcp")) {
-            assertThat(send(socket, "POST", target, TOKEN, message))
+            assertThat(send(port, "POST", target, TOKEN, message))
                     .as(target)
                     .startsWith("HTTP/1.1 404");
         }
-        assertThat(send(socket, "PUT", "/", TOKEN, message)).startsWith("HTTP/1.1 405");
+        assertThat(send(port, "PUT", "/", TOKEN, message)).startsWith("HTTP/1.1 405");
 
         assertThat(asked).as("what reached the server").isEmpty();
     }
 
     @Test
     void whatTwoReadersCouldTakeForTwoMessagesIsRefused() throws Exception {
-        final Path socket = gateway("one");
+        final int port = gateway("one");
         final String open = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\"";
         for (final String message :
                 List.of(
@@ -231,11 +229,11 @@ class VaultProxyMcpTest {
                         "{\"id\":1,\"method\":\"tools/list\"}",
                         "not json",
                         "")) {
-            assertThat(post(socket, TOKEN, message)).as(message).startsWith("HTTP/1.1 400");
+            assertThat(post(port, TOKEN, message)).as(message).startsWith("HTTP/1.1 400");
         }
         assertThat(
                         raw(
-                                socket,
+                                port,
                                 "POST / HTTP/1.1\r\nAuthorization: Bearer "
                                         + TOKEN
                                         + "\r\nContent-Type: application/json; charset=utf-7\r\nContent-Length: 2\r\n\r\n{}"))
@@ -284,7 +282,7 @@ class VaultProxyMcpTest {
 
     @Test
     void aHeaderThatFitsNoSingleRequestIsRefusedAndOneThatFitsPasses() throws Exception {
-        final Path socket = gateway("one");
+        final int port = gateway("one");
         final String call = request(1, "tools/call", "\"name\":\"read_ä\"");
         final String unnamed = request(2, "tools/call", "");
         answers = request -> json(result(1, "\"content\":[]"));
@@ -301,7 +299,7 @@ class VaultProxyMcpTest {
                         withHeaders(request(5, "tasks/get", "\"taskId\":\"t-1\""), "Mcp-Name: t-2"),
                         get + "Mcp-Method: tools/call\r\n\r\n",
                         get.replace("GET", "DELETE") + "Mcp-Name: write_a\r\n\r\n")) {
-            assertThat(raw(socket, wrong)).as(wrong).startsWith("HTTP/1.1 400");
+            assertThat(raw(port, wrong)).as(wrong).startsWith("HTTP/1.1 400");
         }
         assertThat(asked).as("what reached the server").isEmpty();
         final String encoded =
@@ -309,7 +307,7 @@ class VaultProxyMcpTest {
                         .encodeToString("read_ä".getBytes(StandardCharsets.UTF_8));
         assertThat(
                         raw(
-                                socket,
+                                port,
                                 withHeaders(
                                         call,
                                         "Mcp-Method: tools/call",
@@ -317,7 +315,7 @@ class VaultProxyMcpTest {
                 .startsWith("HTTP/1.1 200");
         assertThat(
                         raw(
-                                socket,
+                                port,
                                 withHeaders(
                                         request(1, "tasks/get", "\"taskId\":\"t-1\""),
                                         "Mcp-Name: t-1")))
@@ -328,7 +326,7 @@ class VaultProxyMcpTest {
     /** Harm: the runtime's own refusal quotes the key into the gateway's log. */
     @Test
     void aKeyOrHeaderThatCannotBeSentIsRefusedWithoutBeingRepeated() throws Exception {
-        final Path socket = gateway("one");
+        final int port = gateway("one");
         final String call = request(1, "tools/call", "\"name\":\"read_a\"");
         final List<String> uncaught = new CopyOnWriteArrayList<>();
         final Thread.UncaughtExceptionHandler before = Thread.getDefaultUncaughtExceptionHandler();
@@ -336,8 +334,8 @@ class VaultProxyMcpTest {
         final String key;
         final String header;
         try {
-            key = post(socket, BROKEN_TOKEN, call);
-            header = raw(socket, withHeaders(call, "Mcp-Param-Q: private\u0001value"));
+            key = post(port, BROKEN_TOKEN, call);
+            header = raw(port, withHeaders(call, "Mcp-Param-Q: private\u0001value"));
         } finally {
             Thread.setDefaultUncaughtExceptionHandler(before);
         }
@@ -356,7 +354,7 @@ class VaultProxyMcpTest {
     /** Harm: the task reads the server's key out of an answer. */
     @Test
     void anAnswerThatCarriesTheKeyIsWithheldInEveryFormAndNotJournaledAsGiven() throws Exception {
-        final Path socket = gateway("one");
+        final int port = gateway("one");
         final String call = request(1, "tools/call", "\"name\":\"read_a\"");
         final String base64 =
                 java.util.Base64.getEncoder().encodeToString(KEY.getBytes(StandardCharsets.UTF_8));
@@ -381,7 +379,7 @@ class VaultProxyMcpTest {
 
         for (final Said said : carrying) {
             answers = request -> said;
-            assertThat(post(socket, TOKEN, call))
+            assertThat(post(port, TOKEN, call))
                     .as("%s", said)
                     .startsWith("HTTP/1.1 502")
                     .contains("carried its key")
@@ -392,7 +390,7 @@ class VaultProxyMcpTest {
                         events(
                                 "data: {\"jsonrpc\":\"2.0\",\"method\":\"a\"}\n\n",
                                 "id: " + KEY + "\n\n");
-        assertThat(post(socket, TOKEN, call))
+        assertThat(post(port, TOKEN, call))
                 .as("a later event ends the stream")
                 .startsWith("HTTP/1.1 200")
                 .doesNotContain(KEY)
@@ -426,13 +424,12 @@ class VaultProxyMcpTest {
     @Test
     void aListWhoseSchemaNamesATokensFieldGoesOn() throws Exception {
         final String tools = TOOLS.replace("{\"type\":\"object\"}", "{\"access_token\":{}}");
-        final Path socket = gateway("one");
+        final int port = gateway("one");
 
         answers = request -> json(list(1, tools));
-        assertThat(body(post(socket, TOKEN, request(1, "tools/list", ""))))
-                .isEqualTo(list(1, tools));
+        assertThat(body(post(port, TOKEN, request(1, "tools/list", "")))).isEqualTo(list(1, tools));
         answers = request -> events("data: " + list(1, tools) + "\n\n");
-        assertThat(post(socket, TOKEN, request(1, "tools/list", ""))).contains("access_token");
+        assertThat(post(port, TOKEN, request(1, "tools/list", ""))).contains("access_token");
         assertThat(journal("one")).hasSize(2);
     }
 
@@ -462,13 +459,13 @@ class VaultProxyMcpTest {
     /** Harm: the journal says given, and hides a changed list, though the connection was cut. */
     @Test
     void whatWasReadBesideAnEventThatCutsTheStreamIsNotJournaledAsGiven() throws Exception {
-        final Path socket = gateway("one");
+        final int port = gateway("one");
         final String bad = "data: {\n\n";
 
         answers = request -> events("data: " + result(1, "\"ok\":1") + "\n\n" + bad);
-        final String call = post(socket, TOKEN, request(1, "tools/call", "\"name\":\"read_a\""));
+        final String call = post(port, TOKEN, request(1, "tools/call", "\"name\":\"read_a\""));
         answers = request -> events("data: " + list(2, TOOLS) + "\n\n" + bad);
-        final String withheld = post(socket, TOKEN, request(2, "tools/list", ""));
+        final String withheld = post(port, TOKEN, request(2, "tools/list", ""));
 
         assertThat(call).doesNotContain("\"ok\":1");
         assertThat(withheld).doesNotContain("read_a");
@@ -564,18 +561,18 @@ class VaultProxyMcpTest {
 
     @Test
     void aMessageBeyondTheBoundIsRefusedDeclaredOrInChunks() throws Exception {
-        final Path socket = gateway("one");
+        final int port = gateway("one");
         final String head =
                 "POST / HTTP/1.1\r\nAuthorization: Bearer "
                         + TOKEN
                         + "\r\nContent-Type: application/json\r\n";
         final int beyond = VaultProxy.WHOLE_LIMIT + 1;
 
-        assertThat(raw(socket, head + "Content-Length: " + beyond + "\r\n\r\n"))
+        assertThat(raw(port, head + "Content-Length: " + beyond + "\r\n\r\n"))
                 .startsWith("HTTP/1.1 413");
         assertThat(
                         raw(
-                                socket,
+                                port,
                                 head
                                         + "Transfer-Encoding: chunked\r\n\r\n"
                                         + Integer.toHexString(beyond)
@@ -596,8 +593,8 @@ class VaultProxyMcpTest {
                                         List.of("id: e1\ndata: " + result(1, "") + "\n\n"),
                                         "Mcp-Session-Id",
                                         "s-1");
-        final Path first = gateway("one");
-        final Path second = gateway("two");
+        final int first = gateway("one");
+        final int second = gateway("two");
         final String get = "GET / HTTP/1.1\r\nAuthorization: Bearer " + TOKEN + "\r\n";
         post(first, TOKEN, request(1, "initialize", ""));
         asked.clear();
@@ -629,9 +626,9 @@ class VaultProxyMcpTest {
         final String added = TOOLS.replace("read_a", "read_b");
         final String moved =
                 "{\"inputSchema\":{\"type\":\"object\"},\"description\":\"A\",\"name\":\"keep\"}";
-        final Path socket = gateway("one");
+        final int port = gateway("one");
         answers = request -> json(list(1, TOOLS + "," + kept + "," + gone));
-        post(socket, TOKEN, request(1, "tools/list", ""));
+        post(port, TOKEN, request(1, "tools/list", ""));
         // Two pages, the second one an event over several data lines, cut in the middle.
         answers =
                 request ->
@@ -652,8 +649,8 @@ class VaultProxyMcpTest {
                                                         + ","
                                                         + moved
                                                         + "],\"nextCursor\":\"p2\""));
-        post(socket, TOKEN, request(2, "tools/list", ""));
-        final String second = post(socket, TOKEN, request(3, "tools/list", "\"cursor\":\"p2\""));
+        post(port, TOKEN, request(2, "tools/list", ""));
+        final String second = post(port, TOKEN, request(3, "tools/list", "\"cursor\":\"p2\""));
 
         final List<Map<?, ?>> lines = journal("one");
         assertThat(lines).hasSize(3);
@@ -674,10 +671,10 @@ class VaultProxyMcpTest {
     @Test
     void aLineAfterTheTasksRecordIsGoneDoesNotBringItBack() throws Exception {
         answers = request -> json(list(1, TOOLS));
-        final Path socket = gateway("one");
+        final int port = gateway("one");
         Files.delete(file("one").getParent());
 
-        assertThat(post(socket, TOKEN, request(1, "tools/list", ""))).startsWith("HTTP/1.1 200");
+        assertThat(post(port, TOKEN, request(1, "tools/list", ""))).startsWith("HTTP/1.1 200");
 
         assertThat(file("one").getParent()).doesNotExist();
         assertThat(log).anyMatch(line -> line.contains("a line could not be written"));
@@ -686,7 +683,7 @@ class VaultProxyMcpTest {
     /** Harm: a server fills the gateway's memory with cursors. */
     @Test
     void aCursorTooLongToKeepLeavesItsListIncomplete() throws Exception {
-        final Path socket = gateway("one");
+        final int port = gateway("one");
         final String longest = "c".repeat(McpMemory.ID_LIMIT);
         for (final String cursor : List.of(longest, longest + "c")) {
             answers =
@@ -699,9 +696,9 @@ class VaultProxyMcpTest {
                                                     + "],\"nextCursor\":\""
                                                     + cursor
                                                     + "\""));
-            post(socket, TOKEN, request(1, "tools/list", ""));
+            post(port, TOKEN, request(1, "tools/list", ""));
             answers = request -> json(list(2, TOOLS));
-            post(socket, TOKEN, request(2, "tools/list", "\"cursor\":\"" + cursor + "\""));
+            post(port, TOKEN, request(2, "tools/list", "\"cursor\":\"" + cursor + "\""));
         }
 
         assertThat(journal("one").stream().map(line -> String.valueOf(line.get("complete"))))
@@ -712,13 +709,13 @@ class VaultProxyMcpTest {
     /** Harm: one small request makes the gateway keep and journal calls without end. */
     @Test
     void aBatchOfMoreMessagesThanItsBoundIsRefused() throws Exception {
-        final Path socket = gateway("one");
+        final int port = gateway("one");
         final String one = "{\"jsonrpc\":\"2.0\",\"method\":\"a\"}";
         answers = request -> new Said(202, null, List.of());
 
         final String full = "[" + (one + ",").repeat(McpMessage.BATCH - 1) + one + "]";
-        assertThat(post(socket, TOKEN, full)).startsWith("HTTP/1.1 202");
-        assertThat(post(socket, TOKEN, "[" + one + "," + full.substring(1)))
+        assertThat(post(port, TOKEN, full)).startsWith("HTTP/1.1 202");
+        assertThat(post(port, TOKEN, "[" + one + "," + full.substring(1)))
                 .startsWith("HTTP/1.1 400");
         assertThat(asked).as("what reached the server").hasSize(1);
     }
@@ -726,9 +723,9 @@ class VaultProxyMcpTest {
     @Test
     void aListOnAResumedStreamWithNoRequestKnownIsJournaledToo() throws Exception {
         answers = request -> events("id: e1\ndata: " + list(77, TOOLS) + "\n\n");
-        final Path socket = gateway("one");
+        final int port = gateway("one");
 
-        raw(socket, "GET / HTTP/1.1\r\nAuthorization: Bearer " + TOKEN + "\r\n\r\n");
+        raw(port, "GET / HTTP/1.1\r\nAuthorization: Bearer " + TOKEN + "\r\n\r\n");
 
         assertThat(journal("one"))
                 .singleElement()
@@ -742,7 +739,7 @@ class VaultProxyMcpTest {
     @Test
     void aGatewayStartedAgainComparesWithTheListBeforeIt() throws Exception {
         answers = request -> json(list(1, TOOLS));
-        final Path before = gateway("one");
+        final int before = gateway("one");
         post(before, TOKEN, request(1, "tools/list", ""));
         proxies.removeFirst().close();
         answers = request -> json(list(1, TOOLS.replace("\"A\"", "\"Other\"")));
@@ -755,19 +752,19 @@ class VaultProxyMcpTest {
 
     @Test
     void whatACallCameToIsNamedWithoutItsWords() throws Exception {
-        final Path socket = gateway("one");
+        final int port = gateway("one");
         final String call = request(1, "tools/call", "\"name\":\"read_a\"");
         answers =
                 request ->
                         json(
                                 "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"private\"}}");
-        post(socket, TOKEN, call);
+        post(port, TOKEN, call);
         answers = request -> json(result(1, "\"isError\":true"));
-        post(socket, TOKEN, call);
+        post(port, TOKEN, call);
         answers = request -> events(": nothing\n\n");
-        post(socket, TOKEN, call);
+        post(port, TOKEN, call);
         answers = request -> json(result(1, ""));
-        post(socket, TOKEN, request(1, "tools/call", "\"name\":\"x-" + KEY + "\""));
+        post(port, TOKEN, request(1, "tools/call", "\"name\":\"x-" + KEY + "\""));
 
         assertThat(journal("one").stream().map(line -> String.valueOf(line.get("outcome"))))
                 .containsExactly("error", "tool error", "no answer", "answered");
@@ -777,7 +774,7 @@ class VaultProxyMcpTest {
 
     @Test
     void anAnswerThatCannotBeReadDoesNotGoOnAndAnErrorKeepsItsStatus() throws Exception {
-        final Path socket = gateway("one");
+        final int port = gateway("one");
         final String list = request(1, "tools/list", "");
         final Map<Said, String> refused =
                 Map.of(
@@ -802,20 +799,20 @@ class VaultProxyMcpTest {
         refused.forEach(
                 (said, status) -> {
                     answers = request -> said;
-                    assertThat(post(socket, TOKEN, list))
+                    assertThat(post(port, TOKEN, list))
                             .as("%s", said)
                             .startsWith("HTTP/1.1 " + status)
                             .contains("jsonrpc")
                             .doesNotContain("private");
                 });
         answers = request -> events("data: " + result(1, "") + "\n\n", "data: private\n\n");
-        assertThat(post(socket, TOKEN, list))
+        assertThat(post(port, TOKEN, list))
                 .as("a later event ends the stream")
                 .startsWith("HTTP/1.1 200")
                 .doesNotContain("private")
                 .doesNotEndWith("0\r\n\r\n");
         answers = request -> new Said(202, null, List.of());
-        assertThat(post(socket, TOKEN, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/x\"}"))
+        assertThat(post(port, TOKEN, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/x\"}"))
                 .startsWith("HTTP/1.1 202");
         assertThat(log.toString()).doesNotContain("private");
     }
@@ -906,22 +903,22 @@ class VaultProxyMcpTest {
                                 : new Pass();
                     }
                 };
-        final Path socket = gateway("one");
+        final int port = gateway("one");
         final String read = request(1, "tools/call", "\"name\":\"read_a\"");
         final String write = request(2, "tools/call", "\"name\":\"write_a\"");
 
-        final String alone = post(socket, TOKEN, write);
+        final String alone = post(port, TOKEN, write);
         assertThat(asked).as("a refused call alone").isEmpty();
         answers = request -> json("[" + result(1, "\"ok\":1") + "]");
-        final String batch = post(socket, TOKEN, "[" + read + ", " + write + "]");
+        final String batch = post(port, TOKEN, "[" + read + ", " + write + "]");
         final String sent = asked.getFirst().body();
         answers =
                 request ->
                         events(
                                 "id: a\ndata: {\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"sampling/createMessage\"}\n\n",
                                 "data: " + list(3, TOOLS) + "\n\n");
-        final String cut = post(socket, TOKEN, request(3, "tools/list", ""));
-        final String events = post(socket, TOKEN, "[" + read + "," + write + "]");
+        final String cut = post(port, TOKEN, request(3, "tools/list", ""));
+        final String events = post(port, TOKEN, "[" + read + "," + write + "]");
 
         assertThat(body(alone)).contains("\"id\":2", "-32602", "write_a is not granted");
         assertThat(sent).as("what goes on of the batch").isEqualTo("[" + read + "]");
@@ -935,9 +932,9 @@ class VaultProxyMcpTest {
     @Test
     void theTasksOwnEndpointIsReadForItsNamesAloneAndKeepsNoJournalHere() throws Exception {
         answers = request -> json("{\"not\":\"mcp\"}");
-        final Path socket = gateway("one");
+        final int port = gateway("one");
 
-        final String answer = send(socket, "POST", "/x?y=1", OWN_TOKEN, "{\"a\":1,\"a\":2}");
+        final String answer = send(port, "POST", "/x?y=1", OWN_TOKEN, "{\"a\":1,\"a\":2}");
 
         assertThat(body(answer)).as("as before").contains("\"not\"");
         assertThat(asked.getFirst().target()).isEqualTo("/mcp/x?y=1");
@@ -967,8 +964,7 @@ class VaultProxyMcpTest {
 
     @Test
     void aServerWithoutAJournalIsNoGateway() {
-        final Path socket = home.resolve("none").resolve("vault.sock");
-        assertThatThrownBy(() -> proxy(socket, null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> proxy(null)).isInstanceOf(NullPointerException.class);
     }
 
     @Test
@@ -1033,23 +1029,21 @@ class VaultProxyMcpTest {
     }
 
     /** Starts a task's gateway, as one is started for each task. */
-    private Path gateway(final String task) throws IOException {
+    private int gateway(final String task) throws IOException {
         // As creating the container makes it, before any request can come.
         Files.createDirectories(file(task).getParent());
-        final Path socket = home.resolve(task).resolve("s" + proxies.size() + ".sock");
         final VaultProxy proxy =
                 proxy(
-                        socket,
                         new McpJournal(
                                 file(task),
                                 Clock.fixed(Instant.parse("2026-01-02T03:04:05Z"), ZoneOffset.UTC),
                                 log::add));
         proxies.add(proxy);
         Thread.ofPlatform().daemon().start(proxy);
-        return socket;
+        return proxy.port();
     }
 
-    private VaultProxy proxy(final Path socket, final @Nullable McpJournal journal) {
+    private VaultProxy proxy(final @Nullable McpJournal journal) {
         final String upstream = "http://127.0.0.1:" + server.getAddress().getPort() + "/mcp";
         final TokenExchange exchange =
                 presented ->
@@ -1063,7 +1057,7 @@ class VaultProxyMcpTest {
                             default -> new TokenExchange.Rejected();
                         };
         return new VaultProxy(
-                VaultProxy.Listening.on(socket),
+                Destination.here(),
                 "http://127.0.0.1:1",
                 exchange,
                 "Authorization",
@@ -1090,18 +1084,18 @@ class VaultProxyMcpTest {
                 McpSpans.NONE);
     }
 
-    private static String post(final Path socket, final String token, final String message) {
-        return send(socket, "POST", "/", token, message);
+    private static String post(final int port, final String token, final String message) {
+        return send(port, "POST", "/", token, message);
     }
 
     private static String send(
-            final Path socket,
+            final int port,
             final String method,
             final String target,
             final String token,
             final String message) {
         return raw(
-                socket,
+                port,
                 method
                         + " "
                         + target
@@ -1113,8 +1107,8 @@ class VaultProxyMcpTest {
                         + message);
     }
 
-    private static String raw(final Path socket, final String request) {
-        try (SocketChannel channel = SocketChannel.open(UnixDomainSocketAddress.of(socket))) {
+    private static String raw(final int port, final String request) {
+        try (SocketChannel channel = Destination.connected(port)) {
             channel.write(ByteBuffer.wrap(request.getBytes(StandardCharsets.UTF_8)));
             return new String(
                     Channels.newInputStream(channel).readAllBytes(), StandardCharsets.UTF_8);

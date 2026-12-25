@@ -27,6 +27,7 @@ class ScenarioAgentTest {
     private static final List<String> WITHOUT =
             List.of(
                     "agent-session.feature: porelo task start {task}",
+                    "package-credentials.feature: porelo task start {task}",
                     "task-network-interface.feature: porelo task start fresh",
                     "task-network-interface.feature: porelo task start {task}",
                     "task-package-upgrade.feature: new upgrade tasks are started",

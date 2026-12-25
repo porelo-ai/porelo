@@ -1,6 +1,7 @@
 package org.fuin.porelo.agent.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
@@ -20,7 +21,7 @@ import org.junit.jupiter.api.Test;
 class AgentRecordsTest {
 
     /** Everything a definition can declare, but for what excludes it, which {@link #URL} has. */
-    private static final String SOCKET =
+    private static final String FULL =
             """
             {"name":"example","label":"Example","binary":"example-cli",
              "gitIdentity":{"name":"Example","email":"noreply@example.com"},
@@ -29,7 +30,7 @@ class AgentRecordsTest {
              "supportsResume":true,"resumeFlag":"--resume","openingFlag":"--open",
              "tokenEnvironment":{"_default":"EXAMPLE_KEY"},
              "packaged":[{"source":"/usr/lib/example","target":"/opt/example"}],
-             "provider":{"dialect":"native","default":"first","endpoint":"socket",
+             "provider":{"dialect":"native","default":"first","endpoint":"url",
                "socketEnvironment":"EXAMPLE_SOCKET","addsPath":false,"knows":["first"]},
              "allowedDomains":["api.example.com"],"refusedDomains":["ads.example.com"],
              "configDirectory":"~/.example","loginArguments":["login"],
@@ -60,7 +61,7 @@ class AgentRecordsTest {
             """
                     .formatted("a".repeat(64));
 
-    /** An agent reached at an address, with what only such a one declares. */
+    /** What {@link #FULL} excludes. */
     private static final String URL =
             """
             {"name":"example","label":"Example","binary":"example-cli",
@@ -79,22 +80,39 @@ class AgentRecordsTest {
     void everyMemberOfTheContractsDefinitionSurvivesPorelosType() {
         // Harm: a member the contract gains is never read, and an agent's declaration has no
         // effect that anybody notices.
-        final List<Definition> all = List.of(sent(SOCKET), sent(URL));
+        final List<Definition> all = List.of(sent(FULL), sent(URL));
 
         assertThat(unset(all, "definition")).as("the fixture sets every member").isEmpty();
-        assertThat(AgentRecords.definition(AgentRecords.definition(sent(SOCKET))))
-                .isEqualTo(sent(SOCKET));
+        assertThat(AgentRecords.definition(AgentRecords.definition(sent(FULL))))
+                .isEqualTo(sent(FULL));
+    }
+
+    @Test
+    void aDefinitionThatNamesASocketOrNoEndpointIsRefusedWithItsReason() {
+        // Harm: the task starts, and its agent waits at a socket that is not there.
+        final Definition socket =
+                sent(FULL.replace("\"endpoint\":\"url\"", "\"endpoint\":\"socket\""));
+        final Definition none = sent(FULL.replace("\"endpoint\":\"url\",", ""));
+
+        assertThatThrownBy(() -> AgentRecords.definition(socket))
+                .isInstanceOf(AgentException.class)
+                .hasMessageContaining("'provider.endpoint' is 'socket'")
+                .hasMessageContaining("declare 'url'");
+        assertThatThrownBy(() -> AgentRecords.definition(none))
+                .isInstanceOf(AgentException.class)
+                .hasMessageContaining("'provider.endpoint' is missing")
+                .hasMessageContaining("declare 'url'");
     }
 
     @Test
     void everyMemberOfPorelosDefinitionSurvivesTheContracts() {
-        final AgentDefinition socket = AgentRecords.definition(sent(SOCKET));
+        final AgentDefinition full = AgentRecords.definition(sent(FULL));
         final AgentDefinition url = AgentRecords.definition(sent(URL));
 
-        assertThat(unset(List.of(socket, url), "definition"))
+        assertThat(unset(List.of(full, url), "definition"))
                 .as("the fixture fills every member")
                 .isEmpty();
-        for (final AgentDefinition each : List.of(socket, url)) {
+        for (final AgentDefinition each : List.of(full, url)) {
             assertThat(DefinitionDocuments.read(DefinitionDocuments.write(each))).isEqualTo(each);
         }
     }

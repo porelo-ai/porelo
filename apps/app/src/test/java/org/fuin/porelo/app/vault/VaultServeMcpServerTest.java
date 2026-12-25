@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.io.Writer;
-import java.net.UnixDomainSocketAddress;
+import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.channels.SocketChannel;
@@ -42,6 +42,17 @@ class VaultServeMcpServerTest {
             "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"look_up\"}}";
 
     private static final String TASK = "porelo-shop-example";
+
+    /** The port the broker is started on. */
+    private final int port = freePort();
+
+    private static int freePort() {
+        try (java.net.ServerSocket free = new java.net.ServerSocket(0)) {
+            return free.getLocalPort();
+        } catch (final java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+    }
 
     @TempDir Path dir;
 
@@ -119,8 +130,8 @@ class VaultServeMcpServerTest {
                 List.of(
                         "vault",
                         "serve",
-                        "--socket",
-                        dir.resolve("s").toString(),
+                        "--port",
+                        String.valueOf(port),
                         "--credential",
                         "docs",
                         "--auth-header",
@@ -154,8 +165,7 @@ class VaultServeMcpServerTest {
     }
 
     private String send(final String token) throws Exception {
-        try (SocketChannel channel =
-                SocketChannel.open(UnixDomainSocketAddress.of(dir.resolve("s")))) {
+        try (SocketChannel channel = SocketChannel.open(new InetSocketAddress("127.0.0.1", port))) {
             channel.write(
                     ByteBuffer.wrap(
                             ("POST / HTTP/1.1\r\nAuthorization: Bearer "

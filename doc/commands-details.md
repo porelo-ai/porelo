@@ -426,7 +426,9 @@ and test that work in the project's own container setup before approving it. Its
 frozen and read only; it has the project's image and limits, and, as the task that built the work had them, the
 project's egress, repository broker and host services, but no credential. It has no agent, no agent files, no
 provider credential, provider proxy or phantom token, no MCP endpoint and no right, so the gate takes no push from it
-and nothing it holds reaches the account's vault or daemon. A shell is attached; run the build or the tests there
+and nothing it holds reaches the account's vault or daemon. Where the project has a repository broker, it holds the
+token in that broker's address, which reads those repositories and nothing else. A shell is attached; run the build or
+the tests there
 and read their output and exit as they come: Porelo draws no verdict from them. The start is held to the commit
 named: when the push moved before its run pinned it, the task is removed again and the start ends with exit 69,
 `MovedSinceReview`. `porelo task attach TASK` brings the
@@ -833,11 +835,14 @@ say so; and at a terminal, a passphrase kept in the keyring that no longer opens
 
 ### Logs
 
-**`task logs`** shows the files of the gate, broker, relay (for an agent that takes a socket), resolver, proxy and clearance watcher, and in `task.log`
-what an unattended agent printed. `porelo task logs TASK task.log --follow` shows that at a terminal while the agent
-runs, in the agent's own words, or as it came where the agent does not answer; a line of more than 4 MiB is left out
-and named. Into a pipe or a file the log goes as it came. `resolver.log` and `proxy.log` are the names the task asked for and connected to, each with `allowed` or
-`refused`. `events.jsonl` is what the firewall blocked: look there when a task starts and then
+**`task logs`** shows the files of the gate, credential broker, package repository broker, resolver, proxy and
+clearance watcher, and in `task.log` what an unattended agent printed. `porelo task logs TASK task.log --follow` shows
+that at a terminal while the agent runs, in the agent's own words, or as it came where the agent does not answer; a
+line of more than 4 MiB is left out and named. Into a pipe or a file the log goes as it came. What a program in the
+task prints stays as it prints it (for example, a build tool printing a package repository address with its task
+token); Porelo itself writes that token in no line, and the token is worth nothing outside this account and nothing
+after the task ends. `resolver.log` and `proxy.log` are the names the task asked for and connected to, each with
+`allowed` or `refused`. `events.jsonl` is what the firewall blocked: look there when a task starts and then
 does nothing. The logs **do not survive a restart**: `--zip` keeps them, with what `task status`, `task files` and
 `talk log` say about the task, in `porelo-logs-<task>-<UTC time>.zip` here or in the file you name.
 
@@ -1335,9 +1340,8 @@ Credentials, and the broker that lets a task use one without holding it. See
 | `porelo vault devices` | Lists what can open the vault: the passphrase and each device. |
 | `porelo vault revoke ID` | Removes a device's way in. The last way in is never removed. |
 | `porelo vault clear [--yes] [--dry-run] [--force] [--json]` | Removes the vault, its backup and lock, the daemon-owned share and what the keyring caches of it, with what the transports keep in it. Lists it first; `--yes` clears it. |
-| `porelo vault serve` | The credential proxy a task's requests go through. Started per task. |
-| `porelo vault relay` | Forwards a port in a task's namespace, or a socket it binds in the task's root, to the proxy's socket. Started per task through the task's network namespace, it waits there until its starter confirmed the task's run, and one that is not confirmed ends before it listens, binds or records anything. A socket in the task's root is bound only while the task's process still has the start it was given, and is unlinked again when the process no longer has it once it is bound. |
-| `porelo vault repositories` | The broker a task reads its project's package repositories with a credential through: `GET` and `HEAD` under each declared prefix, the vault's credential added. Started per task. |
+| `porelo vault serve` | The credential proxy a task's requests go through, on a loopback port of this host (`--port`). Started per task. |
+| `porelo vault repositories` | The broker a task reads its project's package repositories with a credential through, on a loopback port of this host (`--port`, `--token-file`, `--reuse-token`): `GET` and `HEAD` under each declared prefix, the task's token required first in the path and removed before forwarding, the vault's credential added. Started per task. |
 | `porelo vault agent --for URL` | An ssh-agent that signs with the one key git needs for that repository (the instance, `git`, the person), for the command it serves. No task is given one. |
 | `porelo vault credential` | git's credential helper. Run by git. `--for <url>` states git's need at an https address, or at an http address on the loopback, and answers it with the credential declared for it ([A program reading a private repository](credentials.md#a-program-reading-a-private-repository)); `--entry <name>` reads a plain vault entry that is no forge credential and refuses a credential's or an old forge name, naming `--for`. The user name is the one the credential states, else `--username`, else the one the adapter of the forge at that address declares; without any the helper names that adapter, answers nothing and exits 1. |
 

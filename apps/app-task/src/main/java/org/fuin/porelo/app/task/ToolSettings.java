@@ -7,7 +7,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import org.fuin.porelo.agent.api.ContainerFile;
 import org.fuin.porelo.app.model.EcosystemDetector;
 import org.fuin.porelo.app.taskstate.TaskWiring;
@@ -32,6 +31,19 @@ final class ToolSettings {
 
     private ToolSettings() {
         throw new UnsupportedOperationException("Utility class");
+    }
+
+    /**
+     * Returns an address of the form a repository has at the task's broker, but of no broker: what
+     * an adapter is asked with before anything of the task is made, so that one that refuses it
+     * refuses the start there. Settings written for it are never placed.
+     *
+     * @param name The repository's name.
+     * @return The address.
+     */
+    static String standIn(final String name) {
+        return TaskWiring.repositoryUrl(
+                65_535, org.fuin.porelo.vault.PhantomToken.PREFIX + "x".repeat(32), name);
     }
 
     /** What asking the adapters came to. */
@@ -60,33 +72,33 @@ final class ToolSettings {
      * @param project The project, read.
      * @param directories Where adapters are installed, the account's own first.
      * @param adapters Who asks an installed adapter.
-     * @param brokered The names of the repositories a credential reads, which the task reaches
-     *     through its repository broker.
+     * @param addresses The address of each repository the task reads through its repository broker,
+     *     by name; every other is given with its own.
      * @return The files, or why the task must not start.
      */
     static Answer ask(
             final Project project,
             final List<Path> directories,
             final EcosystemDetector adapters,
-            final Set<String> brokered) {
+            final Map<String, String> addresses) {
         return ask(
                 project,
                 directories,
                 adapters,
                 org.fuin.porelo.wire.LimitFactors.DEFAULT,
-                brokered);
+                addresses);
     }
 
     /**
-     * Asks as {@link #ask(Project, List, EcosystemDetector, Set)} does, every adapter's time limits
+     * Asks as {@link #ask(Project, List, EcosystemDetector, Map)} does, every adapter's time limits
      * under the account's factors.
      *
      * @param project The project, read.
      * @param directories Where adapters are installed, the account's own first.
      * @param adapters Who asks an installed adapter.
      * @param limits The factors each adapter is started under.
-     * @param brokered The names of the repositories a credential reads, which the task reaches
-     *     through its repository broker.
+     * @param addresses The address of each repository the task reads through its repository broker,
+     *     by name; every other is given with its own.
      * @return The files, or why the task must not start.
      */
     static Answer ask(
@@ -94,7 +106,7 @@ final class ToolSettings {
             final List<Path> directories,
             final EcosystemDetector adapters,
             final org.fuin.porelo.wire.LimitFactors limits,
-            final Set<String> brokered) {
+            final Map<String, String> addresses) {
         if (project.toolRepositories().isEmpty()) {
             return new Answer.Files(List.of());
         }
@@ -106,10 +118,7 @@ final class ToolSettings {
                     // adapter is given the broker's address, and the task never learns where it is.
                     .add(
                             new Repository(
-                                    each.name(),
-                                    brokered.contains(each.name())
-                                            ? TaskWiring.repositoryUrl(each.name())
-                                            : each.url()));
+                                    each.name(), addresses.getOrDefault(each.name(), each.url())));
         }
         final List<InstalledEcosystems.Description> installed;
         try {

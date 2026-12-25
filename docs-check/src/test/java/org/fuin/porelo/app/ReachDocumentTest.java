@@ -16,7 +16,6 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.egress.Reach;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.taskstate.TaskReports;
-import org.fuin.porelo.app.taskstate.TaskWiring;
 import org.fuin.porelo.shield.NftRuleset;
 import org.fuin.porelo.supervisor.RepositoryProxy;
 import org.fuin.porelo.supervisor.VaultProxy;
@@ -90,7 +89,7 @@ class ReachDocumentTest {
     void statesWhatTheRepositoryBrokerPassesAndWhereTheTaskReachesIt() throws IOException {
         final String page = page();
         assertThat(page)
-                .contains("`127.0.0.1:" + TaskWiring.REPOSITORY_PORT + "/<name>/`")
+                .contains("`http://host.containers.internal:<port>/<token>/<name>/`")
                 .contains("at most " + RepositoryProxy.REDIRECTS + " times")
                 .contains("A binary answer, such as a jar, passes unread");
         for (final String method : RepositoryProxy.METHODS) {

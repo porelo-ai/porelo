@@ -5,8 +5,8 @@
 # one thing - an abstract unix socket is connected to only where the peer wears 'porelo'
 # (Porelo's packaged binaries, the file beside this one) or 'porelo-task' (the task's own
 # processes). Every other abstract unix connect is refused. A path socket is held by file
-# rules, not the peer rule, so this lock serves the @porelo-<what> abstract names bound inside
-# the task's network namespace: the vault proxy, the ssh agent, the mailbox and the broker.
+# rules, not the peer rule. Porelo itself binds no socket for a task: its brokers and its gate are
+# reached at addresses, and its mailbox is files.
 #
 # Held only where the kernel mediates unix sockets
 # (/sys/kernel/security/apparmor/features/network/af_unix); elsewhere the profile loads and the
@@ -58,7 +58,7 @@ profile porelo-task flags=(attach_disconnected, mediate_deleted) {
   # agent runs in. An unconnected datagram is not restricted; Porelo's sockets are streams.
   unix (create, bind, listen, accept, getattr, setattr, getopt, setopt, shutdown, read, write, send, receive),
 
-  # THE LOCK. Only Porelo's packaged binaries may serve the @porelo-<what> abstract names.
+  # THE LOCK. No abstract name another process of the account serves is reached.
   # A path socket is held by file rules, so this peer rule does not guard one.
   unix (connect) peer=(label=porelo),
 

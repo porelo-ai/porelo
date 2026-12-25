@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import org.fuin.porelo.agent.api.ContainerFile;
 import org.fuin.porelo.core.project.Builds;
 import org.fuin.porelo.core.project.Project;
@@ -42,10 +41,6 @@ class HelperStartingTest {
 
     private boolean clearanceStarted = true;
 
-    private boolean relayStarted = true;
-
-    private boolean repositoryRelayStarted = true;
-
     private boolean gateStarted = true;
 
     private boolean workspacePrepared = true;
@@ -53,10 +48,6 @@ class HelperStartingTest {
     private boolean startsFromBranch;
 
     private boolean withWorkspace;
-
-    private boolean withPlumbing;
-
-    private boolean withRepositories;
 
     private boolean withMcp;
 
@@ -79,14 +70,6 @@ class HelperStartingTest {
                                 "127.0.0.1")
                         : null,
                 List.of(),
-                withPlumbing
-                        ? new CredentialWiring.CredentialPlumbing(
-                                dir.resolve("vault.sock"), "api.example", Map.of())
-                        : null,
-                withRepositories
-                        ? new CredentialWiring.RepositoryPlumbing(
-                                dir.resolve("repo.sock"), Map.of())
-                        : null,
                 issued,
                 withMcp
                         ? new McpWiring.Endpoint(
@@ -119,19 +102,6 @@ class HelperStartingTest {
                             @Override
                             public void started() {
                                 seen.add("started");
-                            }
-
-                            @Override
-                            public boolean startRelay(final Path socket) {
-                                seen.add("relay");
-                                return relayStarted;
-                            }
-
-                            @Override
-                            public boolean startRepositoryRelay(
-                                    final CredentialWiring.RepositoryPlumbing repositories) {
-                                seen.add("repository relay");
-                                return repositoryRelayStarted;
                             }
 
                             @Override
@@ -249,31 +219,6 @@ class HelperStartingTest {
     }
 
     @Test
-    void aRelayThatDidNotComeUpEndsTheStartBeforeAnyLaterHelper() throws Exception {
-        withPlumbing = true;
-        relayStarted = false;
-
-        final StepOutcome<HelpersStarted> outcome = start(new RecordedNotices());
-
-        assertThat(outcome).isInstanceOf(StepOutcome.Ended.class);
-        assertThat(seen)
-                .containsExactly("tools", "agent files", "started", "relay", "set-up failed");
-    }
-
-    @Test
-    void aRepositoryRelayThatDidNotComeUpEndsTheStartBeforeTheBuildsWatch() throws Exception {
-        withRepositories = true;
-        repositoryRelayStarted = false;
-
-        final StepOutcome<HelpersStarted> outcome = start(new RecordedNotices());
-
-        assertThat(outcome).isInstanceOf(StepOutcome.Ended.class);
-        assertThat(seen)
-                .containsExactly(
-                        "tools", "agent files", "started", "repository relay", "set-up failed");
-    }
-
-    @Test
     void aGateThatDidNotComeUpEndsTheStartBeforeTheWorkspaceIsPrepared() throws Exception {
         withWorkspace = true;
         gateStarted = false;
@@ -347,8 +292,6 @@ class HelperStartingTest {
     void aWholeStartRunsEveryHelperInOrderAndSaysTheMcpLineBeforeTheWorkspacesFiles()
             throws Exception {
         withWorkspace = true;
-        withPlumbing = true;
-        withRepositories = true;
         withMcp = true;
         issued = IssuedFixture.issued();
         final RecordedNotices notices = new RecordedNotices();
@@ -361,8 +304,6 @@ class HelperStartingTest {
                         "tools",
                         "agent files",
                         "started",
-                        "relay",
-                        "repository relay",
                         "builds",
                         "gate",
                         "prepare",

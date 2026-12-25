@@ -859,10 +859,10 @@ public final class MachineReadiness {
     }
 
     /**
-     * Reports whether a task container will be able to reach Porelo's sockets.
+     * Reports whether sshd will be able to reach the daemon's socket.
      *
-     * <p>Without the policy the container's connection is refused and the agent reports an
-     * authentication failure, so the cause is asked about here rather than left to be guessed.
+     * <p>Without the policy a socket forward over ssh is reset with nothing said, so the cause is
+     * asked about here rather than left to be guessed.
      *
      * @return A line describing the state.
      */
@@ -891,7 +891,9 @@ public final class MachineReadiness {
                     context.paths().selinuxInstaller());
         }
         return Probe.missing(
-                name, "a task cannot reach the vault proxy", context.paths().selinuxInstaller());
+                name,
+                "a socket forward with ssh -L to the daemon's socket is reset",
+                context.paths().selinuxInstaller());
     }
 
     /**

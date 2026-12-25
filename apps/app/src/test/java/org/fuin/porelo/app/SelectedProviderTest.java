@@ -302,7 +302,7 @@ class SelectedProviderTest {
                 provider:
                   default: provider-a
                   dialect: dialect-a
-                  socket_env: EXAMPLE_SOCKET
+                  endpoint: url
                 """);
         final AgentDefinition agnostic =
                 agent(
@@ -574,8 +574,7 @@ class SelectedProviderTest {
                         """
                 provider:
                   dialect: dialect-a
-                  endpoint: socket
-                  socket_env: EXAMPLE_SOCKET
+                  endpoint: url
                 """);
 
         assertThat(SelectedProvider.consider(fixtures(), noDefault, null).refusal())
@@ -594,8 +593,7 @@ class SelectedProviderTest {
                         """
                 provider:
                   dialect: dialect-a
-                  endpoint: socket
-                  socket_env: EXAMPLE_SOCKET
+                  endpoint: url
                 """);
 
         assertThat(SelectedProvider.consider(fixtures(), noDefault, "nowhere").wanted())
@@ -612,8 +610,7 @@ class SelectedProviderTest {
                         """
                 provider:
                   dialect: dialect-a
-                  endpoint: socket
-                  socket_env: EXAMPLE_SOCKET
+                  endpoint: url
                 """);
         for (final String requested : new String[] {null, "nowhere", "provider-a"}) {
             final SelectedProvider.Choice choice =

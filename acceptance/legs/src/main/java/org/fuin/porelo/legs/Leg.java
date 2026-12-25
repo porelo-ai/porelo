@@ -322,9 +322,9 @@ public final class Leg {
                 streamed(build, install(), "installing");
 
                 // Where the package would load them, as root, after the binaries are in place and
-                // before anything starts the daemon: from then on a task runs in porelo-task and
-                // may connect only to a socket one of Porelo's binaries bound, and every scenario
-                // that reaches the vault proxy or the relay says the profile lets Porelo through.
+                // before anything starts the daemon: from then on a task runs in porelo-task, and
+                // every scenario whose agent reaches its credential broker says the profile lets
+                // it through.
                 // The account install lives outside /usr, so porelo and porelod enter porelo
                 // themselves. Copied under /etc/apparmor.d, so a restart scenario's boot loads
                 // them again.

@@ -40,7 +40,7 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Spec;
 
 /**
- * Serves the vault proxy for one task, on a port of this host's loopback, a unix socket, or both.
+ * Serves the vault proxy for one task, on a port of this host's loopback.
  *
  * <p><strong>This process mints the phantom token, not the caller.</strong> The token and the real
  * credential then live in the same place, which is what lets the credential be read per request and
@@ -54,8 +54,7 @@ import picocli.CommandLine.Spec;
 @Command(
         name = "serve",
         mixinStandardHelpOptions = true,
-        description =
-                "Serves the credential proxy for one task on a loopback port, a unix socket, or both.")
+        description = "Serves the credential proxy for one task on a loopback port.")
 public class VaultServeCommand implements Callable<Integer>, PoreloFactory.ContextAware {
 
     private static final String SIDECAR = "sidecar.json";
@@ -80,18 +79,11 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
     @Option(
             names = "--port",
             paramLabel = "<n>",
+            required = true,
             description =
                     "Port on 127.0.0.1 to listen on; only this account's connections are served."
                             + " Zero picks a free one.")
-    private @Nullable Integer port;
-
-    @Option(
-            names = "--socket",
-            paramLabel = "<file>",
-            description =
-                    "Unix socket to bind, created owner-only. Needed without --port, and served"
-                            + " beside it.")
-    private @Nullable Path socket;
+    private int port;
 
     @Option(
             names = "--credential",
@@ -358,15 +350,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
 
-        final Integer number = port;
-        if (number == null && socket == null) {
-            err.println(
-                    "porelo: --port or --socket is needed, the place the credential proxy listens"
-                            + " at");
-            err.flush();
-            return 2;
-        }
-        if (number != null && (number < 0 || number > 65535)) {
+        if (port < 0 || port > 65535) {
             err.println("porelo: --port takes a port number, 0 to 65535");
             err.flush();
             return 2;
@@ -633,11 +617,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                 : UsageAdapter.open(context, agent, err);
                 VaultProxy proxy =
                         new VaultProxy(
-                                new VaultProxy.Listening(
-                                        socket,
-                                        number == null
-                                                ? null
-                                                : new VaultProxy.Port(number, account(err))),
+                                new VaultProxy.Port(port, account(err)),
                                 upstream,
                                 exchange(
                                         broker,
@@ -683,8 +663,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                 org.fuin.porelo.supervisor.McpSpans.of(
                                         container == null ? "" : container,
                                         org.fuin.porelo.core.process.ServedTask.trace()));
-                // Closed by a signal too, not only on return: the proxy's close removes its
-                // socket, and a socket left behind reads as a live broker.
+                // Closed by a signal too, not only on return: its last answers are still read.
                 Teardown closing = Teardown.arm(ending(proxy::close, adapter))) {
 
             if (!recordedThenPublished(
@@ -705,12 +684,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                 return 70;
             }
 
-            if (number != null) {
-                out.println("port      127.0.0.1:" + proxy.port());
-            }
-            if (socket != null) {
-                out.println("socket    " + socket);
-            }
+            out.println("port      127.0.0.1:" + proxy.port());
             out.println("upstream  " + upstream);
             out.println("scope     " + credential + "/" + task);
             out.println(authQuery == null ? "header    " + authHeader : "query     " + authQuery);
@@ -740,8 +714,8 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
         return 0;
     }
 
-    /** The check of who connects to the port, each refusal said in the task's {@code vault.log}. */
-    private static SameAccount account(PrintWriter err) {
+    /** The check of who connects to the port, each refusal said in the broker's log. */
+    static SameAccount account(PrintWriter err) {
         return SameAccount.ofThisProcess(
                 SameAccount.saying(
                         line -> {
@@ -892,7 +866,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                 .resolve(name + ".token");
     }
 
-    private static @Nullable String read(Path file) {
+    static @Nullable String read(Path file) {
         try {
             final String value = java.nio.file.Files.readString(file).strip();
             return value.isEmpty() ? null : value;
@@ -1052,7 +1026,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
         return true;
     }
 
-    private static void writeOwnerOnly(Path file, String content, PrintWriter err) {
+    static void writeOwnerOnly(Path file, String content, PrintWriter err) {
         if (file == null) {
             return;
         }

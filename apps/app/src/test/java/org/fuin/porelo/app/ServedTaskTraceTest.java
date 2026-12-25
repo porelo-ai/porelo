@@ -12,7 +12,6 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.io.Writer;
 import java.net.InetSocketAddress;
-import java.net.UnixDomainSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.channels.SocketChannel;
@@ -52,6 +51,17 @@ class ServedTaskTraceTest {
 
     /** What the task's own request names. */
     private static final String CHOSEN = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
+
+    /** The port the broker is started on. */
+    private final int port = freePort();
+
+    private static int freePort() {
+        try (java.net.ServerSocket free = new java.net.ServerSocket(0)) {
+            return free.getLocalPort();
+        } catch (final java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+    }
 
     @TempDir Path dir;
 
@@ -106,11 +116,13 @@ class ServedTaskTraceTest {
 
         serve(
                 "502",
-                dir.resolve("s"),
+                dir.resolve("t"),
                 () -> "",
-                "/corp/marker-path",
+                "/{token}/corp/marker-path",
                 "vault",
                 "repositories",
+                "--token-file",
+                dir.resolve("t").toString(),
                 "--repository",
                 "corp=corp-nexus|https://127.0.0.1:1/m/");
 
@@ -152,11 +164,13 @@ class ServedTaskTraceTest {
             final String answer =
                     serve(
                             "200",
-                            dir.resolve("s"),
+                            dir.resolve("t"),
                             () -> "",
-                            "/corp/marker-path?q=marker-query",
+                            "/{token}/corp/marker-path?q=marker-query",
                             "vault",
                             "repositories",
+                            "--token-file",
+                            dir.resolve("t").toString(),
                             "--repository",
                             "corp=corp-nexus|" + upstream.address() + "m/");
 
@@ -174,7 +188,7 @@ class ServedTaskTraceTest {
     private void holdsNothingOfTheTask() {
         assertThat(telemetry.spans().toString() + telemetry.measures() + telemetry.lines())
                 .as("what leaves the machine holds nothing of the task's request or its answer")
-                .doesNotContain("marker", CHOSEN.substring(3, 35));
+                .doesNotContain("marker", CHOSEN.substring(3, 35), "porelo_pt_");
     }
 
     private void declareRepository(final String address) throws IOException {
@@ -246,8 +260,8 @@ class ServedTaskTraceTest {
         final List<String> arguments = new ArrayList<>(List.of(words));
         arguments.addAll(
                 List.of(
-                        "--socket",
-                        dir.resolve("s").toString(),
+                        "--port",
+                        String.valueOf(port),
                         "--pid-file",
                         dir.resolve("p").toString(),
                         "--seconds",
@@ -259,12 +273,12 @@ class ServedTaskTraceTest {
         }
         assertThat(served.isDone()).as("%s", err).isFalse();
         final String answer;
-        try (SocketChannel channel =
-                SocketChannel.open(UnixDomainSocketAddress.of(dir.resolve("s")))) {
+        try (SocketChannel channel = SocketChannel.open(new InetSocketAddress("127.0.0.1", port))) {
             channel.write(
                     ByteBuffer.wrap(
                             ("GET "
-                                            + path
+                                            + path.replace(
+                                                    "{token}", Files.readString(ready).strip())
                                             + " HTTP/1.1\r\n"
                                             + header.line()
                                             + "Traceparent: "

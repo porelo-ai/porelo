@@ -1,3 +1,4 @@
+# Reads porelo's printed form: the start's line on a repository, which names the variable and no token.
 @slow
 Feature: A package repository's credential is a record at its address and path
 
@@ -136,6 +137,91 @@ Feature: A package repository's credential is a record at its address and path
         And its output contains "second status 200"
         # The task's own credential is dropped by the broker, which adds the recorded one.
         And its output contains "sent by the task status 200"
+        # The address holds this task's own token. Asked from this host without it, with another task's or as another
+        # of its accounts, the broker answers nothing the repository holds. A token goes to curl over standard input
+        # and to grep from its file, so this script puts it on no command line.
+        When a script runs about the task:
+            """
+            seen=$(mktemp -d)
+            trap 'porelo task remove porelo-packages_other --force > /dev/null 2>&1; rm -rf "$seen"' EXIT
+            ask() { sed 's/^/url = "/; s/$/"/' | "$@" curl -s -o /dev/null -w '%{http_code}' --max-time 20 -K -; }
+            another() { podman unshare setpriv --reuid 1000 --regid 1000 --clear-groups "$@"; }
+            address() { podman exec --user agent {task} printenv PORELO_REPOSITORY_FIRST_URL; }
+            url=$(address)
+            token=$(cat {state}/repository.token)
+            port=$(printf '%s' "$url" | sed 's|^http://host\.containers\.internal:\([0-9]*\)/.*|\1|')
+            [ -n "$token" ] && [ "$url" = "http://host.containers.internal:$port/$token/first/" ] \
+                && echo "the address is the port, the token and the name"
+            porelo task remove porelo-packages_other --force > /dev/null 2>&1
+            timeout 900 porelo task start other --project packages --repository packages --agent stub --detach \
+                --clearance deny > "$seen/start" 2>&1
+            echo "other start exit $?"
+            others=$(dirname {state})/porelo-packages_other
+            theirs=$(cat "$others/repository.token")
+            [ -n "$theirs" ] && [ "$theirs" != "$token" ] && echo "each task has a token of its own"
+            grep -x 'repository first as PORELO_REPOSITORY_FIRST_URL' "$seen/start"
+            grep -cFf "$others/repository.token" "$seen/start" | sed 's/^/token in what the start said: /'
+            here="http://127.0.0.1:$port"
+            echo "its token: $(echo "$here/$token/first/lib/d.jar" | ask env)"
+            echo "no token: $(echo "$here/first/lib/refused.jar" | ask env)"
+            echo "a wrong token: $(echo "$here/${token}x/first/lib/refused.jar" | ask env)"
+            echo "another task's token: $(echo "$here/$theirs/first/lib/refused.jar" | ask env)"
+            echo "another account: $(echo "$here/$token/first/lib/refused.jar" | ask another)"
+            grep -q 'refused a connection of another account, uid [0-9]' {state}/repository.log \
+                && echo "repository.log names the other account"
+            grep -c 'refused.jar' "$HOME/porelo-package-manager/manager.log" | sed 's/^/refused requests at the manager: /'
+            # What Porelo writes: every file of both tasks' state, their logs among them, the event log, and the
+            # command lines of the helpers. The first line of each pair shows that there was something to read.
+            grep -c 'GET /first/lib/a.jar -> 200' {state}/repository.log | sed 's/^/lines on the first jar: /'
+            grep -rlFf {state}/repository.token -f "$others/repository.token" {state} "$others" > "$seen/holding"
+            grep -c '/repository\.token$' "$seen/holding" | sed 's/^/token files of the two tasks: /'
+            grep -vc '/repository\.token$' "$seen/holding" | sed 's/^/other files that hold a token: /'
+            porelo events > "$seen/events" 2>&1
+            grep -q 'porelo-packages_other' "$seen/events" && echo "the event log names the other task"
+            grep -cFf {state}/repository.token -f "$others/repository.token" "$seen/events" | sed 's/^/token in the event log: /'
+            ps -eww -o args > "$seen/commands"
+            grep -qF "$others/repository.token" "$seen/commands" && echo "its broker's command line was read"
+            grep -cFf {state}/repository.token -f "$others/repository.token" "$seen/commands" | sed 's/^/token on a command line: /'
+            # In the task's network only its forwarder listens, for lookups and web connections.
+            pid=$(podman inspect --format '{{.State.Pid}}' {task})
+            podman unshare nsenter --target "$pid" --net ss -ltnH | awk '{ print $4 }' > "$seen/listeners"
+            grep -q ':53$' "$seen/listeners" && echo "the task's forwarder listens"
+            grep -vE ':(53|80|443)$' "$seen/listeners" | sed 's/^/listens in the task: /'
+            podman exec --user root {task} find / '(' -path /proc -o -path /sys ')' -prune -o -path '*porelo*' \
+                -printf '%y %p\n' > "$seen/files" 2>/dev/null
+            grep -q '^d /run/porelo/' "$seen/files" && echo "Porelo's directories in the task were read"
+            grep '^s ' "$seen/files" | sed 's/^s /socket in the task: /'
+            porelo task stop {task} > /dev/null 2>&1
+            porelo task start {task} --detach > /dev/null 2>&1; echo "resume exit $?"
+            [ -n "$url" ] && [ "$(address)" = "$url" ] && echo "the address is the same after a stop and a start"
+            podman exec --user agent {task} sh -c 'curl -s -o /dev/null -w "after the resume status %{http_code}\n" "$PORELO_REPOSITORY_FIRST_URL"lib/e.jar'
+            """
+        Then its output contains "the address is the port, the token and the name"
+        And its output contains "other start exit 0"
+        And its output contains "each task has a token of its own"
+        And its output contains "repository first as PORELO_REPOSITORY_FIRST_URL"
+        And its output contains "token in what the start said: 0"
+        And its output contains "its token: 200"
+        And its output contains "no token: 403"
+        And its output contains "a wrong token: 403"
+        And its output contains "another task's token: 403"
+        And its output contains "another account: 000"
+        And its output contains "repository.log names the other account"
+        And its output contains "refused requests at the manager: 0"
+        And its output contains "lines on the first jar: 1"
+        And its output contains "token files of the two tasks: 2"
+        And its output contains "other files that hold a token: 0"
+        And its output contains "the event log names the other task"
+        And its output contains "token in the event log: 0"
+        And its output contains "its broker's command line was read"
+        And its output contains "token on a command line: 0"
+        And its output contains "the task's forwarder listens"
+        And its output does not contain "listens in the task:"
+        And its output contains "Porelo's directories in the task were read"
+        And its output does not contain "socket in the task:"
+        And its output contains "resume exit 0"
+        And its output contains "the address is the same after a stop and a start"
+        And its output contains "after the resume status 200"
         When a script runs:
             """
             w="$HOME/porelo-package-manager"

@@ -286,8 +286,8 @@ public final class Reach {
                         Kind.CONTROL),
                 new Row(
                         Part.REACH,
-                        "The git gate, the credential broker, the task's resolver and its"
-                                + " proxy",
+                        "The git gate, the credential broker, the package repository broker, the"
+                                + " task's resolver and its proxy",
                         "One address and a port each on this machine, never \"the machine\", and"
                                 + " none of another task",
                         Kind.CONTROL),
@@ -378,11 +378,13 @@ public final class Reach {
                 new Row(
                         Part.HOLD,
                         "A package repository's credential",
-                        "Never in the container, nor any token for it: the task's repository"
-                                + " broker adds it on the host to each request, and the task reads"
-                                + " the repository at `127.0.0.1:"
-                                + TaskWiring.REPOSITORY_PORT
-                                + "/<name>/`",
+                        "Never in the container: the task's repository broker adds it on the host to"
+                                + " each request, and the task reads the repository at an address of"
+                                + " this host that holds a token of the task's own, `"
+                                + TaskWiring.repositoryUrl(0, "<token>", "<name>")
+                                        .replace(":0/", ":<port>/")
+                                + "`. The token is worth nothing outside this account and after"
+                                + " the task's end",
                         Kind.CONTROL),
                 new Row(
                         Part.HOLD,
@@ -457,10 +459,10 @@ public final class Reach {
                         Part.HOLD,
                         "A task trying waiting work",
                         "Started with `--no-agent` at another task's waiting push: the push's head"
-                                + " read only, the project's egress, repository broker and host"
-                                + " services, and no agent, provider credential, phantom token, MCP"
-                                + " endpoint, credential or right; no agent can be started in it"
-                                + " later ([details](commands-details.md#trying-waiting-work-without-an-agent))",
+                                + " read only, the project's egress and host services, the repository"
+                                + " broker with its token, and no agent, provider credential or"
+                                + " phantom token for one, MCP endpoint, credential or right; no"
+                                + " agent can be started in it later ([details](commands-details.md#trying-waiting-work-without-an-agent))",
                         Kind.CONTROL),
                 new Row(
                         Part.HOLD,

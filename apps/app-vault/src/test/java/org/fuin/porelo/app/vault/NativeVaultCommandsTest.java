@@ -57,7 +57,6 @@ class NativeVaultCommandsTest {
                     VaultPassphraseCommand.class,
                     VaultPutCommand.class,
                     VaultRekeyCommand.class,
-                    VaultRelayCommand.class,
                     VaultRemoveCommand.class,
                     VaultRenewCommand.class,
                     VaultRepositoriesCommand.class,

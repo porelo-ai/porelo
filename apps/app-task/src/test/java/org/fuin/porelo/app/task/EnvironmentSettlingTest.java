@@ -69,8 +69,10 @@ class EnvironmentSettlingTest {
                 new EnvironmentSettling.Ports() {
                     @Override
                     public CredentialWiring.@Nullable RepositoryPlumbing startRepositories(
-                            final List<PackagesNeed.Resolved> readBy, final String container) {
-                        seen.add("repositories " + container);
+                            final List<PackagesNeed.Resolved> served,
+                            final String container,
+                            final int port) {
+                        seen.add("repositories " + container + " " + port);
                         if (helper != null) {
                             world.cleanup.helperStarted(helper.toHandle());
                         }
@@ -100,10 +102,30 @@ class EnvironmentSettlingTest {
                                 StepWorld.CONTAINER,
                                 request,
                                 TaskParts.ownWork(),
-                                List.of(),
                                 values,
                                 wired),
                         world.notices);
+    }
+
+    /** One repository the task's broker serves, on the port held for it. */
+    private static final List<PackagesNeed.Resolved> SERVED =
+            List.of(
+                    new PackagesNeed.Resolved(
+                            new org.fuin.porelo.core.project.ToolRepository(
+                                    "maven", "central", "https://nexus.corp.example/m/", "ghost"),
+                            null,
+                            null));
+
+    private static BrokerWired serving(final Map<String, String> environment) {
+        return new BrokerWired(
+                new TaskWiring(null, 0, 0, 47, null, List.of()),
+                environment,
+                null,
+                List.of(),
+                Map.of(),
+                null,
+                null,
+                SERVED);
     }
 
     private static BrokerWired wired(
@@ -116,7 +138,8 @@ class EnvironmentSettlingTest {
                 List.of(),
                 Map.of(),
                 null,
-                plumbing);
+                plumbing,
+                List.of());
     }
 
     @Test
@@ -138,10 +161,8 @@ class EnvironmentSettlingTest {
         assertThat(environment.get("AGENT_TOKEN")).isNotBlank().isNotEqualTo(SECRET);
         assertThat(world.notices.lines).containsExactly("token     AGENT_TOKEN");
         assertThat(seen)
-                .containsExactly(
-                        "repositories " + StepWorld.CONTAINER,
-                        "token variable agent-a",
-                        "held agent-a");
+                .as("no repository broker is asked for where none is served")
+                .containsExactly("token variable agent-a", "held agent-a");
     }
 
     @Test
@@ -165,7 +186,7 @@ class EnvironmentSettlingTest {
         final Map<String, String> environment = new LinkedHashMap<>();
         final CredentialWiring.CredentialPlumbing plumbing =
                 new CredentialWiring.CredentialPlumbing(
-                        dir.resolve("vault.sock"), "api.example", Map.of("AGENT_TOKEN", "phantom"));
+                        "api.example", Map.of("AGENT_TOKEN", "phantom"));
         try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {
             final StepOutcome<EnvironmentSettled> outcome =
                     run(
@@ -189,21 +210,18 @@ class EnvironmentSettlingTest {
         world = new StepWorld(dir);
         repositories =
                 new CredentialWiring.RepositoryPlumbing(
-                        dir.resolve("repositories.sock"),
+                        Map.of("central", "http://127.0.0.1:1/"),
                         Map.of("PORELO_REPOSITORY_CENTRAL_URL", "http://127.0.0.1:1/"));
         variable = null;
         final Map<String, String> environment = new LinkedHashMap<>();
         try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {
             final StepOutcome<EnvironmentSettled> outcome =
-                    run(
-                            installed,
-                            AgentSideFixture.project(""),
-                            Map.of(),
-                            wired(null, environment));
+                    run(installed, AgentSideFixture.project(""), Map.of(), serving(environment));
 
             assertThat(((StepOutcome.GoOn<EnvironmentSettled>) outcome).value().repositories())
                     .isSameAs(repositories);
         }
+        assertThat(seen).startsWith("repositories " + StepWorld.CONTAINER + " 47");
         assertThat(environment)
                 .containsExactly(Map.entry("PORELO_REPOSITORY_CENTRAL_URL", "http://127.0.0.1:1/"));
     }
@@ -237,7 +255,7 @@ class EnvironmentSettlingTest {
                                             installed,
                                             AgentSideFixture.project(""),
                                             Map.of(),
-                                            wired(null, environment)))
+                                            serving(environment)))
                     .isInstanceOf(CredentialWiring.BrokerDown.class);
 
             world.takeBack();

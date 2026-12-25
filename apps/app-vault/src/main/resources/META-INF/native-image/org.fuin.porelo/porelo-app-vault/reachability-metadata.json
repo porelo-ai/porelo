@@ -945,41 +945,6 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.vault.VaultRelayCommand",
-      "fields": [
-        {
-          "name": "at"
-        },
-        {
-          "name": "bindIn"
-        },
-        {
-          "name": "listen"
-        },
-        {
-          "name": "pid"
-        },
-        {
-          "name": "pidFile"
-        },
-        {
-          "name": "pidStarted"
-        },
-        {
-          "name": "socket"
-        },
-        {
-          "name": "spec"
-        }
-      ],
-      "methods": [
-        {
-          "name": "<init>",
-          "parameterTypes": []
-        }
-      ]
-    },
-    {
       "type": "org.fuin.porelo.app.vault.VaultRemoveCommand",
       "fields": [
         {
@@ -1023,16 +988,22 @@
           "name": "pidFile"
         },
         {
+          "name": "port"
+        },
+        {
           "name": "repositories"
+        },
+        {
+          "name": "reuseToken"
         },
         {
           "name": "seconds"
         },
         {
-          "name": "socket"
+          "name": "spec"
         },
         {
-          "name": "spec"
+          "name": "tokenFile"
         }
       ],
       "methods": [
@@ -1115,9 +1086,6 @@
         },
         {
           "name": "seconds"
-        },
-        {
-          "name": "socket"
         },
         {
           "name": "spec"

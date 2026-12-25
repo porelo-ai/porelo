@@ -1,11 +1,9 @@
 # AppArmor profile 'porelo': the label Porelo's own binaries wear.
 #
 # It confines nothing. It exists to be named: a task runs in 'porelo-task' (the file beside this
-# one), which may connect to no unix socket whose peer is not 'porelo' or 'porelo-task'. So a
-# socket bound by any other process of the account - a stand-in for the broker or the vault - is
-# refused at the task's connect, the property the SELinux module in selinux/ buys by forbidding
-# the bind. AppArmor cannot forbid an unconfined process a bind, so the lock sits on the
-# connecting side.
+# one), which may connect to no abstract unix socket whose peer is not 'porelo' or 'porelo-task'.
+# So one that any other process of the account serves is refused at the task's connect. AppArmor
+# cannot forbid an unconfined process a bind, so the lock sits on the connecting side.
 #
 # Attached by path to the packaged binaries. A binary anywhere else - a developer's build, an
 # account install in ~/.local/bin - enters this profile itself at start (porelo and porelod

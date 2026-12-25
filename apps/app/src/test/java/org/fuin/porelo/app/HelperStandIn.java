@@ -48,7 +48,7 @@ public final class HelperStandIn {
                told=
                while [ $# -gt 0 ]; do
                  [ "$1" = --pid-file ] && pid_file=$2
-                 case "$1" in relay|port-relay|read) entering=1 ;; --pid|--bind-in) told=1 ;; esac
+                 case "$1" in port-relay|read) entering=1 ;; --pid) told=1 ;; esac
                  shift
                done
                if [ -n "$entering" ] && [ -n "$told" ]; then

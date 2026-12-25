@@ -76,7 +76,7 @@ class VaultServePlaceTest {
     @Test
     void withoutAPlaceOrWithNoPortNumberItIsRefused() {
         assertThat(serve()).isEqualTo(2);
-        assertThat(err.toString()).contains("--port or --socket is needed");
+        assertThat(err.toString()).contains("'--port");
         assertThat(serve("--port", "65536")).isEqualTo(2);
         assertThat(dir.resolve("t")).doesNotExist();
     }

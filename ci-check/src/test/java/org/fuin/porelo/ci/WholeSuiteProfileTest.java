@@ -267,7 +267,6 @@ class WholeSuiteProfileTest {
                         "PinnedBinaryInContainerTest.java",
                         "TaskImageMirrorBuildTest.java",
                         "TaskSessionPrivilegeTest.java",
-                        "VaultSocketInTaskTest.java",
                         "TransportFenceMachineTest.java");
         final Element probes =
                 profile(pom, PROBES)

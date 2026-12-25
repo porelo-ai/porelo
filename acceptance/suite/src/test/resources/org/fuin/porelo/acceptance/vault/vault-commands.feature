@@ -19,7 +19,6 @@ Feature: The vault commands
             | list       |
             | remove     |
             | serve      |
-            | relay      |
             | agent      |
             | unlock     |
             | lock       |

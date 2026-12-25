@@ -182,7 +182,7 @@ class CommandTelemetryTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"vault relay", "shield read", "task port-relay"})
+    @ValueSource(strings = {"shield read", "task port-relay"})
     void aCommandInATasksNetworkOpensNone(final String name) {
         final String[] words = name.split(" ");
 

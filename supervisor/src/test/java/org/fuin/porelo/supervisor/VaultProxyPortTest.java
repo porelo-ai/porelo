@@ -13,10 +13,6 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
-import java.net.UnixDomainSocketAddress;
-import java.nio.ByteBuffer;
-import java.nio.channels.Channels;
-import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -132,7 +128,7 @@ class VaultProxyPortTest {
     @EnumSource(Found.class)
     void aConnectionThatIsNotThisAccountsIsClosedUnread(final Found what) throws Exception {
         found = what;
-        serve(null);
+        serve();
 
         final Socket other = client(true);
 
@@ -148,7 +144,7 @@ class VaultProxyPortTest {
 
     @Test
     void thisAccountWithTheTasksTokenIsServed() throws Exception {
-        serve(null);
+        serve();
 
         assertThat(answer(client(false), TOKEN)).startsWith("HTTP/1.1 200").contains("\"ok\"");
 
@@ -159,7 +155,7 @@ class VaultProxyPortTest {
     @ParameterizedTest
     @ValueSource(strings = {"", "porelo_pt_anotherTasks", "porelo_pt_removed"})
     void withoutATokenOfThisTaskNothingIsAskedOfTheProvider(final String token) throws Exception {
-        serve(null);
+        serve();
 
         assertThat(answer(client(false), token)).startsWith("HTTP/1.1 401");
 
@@ -172,7 +168,7 @@ class VaultProxyPortTest {
 
     @Test
     void itListensOnOneLoopbackAddressAlone() throws Exception {
-        serve(null);
+        serve();
 
         for (final String address : List.of("127.0.0.2", "::1")) {
             assertThatThrownBy(
@@ -187,17 +183,8 @@ class VaultProxyPortTest {
     }
 
     @Test
-    void withAPortAndASocketBothAnswer() throws Exception {
-        final Path socket = dir.resolve("vault/vault.sock");
-        serve(socket);
-
-        assertThat(answer(socket)).as("the socket").startsWith("HTTP/1.1 200");
-        assertThat(answer(client(false), TOKEN)).as("the port").startsWith("HTTP/1.1 200");
-    }
-
-    @Test
     void anotherAccountsConnectionsTakeNoPlaceOfTheTasksOwn() throws Exception {
-        serve(null);
+        serve();
         for (int i = 0; i < VaultProxy.AT_ONCE + 10; i++) {
             client(true);
         }
@@ -208,24 +195,18 @@ class VaultProxyPortTest {
     }
 
     @Test
-    void oneMoreThanHavePlacesWaitsUntilOneIsFreeThoseOfTheSocketCounted() throws Exception {
-        final Path socket = dir.resolve("vault/vault.sock");
+    void oneMoreThanHavePlacesWaitsUntilOneIsFree() throws Exception {
         judging = true;
-        serve(socket);
+        serve();
         final CountDownLatch answered = new CountDownLatch(VaultProxy.AT_ONCE);
         for (int i = 0; i < VaultProxy.AT_ONCE; i++) {
-            final boolean bySocket = i == 0;
-            final Socket client = bySocket ? null : client(false);
+            final Socket client = client(false);
             Thread.ofPlatform()
                     .daemon(true)
                     .start(
                             () -> {
                                 try {
-                                    if (client == null) {
-                                        answer(socket);
-                                    } else {
-                                        answer(client, TOKEN);
-                                    }
+                                    answer(client, TOKEN);
                                 } catch (final IOException ex) {
                                     // Its end is all that counts.
                                 } finally {
@@ -268,15 +249,13 @@ class VaultProxyPortTest {
         assertThat(answered.await(30, TimeUnit.SECONDS)).as("all others end").isTrue();
     }
 
-    private void serve(final Path socket) {
+    private void serve() {
         proxy =
                 new VaultProxy(
-                        new VaultProxy.Listening(
-                                socket,
-                                new VaultProxy.Port(
-                                        0,
-                                        SameAccount.ofThisProcess(
-                                                owners(), SameAccount.saying(refused::add)))),
+                        new VaultProxy.Port(
+                                0,
+                                SameAccount.ofThisProcess(
+                                        owners(), SameAccount.saying(refused::add))),
                         "http://127.0.0.1:" + upstream.getAddress().getPort(),
                         token -> {
                             presented.add(token);
@@ -377,14 +356,6 @@ class VaultProxyPortTest {
         } catch (final SocketException ex) {
             // Closed unread, which the kernel answers with a reset.
             return "";
-        }
-    }
-
-    private static String answer(final Path socket) throws IOException {
-        try (SocketChannel channel = SocketChannel.open(UnixDomainSocketAddress.of(socket))) {
-            channel.write(ByteBuffer.wrap(request(TOKEN)));
-            return new String(
-                    Channels.newInputStream(channel).readAllBytes(), StandardCharsets.UTF_8);
         }
     }
 }

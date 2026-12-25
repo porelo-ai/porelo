@@ -14,7 +14,6 @@ import picocli.CommandLine.Command;
             VaultListCommand.class,
             VaultRemoveCommand.class,
             VaultServeCommand.class,
-            VaultRelayCommand.class,
             VaultRepositoriesCommand.class,
             VaultAgentCommand.class,
             VaultCredentialCommand.class,

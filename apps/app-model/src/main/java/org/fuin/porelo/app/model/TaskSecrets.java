@@ -65,14 +65,23 @@ public final class TaskSecrets {
     /** The phantom provider token's entry, after the task's container name. */
     public static final String PROVIDER = "/provider-token";
 
+    /** The package repositories' token's entry, after the task's container name. */
+    static final String REPOSITORIES = "/repository-token";
+
     /**
-     * What a task keeps: either token may be absent - a task without a gate, or without a provider.
+     * What a task keeps: each token may be absent - a task without a gate, without a provider, or
+     * whose broker serves no package repository.
      *
      * @param gate The gate token, or {@code null}.
      * @param provider The phantom provider token, or {@code null}.
+     * @param routes The phantom token of each further credential, by its name.
+     * @param repositories The token in the addresses of its package repositories, or {@code null}.
      */
     public record Tokens(
-            @Nullable String gate, @Nullable String provider, Map<String, String> routes) {
+            @Nullable String gate,
+            @Nullable String provider,
+            Map<String, String> routes,
+            @Nullable String repositories) {
         /** Without what it holds, as a line must never carry that. */
         @Override
         public String toString() {
@@ -88,6 +97,18 @@ public final class TaskSecrets {
          */
         public Tokens(@Nullable String gate, @Nullable String provider) {
             this(gate, provider, Map.of());
+        }
+
+        /**
+         * Tokens of a task whose broker serves no package repository.
+         *
+         * @param gate The gate's token, or {@code null}.
+         * @param provider The proxy's token, or {@code null}.
+         * @param routes The token of each further credential, by its name.
+         */
+        public Tokens(
+                @Nullable String gate, @Nullable String provider, Map<String, String> routes) {
+            this(gate, provider, routes, null);
         }
     }
 
@@ -191,7 +212,10 @@ public final class TaskSecrets {
 
     private String keepHeld(
             String container, Tokens tokens, java.util.function.Supplier<Set<String>> existing) {
-        if (tokens.gate() == null && tokens.provider() == null && tokens.routes().isEmpty()) {
+        if (tokens.gate() == null
+                && tokens.provider() == null
+                && tokens.routes().isEmpty()
+                && tokens.repositories() == null) {
             return "";
         }
         final Optional<VaultFile.Opener> opener = context.opener();
@@ -229,6 +253,7 @@ public final class TaskSecrets {
                                                                         .retired(owner(name)));
                                 put(updated, container + GATE, tokens.gate());
                                 put(updated, container + PROVIDER, tokens.provider());
+                                put(updated, container + REPOSITORIES, tokens.repositories());
                                 tokens.routes()
                                         .forEach(
                                                 (name, token) ->
@@ -280,7 +305,8 @@ public final class TaskSecrets {
                     new Tokens(
                             value(entries.get(PREFIX + container + GATE)),
                             value(entries.get(PREFIX + container + PROVIDER)),
-                            routes));
+                            routes,
+                            value(entries.get(PREFIX + container + REPOSITORIES))));
         } catch (VaultException ex) {
             return Optional.empty();
         }
@@ -618,8 +644,8 @@ public final class TaskSecrets {
     }
 
     /**
-     * Reads a running task's two tokens from its runtime directory, where the launch left them: the
-     * gate's in its resume record, the proxy's in its token file.
+     * Reads a running task's tokens from its runtime directory, where the launch left them: the
+     * gate's in its resume record, each broker's in its token files.
      *
      * @param runtime The task's runtime directory.
      * @return What is there.
@@ -632,18 +658,7 @@ public final class TaskSecrets {
                 gate = token;
             }
         }
-        String provider = null;
-        try {
-            final java.nio.file.Path file = runtime.resolve(PROVIDER_FILE);
-            if (java.nio.file.Files.isRegularFile(file)) {
-                provider =
-                        java.nio.file.Files.readString(
-                                        file, java.nio.charset.StandardCharsets.UTF_8)
-                                .strip();
-            }
-        } catch (java.io.IOException ex) {
-            // A proxy that wrote no token has none to keep.
-        }
+        final String provider = tokenIn(runtime.resolve(PROVIDER_FILE));
         final Map<String, String> routes = new LinkedHashMap<>();
         final java.nio.file.Path directory = runtime.resolve(ROUTES_DIRECTORY);
         if (java.nio.file.Files.isDirectory(directory)) {
@@ -665,8 +680,31 @@ public final class TaskSecrets {
                 // A route whose token cannot be read has none to keep.
             }
         }
-        return new Tokens(gate, provider == null || provider.isEmpty() ? null : provider, routes);
+        return new Tokens(gate, provider, routes, tokenIn(runtime.resolve(REPOSITORY_FILE)));
     }
+
+    /**
+     * The token a broker wrote to a file, or {@code null}: one that wrote none has none to keep.
+     */
+    private static @Nullable String tokenIn(final java.nio.file.Path file) {
+        if (!java.nio.file.Files.isRegularFile(file)) {
+            return null;
+        }
+        try {
+            final String token =
+                    java.nio.file.Files.readString(file, java.nio.charset.StandardCharsets.UTF_8)
+                            .strip();
+            return token.isEmpty() ? null : token;
+        } catch (java.io.IOException ex) {
+            return null;
+        }
+    }
+
+    /**
+     * The repository broker's token file in a task's runtime directory, as {@code vault
+     * repositories --token-file} writes it.
+     */
+    public static final String REPOSITORY_FILE = "repository.token";
 
     /**
      * The proxy's token file in a task's runtime directory, as {@code vault serve --token-file}

@@ -1,9 +1,11 @@
 package org.fuin.porelo.app.task;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.app.base.Destination;
+import org.fuin.porelo.app.model.PackagesNeed;
 import org.fuin.porelo.core.project.Parameters;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.gate.review.TaskParts;
@@ -20,6 +22,7 @@ import org.jspecify.annotations.Nullable;
  * @param parts The parts the start records.
  * @param values The values the task is started with, by name.
  * @param extras The credentials the task is given, by name.
+ * @param readBy The project's tool repositories, each with the credential that reads it.
  */
 record BrokerWiringAsked(
         Project project,
@@ -29,7 +32,8 @@ record BrokerWiringAsked(
         Map<String, String> projectOrigins,
         TaskParts parts,
         Map<String, Parameters.Given> values,
-        Map<String, Destination> extras) {
+        Map<String, Destination> extras,
+        List<PackagesNeed.Resolved> readBy) {
 
     /** Refuses a missing part. */
     BrokerWiringAsked {
@@ -39,5 +43,6 @@ record BrokerWiringAsked(
         Objects.requireNonNull(parts, "parts");
         Objects.requireNonNull(values, "values");
         Objects.requireNonNull(extras, "extras");
+        Objects.requireNonNull(readBy, "readBy");
     }
 }

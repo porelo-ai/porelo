@@ -24,8 +24,8 @@ import org.jspecify.annotations.Nullable;
  * AgentDefinition#DEFAULT_TOKEN_KEY} as the fallback.
  *
  * @param upstream Real API endpoint the proxy forwards to.
- * @param socketEnvironment Variable naming the unix socket the agent should use, or {@code null} if
- *     the agent cannot be pointed at one.
+ * @param socketEnvironment Variable naming a unix socket, or {@code null}. Porelo sets none: a task
+ *     reaches its broker at an address.
  * @param authHeader Credential type to header name.
  * @param authPrefix Credential type to the string placed before the credential.
  * @param endpoint What the agent is able to address the proxy as.
@@ -160,40 +160,43 @@ public record ProviderRoute(
     /**
      * What an agent can be pointed at.
      *
-     * <p>Declared by the agent because it is a property of the agent, not of the provider: the same
-     * provider is reached over a socket by one agent and only as a URL by another. Porelo decides
-     * how to satisfy it, and the two are satisfied very differently - a socket is a file the
-     * container mounts, while a URL needs something listening in the container's own network
-     * namespace, because a host-side listener is either unreachable from a rootless container or
-     * bound to every interface.
+     * <p>Declared by the agent because it is a property of the agent, not of the provider. There is
+     * one: a task's broker listens on the host and is reached at an address, and nothing of
+     * Porelo's enters the task to give it a socket.
      */
     public enum Endpoint {
 
-        /** A unix socket path in an environment variable. The default, and the safer one. */
-        SOCKET,
-
-        /** An {@code http://} address, for an agent that can only be given a URL. */
+        /** An {@code http://} address. */
         URL;
+
+        private static final String DECLARE_AN_ADDRESS =
+                "declare 'url' and name the variable for it in 'base_url_env'";
 
         /**
          * Returns the endpoint a definition names.
          *
-         * @param declared Value from the definition, or {@code null} for the default.
+         * @param declared Value from the definition, or {@code null} for one that names none.
          * @param origin Where the definition came from, for the error message.
          * @return The endpoint.
+         * @throws AgentException If it names none, a socket or anything else that is no address.
          */
         public static Endpoint of(@Nullable String declared, String origin) {
             if (declared == null || declared.isBlank()) {
-                return SOCKET;
+                throw new AgentException(
+                        origin + ": 'provider.endpoint' is missing; " + DECLARE_AN_ADDRESS);
             }
             return switch (declared.toLowerCase(java.util.Locale.ROOT)) {
-                case "socket" -> SOCKET;
+                case "socket" ->
+                        throw new AgentException(
+                                origin
+                                        + ": 'provider.endpoint' is 'socket', but a task reaches its"
+                                        + " broker only at an address; "
+                                        + DECLARE_AN_ADDRESS);
                 case "url" -> URL;
                 default ->
                         throw new AgentException(
                                 origin
-                                        + ": 'proxy.endpoint' must be 'socket'"
-                                        + " or 'url', not '"
+                                        + ": 'provider.endpoint' must be 'url', not '"
                                         + declared
                                         + "'");
             };
@@ -213,7 +216,7 @@ public record ProviderRoute(
             @Nullable String socketEnvironment,
             Map<String, String> authHeader,
             Map<String, String> authPrefix) {
-        this(upstream, socketEnvironment, authHeader, authPrefix, Map.of(), Endpoint.SOCKET, "");
+        this(upstream, socketEnvironment, authHeader, authPrefix, Map.of(), Endpoint.URL, "");
     }
 
     /**
@@ -231,14 +234,7 @@ public record ProviderRoute(
             Map<String, String> authHeader,
             Map<String, String> authPrefix,
             Map<String, String> unbrokerable) {
-        this(
-                upstream,
-                socketEnvironment,
-                authHeader,
-                authPrefix,
-                unbrokerable,
-                Endpoint.SOCKET,
-                "");
+        this(upstream, socketEnvironment, authHeader, authPrefix, unbrokerable, Endpoint.URL, "");
     }
 
     /**

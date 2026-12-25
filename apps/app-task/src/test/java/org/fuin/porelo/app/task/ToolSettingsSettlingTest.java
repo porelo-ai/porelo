@@ -5,11 +5,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.StringReader;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import org.fuin.porelo.app.model.PackagesNeed;
 import org.fuin.porelo.core.credential.CredentialException;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.core.project.ToolRepository;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.junit.jupiter.api.Test;
 
@@ -30,6 +31,10 @@ class ToolSettingsSettlingTest {
 
     private boolean unreadable;
 
+    private List<PackagesNeed.Resolved> readBy = List.of();
+
+    private Map<String, String> asked = Map.of();
+
     private ToolSettings.Answer answer = new ToolSettings.Answer.Files(List.of());
 
     private StepOutcome<ToolsSettled> settle() {
@@ -40,12 +45,13 @@ class ToolSettingsSettlingTest {
                                 if (unreadable) {
                                     throw new CredentialException("vault marker");
                                 }
-                                return List.of();
+                                return readBy;
                             }
 
                             @Override
                             public ToolSettings.Answer ask(
-                                    final Project project, final Set<String> brokered) {
+                                    final Project project, final Map<String, String> addresses) {
+                                asked = addresses;
                                 return answer;
                             }
                         })
@@ -104,5 +110,25 @@ class ToolSettingsSettlingTest {
         assertThat(refused.reason()).isEqualTo(StartRefusal.TOOL_SETTINGS_REFUSED);
         assertThat(refused.detail()).containsExactly("adapter marker");
         assertThat(refused.nothingCreated()).isTrue();
+    }
+
+    @Test
+    void aRepositoryACredentialReadsIsAskedWithAnAddressThatIsNoneYet() {
+        readBy =
+                List.of(
+                        new PackagesNeed.Resolved(
+                                new ToolRepository(
+                                        "maven", "public", "https://repo.example.org/m/", null),
+                                null,
+                                null),
+                        new PackagesNeed.Resolved(
+                                new ToolRepository(
+                                        "maven", "corp", "https://nexus.corp.example/m/", "ghost"),
+                                null,
+                                "marker"));
+
+        settle();
+
+        assertThat(asked).containsExactly(Map.entry("corp", ToolSettings.standIn("corp")));
     }
 }

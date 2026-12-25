@@ -170,9 +170,8 @@ with `sudo apparmor/install-apparmor-profile.sh` from Porelo's source tree.
 
 `doctor` reports a missing SELinux policy and names
 `sudo /usr/share/porelo/selinux/install-selinux-policy.sh` to compile and load it. A compiled module
-is tied to the policy version of the machine that built it. Without the policy, a task cannot
-connect to the vault socket, the denial is not audited, and you see an agent that cannot
-authenticate with **nothing in the audit log**.
+is tied to the policy version of the machine that built it. Without the policy, a socket
+forward with `ssh -L` onto the daemon's socket is reset, with **nothing in the audit log**.
 
 An upgrade of the package reloads the module where it is loaded. Where that could not happen,
 `doctor` names the module as older than the package's and what it refuses, such as sshd for a
@@ -232,7 +231,7 @@ The start reports these security properties:
 
 - **`token`**: the agent gets a stand-in token, valid for this task only, never your key.
 
-- **`vault`**: the socket that swaps that token for the real credential on the way out.
+- **`vault`**: the broker on this host that swaps that token for the real credential on the way out.
 
 - **`provider`**: the provider is reachable, but what the container holds for it is worth
   nothing there.

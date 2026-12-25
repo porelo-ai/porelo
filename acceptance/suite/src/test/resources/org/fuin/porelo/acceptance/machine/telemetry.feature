@@ -77,7 +77,7 @@ Feature: One trace of a command, of porelod and of the programs both ran
             """
         Then its output contains "it listens"
         # The helpers in the task's network: those of its start run for longer than a collector is looked for again, and
-        # the relay to a port is started beside the listener. The agent's own call goes through them.
+        # the relay to a port is started beside the listener. The agent's own call goes to its broker on this host.
         When a script runs about the task:
             """
             unset OTEL_EXPORTER_OTLP_ENDPOINT OTEL_SDK_DISABLED

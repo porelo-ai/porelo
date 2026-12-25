@@ -2062,7 +2062,8 @@ public final class TaskInventory {
                         .anyMatch(
                                 helper ->
                                         "gate".equals(helper.name())
-                                                || "vault".equals(helper.name()));
+                                                || "vault".equals(helper.name())
+                                                || "repository".equals(helper.name()));
         return needsTokens && parts.vaultLocked().getAsBoolean();
     }
 

@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.net.InetSocketAddress;
-import java.net.UnixDomainSocketAddress;
 import java.nio.channels.Channels;
 import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
@@ -135,11 +134,11 @@ class McpSpansTest {
 
     @Test
     void aListAndACallGiveOneSpanEachWithTheRequestBelowIt() throws Exception {
-        final Path socket = gateway();
-        lists(socket, "read_a");
+        final int port = gateway();
+        lists(port, "read_a");
         answers = request -> result(2, "\"content\":[{\"text\":\"planted-result\"}]");
 
-        post(socket, "search", call(2, "read_a"));
+        post(port, "search", call(2, "read_a"));
 
         assertThat(calls())
                 .extracting(FinishedSpan::name)
@@ -207,12 +206,12 @@ class McpSpansTest {
         if (refused) {
             judge = new McpGrantJudge(granted("read_a"), () -> granted("read_a"));
         }
-        final Path socket = gateway();
-        lists(socket, "read_a");
+        final int port = gateway();
+        lists(port, "read_a");
         answers = request -> result(2, "");
 
-        post(socket, "search", call(2, "planted-tool"));
-        post(socket, "search", request(2, "planted/method", "\"name\":\"planted-name\""));
+        post(port, "search", call(2, "planted-tool"));
+        post(port, "search", request(2, "planted/method", "\"name\":\"planted-name\""));
 
         final List<FinishedSpan> calls = calls().subList(1, 3);
         assertThat(calls)
@@ -278,7 +277,7 @@ class McpSpansTest {
     void aToolAnEarlierGatewayOfTheTaskWasGivenIsKnown() throws Exception {
         lists(gateway(), "read_a");
         proxies.getFirst().close();
-        final Path later = gateway();
+        final int later = gateway();
         answers = request -> result(2, "");
 
         post(later, "search", call(2, "read_a"));
@@ -507,8 +506,8 @@ class McpSpansTest {
     }
 
     /** Sends a call and reads no more than the beginning of its answer. */
-    private static SocketChannel waiting(final Path socket) throws IOException {
-        final SocketChannel task = SocketChannel.open(UnixDomainSocketAddress.of(socket));
+    private static SocketChannel waiting(final int port) throws IOException {
+        final SocketChannel task = Destination.connected(port);
         Channels.newOutputStream(task)
                 .write(
                         asPosted("search", "", request(1, "ping", ""))
@@ -671,10 +670,10 @@ class McpSpansTest {
 
     @Test
     void aServerNobodyReachesIsACallThatFailed() throws Exception {
-        final Path socket = gateway();
+        final int port = gateway();
         server.stop(0);
 
-        assertThat(post(socket, "search", request(1, "ping", ""))).startsWith("HTTP/1.1 502");
+        assertThat(post(port, "search", request(1, "ping", ""))).startsWith("HTTP/1.1 502");
 
         assertThat(calls().getFirst().attributes())
                 .containsEntry("error.type", "502")
@@ -684,12 +683,12 @@ class McpSpansTest {
     @Test
     void aToolsNameTooLongIsUnknown() throws Exception {
         final String longest = "a".repeat(McpSpans.LONGEST);
-        final Path socket = gateway();
-        lists(socket, longest, longest + "a");
+        final int port = gateway();
+        lists(port, longest, longest + "a");
         answers = request -> result(2, "");
 
-        post(socket, "search", call(2, longest));
-        post(socket, "search", call(2, longest + "a"));
+        post(port, "search", call(2, longest));
+        post(port, "search", call(2, longest + "a"));
 
         assertThat(calls().subList(1, 3))
                 .extracting(FinishedSpan::name)
@@ -793,7 +792,7 @@ class McpSpansTest {
     }
 
     /** Has the server give the task a list, so that its tools are known. */
-    private void lists(final Path socket, final String... tools) {
+    private void lists(final int port, final String... tools) {
         answers =
                 request ->
                         result(
@@ -801,7 +800,7 @@ class McpSpansTest {
                                 IntStream.range(0, tools.length)
                                         .mapToObj(at -> "{\"name\":\"" + tools[at] + "\"}")
                                         .collect(Collectors.joining(",", "\"tools\":[", "]")));
-        post(socket, "search", request(1, "tools/list", ""));
+        post(port, "search", request(1, "tools/list", ""));
     }
 
     private static ToolRelease granted(final String... tools) {
@@ -824,7 +823,7 @@ class McpSpansTest {
         return "{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":{" + members + "}}";
     }
 
-    private Path gateway() throws IOException {
+    private int gateway() throws IOException {
         final Path task = Files.createDirectories(home.resolve("task-1"));
         final String upstream =
                 elsewhere != null
@@ -832,7 +831,7 @@ class McpSpansTest {
                         : "http://127.0.0.1:" + server.getAddress().getPort() + "/mcp";
         final VaultProxy proxy =
                 new VaultProxy(
-                        VaultProxy.Listening.on(task.resolve("gateway").resolve("s.sock")),
+                        Destination.here(),
                         "http://127.0.0.1:1",
                         presented ->
                                 new TokenExchange.Granted(
@@ -865,18 +864,18 @@ class McpSpansTest {
                         new McpSpans(telemetry, "task-1", TASKS));
         proxies.add(proxy);
         Thread.ofPlatform().daemon().start(proxy);
-        return proxy.socket();
+        return proxy.port();
     }
 
-    private static String post(final Path socket, final String route, final String message) {
-        return send(socket, route, "", message);
+    private static String post(final int port, final String route, final String message) {
+        return send(port, route, "", message);
     }
 
     /** Sends a message and reads to the connection's end, by which every span is closed. */
     private static String send(
-            final Path socket, final String route, final String headers, final String message) {
+            final int port, final String route, final String headers, final String message) {
         try {
-            return Destination.send(socket, asPosted(route, headers, message));
+            return Destination.send(port, asPosted(route, headers, message));
         } catch (final IOException ex) {
             throw new java.io.UncheckedIOException(ex);
         }

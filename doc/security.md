@@ -234,7 +234,7 @@ ends alone, and the daemon, the other tasks and the next command go on.
 | Each `ssh`, `ssh-add`, `ssh-keygen` and `ssh-keyscan` | 1 GiB for one process | `prlimit --data` |
 | Each adapter of an agent, an ecosystem, a forge or a provider, the message filter on one message or on the files given to a start, and each verb of a transport | 1 GiB for one process | `prlimit --data` |
 | The message filter on all that waits in a task's mailbox | 2 GiB for one process | `prlimit --data` |
-| Each helper of a task: its gate, credential broker, clearance watcher, MCP endpoint, relays, and the ones for builds and sources | 1 GiB and 256 processes and threads together | its systemd scope |
+| Each helper of a task: its gate, credential broker, package repository broker, clearance watcher, MCP endpoint, and the ones for builds and sources | 1 GiB and 256 processes and threads together | its systemd scope |
 
 - **A refusal says so.** The command, or the daemon's answer, names the program and that it `reached its
   memory bound of 3 GB`. A project whose upstream cannot be measured for it is recorded with that reason, and
@@ -395,9 +395,9 @@ in its throwaway task with the ones it prepared before it probes.
   address. A frame of any other kind is dropped.
 
 - **On this host, the task's own endpoints are open and nothing else.** The rules name one address and
-  the ports of the task's gate, its resolver and its proxy, and TCP 443 where the project declares
-  [a service on this host](project-file-details.md#services-on-this-host). Every other port of this host is closed,
-  another task's resolver and proxy among them.
+  the ports of the task's gate, its credential broker, its package repository broker, its resolver and its proxy,
+  and TCP 443 where the project declares [a service on this host](project-file-details.md#services-on-this-host).
+  Every other port of this host is closed, another task's resolver and proxy among them.
 
 - **A name opens no address.** What the project declares is decided by the resolver and the proxy, on
   the host, so the filter holds no address of a declared host: a second name at the same address is
@@ -526,10 +526,10 @@ A person's Allow of an address is replayed on resume as it was given.
 refused, and what was started for it is ended. Where they end while the task runs, nothing resolves and no
 web connection gets out; the next resume starts them again.
 
-**Their ports, the git gate's and the credential broker's, stay held for the task until it stops**, so no other account's program can answer
-in their place. A small helper of the task holds them from its start on, and `porelod` holds them beside it from its
-next look on, which it takes once a minute. Where it finds the helper ended, it starts it again; where a port cannot
-be had back, it stops the task.
+**Their ports, the git gate's, the credential broker's and the package repository broker's, stay held for the task
+until it stops**, so no other account's program can answer in their place. A small helper of the task holds them from
+its start on, and `porelod` holds them beside it from its next look on, which it takes once a minute. Where it finds
+the helper ended, it starts it again; where a port cannot be had back, it stops the task.
 
 - **What remains:** a port is free once everything that holds it is gone at the same time: the helper, the program
   that serves the port, and `porelod`, or before its first look at the task. While `porelod` does not run, nothing
@@ -779,13 +779,14 @@ so installing a transport trusts it as a program of that account. These limits a
 
 ## Who may stand in for Porelo's sockets
 
-A task's agent reaches its credential broker at a port of this host's loopback, held for the task like its gate's. The
-broker looks up the account each connection comes from and closes one of another account, or of one it cannot tell,
-before it reads a byte; `vault.log` names the uid, or `unknown`, and nothing that was sent. The git gate does the same
-at its port, and the server behind it answers another account nothing. What remains:
+A task reaches its credential broker and its package repository broker at ports of this host's loopback, held for the
+task like its gate's. Each broker looks up the account each connection comes from and closes one of another account,
+or of one it cannot tell, before it reads a byte; `vault.log` and `repository.log` name the uid, or `unknown`, and
+nothing that was sent. The git gate does the same at its port, and the server behind it answers another account
+nothing. No socket of the host is mounted into or bound inside a task. What remains:
 
 - **A program of the same account** can connect, as the browser can, and gets nothing without the task's token. It can
-  also listen on the same port beside the broker and be given some of the task's requests, prompts among them: Linux
+  also listen on the same port beside a broker and be given some of the task's requests, prompts among them: Linux
   shares a port among one account's programs.
 - **Another account's program** gets the port only once everything that holds it is gone at the same time, as said for
   [the task's other ports](#what-happens-when-they-do-not-come-up). It then receives what the task sends next.
@@ -793,52 +794,42 @@ at its port, and the server behind it answers another account nothing. What rema
   connection's account is looked up first. The same holds for the task's names, web connections and gate. Measured with
   2,000 connections kept up at the port for names: 500 of 1,000 names were answered at the first try under crun and 24
   under gVisor; without them all 1,000 were.
-- **The way to the broker is plain HTTP** on this host's loopback, which root can read.
-- **A proxy a project sets itself**, in its image or its environment, is given the requests to the broker with the
+- **The way to each broker is plain HTTP** on this host's loopback, which root can read.
+- **A proxy a project sets itself**, in its image or its environment, is given the requests to the brokers with the
   task's token, unless it leaves `host.containers.internal` out.
-
-An agent that takes a socket reaches the broker through one unix socket too, `/run/porelo-vault/vault.sock`. Porelo's
-relay binds it inside the task's own mount namespace, through the container's root, in a directory only the task's root writes;
-it is not mounted from the host. The agent can connect to it and cannot remove or replace it, and a process of the
-account on the host has to join the task to put another socket in its place.
-
-The relay forwards to the broker's
-socket in the account's runtime directory, which is owner-only, so only the account itself can put a socket there. A
-process of the same account could still bind one in the place of Porelo's and collect what a task sends. A second
-lock against that holds on SELinux machines only:
 
 ### SELinux socket labels
 
-**SELinux machines:** the policy module lets a task connect only to a socket labelled `porelo_socket_t`. The module
-  still lets any process of the operator's set that label, so this lock does not restrict connections to Porelo's binaries.
+**SELinux machines:** the policy module grants task containers nothing: a task reaches this host only at addresses,
+never at a socket. The module lets `sshd` connect to the daemon's socket, labelled `porelo_socket_t`, for an `ssh -L`
+socket forward.
+
 ### AppArmor socket rules
 
 **AppArmor machines:** the lock requires a machine-wide install whose binaries wear plain `porelo` by path
 attachment, loaded profiles and a kernel that mediates unix sockets. For abstract sockets in the task's network
 namespace, `porelo-task` permits a connect only to a peer in `porelo` or `porelo-task`; a task cannot leave its
-profile. A path socket is judged by file rules instead, so the peer rule gives it no second lock.
+profile, so no abstract socket another process of the account serves is reached. A path socket is judged by file
+rules instead, so the peer rule gives it no second lock.
 
-The vault
-socket is a path socket because its shipped client does not accept an abstract address. The task's own
-mount namespace protects the socket file. On AppArmor, the peer rule protects no shipped agent's vault socket.
-`porelo doctor`'s `apparmor profile` line starts its detail with `installed` where this process wears plain
-`porelo` and the lock holds. An account install or a developer's build has the `0700` directory, not this lock:
-where unprivileged self-entry stacks profiles, it would produce `porelo//&unconfined`, which a task refuses as a
-peer.
+Porelo binds no socket for a task. `porelo doctor`'s `apparmor profile` line starts its detail with `installed` where
+this process wears plain `porelo` and the lock holds. An account install or a developer's build has the `0700`
+directory, not this lock: where unprivileged self-entry stacks profiles, it would produce `porelo//&unconfined`, which
+a task refuses as a peer.
 
 Porelo skips self-entry there and leaves tasks outside `porelo-task`; doctor says the lock is not held and
 names the stack or the absence of a profile. Where stacking is disabled, self-entry remains for the label it gives.
 The machine-wide lock stops a process outside Porelo's binary. Since `porelo` is flagged `unconfined`, an account
 process can still run `/usr/bin/porelod` with `LD_PRELOAD`, or trace one it started, and bind in its name.
 
-A
-host-side client outside Porelo's code is not held by the task's profile.
+A host-side client outside Porelo's code is not held by the task's profile.
+
 ### Other machines
 
 No second lock holds.
 
 **The bound:** where no second lock holds, the `0700` directory is the only one, and any process of the account can
-stand in for Porelo's sockets
+stand in for Porelo's host sockets
 ([decision](decisions.md#under-apparmor-a-task-is-held-to-porelos-sockets-on-the-connecting-side)).
 
 ## A credential carried to a host
@@ -905,12 +896,12 @@ counts the refusals it leaves out in its next line or in its `closed` line.
 Every program the person runs as that account still reaches the port, as the browser does. The check
 cannot tell those programs from what acts for them under their uid: pasta carries a task's traffic to
 the host's loopback as the person's account. What keeps a task's agent off the forward is still the
-task's egress firewall, which lets it reach the host only on the gate's port and on TCP 443, while a
+task's egress firewall, which lets it reach the host only on the ports held for the task and on TCP 443, while a
 forward takes no port below 1024.
 
 A page served there also shares the browser's cookies of every other site on `127.0.0.1` and
 `localhost`, because a browser does not scope cookies by port: its scripts can read and set the
-cookies of another local service the person uses. And since the relay carries bytes without reading
+cookies of another local service the person uses. And since the port forward carries bytes without reading
 a `Host` header, a page on another site can reach the forwarded server through DNS rebinding, a name
 of its own that resolves to `127.0.0.1`, and read what it answers.
 

@@ -63,17 +63,9 @@ class HelperEndingsTest {
     }
 
     @Test
-    void eachHelperHasTheContractsNameInTheOrderOfTheRecordAndARelayItsHelpers() throws Exception {
+    void eachHelperHasTheContractsNameInTheOrderOfTheRecord() throws Exception {
         final String[] names = {
-            "watcher",
-            "relay",
-            "vault",
-            "builds",
-            "builds-1-ab",
-            "repository-relay",
-            "gate",
-            "mcp",
-            "egress"
+            "watcher", "vault", "builds", "builds-1-ab", "repository", "gate", "mcp", "egress"
         };
         recorded(names);
         for (final String name : names) {

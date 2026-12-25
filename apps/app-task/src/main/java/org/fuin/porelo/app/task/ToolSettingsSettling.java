@@ -1,7 +1,7 @@
 package org.fuin.porelo.app.task;
 
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.stream.Collectors;
 import org.fuin.porelo.app.model.PackagesNeed;
 import org.fuin.porelo.core.credential.CredentialException;
@@ -26,10 +26,10 @@ final class ToolSettingsSettling implements LaunchStep<RepositorySettled, ToolsS
          * Asks each adapter the project names for its tool's settings.
          *
          * @param project The project.
-         * @param brokered The names of the repositories a credential reads.
+         * @param addresses The address each repository a credential reads is asked with, by name.
          * @return The files, or why the task must not start.
          */
-        ToolSettings.Answer ask(Project project, Set<String> brokered);
+        ToolSettings.Answer ask(Project project, Map<String, String> addresses);
     }
 
     private final Ports ports;
@@ -50,8 +50,9 @@ final class ToolSettingsSettling implements LaunchStep<RepositorySettled, ToolsS
         final Project project = input.project();
         // Asked before anything of the task is made: a build that cannot reach the repositories
         // the project declares would ask the tool's default hosts, which the egress refuses.
-        // Which repositories a credential reads is settled once, by their addresses and paths:
-        // the settings are written for it, and the broker serves it.
+        // Which repositories a credential reads is settled once, by their addresses and paths. The
+        // broker that serves them has no port and no token yet, so the adapter is asked with an
+        // address of the same form, and once more when they are known.
         final List<PackagesNeed.Resolved> readBy;
         try {
             readBy = ports.readBy(project);
@@ -67,7 +68,11 @@ final class ToolSettingsSettling implements LaunchStep<RepositorySettled, ToolsS
                         readBy.stream()
                                 .filter(PackagesNeed.Resolved::brokered)
                                 .map(each -> each.repository().name())
-                                .collect(Collectors.toSet()));
+                                .collect(
+                                        Collectors.toMap(
+                                                name -> name,
+                                                ToolSettings::standIn,
+                                                (first, second) -> first)));
         return switch (answer) {
             case ToolSettings.Answer.Refused refused -> refused(refused.reason());
             case ToolSettings.Answer.Files files ->

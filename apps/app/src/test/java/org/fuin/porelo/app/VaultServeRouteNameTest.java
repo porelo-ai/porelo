@@ -50,8 +50,8 @@ class VaultServeRouteNameTest {
                 cmd.execute(
                         "vault",
                         "serve",
-                        "--socket",
-                        dir.resolve("s").toString(),
+                        "--port",
+                        "0",
                         "--credential",
                         "c",
                         "--upstream",
@@ -94,8 +94,8 @@ class VaultServeRouteNameTest {
                         java.util.List.of(
                                 "vault",
                                 "serve",
-                                "--socket",
-                                dir.resolve("s").toString(),
+                                "--port",
+                                "0",
                                 "--credential",
                                 "docs",
                                 "--auth-header",
@@ -127,8 +127,8 @@ class VaultServeRouteNameTest {
                 cmd.execute(
                         "vault",
                         "serve",
-                        "--socket",
-                        dir.resolve("s").toString(),
+                        "--port",
+                        "0",
                         "--credential",
                         "c",
                         "--upstream",

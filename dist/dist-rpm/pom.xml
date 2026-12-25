@@ -84,7 +84,7 @@ Installs the porelo and porelod binaries and the three OCI hooks. The hooks are 
 
 This package contains no agent. Agents ship separately as porelo-agent-* packages, which porelo discovers by looking in /usr/libexec/porelo/adapters.
 
-Where SELinux is enforcing, a task container cannot reach porelo's sockets until the policy module in /usr/share/porelo/selinux is installed. "porelo doctor" reports whether it is.</description>
+Where SELinux is enforcing, a socket forward with ssh -L to the daemon's socket is reset until the policy module in /usr/share/porelo/selinux is installed. "porelo doctor" reports whether it is.</description>
                             <!-- Without this the plugin substitutes a timestamp release for any
                                  snapshot build, and the rpm and the deb then disagree about what
                                  version they are. -->

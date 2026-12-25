@@ -183,15 +183,18 @@ class TaskInventoryPartsTest {
         assertThat(commands.lines()).anyMatch(line -> line.contains("git status"));
     }
 
-    @Test
-    void tasksUseSuppliedIdentityStateAndVaultReaders(@TempDir Path dir) throws IOException {
+    /** Every helper whose token only the vault keeps over a restart of the machine. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"gate", "vault", "repository"})
+    void tasksUseSuppliedIdentityStateAndVaultReaders(final String helper, @TempDir Path dir)
+            throws IOException {
         final PoreloPaths paths = paths(dir);
         final String container = "porelo-demo-encoded";
         final Path record = Files.createDirectories(paths.tasks().taskRecord(container));
         new TaskHelpers(
                         List.of(
                                 new TaskHelpers.Helper(
-                                        "gate", List.of(), Map.of(), TaskHelpers.BEFORE)))
+                                        helper, List.of(), Map.of(), TaskHelpers.BEFORE)))
                 .writeTo(record);
         final AtomicBoolean vaultLocked = new AtomicBoolean(true);
         final HandIns.Summary handed = new HandIns.Summary("run", 123, List.of());

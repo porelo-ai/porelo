@@ -768,6 +768,28 @@ class TaskBringBackTest {
     }
 
     @Test
+    void aSavedTaskWithNothingButItsRepositoriesAsksForALockedVault(@TempDir final Path dir)
+            throws Exception {
+        // Harm: a task the vault can bring back is said to predate the restart, and is given up.
+        final Ports ports = new Ports();
+        runner.answering("ps", STOPPED);
+        final PoreloContext context = context(dir);
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "repository",
+                                        List.of("porelo", "vault", "repositories", "--port", "1"),
+                                        Map.of(),
+                                        TaskHelpers.BEFORE)))
+                .writeTo(Files.createDirectories(context.paths().tasks().taskRecord(CONTAINER)));
+        Files.createDirectories(context.vault().path().getParent());
+        context.vault().write(Map.of(), "a-test-passphrase".toCharArray());
+
+        assertThat(bring(context, request(dir).build(), ports, false))
+                .isInstanceOf(BringBackOutcome.NeedsVault.class);
+    }
+
+    @Test
     void aResumeThatEndedAnswersTheWordOfItsOutcome() {
         assertThat(TaskBringBack.resumeAnswer("c", "p", 0, TaskControl.Outcome.RESUMED))
                 .isEqualTo(new BringBackOutcome.Resume("c", "p", 0, null));

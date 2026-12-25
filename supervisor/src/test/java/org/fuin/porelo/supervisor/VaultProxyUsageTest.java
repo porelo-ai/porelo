@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayInputStream;
 import java.net.InetSocketAddress;
-import java.net.UnixDomainSocketAddress;
 import java.nio.channels.Channels;
 import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
@@ -43,7 +42,6 @@ class VaultProxyUsageTest {
         final var received = new AtomicReference<byte[]>();
         final List<String> logs = new CopyOnWriteArrayList<>();
         final Path record = dir.resolve("usage.jsonl");
-        final Path socket = dir.resolve("broker/vault.sock");
         final HttpServer provider = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         provider.createContext(
                 "/",
@@ -64,7 +62,7 @@ class VaultProxyUsageTest {
             final byte[] decoded;
             try (VaultProxy proxy =
                     new VaultProxy(
-                            socket,
+                            Destination.here(),
                             "http://127.0.0.1:" + provider.getAddress().getPort(),
                             token ->
                                     PHANTOM.equals(token)
@@ -88,8 +86,7 @@ class VaultProxyUsageTest {
                 Thread.ofVirtual().start(proxy);
                 final byte[] body = request.getBytes(StandardCharsets.UTF_8);
                 final byte[] reply;
-                try (SocketChannel client =
-                        SocketChannel.open(UnixDomainSocketAddress.of(socket))) {
+                try (SocketChannel client = Destination.connected(proxy.port())) {
                     final var out = Channels.newOutputStream(client);
                     out.write(
                             ("POST "

@@ -3,8 +3,8 @@
 # Compiles and loads Porelo's SELinux policy module. Needed only where SELinux is enforcing;
 # everywhere else Porelo works without it.
 #
-# The module grants a task container one permission - connectto on Porelo's own socket type -
-# and grants containers nothing else. Read porelo_socket.te next to this script; it is short.
+# The module lets sshd connect to the socket of Porelo's daemon, for a socket forward with ssh -L,
+# and grants task containers nothing. Read porelo_socket.te next to this script; it is short.
 set -euo pipefail
 
 DIRECTORY="$(cd "$(dirname "$0")" && pwd)"

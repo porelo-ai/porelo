@@ -11,7 +11,9 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.fuin.porelo.app.HelperStandIn;
+import org.fuin.porelo.app.PortStandIn;
 import org.fuin.porelo.app.base.CredentialSecrets;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloBinary;
@@ -36,6 +38,11 @@ class RepositoryWiringTest {
     private final List<String> services = new ArrayList<>();
 
     private final List<String> traces = new ArrayList<>();
+
+    /** Every command line started or recorded. */
+    private final List<List<String>> commands = new ArrayList<>();
+
+    private static final String TOKEN = "porelo_pt_" + "a".repeat(32);
 
     private static XdgPaths xdg(final Path dir) {
         return XdgPaths.of(
@@ -66,13 +73,13 @@ class RepositoryWiringTest {
     }
 
     @Test
-    void aProjectThatDeclaresNoRepositoryWithACredentialGetsNoBrokerAndNoRelay(
+    void aProjectThatDeclaresNoRepositoryWithACredentialGetsNoBrokerAndNoPort(
             @TempDir final Path dir) {
         final StringWriter out = new StringWriter();
 
-        final CredentialWiring.RepositoryPlumbing plumbing =
+        final List<PackagesNeed.Resolved> served =
                 wiring(dir)
-                        .startRepositories(
+                        .servedRepositories(
                                 List.of(
                                         new PackagesNeed.Resolved(
                                                 new ToolRepository(
@@ -81,11 +88,9 @@ class RepositoryWiringTest {
                                                         "https://repo.example.org/m/"),
                                                 null,
                                                 null)),
-                                "porelo-uc-work",
-                                new PrintWriter(out, true),
-                                new PrintWriter(new StringWriter(), true));
+                                new PrintWriter(out, true));
 
-        assertThat(plumbing).as("no second socket, so no second relay").isNull();
+        assertThat(served).as("no port is held for it").isEmpty();
         assertThat(recorded).as("no helper started").isEmpty();
         assertThat(out.toString()).isEmpty();
     }
@@ -114,15 +119,13 @@ class RepositoryWiringTest {
     void aRepositoryWhoseCredentialTheVaultLacksIsSaidAndNotServed(@TempDir final Path dir) {
         final StringWriter out = new StringWriter();
 
-        final CredentialWiring.RepositoryPlumbing plumbing =
+        final List<PackagesNeed.Resolved> served =
                 wiring(dir)
-                        .startRepositories(
+                        .servedRepositories(
                                 List.of(new PackagesNeed.Resolved(CORP, nexus(), null)),
-                                "porelo-uc-work",
-                                new PrintWriter(out, true),
-                                new PrintWriter(new StringWriter(), true));
+                                new PrintWriter(out, true));
 
-        assertThat(plumbing).isNull();
+        assertThat(served).isEmpty();
         assertThat(recorded).isEmpty();
         assertThat(out.toString())
                 .contains(
@@ -150,17 +153,15 @@ class RepositoryWiringTest {
                         false);
         final StringWriter out = new StringWriter();
 
-        final CredentialWiring.RepositoryPlumbing plumbing =
+        final List<PackagesNeed.Resolved> served =
                 wiring(dir)
-                        .startRepositories(
+                        .servedRepositories(
                                 List.of(new PackagesNeed.Resolved(CORP, shortOne, null)),
-                                "porelo-uc-work",
-                                new PrintWriter(out, true),
-                                new PrintWriter(new StringWriter(), true));
+                                new PrintWriter(out, true));
 
-        assertThat(plumbing)
+        assertThat(served)
                 .as("said and left out, not handed to a broker that would stop")
-                .isNull();
+                .isEmpty();
         assertThat(recorded).isEmpty();
         assertThat(out.toString())
                 .contains("repository corp none - the credential 'corp-nexus' is of kind basic")
@@ -172,17 +173,15 @@ class RepositoryWiringTest {
     void aRepositoryWhoseCredentialNothingAnswersIsSaidAndNotServed(@TempDir final Path dir) {
         final StringWriter out = new StringWriter();
 
-        final CredentialWiring.RepositoryPlumbing plumbing =
+        final List<PackagesNeed.Resolved> served =
                 wiring(dir)
-                        .startRepositories(
+                        .servedRepositories(
                                 List.of(
                                         new PackagesNeed.Resolved(
                                                 CORP, null, "no credential 'ghost' is declared")),
-                                "porelo-uc-work",
-                                new PrintWriter(out, true),
-                                new PrintWriter(new StringWriter(), true));
+                                new PrintWriter(out, true));
 
-        assertThat(plumbing).as("the repository is the broker's and cannot be served").isNull();
+        assertThat(served).as("the repository is the broker's and cannot be served").isEmpty();
         assertThat(recorded).isEmpty();
         assertThat(out.toString())
                 .contains("repository corp none - no credential 'ghost' is declared");
@@ -192,7 +191,7 @@ class RepositoryWiringTest {
     void aRepositoryBrokerThatNeverRecordsItsPidIsNotUpAndIsNotLeftRunning(@TempDir final Path dir)
             throws Exception {
 
-        // Taken as up once its socket was there, a repository broker that never recorded its pid
+        // Taken as up once its token was there, a repository broker that never recorded its pid
         // was one nothing that cleans up by the pid files found; one that did not come up at all
         // was said, and the start went on without it.
         brokerStarts(dir.resolve("silent"), false);
@@ -213,13 +212,17 @@ class RepositoryWiringTest {
 
     private void brokerStarts(final Path dir, final boolean recordsItsPid) throws Exception {
         recorded.clear();
+        commands.clear();
         final PoreloContext context = vaulted(dir);
         final List<ProcessHandle> owned = new ArrayList<>();
         final CredentialWiring held =
                 new CredentialWiring(
                         context,
                         new CredentialChoice(context, null, null, null),
-                        (name, command, environment, phase) -> recorded.add(name),
+                        (name, command, environment, phase) -> {
+                            recorded.add(name);
+                            commands.add(command);
+                        },
                         "porelo-uc-work",
                         8,
                         null,
@@ -227,6 +230,7 @@ class RepositoryWiringTest {
                             services.add(
                                     String.valueOf(builder.environment().get("OTEL_SERVICE_NAME")));
                             traces.add(String.valueOf(builder.environment().get("TRACEPARENT")));
+                            commands.add(List.copyOf(builder.command()));
                             final Process started = builder.start();
                             owned.add(started.toHandle());
                             return started;
@@ -242,10 +246,12 @@ class RepositoryWiringTest {
                 #!/bin/sh
                 previous=
                 for argument; do
-                  [ "$previous" = --socket ] && : > "$argument"
+                  [ "$previous" = --token-file ] && printf %s > "$argument"
                   previous=$argument
                 done
                 """
+                                .formatted(TOKEN)
+                        + PortStandIn.lines()
                         + HelperStandIn.lines(HelperStandIn.registry(helpers), recordsItsPid),
                 StandardCharsets.UTF_8);
         Files.setPosixFilePermissions(program, PosixFilePermissions.fromString("rwx------"));
@@ -255,14 +261,36 @@ class RepositoryWiringTest {
         try {
             final List<PackagesNeed.Resolved> declared =
                     List.of(new PackagesNeed.Resolved(CORP, nexus(), null));
+            final StringWriter out = new StringWriter();
+            final int port = freePort();
+            Files.writeString(
+                    context.paths().tasks().containerState(container).resolve("repository.token"),
+                    "of an earlier start");
             if (recordsItsPid) {
                 final CredentialWiring.RepositoryPlumbing plumbing =
                         held.startRepositories(
                                 declared,
                                 container,
-                                new PrintWriter(new StringWriter(), true),
+                                port,
+                                new PrintWriter(out, true),
                                 new PrintWriter(err, true));
-                assertThat(plumbing).as("it came up: %s", err).isNotNull();
+                final String address =
+                        "http://host.containers.internal:" + port + "/" + TOKEN + "/corp/";
+                assertThat(plumbing.addresses()).containsExactly(Map.entry("corp", address));
+                assertThat(plumbing.environment())
+                        .containsExactly(Map.entry("PORELO_REPOSITORY_CORP_URL", address));
+                assertThat(out.toString().strip())
+                        .as("said by its name, never by its address")
+                        .isEqualTo("repository corp as PORELO_REPOSITORY_CORP_URL");
+                assertThat(err.toString() + commands + plumbing)
+                        .as("the token stands in no line, no command and no text of a record")
+                        .doesNotContain(TOKEN);
+                assertThat(commands)
+                        .allSatisfy(
+                                command ->
+                                        assertThat(command)
+                                                .containsSequence("--port", String.valueOf(port))
+                                                .contains("--token-file"));
                 assertThat(HelperStandIn.anyRunning(helpers)).as("and runs").isTrue();
             } else {
                 assertThatThrownBy(
@@ -270,11 +298,14 @@ class RepositoryWiringTest {
                                         held.startRepositories(
                                                 declared,
                                                 container,
-                                                new PrintWriter(new StringWriter(), true),
+                                                port,
+                                                new PrintWriter(out, true),
                                                 new PrintWriter(err, true)))
                         .as("a broker that does not come up fails the start")
                         .isInstanceOf(CredentialWiring.BrokerDown.class);
-                assertThat(err.toString()).contains("the repository broker did not come up");
+                assertThat(err.toString())
+                        .contains("the repository broker did not come up")
+                        .doesNotContain(TOKEN);
                 assertThat(HelperStandIn.anyRunning(helpers))
                         .as("and is ended by its own handle, though it ignores SIGTERM")
                         .isFalse();
@@ -293,6 +324,12 @@ class RepositoryWiringTest {
                 new org.fuin.porelo.vault.KernelKeyring(context.paths().vault().vaultKeyringKey())
                         .forget();
             }
+        }
+    }
+
+    private static int freePort() throws java.io.IOException {
+        try (java.net.ServerSocket free = new java.net.ServerSocket(0)) {
+            return free.getLocalPort();
         }
     }
 

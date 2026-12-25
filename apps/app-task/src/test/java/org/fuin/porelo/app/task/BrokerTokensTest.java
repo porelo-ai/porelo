@@ -109,4 +109,29 @@ class BrokerTokensTest {
                 .contains("'an-account'", needed.file().toString())
                 .doesNotContain("marker");
     }
+
+    private static TaskHelpers withRepositories() {
+        return new TaskHelpers(
+                List.of(
+                        new TaskHelpers.Helper(
+                                CredentialWiring.REPOSITORY_BROKER,
+                                List.of("porelo", "vault", "repositories", "--port", "41235"),
+                                Map.of(),
+                                TaskHelpers.BEFORE)));
+    }
+
+    @Test
+    void aRepositoryBrokerNeedsTheOneTokenOfItsAddresses() {
+        final BrokerTokens.Needed needed = BrokerTokens.of(withRepositories(), dir).getFirst();
+
+        assertThat(needed.file()).isEqualTo(dir.resolve(TaskSecrets.REPOSITORY_FILE));
+        assertThat(needed.kept(new TaskSecrets.Tokens(null, "account", Map.of(), "addresses")))
+                .isEqualTo("addresses");
+        assertThat(needed.kept(new TaskSecrets.Tokens(null, "account", Map.of())))
+                .as("never kept")
+                .isNull();
+        assertThat(needed.said())
+                .contains("package repositories", needed.file().toString())
+                .doesNotContain("''");
+    }
 }

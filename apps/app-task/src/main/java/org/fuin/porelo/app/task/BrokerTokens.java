@@ -15,23 +15,39 @@ import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The files a task's credential broker reads its tokens from. The container holds the same tokens
- * in its environment for as long as it exists, so a token is only ever put back, never made anew.
+ * The files a task's brokers read its tokens from. The container holds the same tokens in its
+ * environment and its build tools' settings for as long as it exists, so a token is only ever put
+ * back, never made anew.
  */
 final class BrokerTokens {
 
+    /** What a token stands for. */
+    enum Kind {
+        /** The credential broker's first credential. */
+        FIRST,
+        /** A further credential of it. */
+        ROUTE,
+        /** The task's package repositories, all of them. */
+        REPOSITORIES
+    }
+
     /**
-     * One token the recorded broker answers to.
+     * One token a recorded broker answers to.
      *
-     * @param credential The credential it stands for.
+     * @param credential The credential it stands for, empty for the package repositories'.
      * @param file Its file.
-     * @param route Whether it is a further credential's, rather than the broker's first.
+     * @param kind What it stands for.
      */
-    record Needed(String credential, Path file, boolean route) {
+    record Needed(String credential, Path file, Kind kind) {
 
         /** The token as the vault kept it, or {@code null} when it did not. */
         @Nullable String kept(final TaskSecrets.Tokens tokens) {
-            final String token = route ? tokens.routes().get(credential) : tokens.provider();
+            final String token =
+                    switch (kind) {
+                        case FIRST -> tokens.provider();
+                        case ROUTE -> tokens.routes().get(credential);
+                        case REPOSITORIES -> tokens.repositories();
+                    };
             return token == null || token.isBlank() ? null : token;
         }
 
@@ -48,14 +64,16 @@ final class BrokerTokens {
 
         /** Names it, never the token. */
         String said() {
-            return "the task's token for the credential '" + credential + "' (" + file + ")";
+            return kind == Kind.REPOSITORIES
+                    ? "the task's token for its package repositories (" + file + ")"
+                    : "the task's token for the credential '" + credential + "' (" + file + ")";
         }
     }
 
     private BrokerTokens() {}
 
     /**
-     * Returns the tokens a recorded broker needs.
+     * Returns the tokens the recorded brokers need.
      *
      * @param recorded The helpers the task's start recorded.
      * @param state The task's state directory.
@@ -64,6 +82,11 @@ final class BrokerTokens {
     static List<Needed> of(final TaskHelpers recorded, final Path state) {
         final List<Needed> needed = new ArrayList<>();
         for (final TaskHelpers.Helper helper : recorded.helpers()) {
+            if (CredentialWiring.REPOSITORY_BROKER.equals(helper.name())) {
+                needed.add(
+                        new Needed(
+                                "", state.resolve(TaskSecrets.REPOSITORY_FILE), Kind.REPOSITORIES));
+            }
             if (!CredentialWiring.BROKER.equals(helper.name())) {
                 continue;
             }
@@ -72,7 +95,7 @@ final class BrokerTokens {
                     new Needed(
                             after(command, "--credential"),
                             state.resolve(TaskSecrets.PROVIDER_FILE),
-                            false));
+                            Kind.FIRST));
             for (int at = 0; at + 1 < command.size(); at++) {
                 if ("--route".equals(command.get(at))) {
                     final String name = command.get(at + 1).split("=", 2)[0];
@@ -81,7 +104,7 @@ final class BrokerTokens {
                                     name,
                                     state.resolve(TaskSecrets.ROUTES_DIRECTORY)
                                             .resolve(name + ".token"),
-                                    true));
+                                    Kind.ROUTE));
                 }
             }
         }

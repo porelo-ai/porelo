@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -8091,38 +8092,15 @@ public class TaskRunCommandTest {
     void aStartWhoseRepositoryBrokerNeverRecordsItsPidFailsAndLeavesItNotRunning(@TempDir Path dir)
             throws IOException {
 
-        // Taken as up once its socket was there, and said and gone on without when it was not, a
+        // Taken as up once it listened, and said and gone on without when it was not, a
         // repository broker that never recorded its pid let the start answer 0, and nothing that
         // cleans up by the pid files ever found it.
         final PoreloContext context = brokeredContext(dir);
-        // The credential recorded at the repository's address, its secret bound to the record.
-        final var nexus =
-                new org.fuin.porelo.core.credential.Credential(
-                        "corp-nexus",
-                        org.fuin.porelo.core.credential.Credential.Instance.at(
-                                "packages", "https://repo.example.org/"),
-                        null,
-                        NeedCredentials.PERSON,
-                        new org.fuin.porelo.core.credential.Credential.Account(null, "builder"),
-                        "basic",
-                        java.util.Map.of(),
-                        java.util.Map.of(),
-                        org.fuin.porelo.core.credential.Credential.Source.VAULT,
-                        null,
-                        null,
-                        false);
-        CredentialSeams.recordOnly(new CredentialDeclarations(context), nexus);
-        ProviderRecords.write(
-                context,
-                java.util.Map.of(
-                        "preview",
-                        new org.fuin.porelo.vault.VaultEntry("test-key", "api-key"),
-                        nexus.vaultName(),
-                        CredentialSecrets.bind(nexus, PlantedLog.STORED)),
-                "test-passphrase".toCharArray());
+        recordsNexus(context);
         final Path helpers = Files.createDirectories(dir.resolve("helpers"));
         final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
-        System.setProperty(PoreloBinary.NAMED, repositoryBroker(helpers, ownPorelo).toString());
+        System.setProperty(
+                PoreloBinary.NAMED, repositoryBroker(helpers, ownPorelo, false).toString());
         installedAdapter(context, "maven");
         final EcosystemDetector adapters =
                 new EcosystemDetector() {
@@ -8182,12 +8160,248 @@ public class TaskRunCommandTest {
         }
     }
 
+    /** Records the credential {@code corp-nexus} beside the agent's own, both in the vault. */
+    private static void recordsNexus(final PoreloContext context) throws IOException {
+        // The credential recorded at the repository's address, its secret bound to the record.
+        final var nexus =
+                new org.fuin.porelo.core.credential.Credential(
+                        "corp-nexus",
+                        org.fuin.porelo.core.credential.Credential.Instance.at(
+                                "packages", "https://repo.example.org/"),
+                        null,
+                        NeedCredentials.PERSON,
+                        new org.fuin.porelo.core.credential.Credential.Account(null, "builder"),
+                        "basic",
+                        java.util.Map.of(),
+                        java.util.Map.of(),
+                        org.fuin.porelo.core.credential.Credential.Source.VAULT,
+                        null,
+                        null,
+                        false);
+        CredentialSeams.recordOnly(new CredentialDeclarations(context), nexus);
+        ProviderRecords.write(
+                context,
+                java.util.Map.of(
+                        "preview",
+                        new org.fuin.porelo.vault.VaultEntry("test-key", "api-key"),
+                        nexus.vaultName(),
+                        CredentialSecrets.bind(nexus, PlantedLog.STORED)),
+                "test-passphrase".toCharArray());
+    }
+
+    /** The token the stand-in for the repository broker gives: no secret, but of its shape. */
+    private static final String REPOSITORY_TOKEN = "porelo_pt_" + "FAKE".repeat(8);
+
+    /** The container of the task {@code shell} of {@code uc}. */
+    private static final String MADE = "porelo-uc_shell";
+
+    private static final String READ_WITH_A_CREDENTIAL =
+            MINIMAL
+                    + """
+                    tool_repositories:
+                      - ecosystem: maven
+                        name: corp
+                        url: "https://repo.example.org/maven/"
+                        credential: corp-nexus
+                    """;
+
+    /** An adapter that notes the address of each question and answers what {@code answer} does. */
+    private static EcosystemDetector notingAddresses(
+            final List<String> asked, final java.util.function.UnaryOperator<String> answer) {
+        return new EcosystemDetector() {
+            @Override
+            public org.fuin.porelo.ecosystem.api.Detection detect(
+                    final org.fuin.porelo.ecosystem.api.InstalledEcosystems.Description plugin,
+                    final Path checkout,
+                    final Path home) {
+                throw new AssertionError("a start with a project file detects nothing");
+            }
+
+            @Override
+            public List<org.fuin.porelo.ecosystem.api.File> configure(
+                    final org.fuin.porelo.ecosystem.api.InstalledEcosystems.Description plugin,
+                    final List<org.fuin.porelo.ecosystem.api.Repository> repositories,
+                    final org.fuin.porelo.ecosystem.api.Extension extension,
+                    final org.fuin.porelo.wire.LimitFactors limits) {
+                final String address = repositories.getFirst().url();
+                asked.add(address);
+                return List.of(
+                        new org.fuin.porelo.ecosystem.api.File(
+                                ".m2/settings.xml", answer.apply(address), true));
+            }
+        };
+    }
+
+    private static void forgetsTheOpenedVault(final PoreloContext context) {
+        if (org.fuin.porelo.vault.KernelKeyring.available()) {
+            new org.fuin.porelo.vault.KernelKeyring(context.paths().vault().vaultKeyringKey())
+                    .forget();
+        }
+    }
+
+    @Test
+    void anAdapterThatRefusesTheBrokersAddressLeavesNothingOfTheStart(@TempDir Path dir)
+            throws Exception {
+
+        // Only the second question has the real address: refused there, the brokers run, the ports
+        // are held and the name is claimed, and what is left would keep the next start out.
+        final PoreloContext context = brokeredContext(dir);
+        recordsNexus(context);
+        final Path helpers = Files.createDirectories(dir.resolve("helpers"));
+        final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
+        System.setProperty(
+                PoreloBinary.NAMED, repositoryBroker(helpers, ownPorelo, true).toString());
+        installedAdapter(context, "maven");
+        final List<String> asked = new ArrayList<>();
+        try {
+            projectFile(dir, READ_WITH_A_CREDENTIAL);
+            final int started =
+                    startWithAdapters(
+                            context,
+                            notingAddresses(
+                                    asked,
+                                    address -> {
+                                        if (address.contains(REPOSITORY_TOKEN)) {
+                                            throw new IllegalStateException("not " + address);
+                                        }
+                                        return address;
+                                    }),
+                            "-p",
+                            "uc",
+                            "--agent",
+                            "preview",
+                            "--no-gate");
+
+            assertThat(started).as("refused: %s", err).isEqualTo(69);
+            assertThat(asked).as("asked early, and with the broker's address").hasSize(2);
+            assertThat(asked.getFirst()).doesNotContain(REPOSITORY_TOKEN);
+            assertThat(err.toString()).contains("'maven'", "failed");
+            assertThat(out.toString() + err).doesNotContain(REPOSITORY_TOKEN);
+            assertThat(runner.lines())
+                    .as("no container is made")
+                    .noneMatch(line -> line.contains("podman create"));
+            assertThat(HelperStandIn.started(helpers)).as("both brokers came up").isEqualTo(2);
+            assertThat(HelperStandIn.anyRunning(helpers)).as("and are ended").isFalse();
+            assertThat(context.paths().tasks().containerState(MADE)).as("its state").doesNotExist();
+            assertThat(context.paths().messaging().mailbox(MADE)).as("its mailbox").doesNotExist();
+            assertThat(new TaskReservations(context).protectedNames())
+                    .as("its name is free again")
+                    .doesNotContain(MADE);
+            letGo(java.net.URI.create(asked.getLast()).getPort());
+        } finally {
+            System.setProperty(PoreloBinary.NAMED, ownPorelo);
+            HelperStandIn.stop(helpers);
+            forgetsTheOpenedVault(context);
+        }
+    }
+
+    /** Asserts that nothing holds the port any more, once what held it had its time to end. */
+    private static void letGo(final int port) throws InterruptedException {
+        final long until = System.nanoTime() + java.time.Duration.ofSeconds(10).toNanos();
+        while (true) {
+            try (java.net.ServerSocket free =
+                    new java.net.ServerSocket(
+                            port, 1, java.net.InetAddress.ofLiteral("127.0.0.1"))) {
+                assertThat(free.isBound()).isTrue();
+                return;
+            } catch (final IOException ex) {
+                assertThat(System.nanoTime()).as("port %s is still held", port).isLessThan(until);
+                Thread.sleep(50);
+            }
+        }
+    }
+
+    @Test
+    void aStartGivesTheBuildToolTheBrokersAddressAndSaysItsTokenNowhere(@TempDir Path dir)
+            throws Exception {
+
+        // The token lets whoever has it read the repositories for as long as the task runs.
+        final PoreloContext context = brokeredContext(dir);
+        recordsNexus(context);
+        runner.answering("/usr/bin/cat /etc/hosts", "169.254.1.2\thost.containers.internal\n");
+        final Path helpers = Files.createDirectories(dir.resolve("helpers"));
+        final Path placed = dir.resolve("placed");
+        final Path said = dir.resolve("podman.said");
+        final Path podman = dir.resolve("placing-podman");
+        Files.writeString(
+                podman,
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> "
+                        + shellArgument(said.toString())
+                        + "\ncase \"$*\" in *' tee /home/agent/.m2/settings.xml') cat > "
+                        + shellArgument(placed.toString())
+                        + " ;; esac\n");
+        Files.setPosixFilePermissions(
+                podman, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        final String standIn = System.getProperty(org.fuin.porelo.runtime.Podman.NAMED);
+        final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
+        System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, podman.toString());
+        System.setProperty(
+                PoreloBinary.NAMED, repositoryBroker(helpers, ownPorelo, true).toString());
+        installedAdapter(context, "maven");
+        final List<String> asked = new ArrayList<>();
+        try {
+            projectFile(dir, READ_WITH_A_CREDENTIAL);
+            final int started =
+                    startWithAdapters(
+                            context,
+                            notingAddresses(asked, address -> address),
+                            "-p",
+                            "uc",
+                            "--agent",
+                            "preview",
+                            "--no-gate");
+
+            assertThat(started).as("started: %s", err).isZero();
+            assertThat(asked).hasSize(2);
+            assertThat(asked.getFirst()).doesNotContain(REPOSITORY_TOKEN);
+            assertThat(asked.getLast())
+                    .matches(
+                            "http://host\\.containers\\.internal:[1-9][0-9]*/"
+                                    + REPOSITORY_TOKEN
+                                    + "/corp/");
+            assertThat(placed).as("the second answer's file").hasContent(asked.getLast());
+            assertThat(out.toString() + err)
+                    .as("what the start says")
+                    .contains("PORELO_REPOSITORY_CORP_URL")
+                    .doesNotContain(REPOSITORY_TOKEN);
+            assertThat(org.fuin.porelo.app.base.EventLog.of(context).entries(null).toString())
+                    .as("the event log")
+                    .doesNotContain(REPOSITORY_TOKEN);
+            assertThat(String.join("\n", runner.lines()) + Files.readString(said))
+                    .as("no command line")
+                    .doesNotContain(REPOSITORY_TOKEN);
+            final Path state = context.paths().tasks().containerState(MADE);
+            assertThat(context.paths().messaging().mailbox(MADE))
+                    .as("the name its mailbox is under")
+                    .exists();
+            assertThat(new TaskReservations(context).protectedNames())
+                    .as("the name it is claimed under")
+                    .contains(MADE);
+            try (var files = Files.list(state)) {
+                for (final Path each :
+                        files.filter(Files::isRegularFile)
+                                .filter(file -> !file.endsWith("repository.token"))
+                                .toList()) {
+                    assertThat(Files.readString(each, StandardCharsets.ISO_8859_1))
+                            .as("%s", each.getFileName())
+                            .doesNotContain(REPOSITORY_TOKEN);
+                }
+            }
+        } finally {
+            System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, standIn);
+            System.setProperty(PoreloBinary.NAMED, ownPorelo);
+            HelperStandIn.stop(helpers);
+            forgetsTheOpenedVault(context);
+        }
+    }
+
     /**
      * A porelo whose {@code vault serve} is a stand-in that comes up, as {@link #broker(Path,
-     * boolean, String)} makes it, and whose {@code vault repositories} binds its socket and never
-     * records its pid; everything else is this build's.
+     * boolean, String)} makes it, and whose {@code vault repositories} listens at its port, gives a
+     * token and records its pid only when {@code recordsItsPid}; everything else is this build's.
      */
-    private static Path repositoryBroker(Path helpers, String ownPorelo) throws IOException {
+    private static Path repositoryBroker(Path helpers, String ownPorelo, boolean recordsItsPid)
+            throws IOException {
         final Path program = helpers.resolve("repository-porelo");
         Files.writeString(
                 program,
@@ -8197,7 +8411,6 @@ public class TaskRunCommandTest {
                   previous=
                   for argument; do
                     case "$previous" in
-                      --socket) : > "$argument" ;;
                       --token-file) echo stand-in-token > "$argument" ;;
                     esac
                     previous=$argument
@@ -8208,18 +8421,20 @@ public class TaskRunCommandTest {
                 if [ "$1" = vault ] && [ "$2" = repositories ]; then
                   previous=
                   for argument; do
-                    [ "$previous" = --socket ] && : > "$argument"
+                    [ "$previous" = --token-file ] && echo '%5$s' > "$argument"
                     previous=$argument
                   done
+                %4$s
                 %2$s
                 fi
                 exec %3$s "$@"
                 """
                         .formatted(
                                 HelperStandIn.lines(HelperStandIn.registry(helpers), true),
-                                HelperStandIn.lines(HelperStandIn.registry(helpers), false),
+                                HelperStandIn.lines(HelperStandIn.registry(helpers), recordsItsPid),
                                 shellArgument(ownPorelo),
-                                PortStandIn.lines()));
+                                PortStandIn.lines(),
+                                REPOSITORY_TOKEN));
         Files.setPosixFilePermissions(
                 program, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         return program;
@@ -8530,19 +8745,11 @@ public class TaskRunCommandTest {
     }
 
     @Test
-    void aSocketAgentsTaskIsCreatedWithNoSocketMountedFromTheHost(@TempDir Path dir)
-            throws Exception {
+    void aBrokeredTaskIsCreatedWithNoSocketMountedFromTheHost(@TempDir Path dir) throws Exception {
 
         // A socket file bind-mounted from the host is one any process of the account can replace
         // before the task starts, and the agent then sends its requests to whatever bound it.
         final PoreloContext context = brokeredContext(dir);
-        final Path definition = context.paths().xdg().data().resolve("adapters/preview.yaml");
-        Files.writeString(
-                definition,
-                Files.readString(definition)
-                        .replace(
-                                "endpoint: url\n",
-                                "endpoint: socket\n  socket_env: PREVIEW_SOCKET\n"));
         final Path helpers = Files.createDirectories(dir.resolve("helpers"));
         final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
         System.setProperty(PoreloBinary.NAMED, broker(helpers, true, ownPorelo).toString());
@@ -8589,7 +8796,7 @@ public class TaskRunCommandTest {
 
         // Found nothing to bring back while the other start was still making the task, a start
         // took that start's finished claim as its own attempt and went on to its broker: it
-        // deleted the other's token and started a broker over its pid file and its socket, in the
+        // deleted the other's token and started a broker over its pid file, in the
         // other's state directory, before its own create failed on the taken name.
         final PoreloContext context = brokeredContext(dir);
         final Path helpers = Files.createDirectories(dir.resolve("helpers"));
@@ -8642,9 +8849,8 @@ public class TaskRunCommandTest {
             final Path state = context.paths().tasks().containerState(container);
             org.fuin.porelo.wire.HelperPid.record(state.resolve("vault.pid"), theirs.toHandle());
             Files.writeString(state.resolve("vault.token"), "theirs\n");
-            Files.writeString(state.resolve("vault.sock"), "theirs\n");
             final java.util.Map<String, String> written = new java.util.TreeMap<>();
-            for (String file : List.of("vault.pid", "vault.token", "vault.sock")) {
+            for (String file : List.of("vault.pid", "vault.token")) {
                 written.put(file, Files.readString(state.resolve(file)));
             }
             runner.answering(
@@ -8743,8 +8949,8 @@ public class TaskRunCommandTest {
     }
 
     /**
-     * A porelo whose {@code vault serve} is a stand-in that binds its socket, records its pid and
-     * blocks, writing its token only when asked to; everything else is this build's.
+     * A porelo whose {@code vault serve} is a stand-in that listens at its port, records its pid
+     * and blocks, writing its token only when asked to; everything else is this build's.
      */
     private static Path broker(Path helpers, boolean givesToken, String ownPorelo)
             throws IOException {
@@ -8780,7 +8986,6 @@ public class TaskRunCommandTest {
                   previous=
                   for argument; do
                     case "$previous" in
-                      --socket) : > "$argument" ;;
                       --token-file) %s ;;
                     esac
                     previous=$argument

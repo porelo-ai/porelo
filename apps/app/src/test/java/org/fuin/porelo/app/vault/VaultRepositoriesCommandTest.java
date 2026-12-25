@@ -143,8 +143,10 @@ class VaultRepositoriesCommandTest {
                         java.util.List.of(
                                 "vault",
                                 "repositories",
-                                "--socket",
-                                dir.resolve("broker.sock").toString(),
+                                "--port",
+                                "0",
+                                "--token-file",
+                                dir.resolve("broker.token").toString(),
                                 "--pid-file",
                                 dir.resolve("broker.pid").toString()));
         for (final String each : repository) {
@@ -163,6 +165,7 @@ class VaultRepositoriesCommandTest {
                 .as("an id that is no credential id, such as a vault entry's name")
                 .isEqualTo(2);
         assertThat(errors.toString()).contains("is no repository name with a credential id");
+        assertThat(dir.resolve("broker.token")).as("no token without a broker").doesNotExist();
 
         errors.getBuffer().setLength(0);
         assertThat(run(dir, "corp=repository/corp|https://nexus.corp.example/m/")).isEqualTo(2);

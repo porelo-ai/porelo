@@ -33,19 +33,6 @@ Feature: A task left running, and what it holds
             """
         Then the task's broker saw a request
         And no log the task left contains the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
-        # A relay that entered a task waits until its starter confirmed the run it entered. One nobody releases -
-        # here its input ends at once - listens on nothing, records nothing and ends non-zero.
-        When a script runs:
-            """
-            dir=$(mktemp -d)
-            porelo vault relay --listen 18433 --pid 1 --pid-started 2026-01-01T00:00:00Z \
-                --socket "$dir/none.sock" --pid-file "$dir/relay.pid" </dev/null 2>&1; echo "exit $?"
-            [ -e "$dir/relay.pid" ] || echo "no relay record"
-            """
-        Then its output contains "exit 69"
-        And its output contains "nothing was opened"
-        And its output contains "no relay record"
-        And no log the task left contains the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
         # The broker holds the real credential: it cannot be core-dumped or read by a debugger of the same user. Its own
         # entries under /proc then belong to root, which is how the kernel shows a process that is not dumpable.
         When a script runs:

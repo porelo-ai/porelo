@@ -7,6 +7,7 @@ import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import org.fuin.porelo.app.EcosystemFixture;
 import org.fuin.porelo.app.model.EcosystemDetector;
 import org.fuin.porelo.core.project.Project;
@@ -110,7 +111,7 @@ class ToolSettingsTest {
                 List.of(dir),
                 onlyDetects,
                 org.fuin.porelo.wire.LimitFactors.parse("machines=2.5"),
-                java.util.Set.of());
+                Map.of());
 
         assertThat(Files.readAllLines(arguments))
                 .as("started under the account's factors, never at 1.0")
@@ -132,7 +133,7 @@ class ToolSettingsTest {
         final Project project = ProjectReader.read(new StringReader(TWO_ADAPTERS), "test.yml");
 
         final ToolSettings.Answer answer =
-                ToolSettings.ask(project, List.of(dir), SAME_FILE, java.util.Set.of());
+                ToolSettings.ask(project, List.of(dir), SAME_FILE, Map.of());
 
         assertThat(answer)
                 .isInstanceOfSatisfying(
@@ -150,7 +151,7 @@ class ToolSettingsTest {
         final Project project = ProjectReader.read(new StringReader(TWO_ADAPTERS), "test.yml");
 
         final ToolSettings.Answer answer =
-                ToolSettings.ask(project, List.of(dir), SAME_FILE, java.util.Set.of());
+                ToolSettings.ask(project, List.of(dir), SAME_FILE, Map.of());
 
         assertThat(answer)
                 .isInstanceOfSatisfying(
@@ -182,6 +183,10 @@ class ToolSettingsTest {
                                 """),
                         "test.yml");
         final List<Repository> asked = new java.util.ArrayList<>();
+        final String address =
+                "http://host.containers.internal:41235/porelo_pt_"
+                        + "c".repeat(32)
+                        + "/corp-nexus/";
         final EcosystemDetector recording =
                 new EcosystemDetector() {
                     @Override
@@ -203,7 +208,7 @@ class ToolSettingsTest {
                     }
                 };
 
-        ToolSettings.ask(project, List.of(dir), recording, java.util.Set.of("corp-nexus"));
+        ToolSettings.ask(project, List.of(dir), recording, Map.of("corp-nexus", address));
 
         assertThat(asked)
                 .as(
@@ -211,7 +216,7 @@ class ToolSettingsTest {
                                 + " learns where it is")
                 .containsExactly(
                         new Repository("public", "https://repo.example.org/maven/"),
-                        new Repository("corp-nexus", "http://127.0.0.1:9421/corp-nexus/"));
+                        new Repository("corp-nexus", address));
     }
 
     @Test
@@ -223,12 +228,17 @@ class ToolSettingsTest {
                                         + "image: {from: 'ubuntu:24.04'}\n"),
                         "test.yml");
 
-        assertThat(
-                        ToolSettings.ask(
-                                project,
-                                List.of(dir.resolve("none")),
-                                SAME_FILE,
-                                java.util.Set.of()))
+        assertThat(ToolSettings.ask(project, List.of(dir.resolve("none")), SAME_FILE, Map.of()))
                 .isEqualTo(new ToolSettings.Answer.Files(List.of()));
+    }
+
+    @Test
+    void anAdapterAskedBeforeTheBrokerIsUpIsGivenAnAddressOfTheSameForm() {
+        assertThat(ToolSettings.standIn("corp-nexus"))
+                .hasSameSizeAs(
+                        org.fuin.porelo.app.taskstate.TaskWiring.repositoryUrl(
+                                41_235, "porelo_pt_" + "c".repeat(32), "corp-nexus"))
+                .matches(
+                        "http://host\\.containers\\.internal:\\d{5}/porelo_pt_[A-Za-z0-9_-]{32}/corp-nexus/");
     }
 }

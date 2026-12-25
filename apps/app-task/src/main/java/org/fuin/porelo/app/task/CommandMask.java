@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Masks the secrets in a tool call's command line, the one place a line is masked before a task's
@@ -111,8 +112,10 @@ public final class CommandMask {
     private CommandMask(final Collection<String> values, final boolean whole) {
         this.whole = whole;
         // The longest first: a value holding another is masked whole.
+        // Beside each whole value the token within it: a tool names more of an address than it was
+        // given.
         this.values =
-                values.stream()
+                Stream.concat(values.stream(), CredentialWiring.tokensIn(values).stream())
                         .filter(value -> !value.isBlank())
                         .distinct()
                         .sorted(Comparator.comparingInt(String::length).reversed())

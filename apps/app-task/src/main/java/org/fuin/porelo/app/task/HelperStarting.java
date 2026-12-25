@@ -43,22 +43,6 @@ final class HelperStarting implements LaunchStep<HelpersToStart, HelpersStarted>
         void started();
 
         /**
-         * Starts the relay that binds the broker's socket inside the task.
-         *
-         * @param socket The broker's socket on this host.
-         * @return Whether it came up.
-         */
-        boolean startRelay(java.nio.file.Path socket);
-
-        /**
-         * Starts the relay of a task's tool repositories.
-         *
-         * @param repositories The repository plumbing.
-         * @return Whether it came up.
-         */
-        boolean startRepositoryRelay(CredentialWiring.RepositoryPlumbing repositories);
-
-        /**
          * Returns the builds the host runs for the project.
          *
          * @param project The project.
@@ -170,31 +154,19 @@ final class HelperStarting implements LaunchStep<HelpersToStart, HelpersStarted>
         final Repository repository = input.repository();
         final TaskWorkspace workspace = input.workspace();
         final TaskCertification.Issued issued = input.issued();
-        final CredentialWiring.CredentialPlumbing plumbing = input.plumbing();
-        final CredentialWiring.RepositoryPlumbing repositories = input.repositories();
         final McpWiring.Endpoint mcp = input.mcp();
         // Beside the agent's files, and only in a container made now: one that comes back keeps
         // what it holds.
         if (!ports.placeToolSettings(input.toolFiles(), notices)) {
             return failed();
         }
-        // Before anything else is started for it: a setup that fails then leaves no relay or gate
-        // behind, only the container and its broker, which stopping it ends.
+        // Before anything else is started for it: a setup that fails then leaves no gate
+        // behind, only the container and its brokers, which stopping it ends.
         final List<ContainerFile> inWorkspace = ports.placeAgentFiles(notices);
         if (inWorkspace == null) {
             return failed();
         }
         ports.started();
-        // A helper that did not come up fails the start: answered with 0, the task ran with no
-        // endpoint or no gate, and nothing said so but a line in its log. A socket agent's socket,
-        // too, is the relay's, bound inside the task once it runs: a file mounted from the host is
-        // one the account could have replaced.
-        if (plumbing != null && plumbing.socket() != null && !ports.startRelay(plumbing.socket())) {
-            return failed();
-        }
-        if (repositories != null && !ports.startRepositoryRelay(repositories)) {
-            return failed();
-        }
         // Before the gate, which is told whether it started: a watch that did not left the gate
         // expecting a build report that never came, and the agent waited for it.
         final Builds hostBuilds = ports.hostBuilds(project);
@@ -204,6 +176,8 @@ final class HelperStarting implements LaunchStep<HelpersToStart, HelpersStarted>
             ports.certifiersKept(issued, project, repository);
         }
         if (workspace != null) {
+            // A helper that did not come up fails the start: answered with 0, the task ran without
+            // it, and nothing said so but a line in its log.
             if (!ports.startGate(
                     workspace, issued, project, repository, hostBuilds, buildsWatched)) {
                 return failed();

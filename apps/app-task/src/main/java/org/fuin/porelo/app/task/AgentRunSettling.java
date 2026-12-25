@@ -271,9 +271,9 @@ final class AgentRunSettling {
 
     /**
      * Returns how this task's tool calls are masked: by every value of the vault this machine
-     * holds, every value the run was given and every value the task was started with, which a later
-     * run in the same container is not given again; a vault that cannot be read masks every command
-     * line whole, since its values cannot be looked for.
+     * holds, every value the run was given, every value the task was started with and the token of
+     * its package repositories, which a later run in the same container is not given again; a vault
+     * that cannot be read masks every command line whole, since its values cannot be looked for.
      *
      * @param container The task.
      * @param environment What the run was given.
@@ -283,6 +283,14 @@ final class AgentRunSettling {
         final org.fuin.porelo.vault.VaultFile vault = context.vault();
         final java.util.List<String> values = new java.util.ArrayList<>(environment.values());
         values.addAll(AgentRunSettling.startValues(context.paths(), container));
+        // In the task's files and environment since its start, and in no later run's own values.
+        final String repositories =
+                org.fuin.porelo.app.model.TaskSecrets.fromRuntime(
+                                context.paths().tasks().containerState(container))
+                        .repositories();
+        if (repositories != null) {
+            values.add(repositories);
+        }
         if (!vault.exists()) {
             return new CommandMask(values);
         }

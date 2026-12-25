@@ -28,9 +28,9 @@ import org.jspecify.annotations.Nullable;
  * task stopped and started again under the same name is another run, so an entry of the earlier one
  * never reaches the later.
  *
- * <p>A helper is told the process by {@value #PID} or {@value #BIND_IN} with {@value #PID_STARTED},
- * written and read here alone; a saved command keeps that form over an update, and {@link #rewrite}
- * gives it the process of a new run.
+ * <p>A helper is told the process by {@value #PID} with {@value #PID_STARTED}, written and read
+ * here alone; a saved command keeps that form over an update, and {@link #rewrite} gives it the
+ * process of a new run.
  */
 public final class TaskEntry {
 
@@ -40,14 +40,11 @@ public final class TaskEntry {
     /** The option that names when that process started, without which a helper refuses. */
     public static final String PID_STARTED = "--pid-started";
 
-    /** The option that names the run's process whose root a helper binds a socket in. */
-    public static final String BIND_IN = "--bind-in";
-
     /** The option of {@code nsenter} that names the process whose namespace is entered. */
     static final String TARGET = "--target";
 
     /** The options whose value is the process id, in every place a saved command holds them. */
-    private static final Set<String> NAMING_THE_ID = Set.of(PID, BIND_IN, TARGET);
+    private static final Set<String> NAMING_THE_ID = Set.of(PID, TARGET);
 
     private final @Nullable TaskContainers containers;
 
@@ -111,14 +108,14 @@ public final class TaskEntry {
     }
 
     /**
-     * Reads what a starter wrote as {@value #PID} or {@value #BIND_IN} with {@value #PID_STARTED},
-     * for a helper that is told its task's container: the entry is that container's run whose
-     * process it is, bound at the first question, and ended when the container runs another.
+     * Reads what a starter wrote as {@value #PID} with {@value #PID_STARTED}, for a helper that is
+     * told its task's container: the entry is that container's run whose process it is, bound at
+     * the first question, and ended when the container runs another.
      *
      * @param containers Where the run is asked.
      * @param processes Where the process is read.
      * @param container The task's container.
-     * @param pid The value of {@value #PID} or {@value #BIND_IN}.
+     * @param pid The value of {@value #PID}.
      * @param started The value of {@value #PID_STARTED}.
      * @return The entry.
      * @throws NumberFormatException If {@code started} is no count of clock ticks.
@@ -133,12 +130,12 @@ public final class TaskEntry {
     }
 
     /**
-     * Reads what a starter wrote as {@value #PID} or {@value #BIND_IN} with {@value #PID_STARTED},
-     * for a helper that is not told its task's container: whether the run goes on is asked of the
-     * host's process table, as that process still being the one that started then.
+     * Reads what a starter wrote as {@value #PID} with {@value #PID_STARTED}, for a helper that is
+     * not told its task's container: whether the run goes on is asked of the host's process table,
+     * as that process still being the one that started then.
      *
      * @param processes Where the process is read.
-     * @param pid The value of {@value #PID} or {@value #BIND_IN}.
+     * @param pid The value of {@value #PID}.
      * @param started The value of {@value #PID_STARTED}.
      * @return The entry.
      * @throws NumberFormatException If {@code started} is no count of clock ticks.
@@ -236,17 +233,6 @@ public final class TaskEntry {
     }
 
     /**
-     * Tells whether a command enters a task's network, as {@link #inNetwork} builds it: such a
-     * helper is held at its {@link JoinGate} until its starter confirmed the run it entered.
-     *
-     * @param command A command, as started or saved.
-     * @return Whether it names the process whose network {@code nsenter} enters.
-     */
-    public static boolean entersNetwork(final List<String> command) {
-        return command.contains(TARGET);
-    }
-
-    /**
      * Returns the path of the run's root, as the host reaches it.
      *
      * @return The path, or empty when the run ended or the runtime could not answer.
@@ -256,8 +242,8 @@ public final class TaskEntry {
     }
 
     /**
-     * Returns one helper option with this run's value: the process id for {@value #PID} and {@value
-     * #BIND_IN}, its start for {@value #PID_STARTED}.
+     * Returns one helper option with this run's value: the process id for {@value #PID}, its start
+     * for {@value #PID_STARTED}.
      *
      * @param name The option.
      * @return The option and its value, as two words.
@@ -287,8 +273,8 @@ public final class TaskEntry {
 
     /**
      * Gives a saved command this run's process wherever it names one: every value of {@value #PID},
-     * {@value #BIND_IN}, {@value #PID_STARTED} and {@code nsenter}'s {@value #TARGET}, the prefix
-     * that enters the namespace included.
+     * {@value #PID_STARTED} and {@code nsenter}'s {@value #TARGET}, the prefix that enters the
+     * namespace included.
      *
      * @param saved The command as it was saved for an earlier run.
      * @return The command for this run.

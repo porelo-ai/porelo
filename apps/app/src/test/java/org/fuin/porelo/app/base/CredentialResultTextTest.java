@@ -2,7 +2,6 @@ package org.fuin.porelo.app.base;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.messaging.TransportSend;
@@ -22,7 +21,7 @@ class CredentialResultTextTest {
     @Test
     void aTasksTokensPrintNoToken() {
         final TaskSecrets.Tokens tokens =
-                new TaskSecrets.Tokens(SECRET, SECRET, Map.of("route", SECRET));
+                new TaskSecrets.Tokens(SECRET, SECRET, Map.of("route", SECRET), SECRET);
 
         assertThat(tokens.toString()).contains("route").doesNotContain(SECRET);
     }
@@ -38,8 +37,7 @@ class CredentialResultTextTest {
     @Test
     void aCredentialsPlumbingDoesNotPrintItsEnvironment() {
         final CredentialWiring.CredentialPlumbing plumbing =
-                new CredentialWiring.CredentialPlumbing(
-                        Path.of("/run/s"), "api.example", Map.of("KEY", SECRET));
+                new CredentialWiring.CredentialPlumbing("api.example", Map.of("KEY", SECRET));
 
         assertThat(plumbing.toString()).contains("api.example").doesNotContain(SECRET);
     }

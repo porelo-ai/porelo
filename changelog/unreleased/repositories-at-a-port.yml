@@ -1,0 +1,2 @@
+title: "A task reaches its package repositories at `http://host.containers.internal:<port>/<token>/<name>/` on a loopback port held for it, closed to other accounts and other tasks, and no host socket is mounted into or bound inside a task (`vault relay`, `--socket` on `vault serve` and `vault repositories`, and the container SELinux socket rules are removed; an agent definition with `endpoint: socket` or no endpoint is refused)"
+type: changed

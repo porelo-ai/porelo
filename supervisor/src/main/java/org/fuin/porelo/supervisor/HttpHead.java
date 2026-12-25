@@ -11,10 +11,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * The request line and headers of one HTTP/1.1 request.
  *
- * <p>Hand-parsed because {@code com.sun.net.httpserver.HttpServer} binds an {@link
- * java.net.InetSocketAddress} and cannot listen on a unix socket, which is the transport the vault
- * proxy uses. Only what a proxy needs is implemented: enough to read a request, decide on it, and
- * reissue it.
+ * <p>Hand-parsed because {@code com.sun.net.httpserver.HttpServer} binds its port itself, and a
+ * broker listens on one that is held for it and asks whose a connection is before it reads a byte.
+ * Only what a proxy needs is implemented: enough to read a request, decide on it, and reissue it.
  *
  * @param method Request method.
  * @param target Request target, the path and query as sent.

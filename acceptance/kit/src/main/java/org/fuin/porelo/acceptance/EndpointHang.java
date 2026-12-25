@@ -2,7 +2,7 @@ package org.fuin.porelo.acceptance;
 
 /**
  * What the kit takes from the machine the moment a call to a task's own endpoint comes back without
- * an answer: the call passes the task's relay and gateway, porelo-mcp and porelod, and a hang that
+ * an answer: the call passes the task's credential broker, porelo-mcp and porelod, and a hang that
  * is over by the time the scenario's logs are read names none of them.
  *
  * <p>porelod's image is built with thread dumps on {@code SIGQUIT}, which print its threads into

@@ -1254,6 +1254,7 @@ class TaskResumerTest {
         }
         new TaskHelpers(brokers).writeTo(state);
         Files.writeString(state.resolve(TaskSecrets.PROVIDER_FILE), "a-token");
+        Files.writeString(state.resolve(TaskSecrets.REPOSITORY_FILE), "a-token");
 
         try (RecordedHere here = new RecordedHere();
                 Span resume = here.span()) {
@@ -1666,7 +1667,7 @@ class TaskResumerTest {
     }
 
     @Test
-    void aSavedWatcherAndRelaysOfTodaysFormResumeWithEveryValueReplaced() throws Exception {
+    void aSavedWatcherOfTodaysFormResumesWithEveryValueReplaced() throws Exception {
         final PoreloContext base = task("Exited (0)");
         final TaskPid now = new TaskPid(4242, 4711L);
         final var processes = new TaskProcessFixture(now, () -> true);
@@ -1709,57 +1710,11 @@ class TaskResumerTest {
                         "--pid-file",
                         state.resolve("watcher.pid").toString(),
                         "--deny-all");
-        final List<String> tcpRelay =
-                List.of(
-                        standIn.toString(),
-                        "unshare",
-                        "/usr/bin/nsenter",
-                        "--target",
-                        "11",
-                        "--net",
-                        "/usr/bin/porelo",
-                        "vault",
-                        "relay",
-                        "--pid-started",
-                        before,
-                        "--listen",
-                        "8",
-                        "--pid",
-                        "11",
-                        "--socket",
-                        state.resolve("repository.sock").toString(),
-                        "--pid-file",
-                        state.resolve("repository-relay.pid").toString());
-        final List<String> socketRelay =
-                List.of(
-                        standIn.toString(),
-                        "unshare",
-                        "/usr/bin/nsenter",
-                        "--target",
-                        "11",
-                        "--net",
-                        "/usr/bin/porelo",
-                        "vault",
-                        "relay",
-                        "--pid-started",
-                        before,
-                        "--bind-in",
-                        "11",
-                        "--at",
-                        "/run/porelo/vault.sock",
-                        "--socket",
-                        state.resolve("vault.sock").toString(),
-                        "--pid-file",
-                        state.resolve("relay.pid").toString());
         new TaskHelpers(
                         List.of(
                                 services(context),
                                 new TaskHelpers.Helper(
-                                        "watcher", watcher, Map.of(), TaskHelpers.AFTER),
-                                new TaskHelpers.Helper(
-                                        "repository-relay", tcpRelay, Map.of(), TaskHelpers.AFTER),
-                                new TaskHelpers.Helper(
-                                        "relay", socketRelay, Map.of(), TaskHelpers.AFTER)))
+                                        "watcher", watcher, Map.of(), TaskHelpers.AFTER)))
                 .writeTo(state);
         try {
             final var resumed = new TaskResumer(context).resume(CONTAINER);
@@ -1774,9 +1729,9 @@ class TaskResumerTest {
                     started.add(Files.readAllLines(each));
                 }
             }
-            assertThat(started).hasSize(3);
+            assertThat(started).hasSize(1);
             assertThat(started)
-                    .as("no word of the earlier run is left, the namespace prefix included")
+                    .as("no word of the earlier run is left")
                     .allSatisfy(
                             words ->
                                     assertThat(words)
@@ -1787,140 +1742,36 @@ class TaskResumerTest {
                             words ->
                                     assertThat(words)
                                             .containsSequence("--pid", "4242")
-                                            .containsSequence("--container", CONTAINER))
-                    .anySatisfy(
-                            words ->
-                                    assertThat(words)
-                                            .containsSequence("--target", "4242")
-                                            .containsSequence("--listen", "8")
-                                            .containsSequence("--pid", "4242"))
-                    .anySatisfy(
-                            words ->
-                                    assertThat(words)
-                                            .containsSequence("--target", "4242")
-                                            .containsSequence("--bind-in", "4242"));
+                                            .containsSequence("--container", CONTAINER));
         } finally {
             HelperStandIn.stop(helpers);
         }
     }
 
-    @Test
-    void aSavedRelayInTheNetworkThatNamesNoProcessIsNotStarted() throws Exception {
-        // Saved before relays were held at their gate: it would listen before any confirmation.
-        final PoreloContext base = task("Exited (0)");
-        final TaskPid now = new TaskPid(4242, 4711L);
-        final var processes = new TaskProcessFixture(now, () -> true);
-        final PoreloContext context = processes.on(base);
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"relay", "repository-relay"})
+    void aTaskRecordedWithARelayIsRefusedBeforeAnythingStarts(final String relay) throws Exception {
+        // Harm: the task comes back and calls a socket or a port that nothing serves any more.
+        final PoreloContext context = task("Exited (0)");
         final Path state = context.paths().tasks().containerState(CONTAINER);
         final Path helpers = dir.resolve("helpers");
         final Path standIn = HelperStandIn.write(helpers, true);
-        final List<String> tcpRelay =
-                List.of(
-                        standIn.toString(),
-                        "unshare",
-                        "/usr/bin/nsenter",
-                        "--target",
-                        "11",
-                        "--net",
-                        "/usr/bin/porelo",
-                        "vault",
-                        "relay",
-                        "--pid-started",
-                        "11",
-                        "--listen",
-                        "8",
-                        "--socket",
-                        state.resolve("repository.sock").toString(),
-                        "--pid-file",
-                        state.resolve("repository-relay.pid").toString());
         new TaskHelpers(
                         List.of(
+                                services(context),
                                 new TaskHelpers.Helper(
-                                        "repository-relay", tcpRelay, Map.of(), TaskHelpers.AFTER)))
+                                        relay,
+                                        List.of(standIn.toString(), "vault", "relay"),
+                                        Map.of(),
+                                        TaskHelpers.AFTER)))
                 .writeTo(state);
-        try {
-            final var resumed = new TaskResumer(context).resume(CONTAINER);
 
-            assertThat(resumed.outcome()).isNotEqualTo(TaskControl.Outcome.RESUMED);
-            assertThat(resumed.problems())
-                    .anySatisfy(
-                            problem ->
-                                    assertThat(problem)
-                                            .startsWith("the repository-relay was not started")
-                                            .contains("names no process"));
-            assertThat(HelperStandIn.started(helpers)).as("never started").isZero();
-            assertThat(state.resolve("repository-relay.log")).doesNotExist();
-        } finally {
-            HelperStandIn.stop(helpers);
-        }
-    }
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
 
-    @Test
-    void aRewrittenRelayIsReleasedOnlyWhenTheNewRunIsConfirmedAfterItJoined() throws Exception {
-        final PoreloContext base = task("Exited (0)");
-        final TaskPid now = new TaskPid(4242, 4711L);
-        final Path state = base.paths().tasks().containerState(CONTAINER);
-        final Path log = state.resolve("relay.log");
-        // The new run goes on until the relay joined it, and is over when it is asked again.
-        final var processes =
-                new TaskProcessFixture(
-                        now,
-                        () -> {
-                            try {
-                                return !Files.exists(log)
-                                        || !Files.readString(log)
-                                                .contains(org.fuin.porelo.shield.JoinGate.JOINED);
-                            } catch (final java.io.IOException ex) {
-                                throw new java.io.UncheckedIOException(ex);
-                            }
-                        });
-        final PoreloContext context = processes.on(base);
-        final Path helpers = dir.resolve("helpers");
-        final Path standIn = HelperStandIn.write(helpers, true);
-        final List<String> socketRelay =
-                List.of(
-                        standIn.toString(),
-                        "unshare",
-                        "/usr/bin/nsenter",
-                        "--target",
-                        "11",
-                        "--net",
-                        "/usr/bin/porelo",
-                        "vault",
-                        "relay",
-                        "--pid-started",
-                        "11",
-                        "--bind-in",
-                        "11",
-                        "--at",
-                        "/run/porelo/vault.sock",
-                        "--socket",
-                        state.resolve("vault.sock").toString(),
-                        "--pid-file",
-                        state.resolve("relay.pid").toString());
-        new TaskHelpers(
-                        List.of(
-                                new TaskHelpers.Helper(
-                                        "relay", socketRelay, Map.of(), TaskHelpers.AFTER)))
-                .writeTo(state);
-        try {
-            final var resumed = new TaskResumer(context).resume(CONTAINER);
-
-            assertThat(resumed.outcome()).isNotEqualTo(TaskControl.Outcome.RESUMED);
-            assertThat(resumed.problems())
-                    .anySatisfy(
-                            problem ->
-                                    assertThat(problem)
-                                            .startsWith("the relay was not released")
-                                            .contains("ended or is another run"));
-            assertThat(Files.readString(log))
-                    .as("it joined the new run before it was asked about")
-                    .contains(org.fuin.porelo.shield.JoinGate.JOINED);
-            assertThat(HelperStandIn.started(helpers)).as("never past its gate").isZero();
-            assertThat(state.resolve("relay.pid")).as("no record of it").doesNotExist();
-        } finally {
-            HelperStandIn.stop(helpers);
-        }
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.GUARANTEE_MISSING);
+        assertThat(resumed.problems()).singleElement().asString().contains("earlier form");
+        assertThat(HelperStandIn.started(helpers)).as("never started").isZero();
+        nothingStarted();
     }
 
     @Test
@@ -2036,12 +1887,12 @@ class TaskResumerTest {
     }
 
     @Test
-    void aResumeRefusesAReusedPidBeforeStartingAnyNamespaceHelper() throws Exception {
+    void aResumeRefusesAReusedPidBeforeStartingAHelperOfTheRun() throws Exception {
         resumedHelpers(false);
     }
 
     @Test
-    void aResumeUsesOneIdentityForAllNamespaceHelpers() throws Exception {
+    void aResumeAsksOnceMoreForTheRunBeforeAHelperOfItStarts() throws Exception {
         resumedHelpers(true);
     }
 
@@ -2054,24 +1905,19 @@ class TaskResumerTest {
         final Path standIn = HelperStandIn.write(helpers, true);
         final List<TaskHelpers.Helper> recorded = new java.util.ArrayList<>();
         recorded.add(services(context));
-        for (final String name : List.of("watcher", "relay", "repository-relay")) {
-            final List<String> command = new java.util.ArrayList<>(List.of(standIn.toString()));
-            if (!"watcher".equals(name)) {
-                // A relay enters the task's network, and waits there to be released.
-                command.addAll(List.of("--target", "11", "--net", "vault", "relay"));
-            }
-            command.addAll(
-                    List.of(
-                            "--pid",
-                            "11",
-                            "--bind-in",
-                            "11",
-                            "--pid-started",
-                            "old",
-                            "--pid-file",
-                            state.resolve(name + ".pid").toString()));
-            recorded.add(new TaskHelpers.Helper(name, command, Map.of(), TaskHelpers.AFTER));
-        }
+        recorded.add(
+                new TaskHelpers.Helper(
+                        "watcher",
+                        List.of(
+                                standIn.toString(),
+                                "--pid",
+                                "11",
+                                "--pid-started",
+                                "old",
+                                "--pid-file",
+                                state.resolve("watcher.pid").toString()),
+                        Map.of(),
+                        TaskHelpers.AFTER));
         new TaskHelpers(recorded).writeTo(state);
         try {
             final var resumed = new TaskResumer(context).resume(CONTAINER);
@@ -2082,15 +1928,10 @@ class TaskResumerTest {
                             holding
                                     ? TaskControl.Outcome.RESUMED
                                     : TaskControl.Outcome.HELPERS_INCOMPLETE);
-            assertThat(HelperStandIn.started(helpers)).isEqualTo(holding ? 3 : 0);
-            // Each asked before its start, and each relay again once it joined.
+            assertThat(HelperStandIn.started(helpers)).isEqualTo(holding ? 1 : 0);
             assertThat(processes.calls)
-                    .containsExactly(
-                            holding
-                                    ? new String[] {
-                                        "markOf " + CONTAINER, "ask", "ask", "ask", "ask", "ask"
-                                    }
-                                    : new String[] {"markOf " + CONTAINER, "ask", "ask", "ask"});
+                    .as("asked before its start")
+                    .containsExactly("markOf " + CONTAINER, "ask");
             if (!holding) {
                 assertThat(resumed.problems()).anyMatch(problem -> problem.contains("no longer"));
             }
@@ -2457,6 +2298,154 @@ class TaskResumerTest {
                         TaskResumer.tokensLost(
                                 new TaskHelpers(List.of()), new TaskSecrets.Tokens(null, null)))
                 .isFalse();
+    }
+
+    private static final String REPOSITORY_TOKEN = "marker-of-the-repositories";
+
+    /** The task's package repository broker as its start records it. */
+    private TaskHelpers.Helper repositoryBroker(final Path state, final int port) throws Exception {
+        final Path directory = Files.createDirectories(brokerStandIns());
+        final Path program = directory.resolve("telling-repositories");
+        Files.writeString(
+                program,
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" > '"
+                        + words()
+                        + "'\n"
+                        + HelperStandIn.lines(HelperStandIn.registry(directory), true));
+        Files.setPosixFilePermissions(
+                program, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        return new TaskHelpers.Helper(
+                "repository",
+                List.of(
+                        program.toString(),
+                        "--port",
+                        String.valueOf(port),
+                        "--token-file",
+                        repositoryToken(state).toString(),
+                        "--pid-file",
+                        state.resolve("repository.pid").toString(),
+                        "--repository",
+                        "corp=corp-nexus|https://repo.example.org/maven/"),
+                Map.of(),
+                TaskHelpers.BEFORE);
+    }
+
+    /** What the stand-in for the repository broker was started with, a word a line. */
+    private Path words() {
+        return dir.resolve("repository.words");
+    }
+
+    private static Path repositoryToken(final Path state) {
+        return state.resolve(TaskSecrets.REPOSITORY_FILE);
+    }
+
+    /** A stopped task that has a package repository broker and no other, its token not there. */
+    private PoreloContext withRepositories(final PoreloContext context, final int port)
+            throws Exception {
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        new TaskHelpers(List.of(services(context), repositoryBroker(state, port))).writeTo(state);
+        runner.answering("/usr/bin/cat /etc/hosts", "169.254.1.2\thost.containers.internal\n");
+        comesUp();
+        return context;
+    }
+
+    @Test
+    void aTasksRepositoriesComeBackAtTheirPortWithTheirToken() throws Exception {
+        // Harm: the settings in the container name an address that nothing answers any more.
+        final int port = freePort();
+        final PoreloContext context = withRepositories(task("Exited (0)"), port);
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        Files.writeString(repositoryToken(state), REPOSITORY_TOKEN);
+        try {
+            final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+            assertThat(resumed.outcome())
+                    .as("%s", resumed.problems())
+                    .isEqualTo(TaskControl.Outcome.RESUMED);
+            assertThat(HelperStandIn.started(brokerStandIns())).isEqualTo(1);
+            assertThat(Files.readAllLines(words()))
+                    .containsSequence("--port", String.valueOf(port))
+                    .containsSequence("--token-file", repositoryToken(state).toString())
+                    .contains("--reuse-token");
+            assertThat(repositoryToken(state)).hasContent(REPOSITORY_TOKEN);
+        } finally {
+            HelperStandIn.stop(brokerStandIns());
+        }
+    }
+
+    @Test
+    void aMissingTokenOfTheRepositoriesIsPutBackFromTheVault() throws Exception {
+        final PoreloContext context =
+                keeping(
+                        withRepositories(task("Exited (0)"), freePort()),
+                        new TaskSecrets.Tokens(null, null, Map.of(), REPOSITORY_TOKEN));
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        try {
+            final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+            assertThat(resumed.outcome())
+                    .as("%s", resumed.problems())
+                    .isEqualTo(TaskControl.Outcome.RESUMED);
+            assertThat(repositoryToken(state)).hasContent(REPOSITORY_TOKEN);
+            assertThat(Files.getPosixFilePermissions(repositoryToken(state)))
+                    .isEqualTo(
+                            java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        } finally {
+            context.forgetTyped();
+            HelperStandIn.stop(brokerStandIns());
+        }
+    }
+
+    @Test
+    void aLostTokenOfTheRepositoriesRefusesTheResumeAndStartsNothing() throws Exception {
+        final PoreloContext context =
+                keeping(
+                        withRepositories(task("Exited (0)"), freePort()),
+                        new TaskSecrets.Tokens("gate-token", null));
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        try {
+            final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+            assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.TOKENS_NOT_KEPT);
+            assertThat(resumed.problems())
+                    .singleElement()
+                    .asString()
+                    .contains("package repositories", repositoryToken(state).toString());
+            nothingStarted();
+        } finally {
+            context.forgetTyped();
+        }
+    }
+
+    @Test
+    void aTaskWithRepositoriesIsNotResumedWhereItsRuntimeGivesNoWayToThisHost() throws Exception {
+        final PoreloContext context =
+                withRepositories(task("Exited (0)"), freePort())
+                        .withRuntimes(
+                                settings -> withoutHost(TestRuntimes.PODMAN.runtime(settings)));
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.GUARANTEE_MISSING);
+        nothingStarted();
+    }
+
+    @Test
+    void aResumedTaskThatDoesNotReachItsRepositoriesIsStoppedAndSaysWhich() throws Exception {
+        final PoreloContext context = withRepositories(task("Exited (0)"), freePort());
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        Files.writeString(repositoryToken(state), REPOSITORY_TOKEN);
+        runner.answering("/usr/bin/cat /etc/hosts", "127.0.0.1 localhost\n");
+        try {
+            final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+            assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.HELPERS_INCOMPLETE);
+            assertThat(resumed.problems())
+                    .anyMatch(said -> said.contains("package repository broker"));
+            assertThat(runner.lines()).anyMatch(line -> line.contains("podman stop"));
+        } finally {
+            HelperStandIn.stop(brokerStandIns());
+        }
     }
 
     /** The task's work record and its lines in the log, as a start and a stop leave them. */

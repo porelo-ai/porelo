@@ -12,8 +12,8 @@ description: How porelo's parts behave: containers, firewall, credentials, tasks
 
 ### Containers and podman
 
-- **A rootless container's agent user is a subordinate uid** (1001 on `ubuntu:24.04`), so a socket the container must
-  reach is world-writable inside a `0700` directory.
+- **A rootless container's agent user is a subordinate uid** (1001 on `ubuntu:24.04`), another account to
+  every file of the host's.
 - **A rootless container reaches the host at `169.254.1.2`**; `host.containers.internal` exists only inside it.
 - **An agent's refused hosts come from its installed package's definition** (`refused_domains`), so what a dry run
   or a task refuses depends on the agent version installed: a test's expectation is measured with the version the
@@ -27,8 +27,7 @@ description: How porelo's parts behave: containers, firewall, credentials, tasks
   (`LoopbackMapping`); `--network pasta:...` would replace pasta's defaults and leave an undeclared address open.
 - **A start or resume is refused where podman does not use pasta or a container reaches the host at another address
   than `169.254.1.2`** (`HostNetwork`), before anything of the task is made.
-- **A bind-mounted socket is bound to the inode that existed at start**, so helpers declare whether they must be up
-  before the container or need it running, and start in that order.
+- **Helpers declare whether they must be up before the container or need it running**, and start in that order.
 - **`podman diff` lists what was installed in a container**, counted before removal; `/etc` and `/var` always show.
 - **`podman cp <task>:/workspace` works on a container that cannot start.**
 - **`podman cp container:/dir target` copies the directory into the target**, so a copy of its contents names `dir/.`.
@@ -65,15 +64,14 @@ description: How porelo's parts behave: containers, firewall, credentials, tasks
 - **The hooks and shield run `nsenter` and `nft` from a fixed root-owned directory, never through `PATH`**
   (`SystemProgram`); in rootless podman's namespace the host's root reads as the overflow uid, and a `/proc` file,
   which reports size 0, is read through a stream, since `Files.readString` truncates it in a native image.
-- **SELinux checks `connectto` against the serving process**, so a socket a container reaches is labeled at
+- **SELinux checks `connectto` against the serving process**, so the daemon's socket is labeled at
   `socket()` through `/proc/thread-self/attr/sockcreate` (`SocketContext.openUnixSocket()`); clearing it writes a
   NUL byte.
 - **`ausearch -m AVC -ts recent` can miss what `/var/log/audit/audit.log` holds**: grep the file.
-- **`podman unshare` runs as `container_runtime_t`**, which needs its own SELinux grant.
 - **A socket forward connects as `sshd_session_t`**, OpenSSH's split session process, which selinux-policy 44 refuses
-  on the daemon's socket with nothing audited, even with the dontaudit rules off; `porelo_socket` grants `sshd_t` and
-  `sshd_session_t` connect only, each in an `optional` block. The loaded module's version cannot be read, so `doctor`
-  asks `/sys/fs/selinux/access` what it grants.
+  on the daemon's socket with nothing audited, even with the dontaudit rules off; `porelo_socket` grants task
+  containers nothing and grants `sshd_t` and `sshd_session_t` connect only, each in an `optional` block. The loaded
+  module's version cannot be read, so `doctor` asks `/sys/fs/selinux/access` what it grants.
 - **Hook descriptors count only where podman reads them**: each `hooks_dir` replaces the last, so a later drop-in
   switches Porelo's off; `HookInstaller.registration` tells the states apart, `doctor` exits 69, and a task refuses.
 - **A package upgrade does not re-run `porelo setup`**: `Registration.STALE` compares contents, and a task start
@@ -84,11 +82,14 @@ description: How porelo's parts behave: containers, firewall, credentials, tasks
 
 - **`java.net.http.HttpClient` exposes HTTP/2 pseudo-headers**, so `VaultProxy.forwardable` drops every header
   starting with a colon.
-- **An agent needs its base-URL variable as well as its socket variable**, or it uses its compiled-in endpoint; DNS
-  lookups for the provider are not a bypass, the proxy's request log is the evidence.
-- **A task reaches its credential broker at `http://host.containers.internal:<port>`**, a port of this host held for
-  the task like its gate's; an agent that declares a socket gets that too, bound in the task by `porelo vault relay`.
-  A resume keeps port and tokens: the container holds both in its environment, so neither is ever made anew.
+- **Every brokered agent declares `provider.endpoint: url` and `base_url_env`** (`socket` or missing is refused), or
+  it would use its compiled-in endpoint; DNS lookups for the provider are not a bypass, the proxy's request log is
+  the evidence.
+- **A task reaches its credential broker at `http://host.containers.internal:<port>` and its package repository
+  broker at `http://host.containers.internal:<port>/<token>/<name>/`**, each on a loopback port of this host held for
+  the task like its gate's, closed to other accounts and other tasks; no host socket is mounted into or bound inside
+  a task. A resume keeps ports and tokens: the container holds them in its environment and build tool settings, so
+  none is ever made anew.
 - **A provider is data, a YAML file under `/usr/share/porelo/providers`; an agent is code.** The dialect's path
   belongs to the endpoint, never to the agent; an agent whose client adds that path to its base URL itself declares
   `provider.adds_path: true` and gets the broker's bare address in `base_url_env`.
@@ -114,7 +115,7 @@ description: How porelo's parts behave: containers, firewall, credentials, tasks
 - **A task's route tokens are kept in the vault with the agent's, under `task/<container>/route/`**, and put back
   when the task starts again, so a restart does not change the tokens the container holds.
 - **The minting-grant guard in `VaultProxy` matches `refresh_token` and `client_credentials` alike**: it refuses the
-  container asking, not the broker's own purchase, made on the host side of the socket; a test fails if the pattern
+  container asking, not the broker's own purchase, made on the host; a test fails if the pattern
   narrows back to `refresh_token`.
 - **`TokenPurchase` is synchronized, which is the single flight**, and its failure messages never echo what the
   authorization server sent back, which may carry the secret.

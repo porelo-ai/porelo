@@ -80,6 +80,20 @@ class CommandMaskTest {
     }
 
     @Test
+    void theTokenOfARepositorysAddressIsMaskedWithoutTheAddress() {
+        // A tool names more of the address than it was given: the whole value is not in the line.
+        final CommandMask mask =
+                new CommandMask(
+                        List.of(
+                                "http://host.containers.internal:40123/porelo_pt_FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE/corp/"));
+
+        assertThat(
+                        mask.mask(
+                                "curl http://127.0.0.1:40123/porelo_pt_FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE/other/a.jar"))
+                .isEqualTo("curl http://127.0.0.1:40123/***/other/a.jar");
+    }
+
+    @Test
     void aLineTooLongToSearchIsMaskedWholeInsteadOfHoldingTheRunsEnd() {
         // The search takes the square of such a line's length: at megabytes the run never ends.
         final String longest = "echo " + "x".repeat(CommandMask.MOST_SEARCHED - 5);

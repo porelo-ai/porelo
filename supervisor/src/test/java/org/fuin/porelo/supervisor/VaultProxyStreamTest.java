@@ -62,7 +62,7 @@ class VaultProxyStreamTest {
                 VaultProxy proxy = proxy(dir, upstream.address())) {
             final String answer =
                     exchange(
-                            proxy.socket(),
+                            proxy.port(),
                             head("PUT /upload", "content-length: " + size),
                             out -> {
                                 pattern(out, size / 2);
@@ -90,7 +90,7 @@ class VaultProxyStreamTest {
                 VaultProxy proxy = proxy(dir, upstream.address())) {
             final String answer =
                     exchange(
-                            proxy.socket(),
+                            proxy.port(),
                             head("POST /upload", "transfer-encoding: chunked"),
                             out -> {
                                 final OutputStream chunked = new Chunks(out);
@@ -115,7 +115,7 @@ class VaultProxyStreamTest {
                 VaultProxy proxy = proxy(dir, "unix:" + socket)) {
             final String chunkedAnswer =
                     exchange(
-                            proxy.socket(),
+                            proxy.port(),
                             head("POST /mcp", "transfer-encoding: chunked"),
                             out -> {
                                 final OutputStream chunked = new Chunks(out);
@@ -151,7 +151,7 @@ class VaultProxyStreamTest {
                 VaultProxy proxy = proxy(dir, upstream.address())) {
             final String answer =
                     exchange(
-                            proxy.socket(),
+                            proxy.port(),
                             head("POST /oauth/token", "transfer-encoding: chunked"),
                             out -> {
                                 final Chunks chunked = new Chunks(out);
@@ -180,7 +180,7 @@ class VaultProxyStreamTest {
                 VaultProxy proxy = proxy(dir, upstream.address())) {
             final String answer =
                     exchange(
-                            proxy.socket(),
+                            proxy.port(),
                             head("POST /oauth/token", "transfer-encoding: chunked"),
                             out -> {
                                 final Chunks chunked = new Chunks(out);
@@ -221,7 +221,7 @@ class VaultProxyStreamTest {
                 VaultProxy proxy = proxy(dir, upstream.address())) {
             final String answer =
                     exchange(
-                            proxy.socket(),
+                            proxy.port(),
                             head(
                                     "POST /oauth/token",
                                     "content-encoding: " + coding,
@@ -252,7 +252,7 @@ class VaultProxyStreamTest {
                 VaultProxy proxy = proxy(dir, upstream.address())) {
             final String answer =
                     exchange(
-                            proxy.socket(),
+                            proxy.port(),
                             head(
                                     "POST /oauth/token",
                                     "content-encoding: gzip",
@@ -271,7 +271,7 @@ class VaultProxyStreamTest {
         try (Upstream upstream = Upstream.tcp();
                 VaultProxy proxy = proxy(dir, upstream.address())) {
             exchange(
-                    proxy.socket(),
+                    proxy.port(),
                     head("POST /upload", "transfer-encoding: chunked"),
                     out -> {
                         final Chunks chunked = new Chunks(out);
@@ -293,7 +293,7 @@ class VaultProxyStreamTest {
                 VaultProxy proxy = proxy(dir, upstream.address())) {
             final String answer =
                     exchange(
-                            proxy.socket(),
+                            proxy.port(),
                             head("PUT /upload", "content-length: " + (VaultProxy.BODY_LIMIT + 1L)),
                             out -> pattern(out, MIB));
 
@@ -312,7 +312,7 @@ class VaultProxyStreamTest {
                 VaultProxy proxy = proxy(dir, upstream.address())) {
             final String answer =
                     exchange(
-                            proxy.socket(),
+                            proxy.port(),
                             head("PUT /upload", "transfer-encoding: chunked"),
                             out -> {
                                 final Chunks chunked = new Chunks(out);
@@ -341,7 +341,7 @@ class VaultProxyStreamTest {
                 VaultProxy proxy = proxy(dir, upstream.address(), "/v1/example")) {
             final String answer =
                     exchange(
-                            proxy.socket(),
+                            proxy.port(),
                             head(
                                     "POST /v1/example",
                                     "content-length: " + (VaultProxy.WHOLE_LIMIT + 1L)),
@@ -361,7 +361,7 @@ class VaultProxyStreamTest {
                 VaultProxy proxy = proxy(dir, upstream.address(), "/v1/example")) {
             final String answer =
                     exchange(
-                            proxy.socket(),
+                            proxy.port(),
                             head(
                                     "POST /v1/other",
                                     "content-length: " + (VaultProxy.WHOLE_LIMIT + 1L)),
@@ -402,7 +402,7 @@ class VaultProxyStreamTest {
                 VaultProxy proxy = proxy(dir, upstream.address())) {
             final String answer =
                     exchange(
-                            proxy.socket(),
+                            proxy.port(),
                             head("POST /upload", headers),
                             out -> {
                                 if (repeated.equals("transfer-encoding")) {
@@ -434,7 +434,7 @@ class VaultProxyStreamTest {
                 final long size = 4L * MIB + grant.length;
                 final String answer =
                         exchange(
-                                proxy.socket(),
+                                proxy.port(),
                                 chunks
                                         ? head("POST /mcp", "transfer-encoding: chunked")
                                         : head("POST /mcp", "content-length: " + size),
@@ -491,7 +491,7 @@ class VaultProxyStreamTest {
                 VaultProxy proxy = proxy(dir, upstream.address())) {
             final String answer =
                     exchange(
-                            proxy.socket(),
+                            proxy.port(),
                             head("PUT /upload", "content-length: " + size),
                             out -> pattern(out, size));
             sending.set(false);
@@ -525,7 +525,7 @@ class VaultProxyStreamTest {
                                 : new TokenExchange.Rejected();
         final VaultProxy proxy =
                 new VaultProxy(
-                        VaultProxy.Listening.on(dir.resolve("vault/v.sock")),
+                        Destination.here(),
                         upstream,
                         exchange,
                         "x-api-key",
@@ -557,7 +557,7 @@ class VaultProxyStreamTest {
                 VaultProxy proxy = proxy(dir, there.address(), recorded)) {
             final String answer =
                     exchange(
-                            proxy.socket(),
+                            proxy.port(),
                             head("POST /oauth/token", "transfer-encoding: chunked"),
                             out -> {
                                 final Chunks chunked = new Chunks(out);
@@ -592,7 +592,7 @@ class VaultProxyStreamTest {
                                 : new TokenExchange.Rejected();
         final VaultProxy proxy =
                 new VaultProxy(
-                        dir.resolve("vault/v.sock"),
+                        Destination.here(),
                         upstream,
                         exchange,
                         "x-api-key",
@@ -634,8 +634,8 @@ class VaultProxyStreamTest {
      * Sends a head and a body from its own thread, and returns what the broker answered: an answer
      * may come while the agent is still sending, and a refusal may cut the sending short.
      */
-    private static String exchange(Path socket, String head, Body body) throws Exception {
-        try (SocketChannel channel = SocketChannel.open(UnixDomainSocketAddress.of(socket))) {
+    private static String exchange(int port, String head, Body body) throws Exception {
+        try (SocketChannel channel = Destination.connected(port)) {
             final OutputStream out = Channels.newOutputStream(channel);
             final InputStream in = Channels.newInputStream(channel);
             final java.util.concurrent.atomic.AtomicReference<Throwable> failed =

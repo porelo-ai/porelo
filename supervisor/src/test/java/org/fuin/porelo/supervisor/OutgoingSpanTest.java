@@ -76,7 +76,7 @@ class OutgoingSpanTest {
         try (Destination provider = Destination.tcp(Destination.json("{}"));
                 VaultProxy proxy = vault(dir, provider.address())) {
             Destination.send(
-                    proxy.socket(),
+                    proxy.port(),
                     "PLANTEDMETHOD /planted-segment?planted=marker-query HTTP/1.1\r\n"
                             + "X-Api-Key: planted-token\r\n"
                             + "Traceparent: 00-0123456789abcdef0123456789abcdef-0123456789abcdef-01\r\n"
@@ -166,7 +166,7 @@ class OutgoingSpanTest {
     private VaultProxy vault(Path dir, String upstream) {
         final VaultProxy proxy =
                 new VaultProxy(
-                        VaultProxy.Listening.on(dir.resolve("gateway/vault.sock")),
+                        Destination.here(),
                         upstream,
                         presented -> new TokenExchange.Granted("the-real-key", "model"),
                         "x-api-key",

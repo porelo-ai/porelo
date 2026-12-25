@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.UnixDomainSocketAddress;
 import java.nio.channels.Channels;
 import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
@@ -30,6 +29,11 @@ import org.junit.jupiter.params.provider.ValueSource;
  */
 class PassedOnTest {
 
+    /** The token first in a repository's address. */
+    private static final org.fuin.porelo.vault.PhantomToken OWN =
+            org.fuin.porelo.vault.PhantomToken.mint(
+                    "example", "repositories", java.time.Instant.MAX);
+
     private static final String EVENT = "data: {\"n\":1}\n\n";
 
     private static final String TASKS_TRACE =
@@ -38,7 +42,8 @@ class PassedOnTest {
                     + "Baggage: planted=marker-value\r\n";
 
     /** A read of a package repository. */
-    private static final String READ = "GET /corp/planted-segment HTTP/1.1\r\n\r\n";
+    private static final String READ =
+            "GET /" + OWN.value() + "/corp/planted-segment HTTP/1.1\r\n\r\n";
 
     private final Recorded recorded = new Recorded();
 
@@ -49,7 +54,7 @@ class PassedOnTest {
             @TempDir Path dir) throws Exception {
         try (Destination provider = Destination.tcp(Destination.json("{}"));
                 VaultProxy proxy = vault(dir, provider.address(), Map.of(), recorded)) {
-            Destination.send(proxy.socket(), request("POST", "model-token"));
+            Destination.send(proxy.port(), request("POST", "model-token"));
 
             toldOnly(new Route("credential", "POST", "/{path}"), "127.0.0.1");
             carriesTheGatewaysTraceAlone(provider);
@@ -74,7 +79,7 @@ class PassedOnTest {
                                                 Map.of(),
                                                 "provider-a")),
                                 recorded)) {
-            Destination.send(proxy.socket(), request("GET", "planted-entry-token"));
+            Destination.send(proxy.port(), request("GET", "planted-entry-token"));
 
             toldOnly(new Route("provider-a", "GET", "/{path}"), "127.0.0.1");
             carriesTheGatewaysTraceAlone(forge);
@@ -97,7 +102,7 @@ class PassedOnTest {
                                 Map.of("mcp", route(mcp.address()).ownMcp("mcp")),
                                 recorded)) {
             Destination.send(
-                    proxy.socket(),
+                    proxy.port(),
                     "POST /planted-segment HTTP/1.1\r\nX-Api-Key: mcp-token\r\n"
                             + TASKS_TRACE
                             + rest);
@@ -117,8 +122,10 @@ class PassedOnTest {
         try (Destination repository = Destination.tcp(Destination.json("{}"));
                 RepositoryProxy proxy = repositories(dir, repository.address())) {
             Destination.send(
-                    proxy.socket(),
-                    "GET /corp/planted-segment?planted=marker-query HTTP/1.1\r\n"
+                    proxy.port(),
+                    "GET /"
+                            + OWN.value()
+                            + "/corp/planted-segment?planted=marker-query HTTP/1.1\r\n"
                             + TASKS_TRACE
                             + "\r\n");
 
@@ -132,7 +139,7 @@ class PassedOnTest {
     void aMethodHttpDoesNotHaveIsNeverTold(String method, @TempDir Path dir) throws Exception {
         try (Destination provider = Destination.tcp(Destination.json("{}"));
                 VaultProxy proxy = vault(dir, provider.address(), Map.of(), recorded)) {
-            Destination.send(proxy.socket(), request(method, "model-token"));
+            Destination.send(proxy.port(), request(method, "model-token"));
 
             toldOnly(new Route("credential", "OTHER", "/{path}"), "127.0.0.1");
             assertThat(recorded.requests().toString()).doesNotContain(method);
@@ -147,7 +154,7 @@ class PassedOnTest {
         final CountDownLatch goOn = new CountDownLatch(1);
         try (Destination provider = Destination.tcp(events(goOn));
                 VaultProxy proxy = vault(dir, provider.address(), Map.of(), recorded);
-                SocketChannel task = connected(proxy.socket())) {
+                SocketChannel task = connected(proxy.port())) {
             final InputStream answer = Channels.newInputStream(task);
             readUntil(answer, EVENT);
 
@@ -190,7 +197,7 @@ class PassedOnTest {
         try (Destination provider =
                         socket ? Destination.unix(dir, endless) : Destination.tcp(endless);
                 VaultProxy proxy = vault(dir, provider.address(), Map.of(), recorded)) {
-            try (SocketChannel task = connected(proxy.socket())) {
+            try (SocketChannel task = connected(proxy.port())) {
                 readUntil(Channels.newInputStream(task), EVENT);
             }
 
@@ -210,7 +217,7 @@ class PassedOnTest {
         try (Destination provider =
                         socket ? Destination.unix(dir, credential) : Destination.tcp(credential);
                 VaultProxy proxy = vault(dir, provider.address(), Map.of(), recorded)) {
-            final String answer = Destination.send(proxy.socket(), request("POST", "model-token"));
+            final String answer = Destination.send(proxy.port(), request("POST", "model-token"));
 
             assertThat(answer).as("nothing passed on").startsWith("HTTP/1.1 400");
             awaited("closed", () -> recorded.requests().getFirst().closed());
@@ -222,7 +229,7 @@ class PassedOnTest {
     void aDestinationNobodyAnswersAtEndsTheRequestAsFailed(String address, @TempDir Path dir)
             throws Exception {
         try (VaultProxy proxy = vault(dir, address.formatted(dir), Map.of(), recorded)) {
-            Destination.send(proxy.socket(), request("POST", "model-token"));
+            Destination.send(proxy.port(), request("POST", "model-token"));
 
             assertThat(recorded.requests())
                     .singleElement()
@@ -247,7 +254,7 @@ class PassedOnTest {
                                                                 + "/\r\nContent-Length: 0\r\n\r\n")
                                                         .getBytes(StandardCharsets.UTF_8)));
                 VaultProxy proxy = vault(dir, provider.address(), Map.of(), recorded)) {
-            final String answer = Destination.send(proxy.socket(), request("GET", "model-token"));
+            final String answer = Destination.send(proxy.port(), request("GET", "model-token"));
 
             assertThat(answer).as("the redirect itself").startsWith("HTTP/1.1 302");
             assertThat(elsewhere.heads()).as("requests where it points").isEmpty();
@@ -281,8 +288,8 @@ class PassedOnTest {
                                 : vault(dir, there.address(), Map.of(), recorded)) {
             try (SocketChannel task =
                     repositories
-                            ? asking(((RepositoryProxy) proxy).socket(), READ)
-                            : connected(((VaultProxy) proxy).socket())) {
+                            ? asking(((RepositoryProxy) proxy).port(), READ)
+                            : connected(((VaultProxy) proxy).port())) {
                 awaited("asked", () -> !there.heads().isEmpty());
             }
             gone.countDown();
@@ -309,7 +316,7 @@ class PassedOnTest {
                 };
         try (Destination repository = Destination.tcp(endless);
                 RepositoryProxy proxy = repositories(dir, repository.address())) {
-            try (SocketChannel task = asking(proxy.socket(), READ)) {
+            try (SocketChannel task = asking(proxy.port(), READ)) {
                 readUntil(Channels.newInputStream(task), "data: ");
             }
 
@@ -322,7 +329,7 @@ class PassedOnTest {
         try (Destination repository =
                         Destination.tcp(Destination.json("{\"echo\":\"the-real-key\"}"));
                 RepositoryProxy proxy = repositories(dir, repository.address())) {
-            assertThat(Destination.send(proxy.socket(), READ)).doesNotContain("the-real-key");
+            assertThat(Destination.send(proxy.port(), READ)).doesNotContain("the-real-key");
 
             endedAsFailed("CutOff");
         }
@@ -342,9 +349,9 @@ class PassedOnTest {
                                 ? repositories(dir, there.address())
                                 : vault(dir, there.address(), Map.of(), recorded)) {
             if (repositories) {
-                Destination.send(((RepositoryProxy) proxy).socket(), READ);
+                Destination.send(((RepositoryProxy) proxy).port(), READ);
             } else {
-                Destination.send(((VaultProxy) proxy).socket(), request("POST", "model-token"));
+                Destination.send(((VaultProxy) proxy).port(), request("POST", "model-token"));
             }
 
             endedAsFailed("IllegalStateException");
@@ -369,7 +376,7 @@ class PassedOnTest {
                                     }
                                 });
                 RepositoryProxy proxy = repositories(dir, repository.address())) {
-            assertThat(Destination.send(proxy.socket(), READ)).startsWith("HTTP/1.1 200");
+            assertThat(Destination.send(proxy.port(), READ)).startsWith("HTTP/1.1 200");
 
             awaited("two told of", () -> recorded.requests().size() == 2);
             for (final Recorded.Request request : recorded.requests()) {
@@ -395,7 +402,7 @@ class PassedOnTest {
         try (Destination provider =
                         socket ? Destination.unix(dir, waiting) : Destination.tcp(waiting);
                 VaultProxy proxy = vault(dir, provider.address(), Map.of(), recorded);
-                SocketChannel task = connected(proxy.socket())) {
+                SocketChannel task = connected(proxy.port())) {
             readUntil(Channels.newInputStream(task), EVENT);
 
             proxy.close();
@@ -473,7 +480,7 @@ class PassedOnTest {
                                     }
                                 });
                 RepositoryProxy proxy = repositories(dir, repository.address());
-                SocketChannel task = asking(proxy.socket(), READ)) {
+                SocketChannel task = asking(proxy.port(), READ)) {
             readUntil(Channels.newInputStream(task), "data: ");
             // Every buffer between the two is full once nothing more goes out.
             for (long before = -1; before != events.get(); Thread.sleep(500)) {
@@ -506,7 +513,7 @@ class PassedOnTest {
     void anObserverOfNothingAddsNoHeader(@TempDir Path dir) throws Exception {
         try (Destination provider = Destination.tcp(Destination.json("{}"));
                 VaultProxy proxy = vault(dir, provider.address(), Map.of(), HttpObserver.NONE)) {
-            Destination.send(proxy.socket(), request("POST", "model-token"));
+            Destination.send(proxy.port(), request("POST", "model-token"));
 
             assertThat(provider.heads().getFirst().value("traceparent")).isNull();
         }
@@ -567,12 +574,12 @@ class PassedOnTest {
         out.flush();
     }
 
-    private static SocketChannel connected(Path socket) throws IOException {
-        return asking(socket, request("POST", "model-token"));
+    private static SocketChannel connected(int port) throws IOException {
+        return asking(port, request("POST", "model-token"));
     }
 
-    private static SocketChannel asking(Path socket, String request) throws IOException {
-        final SocketChannel task = SocketChannel.open(UnixDomainSocketAddress.of(socket));
+    private static SocketChannel asking(int port, String request) throws IOException {
+        final SocketChannel task = Destination.connected(port);
         Channels.newOutputStream(task).write(request.getBytes(StandardCharsets.UTF_8));
         return task;
     }
@@ -612,7 +619,7 @@ class PassedOnTest {
             Path dir, String upstream, Map<String, VaultProxy.Route> routes, HttpObserver told) {
         final VaultProxy proxy =
                 new VaultProxy(
-                        VaultProxy.Listening.on(dir.resolve("gateway/vault.sock")),
+                        Destination.here(),
                         upstream,
                         presented ->
                                 new TokenExchange.Granted(
@@ -636,7 +643,8 @@ class PassedOnTest {
     private RepositoryProxy repositories(Path dir, String base) {
         final RepositoryProxy proxy =
                 new RepositoryProxy(
-                        dir.resolve("gateway/repository.sock"),
+                        OWN,
+                        Destination.here(),
                         List.of(
                                 new RepositoryProxy.Repository(
                                         "corp",

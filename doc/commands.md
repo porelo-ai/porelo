@@ -258,7 +258,7 @@ Additional choices:
 - `vault credential --for <url>` supplies the credential git needs at an HTTPS address, or an HTTP one on the loopback.
 - `vault agent --for <url>` serves the one ssh key git needs at that repository.
 
-The `serve`, `relay`, `repositories`, `agent` and `credential` commands are helpers.
+The `serve`, `repositories`, `agent` and `credential` commands are helpers.
 See [credentials](credentials.md) for sign-in and vault storage.
 
 | Command | What you get |
@@ -280,7 +280,6 @@ See [credentials](credentials.md) for sign-in and vault storage.
 | `porelo vault revoke ID` | Removes a device’s access. |
 | `porelo vault clear [--yes] [--dry-run] [--force] [--json]` | Lists or removes the vault and its contents. |
 | `porelo vault serve` | Task helper: brokers model credentials. |
-| `porelo vault relay` | Task helper: joins a task port to the credential proxy. |
 | `porelo vault repositories` | Task helper: brokers package repository credentials. |
 | `porelo vault agent --for URL` | Host helper: signs with the key git needs for that repository. |
 | `porelo vault credential` | Git helper: supplies the credential for an address. |

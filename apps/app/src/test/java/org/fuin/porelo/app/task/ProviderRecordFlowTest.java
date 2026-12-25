@@ -167,8 +167,8 @@ class ProviderRecordFlowTest {
         return line.execute(
                 "vault",
                 "serve",
-                "--socket",
-                dir.resolve("s").toString(),
+                "--port",
+                "0",
                 "--credential",
                 credential,
                 "--upstream",

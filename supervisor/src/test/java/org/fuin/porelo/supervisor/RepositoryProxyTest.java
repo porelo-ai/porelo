@@ -8,20 +8,21 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.UnixDomainSocketAddress;
 import java.nio.channels.Channels;
 import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import org.fuin.porelo.vault.PhantomToken;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -33,6 +34,11 @@ import org.junit.jupiter.params.provider.ValueSource;
  * TLS, which its client does as the agent's broker's does.
  */
 class RepositoryProxyTest {
+
+    /** This task's token, which stands first in every address. */
+    private static final PhantomToken OWN = token();
+
+    private static final String ADDRESS = "/" + OWN.value();
 
     private static final String USER_PASSWORD = "builder:s3cret-repository-password";
 
@@ -64,7 +70,7 @@ class RepositoryProxyTest {
                                                     name.toLowerCase(java.util.Locale.ROOT),
                                                     values.get(0)));
                     headers.put(":method", exchange.getRequestMethod());
-                    headers.put(":target", exchange.getRequestURI().getRawPath());
+                    headers.put(":target", exchange.getRequestURI().toString());
                     reached.add(headers);
                     final String path = exchange.getRequestURI().getRawPath();
                     if (!("Basic " + BASIC).equals(headers.get("authorization"))) {
@@ -190,10 +196,11 @@ class RepositoryProxyTest {
         return "http://127.0.0.1:" + repository.getAddress().getPort();
     }
 
-    private RepositoryProxy proxy(Path socket) {
+    private RepositoryProxy proxy() {
         final RepositoryProxy proxy =
                 new RepositoryProxy(
-                        socket,
+                        OWN,
+                        Destination.here(),
                         List.of(
                                 new RepositoryProxy.Repository(
                                         "corp",
@@ -207,8 +214,8 @@ class RepositoryProxyTest {
         return proxy;
     }
 
-    private static byte[] send(Path socket, String request) throws IOException {
-        try (SocketChannel channel = SocketChannel.open(UnixDomainSocketAddress.of(socket))) {
+    private static byte[] send(int port, String request) throws IOException {
+        try (SocketChannel channel = Destination.connected(port)) {
             channel.write(java.nio.ByteBuffer.wrap(request.getBytes(StandardCharsets.UTF_8)));
             final ByteArrayOutputStream out = new ByteArrayOutputStream();
             final InputStream in = Channels.newInputStream(channel);
@@ -228,15 +235,15 @@ class RepositoryProxyTest {
     }
 
     @Test
-    void aGetReachesTheRepositoryWithTheVaultsCredentialAndNeverTheTasks(@TempDir Path dir)
-            throws IOException {
-        final Path socket = dir.resolve("repository.sock");
+    void aGetReachesTheRepositoryWithTheVaultsCredentialAndNeverTheTasks() throws IOException {
         final byte[] answer;
-        try (RepositoryProxy proxy = proxy(socket)) {
+        try (RepositoryProxy proxy = proxy()) {
             answer =
                     send(
-                            socket,
-                            "GET /corp/org/demo/demo.jar HTTP/1.1\r\n"
+                            proxy.port(),
+                            "GET "
+                                    + ADDRESS
+                                    + "/corp/org/demo/demo.jar HTTP/1.1\r\n"
                                     + "Host: 127.0.0.1:9421\r\n"
                                     + "Authorization: Basic dGFzazpvd24=\r\n"
                                     + "X-Api-Key: the-tasks-own\r\n"
@@ -263,11 +270,13 @@ class RepositoryProxyTest {
     }
 
     @Test
-    void aHeadPassesAsAGetDoes(@TempDir Path dir) throws IOException {
-        final Path socket = dir.resolve("repository.sock");
+    void aHeadPassesAsAGetDoes() throws IOException {
         final byte[] answer;
-        try (RepositoryProxy proxy = proxy(socket)) {
-            answer = send(socket, "HEAD /corp/org/demo/demo.jar HTTP/1.1\r\n\r\n");
+        try (RepositoryProxy proxy = proxy()) {
+            answer =
+                    send(
+                            proxy.port(),
+                            "HEAD " + ADDRESS + "/corp/org/demo/demo.jar HTTP/1.1\r\n\r\n");
         }
 
         assertThat(text(answer)).startsWith("HTTP/1.1 200");
@@ -276,12 +285,10 @@ class RepositoryProxyTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"@corp%2fhello", "@corp%2Fhello"})
-    void aScopedPackagesNameReachesTheRepositoryAsItWasSent(String name, @TempDir Path dir)
-            throws IOException {
-        final Path socket = dir.resolve("repository.sock");
+    void aScopedPackagesNameReachesTheRepositoryAsItWasSent(String name) throws IOException {
         final byte[] answer;
-        try (RepositoryProxy proxy = proxy(socket)) {
-            answer = send(socket, "GET /corp/" + name + " HTTP/1.1\r\n\r\n");
+        try (RepositoryProxy proxy = proxy()) {
+            answer = send(proxy.port(), "GET " + ADDRESS + "/corp/" + name + " HTTP/1.1\r\n\r\n");
         }
 
         assertThat(text(answer)).startsWith("HTTP/1.1 200");
@@ -301,16 +308,16 @@ class RepositoryProxyTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"PUT", "POST", "DELETE", "PATCH", "MKCOL", "OPTIONS"})
-    void everyOtherMethodIsRefusedAndNeverReachesTheRepository(String method, @TempDir Path dir)
-            throws IOException {
-        final Path socket = dir.resolve("repository.sock");
+    void everyOtherMethodIsRefusedAndNeverReachesTheRepository(String method) throws IOException {
         final byte[] answer;
-        try (RepositoryProxy proxy = proxy(socket)) {
+        try (RepositoryProxy proxy = proxy()) {
             answer =
                     send(
-                            socket,
+                            proxy.port(),
                             method
-                                    + " /corp/org/demo/demo.jar HTTP/1.1\r\n"
+                                    + " "
+                                    + ADDRESS
+                                    + "/corp/org/demo/demo.jar HTTP/1.1\r\n"
                                     + "Content-Length: 3\r\n\r\njar");
         }
 
@@ -354,16 +361,15 @@ class RepositoryProxyTest {
                 "/@corp%2fhello/org/demo/demo.jar",
                 "/corp",
                 "/other/org/demo/demo.jar",
-                "http://127.0.0.1/corp/org/demo/demo.jar",
+                "/http://127.0.0.1/corp/org/demo/demo.jar",
                 "//evil.example/corp/org/demo/demo.jar",
-                "*"
+                "/*"
             })
-    void aPathThatCouldLeaveThePrefixIsRefusedBeforeTheRepository(String target, @TempDir Path dir)
+    void aPathThatCouldLeaveThePrefixIsRefusedBeforeTheRepository(String target)
             throws IOException {
-        final Path socket = dir.resolve("repository.sock");
         final byte[] answer;
-        try (RepositoryProxy proxy = proxy(socket)) {
-            answer = send(socket, "GET " + target + " HTTP/1.1\r\n\r\n");
+        try (RepositoryProxy proxy = proxy()) {
+            answer = send(proxy.port(), "GET " + ADDRESS + target + " HTTP/1.1\r\n\r\n");
         }
 
         assertThat(text(answer)).as(target).matches("(?s)HTTP/1.1 4\\d\\d .*");
@@ -371,11 +377,10 @@ class RepositoryProxyTest {
     }
 
     @Test
-    void aRedirectInsideThePrefixIsFollowedByTheBroker(@TempDir Path dir) throws IOException {
-        final Path socket = dir.resolve("repository.sock");
+    void aRedirectInsideThePrefixIsFollowedByTheBroker() throws IOException {
         final byte[] answer;
-        try (RepositoryProxy proxy = proxy(socket)) {
-            answer = send(socket, "GET /corp/moved.jar HTTP/1.1\r\n\r\n");
+        try (RepositoryProxy proxy = proxy()) {
+            answer = send(proxy.port(), "GET " + ADDRESS + "/corp/moved.jar HTTP/1.1\r\n\r\n");
         }
 
         assertThat(text(answer)).startsWith("HTTP/1.1 200");
@@ -388,12 +393,11 @@ class RepositoryProxyTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"/corp/away.jar", "/corp/sibling.jar"})
-    void aRedirectOffThePrefixIsAnsweredAsAFailureAndNeverFollowed(String target, @TempDir Path dir)
+    void aRedirectOffThePrefixIsAnsweredAsAFailureAndNeverFollowed(String target)
             throws IOException {
-        final Path socket = dir.resolve("repository.sock");
         final byte[] answer;
-        try (RepositoryProxy proxy = proxy(socket)) {
-            answer = send(socket, "GET " + target + " HTTP/1.1\r\n\r\n");
+        try (RepositoryProxy proxy = proxy()) {
+            answer = send(proxy.port(), "GET " + ADDRESS + target + " HTTP/1.1\r\n\r\n");
         }
 
         assertThat(text(answer)).startsWith("HTTP/1.1 502");
@@ -412,12 +416,10 @@ class RepositoryProxyTest {
                 "/corp/clear.ndjson",
                 "/corp/clear.yaml"
             })
-    void aTextAnswerCarryingTheCredentialIsCutOffBeforeIt(String target, @TempDir Path dir)
-            throws IOException {
-        final Path socket = dir.resolve("repository.sock");
+    void aTextAnswerCarryingTheCredentialIsCutOffBeforeIt(String target) throws IOException {
         final byte[] answer;
-        try (RepositoryProxy proxy = proxy(socket)) {
-            answer = send(socket, "GET " + target + " HTTP/1.1\r\n\r\n");
+        try (RepositoryProxy proxy = proxy()) {
+            answer = send(proxy.port(), "GET " + ADDRESS + target + " HTTP/1.1\r\n\r\n");
         }
 
         assertThat(text(answer))
@@ -460,11 +462,10 @@ class RepositoryProxyTest {
     }
 
     @Test
-    void aTextAnswerInAnotherCharsetIsWithheld(@TempDir Path dir) throws IOException {
-        final Path socket = dir.resolve("repository.sock");
+    void aTextAnswerInAnotherCharsetIsWithheld() throws IOException {
         final byte[] answer;
-        try (RepositoryProxy proxy = proxy(socket)) {
-            answer = send(socket, "GET /corp/wide.json HTTP/1.1\r\n\r\n");
+        try (RepositoryProxy proxy = proxy()) {
+            answer = send(proxy.port(), "GET " + ADDRESS + "/corp/wide.json HTTP/1.1\r\n\r\n");
         }
 
         assertThat(text(answer)).startsWith("HTTP/1.1 502");
@@ -473,11 +474,10 @@ class RepositoryProxyTest {
     }
 
     @Test
-    void onlyTheAnswersAllowedHeadersReachTheTask(@TempDir Path dir) throws IOException {
-        final Path socket = dir.resolve("repository.sock");
+    void onlyTheAnswersAllowedHeadersReachTheTask() throws IOException {
         final byte[] answer;
-        try (RepositoryProxy proxy = proxy(socket)) {
-            answer = send(socket, "GET /corp/headers.jar HTTP/1.1\r\n\r\n");
+        try (RepositoryProxy proxy = proxy()) {
+            answer = send(proxy.port(), "GET " + ADDRESS + "/corp/headers.jar HTTP/1.1\r\n\r\n");
         }
 
         final String head = text(answer).substring(0, text(answer).indexOf("\r\n\r\n"));
@@ -492,12 +492,13 @@ class RepositoryProxyTest {
     }
 
     @Test
-    void aRangeIsNeverAskedForSoEveryAnswerIsWhole(@TempDir Path dir) throws IOException {
-        final Path socket = dir.resolve("repository.sock");
-        try (RepositoryProxy proxy = proxy(socket)) {
+    void aRangeIsNeverAskedForSoEveryAnswerIsWhole() throws IOException {
+        try (RepositoryProxy proxy = proxy()) {
             send(
-                    socket,
-                    "GET /corp/org/demo/demo.jar HTTP/1.1\r\nRange: bytes=0-0\r\n"
+                    proxy.port(),
+                    "GET "
+                            + ADDRESS
+                            + "/corp/org/demo/demo.jar HTTP/1.1\r\nRange: bytes=0-0\r\n"
                             + "If-Range: \"v1\"\r\n\r\n");
         }
 
@@ -507,13 +508,15 @@ class RepositoryProxyTest {
     }
 
     @Test
-    void aTextAnswerTheScanCannotReadIsWithheldAndCompressionIsNeverAskedFor(@TempDir Path dir)
-            throws IOException {
-        final Path socket = dir.resolve("repository.sock");
+    void aTextAnswerTheScanCannotReadIsWithheldAndCompressionIsNeverAskedFor() throws IOException {
         final byte[] answer;
-        try (RepositoryProxy proxy = proxy(socket)) {
+        try (RepositoryProxy proxy = proxy()) {
             answer =
-                    send(socket, "GET /corp/packed.json HTTP/1.1\r\nAccept-Encoding: gzip\r\n\r\n");
+                    send(
+                            proxy.port(),
+                            "GET "
+                                    + ADDRESS
+                                    + "/corp/packed.json HTTP/1.1\r\nAccept-Encoding: gzip\r\n\r\n");
         }
 
         assertThat(text(answer)).startsWith("HTTP/1.1 502");
@@ -527,16 +530,21 @@ class RepositoryProxyTest {
     }
 
     @Test
-    void everyRequestIsLoggedAndNoLineCarriesACredential(@TempDir Path dir) throws IOException {
-        final Path socket = dir.resolve("repository.sock");
-        try (RepositoryProxy proxy = proxy(socket)) {
+    void everyRequestIsLoggedAndNoLineCarriesACredential() throws IOException {
+        try (RepositoryProxy proxy = proxy()) {
             send(
-                    socket,
-                    "GET /corp/org/demo/demo.jar HTTP/1.1\r\nAuthorization: Bearer mine\r\n\r\n");
-            send(socket, "PUT /corp/org/demo/demo.jar HTTP/1.1\r\nContent-Length: 0\r\n\r\n");
-            send(socket, "GET /corp/../x HTTP/1.1\r\n\r\n");
-            send(socket, "GET /corp/clear.txt HTTP/1.1\r\n\r\n");
-            send(socket, "GET /corp/away.jar HTTP/1.1\r\n\r\n");
+                    proxy.port(),
+                    "GET "
+                            + ADDRESS
+                            + "/corp/org/demo/demo.jar HTTP/1.1\r\nAuthorization: Bearer mine\r\n\r\n");
+            send(
+                    proxy.port(),
+                    "PUT "
+                            + ADDRESS
+                            + "/corp/org/demo/demo.jar HTTP/1.1\r\nContent-Length: 0\r\n\r\n");
+            send(proxy.port(), "GET " + ADDRESS + "/corp/../x HTTP/1.1\r\n\r\n");
+            send(proxy.port(), "GET " + ADDRESS + "/corp/clear.txt HTTP/1.1\r\n\r\n");
+            send(proxy.port(), "GET " + ADDRESS + "/corp/away.jar HTTP/1.1\r\n\r\n");
         }
 
         assertThat(
@@ -552,5 +560,146 @@ class RepositoryProxyTest {
                                         .doesNotContain(BASIC)
                                         .doesNotContain("s3cret")
                                         .doesNotContain("mine"));
+    }
+
+    private static PhantomToken token() {
+        return PhantomToken.mint("example", "repositories", Instant.MAX);
+    }
+
+    static List<String> addressesOfNoTokenOfThisTask() {
+        final String other = token().value();
+        final String own = OWN.value();
+        return List.of(
+                "/corp/org/demo/demo.jar",
+                "/" + other + "/corp/org/demo/demo.jar",
+                "/" + own.substring(0, own.length() - 1) + "/corp/org/demo/demo.jar",
+                "/" + own + "x/corp/org/demo/demo.jar",
+                "/%70" + own.substring(1) + "/corp/org/demo/demo.jar",
+                "//" + own + "/corp/org/demo/demo.jar",
+                "/x/../" + own + "/corp/org/demo/demo.jar",
+                "/corp/" + own + "/org/demo/demo.jar",
+                "/corp/org/demo/demo.jar?token=" + own,
+                "http://127.0.0.1/" + own + "/corp/org/demo/demo.jar",
+                "/" + own,
+                "*");
+    }
+
+    @ParameterizedTest
+    @MethodSource("addressesOfNoTokenOfThisTask")
+    void anAddressWithoutThisTasksTokenIsRefusedAndNothingOfItIsSaid(String target)
+            throws IOException {
+        final byte[] answer;
+        try (RepositoryProxy proxy = proxy()) {
+            answer = send(proxy.port(), "GET " + target + " HTTP/1.1\r\nX-Of-A-Tool: mark\r\n\r\n");
+        }
+
+        assertThat(text(answer)).startsWith("HTTP/1.1 403").doesNotContain("demo", "porelo_pt_");
+        assertThat(reached).as("asked of the repository").isEmpty();
+        assertThat(logged)
+                .as("neither its method nor its path, where another task's token may stand")
+                .containsExactly("a request -> 403 the address carries no token of this task");
+    }
+
+    @Test
+    void noLineOfTheLogCarriesTheTasksToken() throws IOException {
+        try (RepositoryProxy proxy = proxy()) {
+            for (final String request :
+                    List.of(
+                            "GET " + ADDRESS + "/corp/org/demo/demo.jar HTTP/1.1\r\n\r\n",
+                            "GET " + ADDRESS + "/corp/a?b=c HTTP/1.1\r\n\r\n",
+                            "PUT " + ADDRESS + "/corp/a HTTP/1.1\r\nContent-Length: 0\r\n\r\n",
+                            "GET " + ADDRESS + "/corp/../x HTTP/1.1\r\n\r\n",
+                            "GET " + ADDRESS + "/none/x HTTP/1.1\r\n\r\n",
+                            "GET " + ADDRESS + "/corp/a?t=" + OWN.value() + " HTTP/1.1\r\n\r\n",
+                            OWN.value() + " " + ADDRESS + "/corp/a HTTP/1.1\r\n\r\n",
+                            "GET " + ADDRESS + "/corp/clear.txt HTTP/1.1\r\n\r\n",
+                            "GET " + ADDRESS + "/corp/away.jar HTTP/1.1\r\n\r\n",
+                            // No request at all: what reads it quotes it.
+                            "GET " + ADDRESS + "/corp/a b c HTTP/1.1\r\n\r\n",
+                            "GET " + ADDRESS + "/corp/a\r\n\r\n",
+                            "GET /corp/a HTTP/1.1\r\nno header " + OWN.value() + "\r\n\r\n")) {
+                send(proxy.port(), request);
+            }
+        }
+
+        assertThat(logged)
+                .as("lines")
+                .contains("GET /corp/org/demo/demo.jar -> 200 from the repository");
+        assertThat(logged).noneMatch(line -> line.contains(OWN.value()));
+        assertThat(logged).noneMatch(line -> line.contains("porelo_pt_"));
+    }
+
+    @Test
+    void aHeaderThatCarriesTheTokenStaysHere() throws IOException {
+        final String token = OWN.value();
+        final String encoded = "%70" + token.substring(1);
+        try (RepositoryProxy proxy = proxy()) {
+            send(
+                    proxy.port(),
+                    "GET "
+                            + ADDRESS
+                            + "/corp/org/demo/demo.jar HTTP/1.1\r\n"
+                            + "Referer: http://host.containers.internal:1"
+                            + ADDRESS
+                            + "/corp/index.html\r\n"
+                            + "X-Of-A-Tool: a "
+                            + token
+                            + " b\r\n"
+                            + "X-Encoded: "
+                            + encoded
+                            + "\r\n"
+                            + "X-"
+                            + token
+                            + ": 1\r\n"
+                            + "X-Harmless: kept\r\n\r\n");
+        }
+
+        assertThat(reached)
+                .singleElement()
+                .satisfies(
+                        request -> {
+                            assertThat(request)
+                                    .containsEntry("x-harmless", "kept")
+                                    .doesNotContainKeys("referer", "x-of-a-tool", "x-encoded");
+                            assertThat(request.toString().toLowerCase(java.util.Locale.ROOT))
+                                    .doesNotContain(token.toLowerCase(java.util.Locale.ROOT));
+                        });
+    }
+
+    static List<String> aSecondToken() {
+        final String token = OWN.value();
+        return List.of(
+                "/corp/org/demo/demo.jar?back=" + token,
+                "/corp/org/demo/demo.jar?back=%70" + token.substring(1),
+                "/corp/org/" + token + "/demo.jar",
+                "/corp/org/%70" + token.substring(1) + "/demo.jar",
+                "/" + token + "/corp/org/demo/demo.jar");
+    }
+
+    @ParameterizedTest
+    @MethodSource("aSecondToken")
+    void anAddressThatCarriesTheTokenTwiceIsRefusedBeforeTheRepository(String target)
+            throws IOException {
+        final byte[] answer;
+        try (RepositoryProxy proxy = proxy()) {
+            answer = send(proxy.port(), "GET " + ADDRESS + target + " HTTP/1.1\r\n\r\n");
+        }
+
+        assertThat(text(answer)).startsWith("HTTP/1.1 400").doesNotContain(OWN.value());
+        assertThat(reached).as("asked of the repository").isEmpty();
+        assertThat(logged)
+                .containsExactly(
+                        "a request -> 400 the request carries the task's token a second time");
+    }
+
+    @Test
+    void aQueryReachesTheRepositoryAsItWasSent() throws IOException {
+        try (RepositoryProxy proxy = proxy()) {
+            send(proxy.port(), "GET " + ADDRESS + "/corp/a?b=c%20d HTTP/1.1\r\n\r\n");
+        }
+
+        assertThat(reached)
+                .extracting(request -> request.get(":target"))
+                .containsExactly("/repository/maven/a?b=c%20d");
     }
 }

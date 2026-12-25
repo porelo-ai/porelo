@@ -7,12 +7,12 @@ import java.util.Optional;
 /**
  * Where the {@code porelo} binary is, for the helpers a task starts.
  *
- * <p>A task's gate, credential broker, relay and clearance watcher are all {@code porelo} running
- * with different arguments, and until now each one asked {@code ProcessHandle.current()} for the
- * path to re-execute. That is right in the CLI and wrong everywhere else: measured, a task started
- * through the daemon tried to run {@code porelod gate serve}, which is a binary with no such
- * command, so the container came up with **no gate and no clearance watcher** and nothing said so -
- * the task looked like it had started.
+ * <p>A task's gate, credential broker and clearance watcher are all {@code porelo} running with
+ * different arguments, and until now each one asked {@code ProcessHandle.current()} for the path to
+ * re-execute. That is right in the CLI and wrong everywhere else: measured, a task started through
+ * the daemon tried to run {@code porelod gate serve}, which is a binary with no such command, so
+ * the container came up with **no gate and no clearance watcher** and nothing said so - the task
+ * looked like it had started.
  *
  * <p>The current process wins when it is itself {@code porelo}, which keeps the property that a
  * local build shadows a packaged one: a developer testing a build must get their own helpers, not

@@ -32,7 +32,7 @@ public record TaskHelpers(List<Helper> helpers) {
     /** Name of the file in a task's state directory. */
     public static final String FILE = "resume.json";
 
-    /** A helper that must be up before the container, such as the broker its relay reaches. */
+    /** A helper that must be up before the container, such as the broker its agent asks. */
     public static final String BEFORE = "before";
 
     /** A helper that needs the running container, such as anything given its pid. */

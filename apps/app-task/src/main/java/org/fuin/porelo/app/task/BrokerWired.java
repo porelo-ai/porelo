@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.app.kernel.SelectedProvider;
+import org.fuin.porelo.app.model.PackagesNeed;
 import org.fuin.porelo.app.taskstate.TaskWiring;
 import org.jspecify.annotations.Nullable;
 
@@ -17,6 +18,8 @@ import org.jspecify.annotations.Nullable;
  * @param origins Where each of them came from.
  * @param mcp The task's MCP endpoint, or {@code null} when its project allows none.
  * @param plumbing The credential broker, or {@code null} when none was asked for.
+ * @param repositories The package repositories the task's broker is to serve, each with the
+ *     credential that reads it.
  */
 record BrokerWired(
         TaskWiring taskWiring,
@@ -25,7 +28,8 @@ record BrokerWired(
         List<String> domains,
         Map<String, String> origins,
         McpWiring.@Nullable Endpoint mcp,
-        CredentialWiring.@Nullable CredentialPlumbing plumbing) {
+        CredentialWiring.@Nullable CredentialPlumbing plumbing,
+        List<PackagesNeed.Resolved> repositories) {
 
     /** Refuses a missing part. */
     BrokerWired {
@@ -33,6 +37,7 @@ record BrokerWired(
         Objects.requireNonNull(environmentCache, "environmentCache");
         Objects.requireNonNull(domains, "domains");
         Objects.requireNonNull(origins, "origins");
+        Objects.requireNonNull(repositories, "repositories");
     }
 
     /**
@@ -55,6 +60,8 @@ record BrokerWired(
                 + mcp
                 + ", plumbing="
                 + plumbing
+                + ", repositories="
+                + repositories.stream().map(each -> each.repository().name()).toList()
                 + "]";
     }
 }

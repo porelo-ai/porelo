@@ -87,7 +87,7 @@ final class TaskResumer {
      *
      * @param saved The helpers its start saved.
      * @param tokens What the vault kept for it.
-     * @return {@code true} when its gate or its credential broker would start without a token.
+     * @return {@code true} when its gate or one of its brokers would start without a token.
      */
     static boolean tokensLost(TaskHelpers saved, TaskSecrets.Tokens tokens) {
         final boolean gated = saved.helpers().stream().anyMatch(h -> "gate".equals(h.name()));
@@ -148,6 +148,17 @@ final class TaskResumer {
                     null,
                     here ? state : null,
                     List.of(NO_PROCESS_START));
+        }
+        // Asked of a stopped task: what a resume would refuse it with.
+        final String earlier = earlierNetwork(container, kept, false);
+        if (earlier != null) {
+            return new Resumed(
+                    Outcome.GUARANTEE_MISSING,
+                    0,
+                    helpers,
+                    null,
+                    here ? state : null,
+                    List.of(earlier));
         }
         return !here
                         && !CredentialWiring.hasVault(context)
@@ -506,7 +517,7 @@ final class TaskResumer {
 
         if (context.host().isEmpty()
                 && known.helpers().stream()
-                        .anyMatch(helper -> CredentialWiring.BROKER.equals(helper.name()))) {
+                        .anyMatch(helper -> CredentialWiring.isBroker(helper.name()))) {
             return new Resumed(
                     Outcome.GUARANTEE_MISSING,
                     0,
@@ -594,7 +605,7 @@ final class TaskResumer {
                             .anyMatch(helper -> "gate".equals(helper.name()));
             final boolean proxied =
                     savedHelpers.helpers().stream()
-                            .anyMatch(helper -> "vault".equals(helper.name()));
+                            .anyMatch(helper -> CredentialWiring.isBroker(helper.name()));
             TaskSecrets.Tokens tokens = new TaskSecrets.Tokens(null, null);
             if (gated || proxied) {
                 final java.util.Optional<TaskSecrets.Tokens> kept =
@@ -709,8 +720,7 @@ final class TaskResumer {
 
         final String drift = imageDrift(container);
 
-        // The helpers the container or its relay need come first, as at the first start; the relay,
-        // which binds the agent's socket inside the task, follows the container it binds in.
+        // The helpers the container needs come first, as at the first start.
         final List<ProcessHandle> own = new ArrayList<>();
         // Counted by the start of the others, among which it runs already.
         int started =
@@ -730,7 +740,7 @@ final class TaskResumer {
                         .count();
         if (started < before) {
             // Not started without them: a container whose broker never came up ran with nothing
-            // behind its socket, and the resume that answered 70 left it so.
+            // behind its address, and the resume that answered 70 left it so.
             return new Resumed(
                     unwind(container, state, own, false, problems)
                             ? Outcome.HELPERS_INCOMPLETE
@@ -756,11 +766,16 @@ final class TaskResumer {
                 return differ;
             }
             // Before anything is put into the container: refused here, it is as it was.
+            final boolean credential =
+                    recorded.helpers().stream()
+                            .anyMatch(helper -> CredentialWiring.BROKER.equals(helper.name()));
             final String brokerUnreached =
                     recorded.helpers().stream()
-                                    .anyMatch(
-                                            helper -> CredentialWiring.BROKER.equals(helper.name()))
-                            ? CredentialWiring.unreached(TaskRunner.of(context), container)
+                                    .anyMatch(helper -> CredentialWiring.isBroker(helper.name()))
+                            ? CredentialWiring.unreached(
+                                    TaskRunner.of(context),
+                                    container,
+                                    CredentialWiring.called(credential))
                             : null;
             if (brokerUnreached != null) {
                 problems.add(brokerUnreached);
@@ -1263,9 +1278,7 @@ final class TaskResumer {
     }
 
     private static boolean needsProcess(final TaskHelpers.Helper helper) {
-        return "watcher".equals(helper.name())
-                || "relay".equals(helper.name())
-                || CredentialWiring.REPOSITORY_RELAY.equals(helper.name());
+        return "watcher".equals(helper.name());
     }
 
     /**
@@ -1293,7 +1306,7 @@ final class TaskResumer {
     }
 
     /**
-     * Adds the flag that makes the proxy keep the token the container already holds.
+     * Adds the flag that makes a broker keep the token the container already holds.
      *
      * @param command The recorded command.
      * @return The command to start.
@@ -1367,26 +1380,13 @@ final class TaskResumer {
                             "the " + helper.name() + " needs the task's process after its start");
                     continue;
                 }
-                // Every place the saved command names the earlier run's process: the watcher's
-                // option, the relay's namespace prefix and the root its socket is bound through.
+                // Every place the saved command names the earlier run's process.
                 try {
                     command = process.rewrite(command);
                 } catch (final IllegalArgumentException ex) {
                     problems.add(NO_PROCESS_START);
                     continue;
                 }
-            }
-            if (TaskEntry.entersNetwork(command)
-                    && !command.contains(TaskEntry.PID)
-                    && !command.contains(TaskEntry.BIND_IN)) {
-                // Saved before a helper in the task's network was held at its gate: started, it
-                // would listen before its run was confirmed.
-                problems.add(
-                        "the "
-                                + helper.name()
-                                + " was not started: it enters the task's network but names no"
-                                + " process to wait for; start the task anew to record it again");
-                continue;
             }
             if (TaskBuilds.HELPER.equals(helper.name())) {
                 // It follows a run, not a name: the earlier run's mark answers that it ended.
@@ -1398,7 +1398,7 @@ final class TaskResumer {
                 }
                 command = withRun(command, run.get());
             }
-            if ("vault".equals(helper.name())) {
+            if (CredentialWiring.isBroker(helper.name())) {
                 command = reusingToken(command);
             }
             try {
@@ -1416,8 +1416,7 @@ final class TaskResumer {
                                                 state.resolve(helper.name() + ".log").toFile()));
                 builder.environment().putAll(helper.environment());
                 HelperStarts.traced(helper.name(), builder);
-                // Asked before the start as a cheap refusal; a helper that enters the network is
-                // released below only once the run it joined is confirmed.
+                // Asked before the start: a helper of a run that ended is not started.
                 if (process != null && process.ask() != RunAnswer.RUNS) {
                     problems.add(
                             "the container's process is no longer the task's; the "
@@ -1425,30 +1424,7 @@ final class TaskResumer {
                                     + " was not started");
                     continue;
                 }
-                final java.util.function.BooleanSupplier joined =
-                        org.fuin.porelo.shield.JoinGate.inLog(
-                                state.resolve(helper.name() + ".log"));
                 final Process begun = starts.start(builder);
-                if (process != null && TaskEntry.entersNetwork(command)) {
-                    final java.util.Optional<org.fuin.porelo.shield.JoinGate.Refused> refused =
-                            org.fuin.porelo.shield.JoinGate.release(
-                                    process,
-                                    begun,
-                                    joined,
-                                    context.limits().machines(GateWiring.HELPER_PATIENCE),
-                                    context.limits());
-                    if (refused.isPresent()) {
-                        // Its record goes only once it ended by its own handle.
-                        problems.add(
-                                "the "
-                                        + helper.name()
-                                        + " was not released, since "
-                                        + HelperStarts.forget(
-                                                state.resolve(helper.name() + ".pid"),
-                                                refused.get()));
-                        continue;
-                    }
-                }
                 if (NetworkServices.KEEPER.equals(helper.name())) {
                     // Nothing else starts before the task's ports are held.
                     if (!came(helper.name(), begun, patience(), state, recorded, problems, own)) {
@@ -1507,7 +1483,7 @@ final class TaskResumer {
         final String taken =
                 (NetworkServices.HELPER.equals(name)
                                         || NetworkServices.KEEPER.equals(name)
-                                        || CredentialWiring.BROKER.equals(name))
+                                        || CredentialWiring.isBroker(name))
                                 && !begun.isAlive()
                         ? NetworkServices.taken(
                                 recorded.helpers(),

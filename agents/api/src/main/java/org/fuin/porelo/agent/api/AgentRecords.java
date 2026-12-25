@@ -264,7 +264,6 @@ final class AgentRecords {
                 provider.dialect(),
                 provider.defaultProvider(),
                 switch (provider.endpoint()) {
-                    case SOCKET -> ProviderEndpoint.SOCKET;
                     case URL -> ProviderEndpoint.URL;
                 },
                 provider.socketEnvironment(),

@@ -111,7 +111,7 @@ class McpServersAtStartTest {
         assertThat(recorded).hasSize(1);
         assertThat(recorded.getFirst())
                 .containsSequence("--port", String.valueOf(broker.getLocalPort()))
-                .as("a socket is only for an agent that takes one")
+                .as("no socket")
                 .doesNotContain("--socket")
                 .containsSequence("--credential", "docs")
                 .containsSequence("--auth-header", "")
@@ -172,7 +172,6 @@ class McpServersAtStartTest {
                                 throw new java.io.IOException(ex);
                             }
                             HelperPid.record(state.resolve("vault.pid"));
-                            Files.writeString(state.resolve("vault.sock"), "");
                             Files.writeString(state.resolve("vault.token"), "porelo_docs");
                             return proxy;
                         }),
@@ -309,7 +308,6 @@ class McpServersAtStartTest {
     /** What the broker leaves once it serves: its pid and a token for each route. */
     private static Process standIn(final Path state) throws java.io.IOException {
         HelperPid.record(state.resolve("vault.pid"));
-        Files.writeString(state.resolve("vault.sock"), "");
         Files.writeString(state.resolve("vault.token"), "porelo_docs");
         Files.writeString(state.resolve("routes").resolve("more.token"), "porelo_more");
         return new ProcessBuilder("true").start();

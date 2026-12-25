@@ -124,9 +124,19 @@ final class Destination implements AutoCloseable {
         server.close();
     }
 
-    /** Sends one request to a broker's socket and reads the whole answer. */
-    static String send(Path socket, String request) throws IOException {
-        try (SocketChannel channel = SocketChannel.open(UnixDomainSocketAddress.of(socket))) {
+    /** A free port a broker of a test listens on, for the connections of this account. */
+    static VaultProxy.Port here() {
+        return new VaultProxy.Port(0, SameAccount.ofThisProcess(line -> {}));
+    }
+
+    /** Opens one connection to a broker, as a task's program does. */
+    static SocketChannel connected(int port) throws IOException {
+        return SocketChannel.open(new InetSocketAddress("127.0.0.1", port));
+    }
+
+    /** Sends one request to a broker and reads the whole answer. */
+    static String send(int port, String request) throws IOException {
+        try (SocketChannel channel = connected(port)) {
             Channels.newOutputStream(channel).write(request.getBytes(StandardCharsets.UTF_8));
             return new String(
                     Channels.newInputStream(channel).readAllBytes(), StandardCharsets.UTF_8);

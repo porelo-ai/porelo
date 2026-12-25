@@ -477,7 +477,7 @@ final class TaskBringBack {
                         .anyMatch(
                                 helper ->
                                         "gate".equals(helper.name())
-                                                || "vault".equals(helper.name()));
+                                                || CredentialWiring.isBroker(helper.name()));
         context.openIfShut(needsTokens, true, err);
         final Optional<TaskSecrets.Tokens> keptTokens =
                 needsTokens

@@ -29,10 +29,13 @@ working tree. See [how it reaches a machine](#how-the-file-reaches-a-machine).
 - `tool_repositories` selects build-tool repositories. Without it, the tool uses its defaults,
   which need their hosts allowed by egress.
 - At a new task's start, each installed adapter receives its entries and its `extensions` block.
-  Porelo places the returned settings in the task user's home before the agent's files, preserving
-  owner-only read permissions where required. A resumed task keeps its files.
-- An absent, refusing, failed or timed-out adapter stops the start before anything is created.
-  Two adapters writing one file also stop it. The refusal names the adapter and the action needed,
+  For a repository a credential reads, the adapter is first asked with a stand-in address of the broker's form so an
+  absent, refusing, failed or timed-out adapter still stops the start before anything is created; once the repository
+  broker runs, the adapter is asked again with the final address for each served repository and with the repository's
+  own URL for one the broker does not serve, and a refusal there stops the start and removes what it made. Porelo
+  places the returned settings in the task user's home before the agent's files, preserving owner-only read
+  permissions where required. A resumed task keeps its files.
+- Two adapters writing one file also stop the start. The refusal names the adapter and the action needed,
   without repeating the adapter's own words.
 - `name` and `url` determine access. A directly reached URL needs its host in egress; otherwise
   file validation names the line to add. `extensions` grants no access and is limited to
@@ -66,8 +69,16 @@ credential reads is reached through the task's repository broker. An entry that 
 no egress line for its host; one that does not still needs it, since the machine, not the file, decides
 whether a credential reads it.
 
-- The adapter receives `http://127.0.0.1:9421/<name>/`; the task environment exposes it as
-  `PORELO_REPOSITORY_<NAME>_URL`.
+- A task reaches each served repository at `http://host.containers.internal:<port>/<token>/<name>/`: one loopback port
+  on this host held per task with its other ports, and one task-scoped token kept in an owner-only file and in the
+  vault for a resume so a resumed task has the same address. Once the broker runs, the adapter receives that final
+  address (and a repository the broker does not serve gets its own URL); the task environment exposes each served
+  address as `PORELO_REPOSITORY_<NAME>_URL`. The start prints the repository's name and variable, never the address.
+- The broker listens on `127.0.0.1` of this host, looks up each connection's account and closes one of another account
+  unread. The token keeps the person's other tasks out. A request without the right token is answered `403` and never
+  sent on, and its path is not logged; one that carries the token a second time in its path or query is answered
+  `400`. Nothing sent to the repository's server carries the token: the leading token segment is removed and any
+  header carrying it is dropped.
 - The broker is started with each repository's credential id and prefix, never an entry name or a secret. It
   reads the record, refuses one that does not answer the repository's address and path, so a credential is
   never sent beyond the address and path it was recorded for, and reads the secret by that id. A credential
@@ -75,13 +86,21 @@ whether a credential reads it.
   recorded for a host never reads it on another port.
 - A credential that cannot read a repository (a basic login with a `:`, a password under 12 characters, a header
   that is none a request can carry or one its framing uses) is said when it is stored and, should one be there
-  anyway, at the start: that repository alone is left out and its builds meet the repository's own refusal.
+  anyway, at the start: that repository alone is left out, receives its own URL and its builds meet the repository's
+  own refusal.
 - A start that cannot read this machine's credential records stops with exit 69 and "nothing was created": for a
   project that declares tool repositories since which repositories a credential reads cannot be settled, and for
   any project since the model's credential is found among them.
 - The broker permits only GET and HEAD under that prefix. It drops credential headers from the task,
-  adds the credential, and logs each request. See [reach](reach.md).
-- The task holds no credential or token and never reaches the repository directly.
+  adds the credential, and logs each request without the token or headers. See [reach](reach.md).
+- The task holds no repository credential and never reaches a served repository directly; it holds only the task's
+  token in the broker address. The token stands in no line Porelo writes (the start, all helpers' logs, the event
+  log, error texts, recorded command lines). What a program in the task prints stays as it prints it, in the run's
+  log and in `porelo task logs` (for example, Maven prints the address of each download): such a line can hold the
+  address with its token, which is worth nothing outside this account and nothing after the task ends.
+- A build tool that writes the address it downloaded from into a lock file (such as npm's `resolved`) writes this
+  address. Committed, it goes to the real remote with the push, and the next task has another port and token, so an
+  install from that lock file fails there.
 
 ### First-start discovery
 
@@ -220,7 +239,7 @@ packages layer and before `run` lines and agent layers, and never becomes an ima
 |---|---|
 | Attended agent | Learns the count only from adapter files. If those cannot be written, the task does not start. |
 | Shell or unattended run | Starts with a diagnostic if files cannot be written; a shell starts no agent, and an unattended request carries the count itself. |
-| Container startup | Writes files before the relay, gate and workspace. A task that cannot start is stopped, whether kept or not. |
+| Container startup | Writes files before the gate and workspace. A task that cannot start is stopped, whether kept or not. |
 | Workspace file | Writes after checkout and refuses to overwrite a repository-tracked file. |
 | Host forge token | Takes it last, after keeping the task key, so `porelo task remove` can end it. A key that cannot be kept refuses the start with exit code 65 and takes no token. |
 
@@ -493,7 +512,8 @@ service's name or a parent of it.
 
 The task's resolver answers each declared name with this host's address, `169.254.1.2`. A connection to it goes there
 directly, not through the task's proxy. The firewall opens that address on **TCP 443 only**, beside the ports of the
-task's gate, resolver and proxy, in every security class **including offline**. No host-service declaration opens no additional host port.
+task's gate, credential broker, package repository broker, resolver and proxy, in every security class **including
+offline**. No host-service declaration opens no additional host port.
 
 This reaches the host's loopback. TLS still uses the declared name; trust in its certificate must already be present in the task. Whatever listens on the host's loopback 443 is reachable
 by every task of a project that declares a host service: see [the accepted exposure](decisions.md#declaring-a-host-service-opens-the-hosts-loopback-443).

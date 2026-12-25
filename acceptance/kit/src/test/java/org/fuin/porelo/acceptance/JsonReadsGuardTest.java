@@ -35,6 +35,9 @@ class JsonReadsGuardTest {
     static final Map<String, String> PRINTED_FORM =
             Map.ofEntries(
                     Map.entry("terminal.feature", "the task list a person reads"),
+                    Map.entry(
+                            "credentials/package-credentials.feature",
+                            "the start's line on a repository"),
                     Map.entry("task/task-commands.feature", "the commands' printed pages"),
                     Map.entry("task/task-list-watch.feature", "the list a person watches"),
                     Map.entry(

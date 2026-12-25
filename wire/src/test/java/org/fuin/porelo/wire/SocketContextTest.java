@@ -48,7 +48,7 @@ class SocketContextTest {
     @Test
     void doesNothingWhereThereIsNoSelinux() {
 
-        // Binding must never fail because a machine has no policy, or no task would run there.
+        // Binding must never fail because a machine has no policy, or no daemon would run there.
         try (SocketContext context = SocketContext.applied()) {
             assertThat(context.isApplied()).isEqualTo(selinux() && SocketContext.available());
         }
@@ -124,10 +124,9 @@ class SocketContextTest {
 
         assertThat(refused).as("refused with module 1.1 loaded").isEmpty();
         assertThat(asked)
-                .as("the questions put to the kernel")
-                .contains(
-                        "system_u:system_r:sshd_session_t:s0 " + TARGET + " 24",
-                        "system_u:system_r:container_t:s0 " + TARGET + " 24");
+                .as("the questions put to the kernel: no task container is granted a socket")
+                .contains("system_u:system_r:sshd_session_t:s0 " + TARGET + " 24")
+                .noneMatch(query -> query.contains(":container_"));
     }
 
     @Test

@@ -14,8 +14,6 @@ import org.jspecify.annotations.Nullable;
  * @param repository The repository the task works on.
  * @param workspace The workspace behind the task's gate, or {@code null} for a task without one.
  * @param toolFiles The tool settings to place in the container.
- * @param plumbing How the task's credentials are reached, or {@code null} for none.
- * @param repositories How the task's tool repositories are reached, or {@code null} for none.
  * @param issued The certificate the task was issued, or {@code null} for an uncertified task.
  * @param mcp The task's MCP endpoint, or {@code null} for none.
  * @param startsFromBranch Whether the workspace settled a branch to start from.
@@ -25,8 +23,6 @@ record HelpersToStart(
         Repository repository,
         @Nullable TaskWorkspace workspace,
         List<ContainerFile> toolFiles,
-        CredentialWiring.@Nullable CredentialPlumbing plumbing,
-        CredentialWiring.@Nullable RepositoryPlumbing repositories,
         TaskCertification.@Nullable Issued issued,
         McpWiring.@Nullable Endpoint mcp,
         boolean startsFromBranch) {

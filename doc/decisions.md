@@ -61,7 +61,7 @@ would change the answer.
 | Task records leave only to a collector the person named, and none is lost in silence | off by default, chosen in the command line alone; a closed list of attributes; the position moves after the collector's answer | [entry](#task-records-leave-only-to-a-collector-the-person-named-and-none-is-lost-in-silence) |
 | The daemon listens on no network port; another computer reaches it through ssh | `ssh -L` onto its socket or `ssh HOST porelo daemon connect`; a forward that breaks is repaired, not routed around | [entry](#the-daemon-listens-on-no-network-port-another-computer-reaches-it-through-ssh) |
 | An upgrade reloads a loaded SELinux module, and doctor names an older one | the rpm reloads `porelo_socket` where it is loaded; `doctor` asks the kernel what the loaded one grants | [entry](#an-upgrade-reloads-a-loaded-selinux-module-and-doctor-names-an-older-one) |
-| Under AppArmor a task is held to Porelo's sockets on the connecting side | accepted, does not hold: a task cannot leave `porelo-task`, but a connect to a path socket is judged by file rules, not the peer rule; the `0700` directory is the bound | [entry](#under-apparmor-a-task-is-held-to-porelos-sockets-on-the-connecting-side) |
+| Under AppArmor a task is held to Porelo's sockets on the connecting side | Porelo binds no socket for a task; `porelo-task` blocks connects to other processes' abstract sockets, while host path sockets rest on their `0700` directory | [entry](#under-apparmor-a-task-is-held-to-porelos-sockets-on-the-connecting-side) |
 | Porelo's binaries enter their AppArmor profile themselves | `porelo` and `porelod` outside `/usr` re-execute into `porelo` at start; the profile names no build path; any process of the account could enter it too | [entry](#porelos-binaries-enter-their-apparmor-profile-themselves) |
 | The daemon serves on platform threads, and a hang is read from its thread dump | connections and long-lived passes on platform threads; `SIGQUIT` dumps them to the journal | [entry](#the-daemon-serves-on-platform-threads-and-a-hang-is-read-from-its-thread-dump) |
 | Ordinary threads watch the sockets virtual threads wait on | `jdk.pollerMode=1` set first in `main` of `porelo`, `porelod` and `porelo-host`; goes with a GraalVM that keeps a thread's wake-up | [entry](#ordinary-threads-watch-the-sockets-virtual-threads-wait-on) |
@@ -91,6 +91,7 @@ would change the answer.
 | The route is picked by the token | one broker, a route per credential; the token, not the path, decides where a key goes | [entry](#the-route-is-picked-by-the-token) |
 | Where a key goes is declared, never inferred | `auth_header` or `auth_query` per service; only a consumer whose endpoint can be configured; no TLS interception | [entry](#where-a-key-goes-is-declared-never-inferred) |
 | A package repository's binary answer passes unread | accepted: a jar or a tarball is streamed as it comes; text is scanned for the credential and cut off before it, and the declared prefix bounds what is read | [entry](#a-package-repositorys-binary-answer-passes-unread) |
+| A task's package repository token sits in the address | `http://host.containers.internal:<port>/<token>/<name>/` on a loopback port held per task, checked by account and token; accepted: a tool may print the address in task output or write it into a lock file | [entry](#a-tasks-package-repository-token-sits-in-the-address) |
 | A subscription's own backend is served as a provider | accepted: `chatgpt` reaches an undocumented route that can change; a request carries the account beside the token, from the stored sign-in | [entry](#a-subscriptions-own-backend-is-served-as-a-provider) |
 | A Google sign-in is served from the sign-in's own backend | accepted: `google-sign-in` reaches an undocumented route, and Google's terms call third-party use of the sign-in a breach that may suspend the account; the client's secret is read from the installed CLI, never published | [entry](#a-google-sign-in-is-served-from-the-sign-ins-own-backend) |
 | A sign-in passes through plaintext on its way to the vault | accepted: for the moment of a login it lies in memory, the login's config directory a `tmpfs` and the host's copy in `$XDG_RUNTIME_DIR`, which swap may still reach; tasks stay phantom-only | [entry](#a-sign-in-passes-through-plaintext-on-its-way-to-the-vault) |
@@ -99,7 +100,7 @@ would change the answer.
 | A purchase that fails at start is a missing key | unattended and agent runs are refused before a container exists; a shell warns | [entry](#a-purchase-that-fails-at-start-is-a-missing-key) |
 | An authorization a person grants is kept in the vault and spent by the broker | granted once on the host (`oauth-device` or `oauth-code`), registered once where offered, spent per task in memory, recorded in `grants.log`, and revoked at the service before removal | [entry](#an-authorization-a-person-grants-is-kept-in-the-vault-and-spent-by-the-broker) |
 | Porelo does not replace a stored key at its provider | no `vault rotate`; per-provider code is what the split between agents and providers avoids | [entry](#porelo-does-not-replace-a-stored-key-at-its-provider) |
-| A task's own tokens are kept in the vault | gate and phantom token under `task/<container>/`; a start after a reboot needs the vault | [entry](#a-tasks-own-tokens-are-kept-in-the-vault) |
+| A task's own tokens are kept in the vault | gate, credential broker and package repository broker tokens under `task/<container>/`; a start after a reboot needs the vault | [entry](#a-tasks-own-tokens-are-kept-in-the-vault) |
 | A credential's length is shown to its owner alone | `vault put`, `list`, `import`, `login`, a prompt's stars and the daemon's `length` and `characters` say it to the account that holds it; no task reaches the daemon's socket, and no record or log line says it | [entry](#a-credentials-length-is-shown-to-its-owner-alone) |
 | Clearing the vault is `clear`, not `delete` | `vault clear` lists, then acts on `--yes`, like the other clears; `remove` is for one entry | [entry](#clearing-the-vault-is-clear-not-delete) |
 | A vault `PORELO_VAULT` names clears only itself | its clear leaves the account's transport state and own homeserver, and lists nothing for them | [entry](#a-vault-porelo_vault-names-clears-only-itself) |
@@ -236,7 +237,7 @@ treats a container as a task only while its live id is that one. Every act on a 
 the daemon builds - goes by that id, and the OCI hooks compare the runtime's id with the record beside the sidecar
 before giving a container its rules, or reaping helpers after it stops. Names and podman labels do not
 decide it, since anything that runs as the account can give a container both: a container named like a task could
-otherwise have tokens restored, the vault relay and the gate started in its namespace, its guide written, or another
+otherwise have tokens restored, helpers started for it, its guide written, or another
 task's helpers reaped. A container with no record is not a task, and nothing is adopted by name, since an adoption by
 name is exactly the hole the record closes.
 
@@ -244,8 +245,8 @@ name is exactly the hole the record closes.
 
 A file handed to a running task appears whole in `/porelo/files`, a directory that holds nothing else in every task
 from its start, owned by root and readable by the agent, which cannot change or remove it. Not `/workspace`, where
-the agent would commit it and the gate carry it out; not `/run/porelo/`, which is Porelo's machinery and holds the
-credential socket. `/porelo` is Porelo's root: a base image that already has it is refused when the task's image is
+the agent would commit it and the gate carry it out; not `/run/porelo/`, which is Porelo's own machinery.
+`/porelo` is Porelo's root: a base image that already has it is refused when the task's image is
 built - which every preparation and every start of a changed image does - because a mixed directory would make
 "everything in it was handed in" quietly false. The same holds in every security class, since it carries nothing
 across a boundary that keeps tasks apart. Nothing takes a file out of a task: content leaving is what the gate is
@@ -569,7 +570,7 @@ knowledge of any agent. Waiting for a person is said only by whatever is asking,
 machine itself raised, or read from the agent's screen against rules the agent's package declares; where an agent
 declares none, the answer is "this agent cannot tell us", never "not waiting". A timeout is not used: a quiet task
 can be finished, stuck or rate-limited, and guessing "waiting" is wrong in the direction that costs most. No channel
-from inside the container carries a status to the host either: that would be a way out beside the vault socket and
+from inside the container carries a status to the host either: that would be a way out beside the brokers and
 the gate, written into by the agent, and a status value does not justify it. An agent that
 stops at a first-run dialog inside a task is treated as a defect in that agent's package, caught by each agent
 repository's acceptance step that the agent reaches work without being asked anything.
@@ -691,10 +692,10 @@ person's account there.
 
 ## A task's ports on this host are held for as long as it runs
 
-The task's firewall opens a few ports of this host's loopback: its resolver's, its proxy's, its git gate's and its
-credential broker's. Linux gives a port nobody has to any account's program. So a helper of the task binds each of
-them without listening, and `porelod` does the same beside it. The programs that serve them bind them too, which Linux
-allows to the same account alone (`SO_REUSEPORT`).
+The task's firewall opens a few ports of this host's loopback: its resolver's, its proxy's, its git gate's, its
+credential broker's and its package repository broker's. Linux gives a port nobody has to any account's program. So a
+helper of the task binds each of them without listening, and `porelod` does the same beside it. The programs that serve
+them bind them too, which Linux allows to the same account alone (`SO_REUSEPORT`).
 
 **Measured** on Ubuntu 26.04 (kernel 7.0) with two accounts: a port nobody held was taken by the other account
 whatever options it set; a held one was refused in all 18 tries, while it was served and after its server had ended. A
@@ -704,10 +705,11 @@ connection to a held port nobody served was refused.
 those another task is recorded with, running or stopped, are left out. Two programs of one account share a port without
 a word, so nothing but the records tells that another task has it.
 
-**A credential broker is reached at such a port, not through a socket of the host.** gVisor opens no socket file of the
-host unless it is told to, and most agents take an address and no socket. What the socket's owner-only directory kept
-out, the broker now closes by looking up each connection's account, as the proxy and the gate do. Measured with 200
-connections at once from a task, under crun and gVisor on Ubuntu and Fedora: each was found to be the person's own.
+**Both brokers are reached at such ports, never through a socket of the host.** gVisor opens no socket file of the host
+unless it is told to, and no host socket is mounted into or bound inside a task. What a socket's owner-only
+directory kept out, each broker closes by looking up each connection's account, as the proxy and the gate do.
+Measured with 200 connections at once from a task, under crun and gVisor on Ubuntu and Fedora: each was found to be the
+person's own.
 
 **Not chosen:**
 
@@ -799,8 +801,8 @@ prompt and how its output is read belong to the **agent**, which is code and shi
 endpoint, the auth header and prefix, the dialects served and how a credential is obtained and renewed belong to the
 **provider**, because they are the same for every agent reaching it; a provider is therefore a YAML file found by a
 directory scan, with nothing to execute and no package of its own. Whether an endpoint can be redirected belongs to
-both: the provider must offer it and the agent must honor it, so an agent declares the shape of endpoint it can use
-(a socket or a URL) and Porelo satisfies it. Agents and providers are paired by dialect, never by name. The vault is
+both: the provider must offer it and the agent must honor it, so an agent names the variable it takes an
+address from, and Porelo sets it. Agents and providers are paired by dialect, never by name. The vault is
 keyed by provider, since a credential belongs to whoever the account is with; storing it per agent would keep the
 same key twice under names that do not say what it is for.
 
@@ -848,6 +850,26 @@ under the prefix, a jar or a tarball, is streamed unread, so a repository that p
 it to the task. **Why it stays:** a compressed archive cannot be scanned, and refusing binary answers breaks every
 build; the prefix is the bound, and the person chooses it. **What would change the answer:** a repository found to
 put its credential into a binary answer under a usual prefix.
+
+## A task's package repository token sits in the address
+
+A task reaches its package repositories at `http://host.containers.internal:<port>/<token>/<name>/`, on a loopback port
+of this host held with the task's other ports. The broker looks up each connection's account and closes one of another
+account unread; the token keeps the person's other tasks out and is kept in an owner-only file and in the vault so a
+resumed task has the same address. A request without the right token is answered `403` without forwarding or logging its
+path, and one carrying it a second time in its path or query is answered `400`. Nothing sent to the repository's server
+carries the token: the leading path segment is removed and any header carrying it is dropped. Porelo writes the token in
+no line of its own (start output, helper logs, event log, error texts, recorded command lines). **The exposure:** build
+tools take a repository address and the ecosystem contract carries only a name and an address, so the token stands in
+the URL. What a program in the task prints stays as it prints it in the run's log and `porelo task logs` (for example,
+Maven prints each download address), so such a line can hold the address with its token. A tool that writes the address
+it downloaded from into a lock file (such as npm's `resolved`) also writes this address; committed, it goes to the real
+remote with the push, and the next task has another port and token, so an install from that lock file fails there. **Why
+it stays:** package repositories work without a socket of the host in the task and without a helper that enters the
+task's network. The token is worth nothing outside this account and nothing after the task ends, and the repository's
+own credential stays on the host. **What would change the answer:** build tools and the ecosystem contract carrying a
+separate authentication token per repository instead of putting it in the address.
+
 ## A subscription's own backend is served as a provider
 
 The provider `chatgpt` serves a person's ChatGPT sign-in at `chatgpt.com/backend-api/codex`, the subscription's own
@@ -928,7 +950,8 @@ avoid. **What would change the answer:** a provider-neutral way to create and re
 
 ## A task's own tokens are kept in the vault
 
-A task's gate token and its phantom provider token are kept in the vault, hidden under `task/<container>/`:
+A task's gate token, its credential broker tokens and its package repository broker token are kept in the vault, hidden
+under `task/<container>/`:
 `vault list`, credential choices and provider listings leave them out, they go when the task is removed, and entries
 of tasks that no longer exist are pruned whenever the vault is next opened for a task. The cost is that the first
 start after a reboot needs the vault unlocked even for a task with no credential of its own.
@@ -996,7 +1019,7 @@ keyring, so wiping the copies in memory keeps nobody out who is not in already. 
 written somewhere without anybody asking; core dumps of the processes that hold a secret are turned off with
 `prctl(PR_SET_DUMPABLE, 0)` (`ProcessHardening.disableDumping`), which the daemon, the broker and the ssh agent call
 before they read a secret, and which the vault itself calls before it is decrypted in any process, a task's start
-among them; the relay carries bytes only. **What would change the answer:** a process that holds secrets running under a uid of its own, so that
+among them. **What would change the answer:** a process that holds secrets running under a uid of its own, so that
 reading its memory is no longer the same as reading the vault; a core dump that cannot be turned off; or an HTTP
 client that takes a header as bytes, which would make the change much cheaper than the thirty-odd callers it touches
 today.
@@ -2064,21 +2087,16 @@ capabilities, or a tmux that can deny its own user.
 
 ## Under AppArmor a task is held to Porelo's sockets on the connecting side
 
-On an SELinux machine the second lock behind the `0700` runtime directory is a label on the socket. AppArmor cannot
-carry that rule over: it cannot forbid an unconfined process anything, so nothing can stop a process of the person's
-own account from binding a socket where the vault proxy's would be. What AppArmor can do is hold the connecting side.
-Porelo's binaries wear the label `porelo`, and a task runs in the profile `porelo-task`, which may connect to no unix
-socket whose peer is not `porelo` or `porelo-task`. A stand-in bound by any other process is refused at the task's
-`connect`. The relay that gives an agent a URL connects on its behalf, so it makes every connection from a thread that
-entered `porelo-task` first, and the kernel holds it to the same rule; reading the peer's pid instead is not possible
-from Java without the channel's file descriptor. **Measured, it does not hold:** on Ubuntu 26.04 a task in
-`porelo-task` cannot leave it (`exec porelo` and `changeprofile porelo` are refused), but it connected to a socket an
-unconfined process bound. Porelo's sockets are files in a directory, and "Unix domain sockets with file system paths
-are mediated via file access rules" (`apparmor.d(5)`): the peer rule never sees such a connect. **The exposure:** on
-AppArmor the `0700` directory is the only lock, and any process of the account can stand in for Porelo's sockets, as
-before. **Why it stays:** the profiles cost nothing, keep a task in `porelo-task`, and are what a lock on sockets
-without a path would build on. **What would change the answer:** a peer rule that holds for Porelo's sockets, such as
-sockets with no file path, which AppArmor's unix rules do mediate.
+Porelo binds no socket for a task: its brokers and gate are reached at loopback ports of this host, and SELinux's
+`porelo_socket` module grants task containers nothing. AppArmor cannot forbid an unconfined process anything, so it
+holds the connecting side instead: Porelo's binaries wear the label `porelo`, and a task runs in the profile
+`porelo-task`, which may connect to no abstract unix socket whose peer is not `porelo` or `porelo-task`. **Measured
+for path sockets:** on Ubuntu 26.04 a task in `porelo-task` cannot leave it (`exec porelo` and `changeprofile porelo`
+are refused), but "Unix domain sockets with file system paths are mediated via file access rules" (`apparmor.d(5)`), so
+the peer rule never sees a path-socket connect. **The exposure:** for host path sockets, the `0700` directory is the
+only lock, and any process of the account can stand in for them. **Why it stays:** the profiles cost nothing, keep a
+task in `porelo-task`, and block connects to abstract unix sockets served by other processes of the account. **What
+would change the answer:** a peer rule that also mediates path sockets.
 
 ## Porelo's binaries enter their AppArmor profile themselves
 
@@ -2117,7 +2135,7 @@ threads wait on. In a native image a wait for another thread's class initializat
 the one wake-up a thread can hold. A watching thread that meets such a wait while the program starts sleeps for good,
 and every connection it watches hangs until the process ends. This is a fault of GraalVM; ordinary threads wait in the
 kernel instead and cannot lose a wake-up that way. Measured with eight clients at the start of a program held to two
-CPUs, 143 of 6,000 starts of `porelo vault agent` and 14 of 6,000 of `porelo vault relay` left a client without an
+CPUs, 143 of 6,000 starts of `porelo vault agent` left a client without an
 answer, and none of as many with the setting. **The exposure:** an echo server lost about a tenth of its throughput
 from 64 connections on and nothing measurable at eight. **Why it is set there:** given to the image's build the setting
 has no effect, and `porelo-host` takes no runtime option; `NativeSocketPollersTest` reads the watching threads of the

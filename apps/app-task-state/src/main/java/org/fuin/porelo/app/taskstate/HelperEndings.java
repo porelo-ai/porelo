@@ -46,14 +46,12 @@ public final class HelperEndings {
     /** How long after an end was found an answer that names no memory is asked for once more. */
     private static final Duration SETTLED = Duration.ofSeconds(10);
 
-    /** The contract's name of each recorded helper; a relay counts as the helper it serves. */
+    /** The contract's name of each recorded helper. */
     private static final Map<String, String> NAMES =
             Map.of(
                     "gate", "gate",
                     "vault", "broker",
-                    "relay", "broker",
                     "repository", "repository",
-                    "repository-relay", "repository",
                     "watcher", "clearance",
                     "egress", "egress",
                     "mcp", "mcp");

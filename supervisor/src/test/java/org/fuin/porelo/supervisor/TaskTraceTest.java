@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.vault.PhantomToken;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -15,6 +16,10 @@ import org.junit.jupiter.api.io.TempDir;
  * into a trace of the task's choosing.
  */
 class TaskTraceTest {
+
+    /** The task's token, the first part of its repositories' addresses. */
+    private static final PhantomToken OWN =
+            PhantomToken.mint("task", "repositories", java.time.Instant.MAX);
 
     private static final String PLANTED_TRACE =
             "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
@@ -32,7 +37,7 @@ class TaskTraceTest {
     void aTasksTraceReachesNoModelProvider(@TempDir Path dir) throws IOException {
         try (Destination provider = Destination.tcp(Destination.json("{}"));
                 VaultProxy proxy = vault(dir, provider.address(), Map.of())) {
-            Destination.send(proxy.socket(), request("model-token"));
+            Destination.send(proxy.port(), request("model-token"));
 
             carriesNoTrace(provider);
         }
@@ -46,7 +51,7 @@ class TaskTraceTest {
                                 dir,
                                 "https://provider.invalid",
                                 Map.of("forge", route(forge.address())))) {
-            Destination.send(proxy.socket(), request("forge-token"));
+            Destination.send(proxy.port(), request("forge-token"));
 
             carriesNoTrace(forge);
         }
@@ -60,7 +65,7 @@ class TaskTraceTest {
                                 dir,
                                 "https://provider.invalid",
                                 Map.of("mcp", route(mcp.address())))) {
-            Destination.send(proxy.socket(), request("mcp-token"));
+            Destination.send(proxy.port(), request("mcp-token"));
 
             carriesNoTrace(mcp);
         }
@@ -70,7 +75,9 @@ class TaskTraceTest {
     void aTasksTraceReachesNoPackageRepository(@TempDir Path dir) throws IOException {
         try (Destination repository = Destination.tcp(Destination.json("{}"));
                 RepositoryProxy proxy = repositories(dir, repository.address())) {
-            Destination.send(proxy.socket(), "GET /corp/demo.json HTTP/1.1\r\n" + HEADERS + "\r\n");
+            Destination.send(
+                    proxy.port(),
+                    "GET /" + OWN.value() + "/corp/demo.json HTTP/1.1\r\n" + HEADERS + "\r\n");
 
             carriesNoTrace(repository);
         }
@@ -105,7 +112,7 @@ class TaskTraceTest {
             Path dir, String upstream, Map<String, VaultProxy.Route> routes) {
         final VaultProxy proxy =
                 new VaultProxy(
-                        dir.resolve("gateway/vault.sock"),
+                        Destination.here(),
                         upstream,
                         presented ->
                                 new TokenExchange.Granted(
@@ -122,7 +129,8 @@ class TaskTraceTest {
     private static RepositoryProxy repositories(Path dir, String base) {
         final RepositoryProxy proxy =
                 new RepositoryProxy(
-                        dir.resolve("gateway/repository.sock"),
+                        OWN,
+                        Destination.here(),
                         List.of(
                                 new RepositoryProxy.Repository(
                                         "corp",

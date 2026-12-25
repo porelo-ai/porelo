@@ -6,7 +6,7 @@ import java.io.OutputStream;
 import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
-import java.net.UnixDomainSocketAddress;
+import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.channels.SocketChannel;
@@ -43,6 +43,17 @@ import picocli.CommandLine;
 class VaultServeGrantTest {
 
     private static final String TASK = "porelo-shop-example";
+
+    /** The port the broker is started on. */
+    private final int port = freePort();
+
+    private static int freePort() {
+        try (java.net.ServerSocket free = new java.net.ServerSocket(0)) {
+            return free.getLocalPort();
+        } catch (final java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+    }
 
     @TempDir Path dir;
 
@@ -104,7 +115,7 @@ class VaultServeGrantTest {
         final CompletableFuture<Integer> served =
                 CompletableFuture.supplyAsync(
                         () -> serve(context, "--container", TASK, "--reuse-token"));
-        while (!Files.exists(dir.resolve("s"))) {
+        while (!listens()) {
             assertThat(served).as("%s", err).isNotDone();
             Thread.sleep(20);
         }
@@ -275,7 +286,7 @@ class VaultServeGrantTest {
             throw new java.io.UncheckedIOException(ex);
         }
         final List<String> arguments = new ArrayList<>(List.of("vault", "serve"));
-        arguments.addAll(List.of("--socket", dir.resolve("s").toString(), "--task", "example"));
+        arguments.addAll(List.of("--port", String.valueOf(port), "--task", "example"));
         arguments.addAll(List.of("--credential", "docs", "--auth-header", ""));
         arguments.addAll(List.of("--upstream", "https://127.0.0.1:1/mcp"));
         arguments.addAll(List.of("--token-file", dir.resolve("t").toString()));
@@ -291,6 +302,15 @@ class VaultServeGrantTest {
         return cmd.execute(arguments.toArray(String[]::new));
     }
 
+    /** Whether something listens at the broker's port. */
+    private boolean listens() {
+        try (SocketChannel open = SocketChannel.open(new InetSocketAddress("127.0.0.1", port))) {
+            return open.isConnected();
+        } catch (final java.io.IOException ex) {
+            return false;
+        }
+    }
+
     private String call(final Path token, final String tool) throws Exception {
         final String body =
                 "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"%s\"}}"
@@ -302,8 +322,7 @@ class VaultServeGrantTest {
                         + body.length()
                         + "\r\n\r\n"
                         + body;
-        try (SocketChannel channel =
-                SocketChannel.open(UnixDomainSocketAddress.of(dir.resolve("s")))) {
+        try (SocketChannel channel = SocketChannel.open(new InetSocketAddress("127.0.0.1", port))) {
             channel.write(ByteBuffer.wrap(request.getBytes(StandardCharsets.UTF_8)));
             return new String(
                     Channels.newInputStream(channel).readAllBytes(), StandardCharsets.UTF_8);

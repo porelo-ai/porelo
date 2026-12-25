@@ -216,7 +216,7 @@ public class TaskRunner {
 
     /**
      * What of this host the task may reach beside the services its project declares: its gate, its
-     * credential broker, its resolver and its proxy.
+     * credential broker, its package repository broker, its resolver and its proxy.
      */
     private static List<org.fuin.porelo.shield.HostEndpoint> hostEndpoints(
             final TaskWiring wiring) {
@@ -237,6 +237,14 @@ public class TaskRunner {
                             "credential broker",
                             ContainerDescription.HOST_LOOPBACK,
                             wiring.brokerPort(),
+                            org.fuin.porelo.shield.Destination.Protocol.TCP));
+        }
+        if (wiring.repositoryPort() > 0) {
+            endpoints.add(
+                    new org.fuin.porelo.shield.HostEndpoint(
+                            "package repository broker",
+                            ContainerDescription.HOST_LOOPBACK,
+                            wiring.repositoryPort(),
                             org.fuin.porelo.shield.Destination.Protocol.TCP));
         }
         endpoints.addAll(wiring.services());

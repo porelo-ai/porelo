@@ -5,6 +5,7 @@ import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
+import java.nio.ByteBuffer;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 import java.nio.file.Files;
@@ -360,12 +361,12 @@ public final class PortRelay implements Runnable, AutoCloseable {
                             "porelo-port-back",
                             () -> {
                                 try {
-                                    SocketRelay.pump(to, client);
+                                    pump(to, client);
                                 } finally {
                                     back.countDown();
                                 }
                             });
-                    SocketRelay.pump(client, to);
+                    pump(client, to);
                     back.await();
                 } finally {
                     open.remove(to);
@@ -380,6 +381,32 @@ public final class PortRelay implements Runnable, AutoCloseable {
             open.remove(client);
             quietly(client);
             slots.release();
+        }
+    }
+
+    /**
+     * Copies one direction of a relayed connection until its end, then closes that direction.
+     *
+     * @param from Where the bytes come from.
+     * @param to Where they go.
+     */
+    static void pump(SocketChannel from, SocketChannel to) {
+        final ByteBuffer buffer = ByteBuffer.allocate(16 * 1024);
+        try {
+            while (from.read(buffer) >= 0) {
+                buffer.flip();
+                while (buffer.hasRemaining()) {
+                    to.write(buffer);
+                }
+                buffer.clear();
+            }
+        } catch (IOException ex) {
+            // A closed connection is the normal end of a relayed request.
+        }
+        try {
+            to.shutdownOutput();
+        } catch (IOException ex) {
+            // Already gone.
         }
     }
 

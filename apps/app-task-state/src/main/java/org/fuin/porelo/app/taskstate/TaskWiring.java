@@ -17,6 +17,8 @@ import org.jspecify.annotations.Nullable;
  * @param gatePort Port the git gate listens on, or zero.
  * @param brokerPort Port the task's credential broker listens on, or zero where nothing is
  *     brokered.
+ * @param repositoryPort Port the task's package repository broker listens on, or zero where it
+ *     serves none.
  * @param mailbox Host path of the half of the task's mailbox that is mounted, or {@code null} when
  *     the task exchanges no messages. Never the mailbox's root: what the host keeps - the refused
  *     originals above all - stays outside the mount.
@@ -26,6 +28,7 @@ public record TaskWiring(
         @Nullable String gateAddress,
         int gatePort,
         int brokerPort,
+        int repositoryPort,
         @Nullable Path mailbox,
         List<HostEndpoint> services) {
 
@@ -35,7 +38,7 @@ public record TaskWiring(
     }
 
     /**
-     * Constructor for a task without a credential broker, whose resolver and proxy are not up yet.
+     * Constructor for a task without a broker, whose resolver and proxy are not up yet.
      *
      * @param gateAddress Address the git gate listens on, or {@code null}.
      * @param gatePort Port the git gate listens on, or zero.
@@ -43,15 +46,8 @@ public record TaskWiring(
      */
     public TaskWiring(
             final @Nullable String gateAddress, final int gatePort, final @Nullable Path mailbox) {
-        this(gateAddress, gatePort, 0, mailbox, List.of());
+        this(gateAddress, gatePort, 0, 0, mailbox, List.of());
     }
-
-    /**
-     * Where the vault socket is inside the container: bound there by the task's relay, never
-     * mounted from the host, whose account could replace a mounted file. A directory of its own,
-     * the task's root's alone, so the agent reaches the socket and cannot replace it.
-     */
-    public static final String VAULT_SOCKET = "/run/porelo-vault/vault.sock";
 
     /** Where every helper that serves a task listens on this host. */
     public static final String LOOPBACK = "127.0.0.1";
@@ -60,9 +56,6 @@ public record TaskWiring(
      * Returns the base URL a task reaches its credential broker at: this host by the name every
      * container has for it in its {@code /etc/hosts}, so no resolver is asked, and the port held
      * for the task's broker.
-     *
-     * <p>An agent that takes a socket is given it too: with only the socket's variable set, one was
-     * measured to fall back to its own compiled-in endpoint and to resolve the provider's own host.
      *
      * @param port The broker's port on this host's loopback.
      * @return The URL, without a path.
@@ -75,22 +68,15 @@ public record TaskWiring(
     }
 
     /**
-     * The port the task's repository broker is relayed to in the task's own namespace. Not 9420,
-     * which a sign-in's redirect takes on the host ({@code CodeGrant}).
-     */
-    public static final int REPOSITORY_PORT = 9421;
-
-    /** Base URL of the task's repository broker; a repository is read under {@code /<name>/}. */
-    public static final String REPOSITORY_URL = "http://127.0.0.1:" + REPOSITORY_PORT;
-
-    /**
      * Returns the address a task reads a repository with a credential at, through its broker.
      *
+     * @param port The repository broker's port on this host's loopback.
+     * @param token The task's token, the first part of the path. The address is worth what it is.
      * @param name The repository's name.
-     * @return {@code http://127.0.0.1:9421/<name>/}.
+     * @return {@code http://host.containers.internal:<port>/<token>/<name>/}.
      */
-    public static String repositoryUrl(String name) {
-        return REPOSITORY_URL + "/" + name + "/";
+    public static String repositoryUrl(final int port, final String token, final String name) {
+        return brokerUrl(port) + "/" + token + "/" + name + "/";
     }
 
     /**
@@ -109,7 +95,7 @@ public record TaskWiring(
      * @return New wiring.
      */
     public TaskWiring withMailbox(Path box) {
-        return new TaskWiring(gateAddress, gatePort, brokerPort, box, services);
+        return new TaskWiring(gateAddress, gatePort, brokerPort, repositoryPort, box, services);
     }
 
     /**
@@ -119,6 +105,7 @@ public record TaskWiring(
      * @return New wiring.
      */
     public TaskWiring withServices(final List<HostEndpoint> endpoints) {
-        return new TaskWiring(gateAddress, gatePort, brokerPort, mailbox, endpoints);
+        return new TaskWiring(
+                gateAddress, gatePort, brokerPort, repositoryPort, mailbox, endpoints);
     }
 }

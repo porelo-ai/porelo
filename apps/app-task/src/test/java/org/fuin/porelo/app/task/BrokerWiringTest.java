@@ -17,9 +17,11 @@ import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.app.base.Destination;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.SelectedProvider;
+import org.fuin.porelo.app.model.PackagesNeed;
 import org.fuin.porelo.core.project.Parameters;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
+import org.fuin.porelo.core.project.ToolRepository;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -51,6 +53,8 @@ class BrokerWiringTest {
     private @Nullable PoreloContext machine;
 
     private String unkept = "";
+
+    private List<PackagesNeed.Resolved> readBy = List.of();
 
     private CredentialWiring.@Nullable CredentialPlumbing plumbing;
 
@@ -109,14 +113,28 @@ class BrokerWiringTest {
                     }
 
                     @Override
+                    public List<PackagesNeed.Resolved> servedRepositories(
+                            final List<PackagesNeed.Resolved> given) {
+                        seen.add("served");
+                        return given.stream().filter(PackagesNeed.Resolved::brokered).toList();
+                    }
+
+                    @Override
                     public NetworkServices.Ports held(
                             final String container,
                             final SecurityClass securityClass,
                             final boolean gate,
-                            final boolean broker) {
+                            final boolean broker,
+                            final boolean repositories) {
                         seen.add("held");
                         return new NetworkServices.Ports(
-                                41, 45, 42, 43, gate ? 44 : 0, broker ? 46 : 0);
+                                41,
+                                45,
+                                42,
+                                43,
+                                gate ? 44 : 0,
+                                broker ? 46 : 0,
+                                repositories ? 47 : 0);
                     }
 
                     @Override
@@ -167,7 +185,8 @@ class BrokerWiringTest {
                                 Map.of(),
                                 TaskParts.ownWork(),
                                 Map.of(),
-                                extras),
+                                extras,
+                                readBy),
                         world.notices);
     }
 
@@ -189,11 +208,14 @@ class BrokerWiringTest {
                         "serving null",
                         "open mcp",
                         "brokered",
+                        "served",
                         "held",
                         "write parameters");
         assertThat(wired.taskWiring().gateAddress()).as("no workspace, no gate").isNull();
         assertThat(wired.taskWiring().gatePort()).isZero();
         assertThat(wired.taskWiring().brokerPort()).as("nothing brokered").isZero();
+        assertThat(wired.taskWiring().repositoryPort()).as("no repository served").isZero();
+        assertThat(wired.repositories()).isEmpty();
         assertThat(wired.taskWiring().mailbox())
                 .isEqualTo(
                         world.context
@@ -237,7 +259,7 @@ class BrokerWiringTest {
                         dir.resolve("mcp.sock"),
                         dir.resolve("daemon.sock"),
                         "t0k3n");
-        plumbing = new CredentialWiring.CredentialPlumbing(null, "api.example", Map.of());
+        plumbing = new CredentialWiring.CredentialPlumbing("api.example", Map.of());
 
         final BrokerWired wired = wired(run(Map.of()));
 
@@ -288,7 +310,7 @@ class BrokerWiringTest {
         machine =
                 world.context.withRuntimes(
                         settings -> org.fuin.porelo.runtime.recording.LackingRuntime.withoutHost());
-        plumbing = new CredentialWiring.CredentialPlumbing(null, "api.example", Map.of());
+        plumbing = new CredentialWiring.CredentialPlumbing("api.example", Map.of());
 
         assertThatThrownBy(() -> run(Map.of("forge", FORGE_A)))
                 .isInstanceOf(BrokerWiring.NoHost.class)
@@ -320,7 +342,7 @@ class BrokerWiringTest {
     void aFailureAfterTheBrokerCameUpLeavesItsProcessForTheCleanUpToEnd() throws Exception {
         world = new StepWorld(dir);
         helper = new ProcessBuilder("sleep", "30").start();
-        plumbing = new CredentialWiring.CredentialPlumbing(null, "api.example", Map.of());
+        plumbing = new CredentialWiring.CredentialPlumbing("api.example", Map.of());
         failsRecording = new IllegalStateException("the disk is full");
         try {
             assertThat(helper.isAlive()).as("the broker runs before the failure").isTrue();
@@ -337,5 +359,42 @@ class BrokerWiringTest {
         } finally {
             helper.destroyForcibly();
         }
+    }
+
+    private static PackagesNeed.Resolved repository(
+            final String name, final @Nullable String credential, final @Nullable String refused) {
+        return new PackagesNeed.Resolved(
+                new ToolRepository("maven", name, "https://nexus.corp.example/" + name, credential),
+                null,
+                refused);
+    }
+
+    @Test
+    void aTaskWithARepositoryItsBrokerServesGetsItsPortInItsFirewall() throws IOException {
+        world = new StepWorld(dir);
+        readBy = List.of(repository("public", null, null), repository("corp", "ghost", "marker"));
+
+        final BrokerWired wired = wired(run(Map.of()));
+
+        assertThat(wired.taskWiring().repositoryPort()).isEqualTo(47);
+        assertThat(wired.taskWiring().brokerPort()).as("no other broker").isZero();
+        assertThat(wired.repositories())
+                .extracting(each -> each.repository().name())
+                .containsExactly("corp");
+    }
+
+    @Test
+    void aRepositoryServedOnARuntimeWithoutThisHostRefusesBeforeAnyPortIsHeld() {
+        // Harm: the task's builds are given an address that nothing answers at.
+        world = new StepWorld(dir);
+        machine =
+                world.context.withRuntimes(
+                        settings -> org.fuin.porelo.runtime.recording.LackingRuntime.withoutHost());
+        readBy = List.of(repository("corp", "ghost", "marker"));
+
+        assertThatThrownBy(() -> run(Map.of()))
+                .isInstanceOf(BrokerWiring.NoHost.class)
+                .hasMessageContaining("host role");
+        assertThat(seen).doesNotContain("held");
     }
 }

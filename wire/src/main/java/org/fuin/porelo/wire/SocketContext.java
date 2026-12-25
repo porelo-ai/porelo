@@ -15,24 +15,20 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Labels a unix socket so a task container is allowed to connect to it under SELinux.
+ * Labels a unix socket so sshd is allowed to connect to it under SELinux, for a socket forward.
  *
  * <p><strong>The label goes on the socket, not on the file.</strong> SELinux checks {@code
  * connectto} against the context of the socket object, which by default is the context of whoever
- * created it - for any program an operator starts, {@code unconfined_t}, which containers may not
- * reach. The container runtime relabels the socket's directory entry and that is a different check;
- * getting only that one right still leaves the connection refused.
- *
- * <p>Measured on Fedora 44: without this the request never arrives, the proxy log stays empty, and
- * the agent reports an authentication failure.
+ * created it - for any program an operator starts, {@code unconfined_t}, which sshd's domains may
+ * not reach. No task container is granted it: a task reaches this host at addresses alone.
  *
  * <p>Does nothing where there is no SELinux, and nothing where the policy module is not installed -
- * binding must not fail because a machine lacks a policy, or no task would run there at all. {@link
- * #available()} is what reports that, and {@code porelo doctor} asks it.
+ * binding must not fail because a machine lacks a policy, or no daemon would run there at all.
+ * {@link #available()} is what reports that, and {@code porelo doctor} asks it.
  */
 public final class SocketContext implements Closeable {
 
-    /** Type the policy module defines and grants containers {@code connectto} on. */
+    /** Type the policy module defines and grants sshd {@code connectto} on. */
     public static final String TYPE = "porelo_socket_t";
 
     /** Where selinuxfs is mounted when SELinux runs; the attribute file below exists either way. */
@@ -58,8 +54,8 @@ public final class SocketContext implements Closeable {
      *
      * <p>The label belongs to the socket, and the kernel assigns it when the socket is
      * <em>created</em> - not when it is bound. Wrapping the bind instead leaves the socket
-     * unlabelled and the container's connection refused, with everything else looking correct.
-     * Opening it here is what keeps that mistake from being possible at a call site.
+     * unlabelled and the connection refused, with everything else looking correct. Opening it here
+     * is what keeps that mistake from being possible at a call site.
      *
      * @return Channel, labeled where the policy allows it.
      * @throws IOException If the channel cannot be opened.
@@ -226,14 +222,6 @@ public final class SocketContext implements Closeable {
                 "unconfined_u:unconfined_r:unconfined_t:s0",
                 false,
                 "a client started by a person cannot connect to the daemon's socket"),
-        TASK(
-                "system_u:system_r:container_t:s0",
-                false,
-                "a task cannot connect to Porelo's sockets, so its agent cannot authenticate"),
-        RELAY(
-                "system_u:system_r:container_runtime_t:s0",
-                false,
-                "the relay that gives an agent its URL cannot connect to Porelo's sockets"),
         SSHD(
                 "system_u:system_r:sshd_t:s0",
                 true,

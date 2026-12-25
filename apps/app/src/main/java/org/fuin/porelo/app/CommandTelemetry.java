@@ -32,7 +32,6 @@ final class CommandTelemetry {
      */
     static final Set<String> UNOPENED =
             Set.of(
-                    "vault relay",
                     "shield read",
                     "task port-relay",
                     "telemetry",

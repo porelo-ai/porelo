@@ -28,6 +28,8 @@ import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * A task's resolver and proxy and the forwarder to them, with a shell script in the program's
@@ -406,10 +408,12 @@ class NetworkServicesTest {
                     .contains("port " + port, "resolver", "another program");
             assertThat(taken(new NetworkServices.Ports(free, port, 0, 0), Map.of()))
                     .contains("port " + port, "lookup listener", "another program");
-            assertThat(taken(new NetworkServices.Ports(free, second, 0, 0, port, 0), Map.of()))
+            assertThat(taken(new NetworkServices.Ports(free, second, 0, 0, port, 0, 0), Map.of()))
                     .contains("port " + port, "git gate", "another program");
-            assertThat(taken(new NetworkServices.Ports(free, second, 0, 0, 0, port), Map.of()))
+            assertThat(taken(new NetworkServices.Ports(free, second, 0, 0, 0, port, 0), Map.of()))
                     .contains("port " + port, "credential broker", "another program");
+            assertThat(taken(new NetworkServices.Ports(free, second, 0, 0, 0, 0, port), Map.of()))
+                    .contains("port " + port, "package repository broker", "another program");
         }
     }
 
@@ -421,7 +425,13 @@ class NetworkServicesTest {
                 ServerSocket broker = shared()) {
             final NetworkServices.Ports ports =
                     new NetworkServices.Ports(
-                            one.getLocalPort(), two.getLocalPort(), 0, 0, 0, broker.getLocalPort());
+                            one.getLocalPort(),
+                            two.getLocalPort(),
+                            0,
+                            0,
+                            0,
+                            broker.getLocalPort(),
+                            0);
 
             assertThat(taken(ports, Map.of())).as("shared within the account").isNull();
             assertThat(taken(ports, Map.of(broker.getLocalPort(), "porelo-uc-other")))
@@ -438,9 +448,9 @@ class NetworkServicesTest {
 
         final NetworkServices.Ports ports =
                 services("record; exec sleep 60")
-                        .hold(CONTAINER, SecurityClass.GUARDED, true, true);
+                        .hold(CONTAINER, SecurityClass.GUARDED, true, true, true);
 
-        assertThat(ports).isEqualTo(new NetworkServices.Ports(41, 45, 42, 43, 47, 48));
+        assertThat(ports).isEqualTo(new NetworkServices.Ports(41, 45, 42, 43, 47, 48, 49));
         assertThat(leftOutAsked).containsExactly(Set.of(60, 61));
         assertThat(asked)
                 .as("held before anything serves")
@@ -450,7 +460,8 @@ class NetworkServicesTest {
         assertThat(NetworkServices.keeper(recorded))
                 .hasValueSatisfying(
                         keeper ->
-                                assertThat(keeper.ports()).containsExactly(41, 45, 42, 43, 47, 48));
+                                assertThat(keeper.ports())
+                                        .containsExactly(41, 45, 42, 43, 47, 48, 49));
     }
 
     @Test
@@ -494,6 +505,41 @@ class NetworkServicesTest {
                                 List.of(serving("vault", 46, TaskHelpers.BEFORE))))
                 .isFalse();
         assertThat(NetworkServices.withoutBrokerPort(List.of())).as("nothing brokered").isFalse();
+        assertThat(
+                        NetworkServices.withoutBrokerPort(
+                                List.of(serving("repository", 47, TaskHelpers.BEFORE))))
+                .isFalse();
+        assertThat(
+                        NetworkServices.withoutBrokerPort(
+                                List.of(
+                                        new TaskHelpers.Helper(
+                                                "repository",
+                                                List.of(
+                                                        "porelo",
+                                                        "vault",
+                                                        "repositories",
+                                                        "--socket",
+                                                        "s"),
+                                                Map.of(),
+                                                TaskHelpers.BEFORE))))
+                .as("a repository broker at a socket")
+                .isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"relay", "repository-relay"})
+    void aTaskRecordedWithARelayIntoItIsOfAnEarlierForm(final String relay) {
+        // Harm: it comes back, and nothing reaches its broker any more.
+        assertThat(
+                        NetworkServices.withoutBrokerPort(
+                                List.of(
+                                        serving("vault", 46, TaskHelpers.BEFORE),
+                                        new TaskHelpers.Helper(
+                                                relay,
+                                                List.of("porelo", "vault", "relay"),
+                                                Map.of(),
+                                                TaskHelpers.AFTER))))
+                .isTrue();
     }
 
     /** What is said of the ports a task was recorded with. */
@@ -523,6 +569,9 @@ class NetworkServicesTest {
         }
         if (ports.broker() > 0) {
             helpers.add(serving("vault", ports.broker(), TaskHelpers.BEFORE));
+        }
+        if (ports.repositories() > 0) {
+            helpers.add(serving("repository", ports.repositories(), TaskHelpers.BEFORE));
         }
         return helpers;
     }

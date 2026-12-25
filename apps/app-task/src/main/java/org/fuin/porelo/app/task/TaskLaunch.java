@@ -3585,8 +3585,8 @@ public final class TaskLaunch {
     /**
      * Refuses a start on a runtime that tells no process of its tasks, before its checkout, its
      * repository or anything of it is made: every start verifies the egress rules loaded in its
-     * task's network namespace, and its relays and its clearance watcher enter that namespace too,
-     * all through the task's process. A dry run enters nothing, so it is not refused.
+     * task's network namespace, and its forwarder and its clearance watcher enter that namespace
+     * too, all through the task's process. A dry run enters nothing, so it is not refused.
      */
     private java.util.Optional<StartResult> refusedWithoutProcesses(final LaunchReporter reporter) {
         return startWithoutProcesses(context, request.dryRun()).map(StartResult.class::cast);
@@ -3661,6 +3661,17 @@ public final class TaskLaunch {
                 });
     }
 
+    /** Asks each adapter the project names for its tool's settings, with these addresses. */
+    private ToolSettings.Answer askTools(
+            final Project project, final java.util.Map<String, String> addresses) {
+        return ToolSettings.ask(
+                project,
+                context.paths().adapterRoots(),
+                options.adapters(),
+                context.limits(),
+                addresses);
+    }
+
     /** Settles which credential reads each tool repository, and the tool settings placed. */
     private java.util.Optional<StartResult> settleToolSettings(final LaunchReporter reporter) {
         final StepOutcome<ToolsSettled> outcome =
@@ -3679,13 +3690,8 @@ public final class TaskLaunch {
                                     @Override
                                     public ToolSettings.Answer ask(
                                             final Project project,
-                                            final java.util.Set<String> brokered) {
-                                        return ToolSettings.ask(
-                                                project,
-                                                context.paths().adapterRoots(),
-                                                options.adapters(),
-                                                context.limits(),
-                                                brokered);
+                                            final java.util.Map<String, String> addresses) {
+                                        return askTools(project, addresses);
                                     }
                                 })
                         .run(settledAt(), reporter.notices());
@@ -3725,7 +3731,7 @@ public final class TaskLaunch {
                             () -> settleLayers(agents, reporter),
                             () -> enrollAndRecord(agents, runner, container, reporter),
                             () -> wireBroker(container, reporter),
-                            () -> settleEnvironment(agents, container, reporter),
+                            () -> settleEnvironment(agents, runner, container, reporter),
                             () -> certifyAndStart(runner, container, reporter),
                             () -> verifyEgressRules(runner, container, reporter),
                             () -> forwardNetwork(container),
@@ -4818,15 +4824,29 @@ public final class TaskLaunch {
 
                                     /** {@inheritDoc} */
                                     @Override
+                                    public java.util.List<PackagesNeed.Resolved> servedRepositories(
+                                            final java.util.List<PackagesNeed.Resolved> declared) {
+                                        return wiring().servedRepositories(
+                                                        declared, reporter.out());
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
                                     public NetworkServices.Ports held(
                                             final String named,
                                             final org.fuin.porelo.core.project.SecurityClass
                                                     securityClass,
                                             final boolean gate,
-                                            final boolean broker) {
+                                            final boolean broker,
+                                            final boolean repositories) {
                                         final NetworkServices.Ports made =
                                                 taskServices(named)
-                                                        .hold(named, securityClass, gate, broker);
+                                                        .hold(
+                                                                named,
+                                                                securityClass,
+                                                                gate,
+                                                                broker,
+                                                                repositories);
                                         networkPorts = made;
                                         return made;
                                     }
@@ -4886,7 +4906,8 @@ public final class TaskLaunch {
                                         at.projectOrigins(),
                                         options.startParts().parts(),
                                         values,
-                                        extras),
+                                        extras,
+                                        at.readBy()),
                                 reporter.notices());
         if (outcome instanceof StepOutcome.GoOn<BrokerWired> goOn) {
             final BrokerWired wired = goOn.value();
@@ -4897,6 +4918,7 @@ public final class TaskLaunch {
             at.origins(wired.origins());
             at.mcp(wired.mcp());
             at.plumbing(wired.plumbing());
+            at.served(wired.repositories());
             servers =
                     mcpServers(wired.plumbing()).stream()
                             .map(org.fuin.porelo.agent.api.McpServer::name)
@@ -4908,10 +4930,14 @@ public final class TaskLaunch {
 
     /**
      * Starts the package repositories' broker and fills the container's environment: the brokers',
-     * the agent's and the values the task was started with.
+     * the agent's and the values the task was started with. The build tools' settings are then
+     * written for the addresses it serves.
      */
     private java.util.Optional<StartResult> settleEnvironment(
-            final InstalledAgents agents, final String container, final LaunchReporter reporter)
+            final InstalledAgents agents,
+            final TaskRunner runner,
+            final String container,
+            final LaunchReporter reporter)
             throws java.io.IOException {
         final Underway at = underway;
         final StepOutcome<EnvironmentSettled> outcome =
@@ -4920,14 +4946,14 @@ public final class TaskLaunch {
                                 new EnvironmentSettling.Ports() {
                                     /** {@inheritDoc} */
                                     @Override
-                                    public CredentialWiring.@Nullable RepositoryPlumbing
-                                            startRepositories(
-                                                    final java.util.List<PackagesNeed.Resolved>
-                                                            readBy,
-                                                    final String named) {
+                                    public CredentialWiring.RepositoryPlumbing startRepositories(
+                                            final java.util.List<PackagesNeed.Resolved> served,
+                                            final String named,
+                                            final int port) {
                                         return wiring().startRepositories(
-                                                        readBy,
+                                                        served,
                                                         named,
+                                                        port,
                                                         reporter.out(),
                                                         reporter.err());
                                     }
@@ -4965,15 +4991,48 @@ public final class TaskLaunch {
                                         container,
                                         request,
                                         options.startParts().parts(),
-                                        at.readBy(),
                                         values,
                                         wiredAt(at)),
                                 reporter.notices());
         if (outcome instanceof StepOutcome.GoOn<EnvironmentSettled> goOn) {
             at.repositories(goOn.value().repositories());
-            return CARRY_ON;
+            return settleToolAddresses(runner, container, reporter);
         }
         return ended(outcome);
+    }
+
+    /**
+     * Asks the adapters once more, now that the repository broker is up, with the address the task
+     * reaches each repository at. What {@link #settleToolSettings} asked with was a stand-in, so
+     * its files are never placed; a repository the broker does not serve is given with its own
+     * address, and its build meets the repository's own refusal.
+     */
+    private java.util.Optional<StartResult> settleToolAddresses(
+            final TaskRunner runner, final String container, final LaunchReporter reporter) {
+        final Underway at = underway;
+        if (at.readBy().stream().noneMatch(PackagesNeed.Resolved::brokered)) {
+            return CARRY_ON;
+        }
+        final CredentialWiring.RepositoryPlumbing served = at.repositories();
+        return switch (askTools(
+                at.project(), served == null ? java.util.Map.of() : served.addresses())) {
+            case ToolSettings.Answer.Files files -> {
+                at.toolFiles(files.files());
+                yield CARRY_ON;
+            }
+            case ToolSettings.Answer.Refused refused -> {
+                // Removed, never kept: this start made the task, and nobody worked in it.
+                cleanup.removeOnRefusal();
+                steps.reasoned(java.util.List.of(refused.reason()));
+                yield java.util.Optional.of(
+                        failed(
+                                runner,
+                                container,
+                                reporter,
+                                StartRefusal.TOOL_SETTINGS_REFUSED,
+                                refused.reason()));
+            }
+        };
     }
 
     /** What the broker's wiring made, as the later steps read it. */
@@ -4985,7 +5044,8 @@ public final class TaskLaunch {
                 at.domains(),
                 at.origins(),
                 at.mcp(),
-                at.plumbing());
+                at.plumbing(),
+                at.served());
     }
 
     /**
@@ -5193,8 +5253,8 @@ public final class TaskLaunch {
      * prepared, once its container runs - the hook loaded them as it started - and before anything
      * else enters it or any helper that serves the agent starts, in the order a resume keeps: its
      * authority, the account's tmux settings and its screen writer go in only after it ({@link
-     * #finishStart}), and its relays, its gate, its MCP endpoint and its clearance watcher never
-     * start for a task whose rules differ.
+     * #finishStart}), and its gate, its MCP endpoint and its clearance watcher never start for a
+     * task whose rules differ.
      *
      * <p>A difference, a container not found running, or a listing that could not be made refuses
      * the start through {@link #failed}, whose clean-up ({@link LaunchCleanup#cleanUp(String, int,
@@ -5271,8 +5331,12 @@ public final class TaskLaunch {
     /** Refuses a task that does not reach its broker by the name its environment holds. */
     private java.util.Optional<StartResult> brokerReached(
             final TaskRunner runner, final String container, final LaunchReporter reporter) {
+        final boolean brokered = underway.plumbing() != null;
         final String unreached =
-                underway.plumbing() == null ? null : CredentialWiring.unreached(runner, container);
+                !brokered && underway.repositories() == null
+                        ? null
+                        : CredentialWiring.unreached(
+                                runner, container, CredentialWiring.called(brokered));
         if (unreached == null) {
             return CARRY_ON;
         }
@@ -5295,8 +5359,8 @@ public final class TaskLaunch {
 
     /**
      * Places the tool settings and the agent's files, and starts every helper the task needs: its
-     * relays, its builds watch, its gate, its MCP endpoint and its clearance watcher. What did not
-     * come up says why where it failed; the start then fails as one whose set-up failed.
+     * builds watch, its gate, its MCP endpoint and its clearance watcher. What did not come up says
+     * why where it failed; the start then fails as one whose set-up failed.
      */
     private java.util.Optional<StartResult> startHelpers(
             final TaskRunner runner, final String container, final LaunchReporter reporter)
@@ -5340,26 +5404,6 @@ public final class TaskLaunch {
                                     public void started() {
                                         steps.at(container);
                                         steps.started(StartStep.Step.HELPERS);
-                                    }
-
-                                    /** {@inheritDoc} */
-                                    @Override
-                                    public boolean startRelay(final java.nio.file.Path socket) {
-                                        return wiring().startRelay(
-                                                        runner, container, socket, out, err);
-                                    }
-
-                                    /** {@inheritDoc} */
-                                    @Override
-                                    public boolean startRepositoryRelay(
-                                            final CredentialWiring.RepositoryPlumbing
-                                                    repositories) {
-                                        return wiring().startRepositoryRelay(
-                                                        runner,
-                                                        container,
-                                                        repositories.socket(),
-                                                        out,
-                                                        err);
                                     }
 
                                     /** {@inheritDoc} */
@@ -5512,8 +5556,6 @@ public final class TaskLaunch {
                                         at.repository(),
                                         at.workspace(),
                                         at.toolFiles(),
-                                        at.plumbing(),
-                                        at.repositories(),
                                         at.issued(),
                                         at.mcp(),
                                         startingBranch != null),
@@ -6327,7 +6369,7 @@ public final class TaskLaunch {
                                     token,
                                     credentials().credentialType(agent),
                                     TaskWorkspace.MOUNT,
-                                    wiring().endpointFor(agent, heldPorts().broker(), environment),
+                                    wiring().endpointFor(agent, heldPorts().broker()),
                                     selection == null ? "" : selection.name(),
                                     subagents,
                                     mcpServers));
@@ -7147,7 +7189,7 @@ public final class TaskLaunch {
      */
     private @Nullable CredentialChoice credentials;
 
-    /** The broker, the relay and the signing agent this task needs. Built on first use. */
+    /** The brokers this task needs. Built on first use. */
     private @Nullable CredentialWiring wiring;
 
     /** How the git gate is bound and firewalled for this task. Built on first use. */

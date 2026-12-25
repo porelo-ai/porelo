@@ -4,14 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Map;
 import java.util.Optional;
-import org.fuin.porelo.app.HelperStandIn;
 import org.fuin.porelo.app.TaskProcessFixture;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.taskstate.TaskRunner;
-import org.fuin.porelo.app.taskstate.TaskWiring;
-import org.fuin.porelo.app.vault.CredentialChoice;
 import org.fuin.porelo.vault.VaultEntry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -25,124 +21,10 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class CredentialWiringTest {
 
-    private static final String BROKER = "http://host.containers.internal:41234";
-
-    @Test
-    void aRelayNeverStartsInAReusedPid(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
-            throws Exception {
-        final var processes =
-                new TaskProcessFixture(
-                        new org.fuin.porelo.runtime.container.TaskPid(4242, 1L), () -> false);
-        final var runner =
-                new org.fuin.porelo.testing.FakeCommandRunner()
-                        .answering("{{.State.Pid}}", "4242 a1b2c3d4e5f6");
-        final var paths =
-                new PoreloPaths(
-                        org.fuin.porelo.core.config.XdgPaths.of(
-                                org.fuin.porelo.app.TaskProcessFixture.inside(dir)::apply, dir),
-                        dir.resolve("bin"));
-        final var context =
-                processes.on(
-                        new PoreloContext(runner, paths, args -> 0)
-                                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN));
-        java.nio.file.Files.createDirectories(paths.tasks().containerState("porelo-uc-example"));
-        final java.util.List<String> recorded = new java.util.ArrayList<>();
-        final var wiring =
-                new CredentialWiring(
-                        context,
-                        new CredentialChoice(context, null, null, null),
-                        (name, command, environment, phase) -> recorded.add(name),
-                        "example",
-                        8,
-                        null);
-        final var helpers = dir.resolve("helpers");
-        final var standIn = HelperStandIn.write(helpers, true);
-        wiring.namespace =
-                (entry, command) -> entry.enter(pid -> java.util.List.of(standIn.toString()));
-        final var err = new java.io.StringWriter();
-        try {
-            assertThat(
-                            wiring.startRelay(
-                                    new TaskRunner(
-                                            runner,
-                                            paths,
-                                            new org.fuin.porelo.runtime.Podman(runner)),
-                                    "porelo-uc-example",
-                                    dir.resolve("broker.sock"),
-                                    new java.io.PrintWriter(java.io.Writer.nullWriter()),
-                                    new java.io.PrintWriter(err, true)))
-                    .isFalse();
-            assertThat(err.toString()).contains("no longer");
-            assertThat(recorded).isEmpty();
-            assertThat(HelperStandIn.started(helpers)).isZero();
-            assertThat(processes.calls).containsExactly("markOf porelo-uc-example", "ask");
-        } finally {
-            HelperStandIn.stop(helpers);
-        }
-    }
-
-    @Test
-    void aRuntimeWithoutTheProcessRoleRefusesTheRelayBeforeAnythingIsAskedOrStarted(
-            @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
-        final org.fuin.porelo.runtime.recording.LackingRuntime runtime =
-                org.fuin.porelo.runtime.recording.LackingRuntime.withoutProcesses();
-        final var task =
-                new org.fuin.porelo.runtime.recording.RecordingRuntime.Task(
-                        "porelo-uc-example", "a1b2c3d4e5f6");
-        task.running = true;
-        runtime.state().tasks.put("porelo-uc-example", task);
-        final var runner = new org.fuin.porelo.testing.FakeCommandRunner();
-        final var paths =
-                new PoreloPaths(
-                        org.fuin.porelo.core.config.XdgPaths.of(
-                                org.fuin.porelo.app.TaskProcessFixture.inside(dir)::apply, dir),
-                        dir.resolve("bin"));
-        final var context =
-                new PoreloContext(runner, paths, args -> 0).withRuntimes(settings -> runtime);
-        final java.util.List<String> recorded = new java.util.ArrayList<>();
-        final var wiring =
-                new CredentialWiring(
-                        context,
-                        new CredentialChoice(context, null, null, null),
-                        (name, command, environment, phase) -> recorded.add(name),
-                        "example",
-                        8,
-                        null);
-        final var helpers = dir.resolve("helpers");
-        final var standIn = HelperStandIn.write(helpers, true);
-        wiring.namespace =
-                (entry, command) -> entry.enter(pid -> java.util.List.of(standIn.toString()));
-        final var err = new java.io.StringWriter();
-        try {
-            assertThat(
-                            wiring.startRelay(
-                                    TaskRunner.of(context),
-                                    "porelo-uc-example",
-                                    dir.resolve("broker.sock"),
-                                    new java.io.PrintWriter(java.io.Writer.nullWriter()),
-                                    new java.io.PrintWriter(err, true)))
-                    .as("the start fails, never goes on without its relay")
-                    .isFalse();
-            assertThat(err.toString())
-                    .isEqualTo(
-                            "porelo: no relay was started, since a relay into the task needs the"
-                                    + " container runtime's process role, which this machine's"
-                                    + " runtime does not have: its tasks do not run as processes"
-                                    + " of this machine\n");
-            assertThat(recorded).as("nothing recorded").isEmpty();
-            assertThat(HelperStandIn.started(helpers)).as("no relay").isZero();
-            assertThat(runtime.state().asked).as("nothing asked of the runtime").isEmpty();
-            assertThat(runner.invocations()).as("nothing run").isEmpty();
-            assertThat(paths.tasks().containerState("porelo-uc-example"))
-                    .as("no pid file or state")
-                    .doesNotExist();
-        } finally {
-            HelperStandIn.stop(helpers);
-        }
-    }
-
     private static final Map<String, VaultEntry> HOLDING =
             Map.of("provider-a", VaultEntry.of("sk-test-value"));
+
+    private static final String BROKER = "http://host.containers.internal:41234";
 
     @Test
     void aLockedVaultSaysSoRatherThanClaimingTheCredentialIsMissing() {
@@ -327,8 +209,7 @@ class CredentialWiringTest {
                                 org.fuin.porelo.agent.api.ProviderRoute.of(
                                         google, addsItself.provider()),
                                 true,
-                                41234,
-                                java.util.Map.of()))
+                                41234))
                 .as("the endpoint the agent's setup is told is the same bare address")
                 .isEqualTo(BROKER);
         assertThat(
@@ -336,8 +217,7 @@ class CredentialWiringTest {
                                 org.fuin.porelo.agent.api.ProviderRoute.of(
                                         google, takesPath.provider()),
                                 false,
-                                41234,
-                                java.util.Map.of()))
+                                41234))
                 .as("and with the path for an agent that does not add it")
                 .isEqualTo(BROKER + "/v1beta");
     }
@@ -400,9 +280,7 @@ class CredentialWiringTest {
                         "the chosen secondary dialect's variable carries the bare origin when adds_path is true")
                 .containsEntry("CLOUDCODE_URL", BROKER)
                 .doesNotContainKey("PROVIDER_B_API_BASE_URL");
-        assertThat(
-                        CredentialWiring.endpointFor(
-                                signInRoute, signInRoute.addsPath(), 41234, signInEnv))
+        assertThat(CredentialWiring.endpointFor(signInRoute, signInRoute.addsPath(), 41234))
                 .as("endpointFor uses the chosen secondary dialect's adds_path")
                 .isEqualTo(BROKER);
 
@@ -415,139 +293,9 @@ class CredentialWiringTest {
                 .as("the primary dialect's variable carries the path when its adds_path is false")
                 .containsEntry("PROVIDER_B_API_BASE_URL", BROKER + "/v1beta")
                 .doesNotContainKey("CLOUDCODE_URL");
-        assertThat(
-                        CredentialWiring.endpointFor(
-                                googleRoute, googleRoute.addsPath(), 41234, googleEnv))
+        assertThat(CredentialWiring.endpointFor(googleRoute, googleRoute.addsPath(), 41234))
                 .as("endpointFor uses the primary dialect's adds_path")
                 .isEqualTo(BROKER + "/v1beta");
-    }
-
-    @Test
-    void aRelayThatNeverRecordsItsPidIsNotUpAndIsNotLeftRunning(
-            @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
-
-        // Taken for up as soon as it was started, a relay that never came up left the agent
-        // without an endpoint, the start answering 0, and a process no pid file named.
-        relayStarts(dir, false, false);
-        relayStarts(dir.resolve("again"), true, true);
-    }
-
-    @Test
-    void aRelayWhoseRunEndedOnceItJoinedIsNeverReleasedNorRecorded(
-            @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
-
-        // Confirmed before the start, and the run ended while nsenter started: the relay joined
-        // whatever the process id named then, and must neither listen nor be named for a resume.
-        final java.util.concurrent.atomic.AtomicInteger asked =
-                new java.util.concurrent.atomic.AtomicInteger();
-        relayStarts(dir, true, false, () -> asked.getAndIncrement() == 0, false);
-    }
-
-    private static void relayStarts(
-            final java.nio.file.Path dir, final boolean recordsItsPid, final boolean up)
-            throws Exception {
-        relayStarts(dir, recordsItsPid, up, () -> true, true);
-    }
-
-    private static void relayStarts(
-            final java.nio.file.Path dir,
-            final boolean recordsItsPid,
-            final boolean up,
-            final java.util.function.BooleanSupplier holding,
-            final boolean released)
-            throws Exception {
-        final org.fuin.porelo.core.config.XdgPaths xdg =
-                org.fuin.porelo.core.config.XdgPaths.of(
-                        name ->
-                                switch (name) {
-                                    case "XDG_CONFIG_HOME" -> dir.resolve("config").toString();
-                                    case "XDG_DATA_HOME" -> dir.resolve("data").toString();
-                                    case "XDG_STATE_HOME" -> dir.resolve("state").toString();
-                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
-                                    default -> null;
-                                },
-                        dir);
-        final org.fuin.porelo.testing.FakeCommandRunner runner =
-                new org.fuin.porelo.testing.FakeCommandRunner()
-                        .answering("{{.State.Pid}}", "4242 a1b2c3d4e5f6");
-        final PoreloPaths paths = new PoreloPaths(xdg, dir.resolve("bin"));
-        final TaskProcessFixture processes =
-                new TaskProcessFixture(
-                        new org.fuin.porelo.runtime.container.TaskPid(4242, 1L), holding);
-        final PoreloContext context =
-                processes.on(
-                        new PoreloContext(runner, paths, arguments -> 0)
-                                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN));
-        final String container = "porelo-uc-relay";
-        final java.nio.file.Path state = paths.tasks().containerState(container);
-        java.nio.file.Files.createDirectories(state);
-        org.fuin.porelo.wire.Sidecar.recordId(state, "c0ffeec0ffee");
-        final java.nio.file.Path helpers = dir.resolve("helpers");
-        final java.nio.file.Path standIn = HelperStandIn.write(helpers, recordsItsPid);
-        final java.util.List<String> recorded = new java.util.ArrayList<>();
-        final java.util.List<java.util.List<String>> commands = new java.util.ArrayList<>();
-        final CredentialWiring wiring =
-                new CredentialWiring(
-                        context,
-                        new CredentialChoice(context, null, null, null),
-                        (name, command, environment, phase) -> {
-                            recorded.add(name);
-                            commands.add(command);
-                        },
-                        "relay",
-                        8,
-                        null);
-        // Where the task's namespace would be entered: here the relay runs where it is.
-        wiring.namespace = (entry, command) -> entry.enter(pid -> command);
-        final String before = System.getProperty(PoreloBinary.NAMED);
-        System.setProperty(PoreloBinary.NAMED, standIn.toString());
-        final java.io.StringWriter err = new java.io.StringWriter();
-        try {
-            final boolean started =
-                    wiring.startRelay(
-                            new TaskRunner(
-                                    runner, paths, new org.fuin.porelo.runtime.Podman(runner)),
-                            container,
-                            state.resolve("vault.sock"),
-                            new java.io.PrintWriter(new java.io.StringWriter()),
-                            new java.io.PrintWriter(err, true));
-
-            assertThat(started).as("whether it came up: %s", err).isEqualTo(up);
-            assertThat(HelperStandIn.started(helpers))
-                    .as("it was started, and past its gate only when released")
-                    .isEqualTo(released ? 1 : 0);
-            assertThat(HelperStandIn.anyRunning(helpers))
-                    .as("running only when it came up")
-                    .isEqualTo(up);
-            assertThat(state.resolve("relay.pid"))
-                    .as("no pid record left")
-                    .matches(file -> up == java.nio.file.Files.exists(file));
-            if (released) {
-                assertThat(recorded)
-                        .as("recorded for a resume once released")
-                        .containsExactly("relay");
-                assertThat(commands.getFirst())
-                        .containsSequence("--pid-started", processes.process.format())
-                        .containsSequence("--bind-in", "4242", "--at", TaskWiring.VAULT_SOCKET);
-            } else {
-                assertThat(recorded).as("nothing named for a resume").isEmpty();
-                assertThat(err.toString()).contains("was not released");
-            }
-            if (!recordsItsPid) {
-                assertThat(err.toString()).contains("the endpoint relay did not come up");
-                org.fuin.porelo.app.PlantedLog.assertSaidWithoutSecrets(err.toString());
-            }
-            assertThat(processes.calls)
-                    .as("asked before the start and once it joined")
-                    .containsExactly("markOf " + container, "ask", "ask");
-        } finally {
-            if (before == null) {
-                System.clearProperty(PoreloBinary.NAMED);
-            } else {
-                System.setProperty(PoreloBinary.NAMED, before);
-            }
-            HelperStandIn.stop(helpers);
-        }
     }
 
     @Test
@@ -609,18 +357,24 @@ class CredentialWiringTest {
                 new org.fuin.porelo.testing.FakeCommandRunner()
                         .failing("/etc/hosts", 126, "refused");
 
-        assertThat(unreached(dir, reached)).isNull();
-        assertThat(unreached(dir, elsewhere)).contains("10.1.0.194", "credential broker");
-        assertThat(unreached(dir, unnamed)).contains("no host.containers.internal", "broker");
-        assertThat(unreached(dir, unread)).contains("could not be read (exit code 126)");
+        assertThat(unreached(dir, reached, true)).isNull();
+        assertThat(unreached(dir, elsewhere, true)).contains("10.1.0.194", "credential broker");
+        assertThat(unreached(dir, unnamed, true)).contains("no host.containers.internal", "broker");
+        assertThat(unreached(dir, unread, true)).contains("could not be read (exit code 126)");
+        assertThat(unreached(dir, elsewhere, false))
+                .as("a task with package repositories alone")
+                .contains("10.1.0.194", "package repository broker");
     }
 
     private static @org.jspecify.annotations.Nullable String unreached(
-            final java.nio.file.Path dir, final org.fuin.porelo.testing.FakeCommandRunner runner) {
+            final java.nio.file.Path dir,
+            final org.fuin.porelo.testing.FakeCommandRunner runner,
+            final boolean credential) {
         final PoreloContext context = plain(dir, runner);
         return CredentialWiring.unreached(
                 new TaskRunner(runner, context.paths(), new org.fuin.porelo.runtime.Podman(runner)),
-                "porelo-uc-example");
+                "porelo-uc-example",
+                CredentialWiring.called(credential));
     }
 
     private static PoreloContext plain(
@@ -632,5 +386,27 @@ class CredentialWiringTest {
                                 TaskProcessFixture.inside(dir)::apply, dir),
                         dir.resolve("bin")),
                 arguments -> 0);
+    }
+
+    @Test
+    void aCommandsLogIsSaidWithoutTheTokenOfARepositorysAddress(@TempDir java.nio.file.Path dir)
+            throws Exception {
+        // Harm: the environment holds the token only within an address, and a tool that prints
+        // another address of the same repository has the start print the token.
+        final String token = "porelo_pt_" + "b".repeat(32);
+        final java.nio.file.Path log = dir.resolve("command.log");
+        java.nio.file.Files.writeString(
+                log, "fetching http://host.containers.internal:1/" + token + "/other/a.jar\n");
+
+        assertThat(
+                        CredentialWiring.commandLogEnd(
+                                plain(dir, new org.fuin.porelo.testing.FakeCommandRunner()),
+                                "porelo: a command failed",
+                                log,
+                                Map.of(
+                                        "PORELO_REPOSITORY_CORP_URL",
+                                        "http://host.containers.internal:1/" + token + "/corp/")))
+                .contains("a command failed", "fetching")
+                .doesNotContain(token);
     }
 }

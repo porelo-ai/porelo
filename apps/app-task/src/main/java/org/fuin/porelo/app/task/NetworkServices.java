@@ -100,6 +100,9 @@ public final class NetworkServices {
 
     private static final String HOST_SERVICE = "--host-service";
 
+    /** What the package repository broker is called where one of its ports is named. */
+    private static final String REPOSITORIES = "package repository broker";
+
     /** The task's network services did not come up, so it must not run. */
     public static final class Down extends RuntimeException {
 
@@ -119,8 +122,10 @@ public final class NetworkServices {
      * @param https For what the task sends to port 443, or zero as well.
      * @param gate The git gate's, or zero for a task without one.
      * @param broker The credential broker's, or zero where nothing is brokered.
+     * @param repositories The package repository broker's, or zero where it serves none.
      */
-    public record Ports(int resolver, int lookup, int http, int https, int gate, int broker) {
+    public record Ports(
+            int resolver, int lookup, int http, int https, int gate, int broker, int repositories) {
 
         /**
          * The program's own ports, without a gate's or a broker's.
@@ -131,7 +136,7 @@ public final class NetworkServices {
          * @param https For what the task sends to port 443, or zero.
          */
         public Ports(final int resolver, final int lookup, final int http, final int https) {
-            this(resolver, lookup, http, https, 0, 0);
+            this(resolver, lookup, http, https, 0, 0, 0);
         }
 
         /** Each port by what it serves, as a refusal names it. */
@@ -150,6 +155,9 @@ public final class NetworkServices {
             }
             if (broker > 0) {
                 named.put("credential broker", broker);
+            }
+            if (repositories > 0) {
+                named.put(REPOSITORIES, repositories);
             }
             return named;
         }
@@ -303,7 +311,8 @@ public final class NetworkServices {
      * @throws Down When it did not come up; nothing of it runs then.
      */
     public Ports start(final String container, final Names names, final int gate) {
-        final Kept kept = held(container, proxied(names.securityClass()), false, false, gate);
+        final Kept kept =
+                held(container, proxied(names.securityClass()), false, false, false, gate);
         boolean served = false;
         try {
             serve(container, names, kept.ports());
@@ -325,6 +334,7 @@ public final class NetworkServices {
      * @param securityClass Its class; offline has no proxy.
      * @param gate Whether it has a git gate.
      * @param broker Whether anything is brokered for it.
+     * @param repositories Whether it reads a package repository through its broker.
      * @return Them.
      * @throws Down When they could not be held; nothing holds one then.
      */
@@ -332,8 +342,9 @@ public final class NetworkServices {
             final String container,
             final SecurityClass securityClass,
             final boolean gate,
-            final boolean broker) {
-        return held(container, proxied(securityClass), gate, broker, 0).ports();
+            final boolean broker,
+            final boolean repositories) {
+        return held(container, proxied(securityClass), gate, broker, repositories, 0).ports();
     }
 
     private Kept held(
@@ -341,11 +352,13 @@ public final class NetworkServices {
             final boolean web,
             final boolean gate,
             final boolean broker,
+            final boolean repositories,
             final int standIn) {
         try {
             Directories.create(parts.states().apply(container));
             return FileLocks.holding(
-                    parts.others().lock(), () -> kept(container, web, gate, broker, standIn));
+                    parts.others().lock(),
+                    () -> kept(container, web, gate, broker, repositories, standIn));
         } catch (IOException ex) {
             throw new Down("the task's ports on this host could not be held: " + ex.getMessage());
         }
@@ -356,6 +369,7 @@ public final class NetworkServices {
             final boolean web,
             final boolean gate,
             final boolean broker,
+            final boolean repositories,
             final int standIn)
             throws IOException {
         final Path state = parts.states().apply(container);
@@ -364,7 +378,8 @@ public final class NetworkServices {
         if (standIn > 0) {
             leftOut.add(standIn);
         }
-        final int count = 2 + (web ? 2 : 0) + (gate ? 1 : 0) + (broker ? 1 : 0);
+        final int count =
+                2 + (web ? 2 : 0) + (gate ? 1 : 0) + (broker ? 1 : 0) + (repositories ? 1 : 0);
         for (int attempt = 1; ; attempt++) {
             final Iterator<Integer> free = parts.choice().choose(count, leftOut).iterator();
             final Ports ports =
@@ -374,7 +389,8 @@ public final class NetworkServices {
                             web ? free.next() : 0,
                             web ? free.next() : 0,
                             gate ? free.next() : standIn,
-                            broker ? free.next() : 0);
+                            broker ? free.next() : 0,
+                            repositories ? free.next() : 0);
             final List<String> holding = holding(state, ports);
             final Process keeper = begin(container, KEEPER, holding, state);
             boolean recorded = false;
@@ -871,17 +887,25 @@ public final class NetworkServices {
         }
     }
 
+    /** The relays into a task that a broker had before it was reached at a port of this host. */
+    private static final Set<String> RELAYS = Set.of("relay", "repository-relay");
+
     /**
-     * Says whether a task's credential broker was recorded without a port: its container looks for
-     * it at a socket or a relay that nothing serves any more.
+     * Says whether a task's credential or package repository broker was recorded without a port, or
+     * beside a relay: its container looks for it at a socket or a relay that nothing serves any
+     * more.
      *
      * @param helpers The recorded helpers.
-     * @return Whether it was; {@code false} where no broker is recorded at all.
+     * @return Whether one was; {@code false} where no broker is recorded at all.
      */
     static boolean withoutBrokerPort(final List<TaskHelpers.Helper> helpers) {
         return helpers.stream()
-                .filter(helper -> CredentialWiring.BROKER.equals(helper.name()))
-                .anyMatch(helper -> port(helper.command(), CredentialWiring.PORT) <= 0);
+                .anyMatch(
+                        helper ->
+                                RELAYS.contains(helper.name())
+                                        || CredentialWiring.isBroker(helper.name())
+                                                && port(helper.command(), CredentialWiring.PORT)
+                                                        <= 0);
     }
 
     /** Every port a task is recorded with, by what it serves. */
@@ -893,6 +917,7 @@ public final class NetworkServices {
                     switch (helper.name()) {
                         case "gate" -> "git gate";
                         case CredentialWiring.BROKER -> "credential broker";
+                        case CredentialWiring.REPOSITORY_BROKER -> REPOSITORIES;
                         default -> null;
                     };
             final int port = serves == null ? 0 : port(helper.command(), CredentialWiring.PORT);

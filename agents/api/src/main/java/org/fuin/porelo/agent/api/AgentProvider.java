@@ -15,17 +15,15 @@ import org.jspecify.annotations.Nullable;
  * able to address. The provider's own half - upstream, header, prefix, path - is a {@link
  * ProviderDefinition} and is declared once, elsewhere.
  *
- * <p><strong>The endpoint shape belongs here for a reason that cost a day to learn.</strong> The
- * same provider is reached over a unix socket by one agent and only as a URL by another, and the
- * two are satisfied very differently: a socket is a file the container mounts, while a URL needs
- * something listening inside the container's own network namespace.
+ * <p>Every agent is given an address: a task's broker listens on the host, and nothing of Porelo's
+ * enters the task to give it a socket.
  *
  * @param dialect Wire format the agent speaks, or {@code native} when it speaks whatever the
  *     provider's own is.
  * @param defaultProvider Provider used when the operator names none, or {@code null} when the agent
  *     has no default and one must be chosen.
  * @param endpoint What the agent is able to address the proxy as.
- * @param socketEnvironment Variable naming the unix socket, or {@code null}.
+ * @param socketEnvironment Variable naming a unix socket, or {@code null}; Porelo sets none.
  * @param baseUrlEnvironment Variable naming the endpoint URL, or {@code null}.
  * @param addsPath Whether the agent adds the dialect's path to its base URL itself, so {@code
  *     baseUrlEnvironment} is given the broker's address alone.
@@ -165,14 +163,6 @@ public record AgentProvider(
     public AgentProvider {
         if (dialect == null || dialect.isBlank()) {
             throw new AgentException("An agent must say which dialect it speaks, or 'native'");
-        }
-        if (endpoint == ProviderRoute.Endpoint.SOCKET
-                && socketEnvironment == null
-                && baseUrlEnvironment == null) {
-            // An agent that can be pointed at a socket but names no variable for it cannot actually
-            // be pointed anywhere, and would fail by talking straight to the provider.
-            throw new AgentException(
-                    "An agent addressing a socket must name the variable" + " carrying it");
         }
         if (addsPath && (baseUrlEnvironment == null || baseUrlEnvironment.isBlank())) {
             throw new AgentException(

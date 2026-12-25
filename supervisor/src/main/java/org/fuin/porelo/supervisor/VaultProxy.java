@@ -7,58 +7,43 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.UnixDomainSocketAddress;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.channels.Channels;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermission;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Semaphore;
 import org.fuin.porelo.forge.http.HttpObserver;
 import org.fuin.porelo.supervisor.ProxyResponse.Reading;
-import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.SocketContext;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Turns a phantom token into a real credential, on the way out.
  *
  * <p>One proxy per task container, listening on a port of this host's loopback, which the task
- * reaches through its network, on a unix socket a relay in the task goes to, or on both. The agent
- * presents the phantom token it was given; the proxy checks it, <strong>removes every credential
- * header the agent sent</strong>, adds the real one, and reissues the request upstream over TLS.
- * The real credential is read per request and never handed to the container, so an agent that leaks
- * what it holds has leaked something that stops working when the task ends.
+ * reaches through its network. The agent presents the phantom token it was given; the proxy checks
+ * it, <strong>removes every credential header the agent sent</strong>, adds the real one, and
+ * reissues the request upstream over TLS. The real credential is read per request and never handed
+ * to the container, so an agent that leaks what it holds has leaked something that stops working
+ * when the task ends.
  *
  * <p><strong>Every account of the host reaches a port</strong>, so the owner of each connection
  * there is looked up before a byte of it is read, and another account's is closed. What crosses the
- * loopback is plain HTTP. The token is asked for in each request, on the port as on the socket.
- *
- * <p><strong>The socket's directory carries its access control, not the socket file.</strong>
- * Measured: a rootless container's unprivileged user is a subordinate uid on the host, so it cannot
- * open a {@code 0600} socket the host user owns - the connection fails outright. Podman's {@code
- * --userns=keep-id} would fix that, but only by pinning the agent's uid in the image, and Porelo
- * deliberately does not pin one because {@code 1000} is already taken on common bases (the agent is
- * {@code 1001} on {@code ubuntu:24.04}). So the socket itself is group- and world-writable and its
- * parent directory is {@code 0700}: no other host user can traverse to it.
+ * loopback is plain HTTP. The token is asked for in each request.
  *
  * <p>The provider's host itself stays reachable for the task: an agent with a compiled-in base URL
  * that ignores this proxy sends the provider the phantom token, which is worth nothing there. See
  * {@link org.fuin.porelo.agent.api.ProviderRoute}.
  *
- * <p>{@link #AT_ONCE} connections are served at once, those of the port and the socket together.
- * The next one waits and is not closed, since a closed one looks to an agent like a failed
- * provider.
+ * <p>{@link #AT_ONCE} connections are served at once. The next one waits and is not closed, since a
+ * closed one looks to an agent like a failed provider.
  *
  * <p>One request per connection, answered with {@code Connection: close}. Keep-alive would buy
  * throughput that a single agent's request rate does not need, at the cost of connection state this
@@ -190,32 +175,6 @@ public class VaultProxy implements AutoCloseable, Runnable {
     private static final Duration LOOK = Duration.ofSeconds(1);
 
     /**
-     * Where a broker listens: a port, a socket, or both.
-     *
-     * @param socket The socket to bind, or {@code null} for none.
-     * @param port The port to bind, or {@code null} for none.
-     */
-    public record Listening(@Nullable Path socket, @Nullable Port port) {
-
-        /** Constructor that refuses a broker nobody could reach. */
-        public Listening {
-            if (socket == null && port == null) {
-                throw new IllegalArgumentException("a broker listens on a port or a socket");
-            }
-        }
-
-        /**
-         * Returns a broker's place on a socket alone.
-         *
-         * @param socket The socket to bind.
-         * @return The place.
-         */
-        public static Listening on(Path socket) {
-            return new Listening(socket, null);
-        }
-    }
-
-    /**
      * A port of this host's loopback, on 127.0.0.1 alone.
      *
      * @param number The port, which may be held for the task; zero picks a free one.
@@ -223,16 +182,10 @@ public class VaultProxy implements AutoCloseable, Runnable {
      */
     public record Port(int number, SameAccount account) {}
 
-    private final @Nullable Path socket;
-
-    /** The port bound, or zero for none. */
+    /** The port bound. */
     private final int port;
 
-    /** One for each place this listens at. */
-    private final List<Acceptor> acceptors;
-
-    /** Fair, so that neither the port nor the socket keeps the other waiting. */
-    private final Semaphore serving = new Semaphore(AT_ONCE, true);
+    private final Acceptor acceptor;
 
     private final String upstream;
 
@@ -298,21 +251,21 @@ public class VaultProxy implements AutoCloseable, Runnable {
     private volatile boolean running = true;
 
     /**
-     * Binds the socket. Nothing is served until {@link #run()} is called.
+     * Binds the port. Nothing is served until {@link #run()} is called.
      *
-     * @param socket Path to bind, created with owner-only permissions.
+     * @param listening The port, and whose connections are served.
      * @param upstream Real API endpoint requests are reissued to.
      * @param exchange Turns the presented token into a credential, called once per request.
      * @param authHeader Header the real credential belongs in.
      * @param authPrefix String placed before the credential, for example {@code "Bearer "}.
      */
     public VaultProxy(
-            Path socket,
+            Port listening,
             String upstream,
             TokenExchange exchange,
             String authHeader,
             String authPrefix) {
-        this(socket, upstream, exchange, authHeader, authPrefix, line -> {});
+        this(listening, upstream, exchange, authHeader, authPrefix, line -> {});
     }
 
     /**
@@ -323,7 +276,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
      * otherwise unanswerable from the outside - an agent that silently ignores the socket looks
      * exactly like one whose credential is wrong.
      *
-     * @param socket Path to bind.
+     * @param listening The port, and whose connections are served.
      * @param upstream Real API endpoint.
      * @param exchange Turns a presented token into a credential.
      * @param authHeader Header the credential belongs in.
@@ -331,13 +284,13 @@ public class VaultProxy implements AutoCloseable, Runnable {
      * @param log Receives one line per request.
      */
     public VaultProxy(
-            Path socket,
+            Port listening,
             String upstream,
             TokenExchange exchange,
             String authHeader,
             String authPrefix,
             java.util.function.Consumer<String> log) {
-        this(socket, upstream, exchange, authHeader, authPrefix, null, log);
+        this(listening, upstream, exchange, authHeader, authPrefix, null, log);
     }
 
     /**
@@ -348,7 +301,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
      * no header. Forwarded as it came, the phantom would have travelled to the provider beside the
      * real one: one request, two credentials, one of them wrong.
      *
-     * @param socket Path to bind.
+     * @param listening The port, and whose connections are served.
      * @param upstream Real API endpoint.
      * @param exchange Turns a presented token into a credential.
      * @param authHeader Header the credential belongs in, when it does not go in the URL.
@@ -357,14 +310,14 @@ public class VaultProxy implements AutoCloseable, Runnable {
      * @param log Receives one line per request.
      */
     public VaultProxy(
-            Path socket,
+            Port listening,
             String upstream,
             TokenExchange exchange,
             String authHeader,
             String authPrefix,
             @org.jspecify.annotations.Nullable String authQuery,
             java.util.function.Consumer<String> log) {
-        this(socket, upstream, exchange, authHeader, authPrefix, authQuery, Map.of(), log);
+        this(listening, upstream, exchange, authHeader, authPrefix, authQuery, Map.of(), log);
     }
 
     /**
@@ -530,7 +483,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
      * one service cannot be attached to a request bound for another, whichever route the container
      * asks for.
      *
-     * @param socket Path to bind.
+     * @param listening The port, and whose connections are served.
      * @param upstream The agent's own destination, for a token scoped to no other route.
      * @param exchange Turns a presented token into a credential and the scope it stands for.
      * @param authHeader The agent's own header.
@@ -540,7 +493,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
      * @param log Receives one line per request.
      */
     public VaultProxy(
-            Path socket,
+            Port listening,
             String upstream,
             TokenExchange exchange,
             String authHeader,
@@ -548,13 +501,22 @@ public class VaultProxy implements AutoCloseable, Runnable {
             @org.jspecify.annotations.Nullable String authQuery,
             Map<String, Route> routes,
             java.util.function.Consumer<String> log) {
-        this(socket, upstream, exchange, authHeader, authPrefix, authQuery, Map.of(), routes, log);
+        this(
+                listening,
+                upstream,
+                exchange,
+                authHeader,
+                authPrefix,
+                authQuery,
+                Map.of(),
+                routes,
+                log);
     }
 
     /**
      * Constructor for a task whose own credential carries headers beside its key.
      *
-     * @param socket Path to bind.
+     * @param listening The port, and whose connections are served.
      * @param upstream The agent's own destination, for a token scoped to no other route.
      * @param exchange Turns a presented token into a credential and the scope it stands for.
      * @param authHeader The agent's own header.
@@ -565,7 +527,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
      * @param log Receives one line per request.
      */
     public VaultProxy(
-            Path socket,
+            Port listening,
             String upstream,
             TokenExchange exchange,
             String authHeader,
@@ -575,7 +537,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
             Map<String, Route> routes,
             java.util.function.Consumer<String> log) {
         this(
-                socket,
+                listening,
                 upstream,
                 exchange,
                 authHeader,
@@ -593,7 +555,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
     /**
      * Constructor for a proxy that also trusts the authorities an account adds.
      *
-     * @param socket Path to bind.
+     * @param listening The port, and whose connections are served.
      * @param upstream The agent's own destination, for a token scoped to no other route.
      * @param exchange Turns a presented token into a credential and the scope it stands for.
      * @param authHeader The agent's own header.
@@ -605,7 +567,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
      * @param authorities The file of authorities the account adds, which need not exist.
      */
     public VaultProxy(
-            Path socket,
+            Port listening,
             String upstream,
             TokenExchange exchange,
             String authHeader,
@@ -617,7 +579,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
             Path authorities) {
 
         this(
-                socket,
+                listening,
                 upstream,
                 exchange,
                 authHeader,
@@ -634,7 +596,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
      * Creates a broker with optional task usage observation, preserving its credential boundary.
      */
     public VaultProxy(
-            Path socket,
+            Port listening,
             String upstream,
             TokenExchange exchange,
             String authHeader,
@@ -646,7 +608,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
             Path authorities,
             @Nullable Usage usage) {
         this(
-                Listening.on(socket),
+                listening,
                 upstream,
                 exchange,
                 authHeader,
@@ -735,7 +697,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
     /**
      * Creates a broker as the constructor above does, its time limits under the account's factors.
      *
-     * @param socket Path to bind.
+     * @param listening The port, and whose connections are served.
      * @param upstream The agent's own destination.
      * @param exchange Turns a presented token into a credential and the scope it stands for.
      * @param authHeader The agent's own header.
@@ -751,7 +713,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
      *     Porelo needs; {@code null} without one.
      */
     public VaultProxy(
-            Path socket,
+            Port listening,
             String upstream,
             TokenExchange exchange,
             String authHeader,
@@ -765,7 +727,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
             org.fuin.porelo.wire.LimitFactors limits,
             @Nullable McpJournal journal) {
         this(
-                Listening.on(socket),
+                listening,
                 upstream,
                 exchange,
                 authHeader,
@@ -786,7 +748,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
      * Creates a broker as the constructor above does, an observer told of every request it passes
      * on: the destination's name, never what the task asked there.
      *
-     * @param listening Where it listens.
+     * @param listening The port, and whose connections are served.
      * @param upstream The agent's own destination.
      * @param exchange Turns a presented token into a credential and the scope it stands for.
      * @param authHeader The agent's own header.
@@ -803,7 +765,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
      * @param spans Records the calls to MCP servers, by the same telemetry as the observer.
      */
     public VaultProxy(
-            Listening listening,
+            Port listening,
             String upstream,
             TokenExchange exchange,
             String authHeader,
@@ -851,7 +813,6 @@ public class VaultProxy implements AutoCloseable, Runnable {
         this.routes = Map.copyOf(routes);
         this.authQuery = authQuery == null || authQuery.isBlank() ? null : authQuery;
         this.log = log;
-        this.socket = listening.socket();
         this.upstream =
                 upstream.endsWith("/") ? upstream.substring(0, upstream.length() - 1) : upstream;
         this.exchange = exchange;
@@ -864,42 +825,34 @@ public class VaultProxy implements AutoCloseable, Runnable {
                         .followRedirects(HttpClient.Redirect.NEVER)
                         .build();
 
-        final List<Acceptor> bound = new java.util.ArrayList<>();
-        final Port wanted = listening.port();
-        if (wanted == null) {
-            this.port = 0;
-        } else {
-            final ServerSocketChannel listener = bind(wanted.number());
-            this.port = listener.socket().getLocalPort();
-            bound.add(new Acceptor(listener, wanted.account()::admitted, MAX_TAKEN, serving, LOOK));
-        }
-        if (this.socket != null) {
-            try {
-                // One at a time: whoever reaches it is this task, so there is nobody to look up.
-                bound.add(
-                        new Acceptor(
-                                bind(this.socket, "credential proxy", "vault socket"),
-                                (peers, here) -> Set.of(),
-                                1,
-                                serving,
-                                LOOK));
-            } catch (RuntimeException ex) {
-                bound.forEach(Acceptor::close);
-                throw ex;
-            }
-        }
-        this.acceptors = List.copyOf(bound);
+        final ServerSocketChannel listener = bind(listening.number(), "credential proxy");
+        this.port = listener.socket().getLocalPort();
+        this.acceptor = acceptor(listener, listening.account());
     }
 
-    /** Binds the broker's port, on the loopback alone. */
-    private static ServerSocketChannel bind(int port) {
+    /** What takes a broker's connections: this account's alone, as many at once as have a place. */
+    static Acceptor acceptor(ServerSocketChannel listener, SameAccount account) {
+        return new Acceptor(
+                listener, account::admitted, MAX_TAKEN, new Semaphore(AT_ONCE, true), LOOK);
+    }
+
+    /**
+     * Binds a broker's port, on the loopback alone.
+     *
+     * @param port The port, or zero for a free one.
+     * @param named What listens there, for a failure.
+     * @return The bound listener.
+     */
+    static ServerSocketChannel bind(int port, String named) {
         final InetSocketAddress address =
                 new InetSocketAddress(InetAddress.ofLiteral("127.0.0.1"), port);
         try {
             return HeldPorts.listener(address, WAITING);
         } catch (IOException ex) {
             throw new SupervisorException(
-                    "Could not bind the credential proxy to 127.0.0.1:"
+                    "Could not bind the "
+                            + named
+                            + " to 127.0.0.1:"
                             + port
                             + ": "
                             + ex.getMessage(),
@@ -908,64 +861,9 @@ public class VaultProxy implements AutoCloseable, Runnable {
     }
 
     /**
-     * Binds a broker's socket: never over a live one, its directory owner-only before the socket
-     * exists, the socket itself open to the container's subordinate uid. See the class comment.
-     *
-     * @param socket Path to bind.
-     * @param serving What serves it, for a refusal to take over a live one.
-     * @param named What the socket is, for a failure.
-     * @return The bound server socket.
-     */
-    static ServerSocketChannel bind(Path socket, String serving, String named) {
-        try {
-            // Never over a live one. This socket answers with a credential; replacing it on the
-            // strength of a pathname would orphan whoever was serving and leave two processes
-            // disagreeing about which of them the container is talking to.
-            org.fuin.porelo.wire.LiveSocket.refuseToStealFrom(socket, serving);
-            Files.deleteIfExists(socket);
-            Directories.create(socket.getParent());
-            // Locked down BEFORE the socket exists, because this is what keeps other host users
-            // out. A window in which the directory is traversable is the whole hole.
-            Files.setPosixFilePermissions(
-                    socket.getParent(),
-                    Set.of(
-                            PosixFilePermission.OWNER_READ,
-                            PosixFilePermission.OWNER_WRITE,
-                            PosixFilePermission.OWNER_EXECUTE));
-            // Labelled as it is created: SELinux checks connectto against the socket, not the file.
-            final ServerSocketChannel server = SocketContext.openUnixSocket();
-            server.bind(UnixDomainSocketAddress.of(socket));
-            // Deliberately permissive; see the class comment. The container's agent user is a
-            // subordinate uid and cannot open an owner-only socket.
-            Files.setPosixFilePermissions(
-                    socket,
-                    Set.of(
-                            PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE,
-                            PosixFilePermission.GROUP_READ, PosixFilePermission.GROUP_WRITE,
-                            PosixFilePermission.OTHERS_READ, PosixFilePermission.OTHERS_WRITE));
-            return server;
-        } catch (IOException ex) {
-            throw new SupervisorException("Could not bind the " + named + " " + socket, ex);
-        }
-    }
-
-    /**
-     * Returns the socket being served.
-     *
-     * @return Socket path.
-     * @throws IllegalStateException If it serves none.
-     */
-    public Path socket() {
-        if (socket == null) {
-            throw new IllegalStateException("this broker serves no socket");
-        }
-        return socket;
-    }
-
-    /**
      * Returns the port being served, which matters when zero was asked for.
      *
-     * @return The port, or zero when it serves none.
+     * @return The port.
      */
     public int port() {
         return port;
@@ -981,51 +879,12 @@ public class VaultProxy implements AutoCloseable, Runnable {
     }
 
     /**
-     * Serves until closed, or until one of its listeners keeps failing. Each connection is handled
-     * on its own virtual thread, so one slow upstream response does not stall the next request.
+     * Serves until closed, or until its listener keeps failing. Each connection is handled on its
+     * own virtual thread, so one slow upstream response does not stall the next request.
      */
     @Override
     public void run() {
-        final CountDownLatch ended = new CountDownLatch(1);
-        for (final Acceptor each : acceptors) {
-            Thread.ofPlatform()
-                    .name("porelo-vault-accept")
-                    .daemon(true)
-                    .start(
-                            () -> {
-                                try {
-                                    each.accept(this::serve);
-                                } catch (InterruptedException ex) {
-                                    Thread.currentThread().interrupt();
-                                } finally {
-                                    ended.countDown();
-                                }
-                            });
-        }
-        try {
-            ended.await();
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-        } finally {
-            acceptors.forEach(Acceptor::close);
-        }
-    }
-
-    /** Handles one connection that has a place, and gives the place back once it is closed. */
-    private void serve(SocketChannel channel) {
-        Thread.ofVirtual()
-                .start(
-                        () -> {
-                            try (SocketChannel open = channel) {
-                                handle(open);
-                            } catch (IOException ex) {
-                                // A client that goes away mid-request is not this proxy's problem
-                                // to solve.
-                                return;
-                            } finally {
-                                serving.release();
-                            }
-                        });
+        acceptor.serve(this::handle);
     }
 
     private void handle(SocketChannel channel) throws IOException {
@@ -1344,7 +1203,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
     @Override
     public void close() {
         running = false;
-        acceptors.forEach(Acceptor::close);
+        acceptor.close();
         http.shutdownNow();
         for (final PassedOn each : List.copyOf(passing)) {
             each.brokenOff("Closed");
@@ -1357,13 +1216,5 @@ public class VaultProxy implements AutoCloseable, Runnable {
         finishing.forEach(observation -> observation.finish(false));
         finishing.forEach(observation -> observation.awaitUntil(deadline));
         http.close();
-        if (socket == null) {
-            return;
-        }
-        try {
-            Files.deleteIfExists(socket);
-        } catch (IOException ex) {
-            // The socket lives in the runtime directory, which the kernel clears at session end.
-        }
     }
 }

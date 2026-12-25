@@ -66,6 +66,8 @@ final class Underway {
 
     private final Value<CredentialWiring.CredentialPlumbing> plumbing = new Value<>("plumbing");
 
+    private final Value<java.util.List<PackagesNeed.Resolved>> served = new Value<>("served");
+
     private final Value<CredentialWiring.RepositoryPlumbing> repositories =
             new Value<>("repositories");
 
@@ -466,6 +468,24 @@ final class Underway {
      */
     void plumbing(final CredentialWiring.@Nullable CredentialPlumbing value) {
         plumbing.set(value);
+    }
+
+    /**
+     * The package repositories the task's broker is to serve.
+     *
+     * @return It, as its step settled it.
+     */
+    java.util.List<PackagesNeed.Resolved> served() {
+        return java.util.Objects.requireNonNull(served.get(), "served");
+    }
+
+    /**
+     * Settles served.
+     *
+     * @param value The package repositories the task's broker is to serve.
+     */
+    void served(final java.util.List<PackagesNeed.Resolved> value) {
+        served.set(value);
     }
 
     /**

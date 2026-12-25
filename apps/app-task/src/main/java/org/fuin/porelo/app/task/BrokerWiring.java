@@ -13,6 +13,7 @@ import org.fuin.porelo.app.base.RuntimeRole;
 import org.fuin.porelo.app.egress.EgressReport;
 import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.app.mailbox.Mailbox;
+import org.fuin.porelo.app.model.PackagesNeed;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.taskstate.TaskWiring;
 import org.fuin.porelo.core.project.Parameters;
@@ -88,17 +89,31 @@ final class BrokerWiring implements LaunchStep<BrokerWiringAsked, BrokerWired> {
                 CredentialWiring.@Nullable McpRoute mcpRoute);
 
         /**
+         * Decides which package repositories are read through the task's broker, and says why
+         * another is not; nothing is started for it.
+         *
+         * @param declared The task's repositories, each with the credential that reads it.
+         * @return Those it serves, none when the list is empty.
+         */
+        List<PackagesNeed.Resolved> servedRepositories(List<PackagesNeed.Resolved> declared);
+
+        /**
          * Chooses all ports of the task and has them held.
          *
          * @param container The task's container name.
          * @param securityClass Its class.
          * @param gate Whether it has a git gate.
          * @param broker Whether anything is brokered for it.
+         * @param repositories Whether it reads a package repository through its broker.
          * @return Them.
          * @throws NetworkServices.Down When they could not be held.
          */
         NetworkServices.Ports held(
-                String container, SecurityClass securityClass, boolean gate, boolean broker);
+                String container,
+                SecurityClass securityClass,
+                boolean gate,
+                boolean broker,
+                boolean repositories);
 
         /**
          * Starts the credential broker.
@@ -210,9 +225,22 @@ final class BrokerWiring implements LaunchStep<BrokerWiringAsked, BrokerWired> {
         if (brokered != null && context.host().isEmpty()) {
             throw new NoHost(RuntimeRole.HOST.refusal("a task with a brokered credential"));
         }
+        // Before the ports: a task whose broker serves no repository gets none for it.
+        final List<PackagesNeed.Resolved> repositories =
+                ports.servedRepositories(ReviewerStart.repositories(input.parts(), input.readBy()));
+        if (!repositories.isEmpty() && context.host().isEmpty()) {
+            throw new NoHost(
+                    RuntimeRole.HOST.refusal(
+                            "a task that reads a package repository with a credential"));
+        }
         // Before any helper: from here no other account's program can take one of them.
         final NetworkServices.Ports held =
-                ports.held(container, project.securityClass(), workspace != null, brokered != null);
+                ports.held(
+                        container,
+                        project.securityClass(),
+                        workspace != null,
+                        brokered != null,
+                        !repositories.isEmpty());
         if (workspace != null) {
             workspace.listensOn(held.gate());
         }
@@ -221,6 +249,7 @@ final class BrokerWiring implements LaunchStep<BrokerWiringAsked, BrokerWired> {
                         workspace == null ? null : TaskWorkspace.gateAddress(),
                         held.gate(),
                         held.broker(),
+                        held.repositories(),
                         mailbox.box(),
                         List.of());
         final CredentialWiring.CredentialPlumbing plumbing =
@@ -254,6 +283,7 @@ final class BrokerWiring implements LaunchStep<BrokerWiringAsked, BrokerWired> {
                         new java.util.ArrayList<>(reachable.domains()),
                         new LinkedHashMap<>(reachable.origins()),
                         mcp,
-                        plumbing));
+                        plumbing,
+                        repositories));
     }
 }

@@ -3,7 +3,7 @@ package org.fuin.porelo.app;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
-import java.net.UnixDomainSocketAddress;
+import java.net.InetSocketAddress;
 import java.nio.channels.Channels;
 import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
@@ -203,7 +203,11 @@ class ServedTaskEndTest {
                 """
                         .formatted(secret));
         final Path pid = dir.resolve("p");
-        final Path socket = dir.resolve("s");
+        final Path token = dir.resolve("t");
+        final int port;
+        try (java.net.ServerSocket free = new java.net.ServerSocket(0)) {
+            port = free.getLocalPort();
+        }
 
         final Process broker =
                 started(
@@ -211,22 +215,31 @@ class ServedTaskEndTest {
                         "repositories",
                         "--repository",
                         "corp=corp-nexus|https://127.0.0.1:1/m/",
-                        "--socket",
-                        socket.toString(),
+                        "--port",
+                        String.valueOf(port),
+                        "--token-file",
+                        token.toString(),
                         "--pid-file",
                         pid.toString());
 
-        endedOnce(broker, () -> written(pid) && answered(socket));
+        endedOnce(broker, () -> written(pid) && answered(port, token));
         assertThat(collector.received())
                 .as("said: %s", said())
                 .contains("porelo-repositories", "task request");
+        assertThat(said())
+                .as("what it wrote")
+                .contains("GET /corp/a.jar", "127.0.0.1:" + port)
+                .doesNotContain("porelo_pt_");
     }
 
     /** Asks the broker for a file; its span is closed before the connection is. */
-    private boolean answered(final Path socket) throws IOException {
-        try (SocketChannel channel = SocketChannel.open(UnixDomainSocketAddress.of(socket))) {
+    private boolean answered(final int port, final Path token) throws IOException {
+        try (SocketChannel channel = SocketChannel.open(new InetSocketAddress("127.0.0.1", port))) {
             channel.write(
-                    StandardCharsets.UTF_8.encode("GET /corp/a.jar HTTP/1.1\r\nHost: b\r\n\r\n"));
+                    StandardCharsets.UTF_8.encode(
+                            "GET /"
+                                    + Files.readString(token).strip()
+                                    + "/corp/a.jar HTTP/1.1\r\nHost: b\r\n\r\n"));
             final String answer =
                     new String(
                             Channels.newInputStream(channel).readAllBytes(),

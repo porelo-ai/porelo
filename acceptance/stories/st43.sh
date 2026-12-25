@@ -256,9 +256,9 @@ make_project() {
 }
 
 container_of() { sed -n 's/^container[[:space:]]\{1,\}\([^[:space:]]\{1,\}\).*/\1/p' "$1" | head -1; }
-# in_task <script>: runs it in the task as its user; in_task_reading also hands it this shell's input.
-in_task() { timeout 900 podman exec "$CONTAINER" sh -c "$1" </dev/null; }
-in_task_reading() { timeout 900 podman exec -i "$CONTAINER" sh -c "$1"; }
+# in_task <script>: runs it in the task as the agent's user; in_task_reading also hands it this shell's input.
+in_task() { timeout 900 podman exec --user agent "$CONTAINER" sh -c "$1" </dev/null; }
+in_task_reading() { timeout 900 podman exec -i --user agent "$CONTAINER" sh -c "$1"; }
 
 # ---------------------------------------------------------------- the stand-in repository
 
@@ -499,14 +499,20 @@ STATE=${STATE%/*}
 read_ "the task's state directory: $STATE"
 
 step "Read the Maven settings the start wrote into the task, and the broker's address"
+# The address holds the task's own token for this broker, which this output need not show.
+hide_token() { sed "s|\(host\.containers\.internal:[0-9]*/\)[^/]*/|\1[token]/|g"; }
 in_task 'f="$HOME/.m2/settings.xml"; ls -l "$f"; grep -E "<(id|url|mirrorOf)>" "$f"; \
     echo "server sections: $(grep -c "<server>" "$f")"; echo "password elements: $(grep -c "<password>" "$f")"; \
     echo "PORELO_REPOSITORY_CORP_URL=$PORELO_REPOSITORY_CORP_URL"' >"$WORK/settings.out" 2>&1
-redact <"$WORK/settings.out"
-point "$(grep -q 'http://127.0.0.1:9421/corp/' "$WORK/settings.out" && grep -q '^password elements: 0' "$WORK/settings.out" &&
+hide_token <"$WORK/settings.out" | redact
+address='http://host\.containers\.internal:[0-9]+/[^/]+/corp/'
+point "$(grep -qE "<url>$address" "$WORK/settings.out" && grep -q '^password elements: 0' "$WORK/settings.out" &&
     echo 0 || echo 1)" "" "settings.xml is written at the start, its mirror the broker's address and no password"
-point "$(grep -q '^PORELO_REPOSITORY_CORP_URL=http://127.0.0.1:9421/corp/$' "$WORK/settings.out" && echo 0 || echo 1)" "" \
+point "$(grep -qE "^PORELO_REPOSITORY_CORP_URL=$address\$" "$WORK/settings.out" && echo 0 || echo 1)" "" \
     "the task's environment names the broker's address for the repository"
+point "$(grep -qx 'repository corp as PORELO_REPOSITORY_CORP_URL' "$WORK/start.out" && [ -s "$STATE/repository.token" ] &&
+    ! grep -qFf "$STATE/repository.token" "$WORK/start.out" && echo 0 || echo 1)" "" \
+    "the start names the repository's variable and never prints the address, which holds the token"
 
 step "Fetch the jar with curl inside the task, sending a credential of the task's own"
 in_task 'curl -s -u someone:task-guess -o /tmp/scenario-lib.jar -w "status %{http_code}\n" \
@@ -565,7 +571,7 @@ in_task 'cd "$HOME/scenario-build" && mvn -B -ntp package > /tmp/scenario-maven.
     f="$HOME/.m2/repository/org/example/scenario/scenario-lib/1.0/scenario-lib-1.0.jar"; \
     [ -f "$f" ] && echo "resolved sha256 $(sha256sum < "$f" | cut -d" " -f1)"; \
     ls target/*.jar 2>/dev/null' >"$WORK/maven.out" 2>&1
-redact <"$WORK/maven.out"
+hide_token <"$WORK/maven.out" | redact
 point "$(grep -q 'BUILD SUCCESS' "$WORK/maven.out" && grep -q "^resolved sha256 $JAR_SHA$" "$WORK/maven.out" &&
     echo 0 || echo 1)" "" "a Maven build in the task resolves the jar from the repository and succeeds"
 refused=$(grep -c ' auth-refused$' "$WORK/standin.log")

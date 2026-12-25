@@ -34,14 +34,15 @@ final class EnvironmentSettling implements LaunchStep<EnvironmentAsked, Environm
     interface Ports {
 
         /**
-         * Starts the broker of the project's package repositories that carry a credential.
+         * Starts the broker of the package repositories a credential reads.
          *
-         * @param readBy Which credential reads each of them.
+         * @param served Those it serves, at least one, each with its credential.
          * @param container The task's container name.
-         * @return The broker, or {@code null} when none was asked for.
+         * @param port The port held for it.
+         * @return Their addresses.
          */
-        CredentialWiring.@Nullable RepositoryPlumbing startRepositories(
-                List<PackagesNeed.Resolved> readBy, String container);
+        CredentialWiring.RepositoryPlumbing startRepositories(
+                List<PackagesNeed.Resolved> served, String container, int port);
 
         /**
          * Returns the variable the agent's token is given under.
@@ -82,12 +83,16 @@ final class EnvironmentSettling implements LaunchStep<EnvironmentAsked, Environm
         final Map<String, String> environmentCache = input.wired().environmentCache();
         final SelectedProvider serving = input.wired().serving();
         final CredentialWiring.CredentialPlumbing plumbing = input.wired().plumbing();
-        // The project's package repositories with a credential: read through a broker of their
-        // own, which hands the task no token, only an address.
+        // The project's package repositories with a credential: read through a broker of their own,
+        // each at an address the task's token is the first part of.
+        final List<PackagesNeed.Resolved> served = input.wired().repositories();
         final CredentialWiring.RepositoryPlumbing repositories =
-                ports.startRepositories(
-                        ReviewerStart.repositories(input.parts(), input.readBy()),
-                        input.container());
+                served.isEmpty()
+                        ? null
+                        : ports.startRepositories(
+                                served,
+                                input.container(),
+                                input.wired().taskWiring().repositoryPort());
         if (repositories != null) {
             environmentCache.putAll(repositories.environment());
         }
