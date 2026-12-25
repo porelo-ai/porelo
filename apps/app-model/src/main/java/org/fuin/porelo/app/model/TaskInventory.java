@@ -19,6 +19,7 @@ import org.fuin.porelo.app.taskstate.HelperEndings;
 import org.fuin.porelo.app.taskstate.TaskDone;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.app.taskstate.TaskLacks;
 import org.fuin.porelo.app.taskstate.TaskLifecycle;
 import org.fuin.porelo.app.taskstate.TaskReports;
 import org.fuin.porelo.app.taskstate.TaskRepositories;
@@ -128,6 +129,10 @@ public final class TaskInventory {
      * @param result What was taken of the file it hands back, or {@code null} when nothing was.
      * @param readOnly Whether it only reads: made read only on its repository, or to read every
      *     repository of its project.
+     * @param runtime The word of what its container runs under, or {@code null} when nothing
+     *     recorded it.
+     * @param lacks The protections it does not have, as its last start recorded them, or {@code
+     *     null} when nothing is known; a row carries it and the runtime together or not at all.
      * @param effort The reasoning effort its agent was started with, or {@code null} when its start
      *     named none.
      * @param conversation The conversation of its project it takes part in, or {@code null} for a
@@ -179,6 +184,8 @@ public final class TaskInventory {
             @Nullable Ended ended,
             TaskResult.@Nullable Taken result,
             boolean readOnly,
+            @Nullable String runtime,
+            @Nullable List<String> lacks,
             @Nullable String effort,
             @Nullable String conversation,
             List<HelperEndings.Ended> helpersEnded) {
@@ -266,6 +273,10 @@ public final class TaskInventory {
             map.put("modelLabel", modelLabel);
             map.put("modelFrom", modelFrom);
             // Absent where the start named none, as the contract has it.
+            if (runtime != null && lacks != null) {
+                map.put("runtime", runtime);
+                map.put("lacks", lacks);
+            }
             if (effort != null) {
                 map.put("effort", effort);
             }
@@ -454,6 +465,8 @@ public final class TaskInventory {
             builder.ended = ended;
             builder.result = result;
             builder.readOnly = readOnly;
+            builder.runtime = runtime;
+            builder.lacks = lacks;
             builder.effort = effort;
             builder.conversation = conversation;
             builder.helpersEnded = helpersEnded;
@@ -538,6 +551,8 @@ public final class TaskInventory {
             private @Nullable Ended ended;
             private TaskResult.@Nullable Taken result;
             private boolean readOnly;
+            private @Nullable String runtime;
+            private @Nullable List<String> lacks;
             private @Nullable String effort;
             private @Nullable String conversation;
             private List<HelperEndings.Ended> helpersEnded = List.of();
@@ -1081,6 +1096,31 @@ public final class TaskInventory {
             }
 
             /**
+             * Sets {@code runtime}. Defaults to {@code null}.
+             *
+             * @param value The word of what its container runs under, or {@code null} when nothing
+             *     recorded it.
+             * @return This builder.
+             */
+            public Builder runtime(final @Nullable String value) {
+                this.runtime = value;
+                supplied.add("runtime");
+                return this;
+            }
+
+            /**
+             * Sets {@code lacks}. Defaults to {@code null}.
+             *
+             * @param value The protections it does not have, or {@code null} when nothing is known.
+             * @return This builder.
+             */
+            public Builder lacks(final @Nullable List<String> value) {
+                this.lacks = value == null ? null : List.copyOf(value);
+                supplied.add("lacks");
+                return this;
+            }
+
+            /**
              * Sets {@code effort}. Defaults to {@code null}.
              *
              * @param value The reasoning effort its agent was started with, or {@code null} when
@@ -1176,6 +1216,8 @@ public final class TaskInventory {
                         ended,
                         result,
                         readOnly,
+                        runtime,
+                        lacks,
                         effort,
                         conversation,
                         helpersEnded);
@@ -2412,6 +2454,16 @@ public final class TaskInventory {
                 .result(resultOf(summary.name(), ended != null || stoppedAfterRunning(summary)))
                 // What it reads is there from before its container until its removal.
                 .readOnly(new TaskRepositories(parts.paths().get(), summary.name()).exists())
+                .runtime(summary.runtime())
+                .lacks(
+                        TaskLacks.read(
+                                        restartTookIt
+                                                ? parts.paths()
+                                                        .get()
+                                                        .tasks()
+                                                        .taskRecord(summary.name())
+                                                : state)
+                                .orElse(null))
                 .effort(profile == null ? null : profile.effort())
                 .conversation(profile == null ? null : profile.conversation())
                 .helpersEnded(new HelperEndings(state).ended())

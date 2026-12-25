@@ -21,6 +21,7 @@ import org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared;
 import org.fuin.porelo.app.vault.Probe;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.Limits;
+import org.fuin.porelo.core.project.TaskRuntime;
 import org.fuin.porelo.runtime.ContainerException;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.runtime.container.ProbeResult;
@@ -674,6 +675,26 @@ class NetworkBlockProofTest {
                             assertThat(described.cpus()).isEqualTo(limits.cpus());
                             assertThat(described.pids()).isEqualTo(limits.pids());
                         });
+    }
+
+    // Harm: doctor calls a block shown under gVisor that it only looked at under the standard one.
+    @Test
+    void theGvisorProofRunsItsThrowawayTaskUnderGvisor() {
+        runtime.state().probing =
+                () -> {
+                    assertThat(state(CONTAINER).resolve("sidecar.json"))
+                            .content()
+                            .contains("\"offline\"");
+                    return new ProbeResult.Holds();
+                };
+        assertThat(proof().probe(TaskRuntime.GVISOR).state()).isEqualTo(Probe.State.OK);
+
+        assertThat(runtime.state().probed.proxied()).as("an offline task has no proxy").isFalse();
+
+        assertThat(runtime.state().described)
+                .extracting(described -> described.runtime())
+                .containsExactly(TaskRuntime.GVISOR);
+        assertMadeProbedAndRemoved();
     }
 
     @Test

@@ -565,6 +565,7 @@ class ModuleRelationsTest {
                                     "porelo-core",
                                     "porelo-core-process",
                                     "porelo-wire",
+                                    "porelo-host-files",
                                     "porelo-task-records",
                                     "porelo-runtime",
                                     "porelo-vault",

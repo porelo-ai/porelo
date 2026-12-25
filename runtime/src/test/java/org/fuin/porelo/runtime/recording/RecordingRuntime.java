@@ -62,6 +62,9 @@ public final class RecordingRuntime implements ContainerRuntime {
         /** Why it says it cannot keep Porelo's promises, or {@code null} when it is supported. */
         public @Nullable String unsupported;
 
+        /** Whether it gives its containers an SELinux label. */
+        public boolean selinuxLabels;
+
         /** The address a container reaches this host at, or {@code null} when it cannot be told. */
         public @Nullable String hostAddress = "169.254.1.2";
 
@@ -72,6 +75,9 @@ public final class RecordingRuntime implements ContainerRuntime {
 
         /** What a probe of a task's network block answers; holding unless a test says otherwise. */
         public ProbeResult probe = new ProbeResult.Holds();
+
+        /** What the last probe of a task's network block was asked to try. */
+        public TaskNetwork.@Nullable Target probed;
 
         /** What a probe does instead of answering {@link #probe}, where a test sets it. */
         public java.util.function.@Nullable Supplier<ProbeResult> probing;
@@ -338,6 +344,7 @@ public final class RecordingRuntime implements ContainerRuntime {
     public TaskNetwork network() {
         return (container, target, listening) -> {
             state.ask("network.probe " + container);
+            state.probed = target;
             final java.util.function.Supplier<ProbeResult> probing = state.probing;
             return probing == null ? state.probe : probing.get();
         };

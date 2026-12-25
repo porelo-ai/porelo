@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.BuildsNeed;
@@ -22,11 +23,13 @@ import org.fuin.porelo.app.taskstate.ScreenFile;
 import org.fuin.porelo.app.taskstate.TaskDone;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.app.taskstate.TaskLacks;
 import org.fuin.porelo.app.taskstate.TaskLifecycle;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.process.ProgramLog;
+import org.fuin.porelo.core.project.TaskRuntime;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.runtime.RuntimeUnreachable;
 import org.fuin.porelo.runtime.container.RunAnswer;
@@ -722,6 +725,11 @@ final class TaskResumer {
             problems.add("could not prepare the deferred builds reader: " + ex.getMessage());
         }
         recorded = buildsWatched(recorded);
+        recordLacks(
+                state,
+                listed.map(org.fuin.porelo.runtime.ContainerSummary::runtime)
+                        .flatMap(TaskRuntime::of),
+                problems);
         if (recorded.helpers().isEmpty()) {
             restarts.startAgain(container);
             final Resumed differ =
@@ -1034,6 +1042,21 @@ final class TaskResumer {
                     .orElse(null);
         } catch (final java.io.IOException ex) {
             throw new java.io.UncheckedIOException(ex);
+        }
+    }
+
+    /**
+     * Records what the task lacks from this start on; one no start recorded a runtime of has none.
+     */
+    private void recordLacks(
+            final Path state, final Optional<TaskRuntime> runtime, final List<String> problems) {
+        if (runtime.isEmpty()) {
+            return;
+        }
+        try {
+            TaskLacks.record(state, runtime.get(), context.facts());
+        } catch (final IOException ex) {
+            problems.add("could not record which protections it lacks: " + ex.getMessage());
         }
     }
 

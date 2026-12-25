@@ -16,6 +16,7 @@ import org.fuin.porelo.app.taskstate.TaskCertificates;
 import org.fuin.porelo.app.taskstate.TaskDone;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.app.taskstate.TaskLacks;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.contracts.base.Json;
@@ -65,6 +66,7 @@ public final class TaskState {
                     TaskBuilds.READER_FILE,
                     UnhandedWork.FILE,
                     TaskRunner.HAND_IN_LIMIT_FILE,
+                    TaskLacks.FILE,
                     TaskRunner.HOST_ADDRESS_FILE,
                     TaskCertificates.FILE,
                     CERTIFIERS,

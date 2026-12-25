@@ -562,15 +562,24 @@ public final class StartCheck {
         } catch (org.fuin.porelo.core.project.ProjectException ex) {
             return refused(Outcome.PARAMETER_REFUSED, String.valueOf(ex.getMessage()));
         }
+        final java.util.Optional<org.fuin.porelo.runtime.ContainerSummary> kept =
+                taskName == null
+                        ? java.util.Optional.empty()
+                        : keptContainer(context, taskName, project.name());
+        final boolean up =
+                kept.map(org.fuin.porelo.runtime.ContainerSummary::running).orElse(false);
+        // A task that is there keeps the runtime it was made for, whatever the project says now.
         final java.util.Optional<StartResult.Refused> runtime =
-                RuntimeCheck.here().refusal(project.runtime());
+                up
+                        ? java.util.Optional.empty()
+                        : kept.isPresent()
+                                ? RuntimeCheck.here().refusalOf(kept.get().runtime())
+                                : RuntimeCheck.here().refusal(project.runtime());
         if (runtime.isPresent()) {
             return refused(Outcome.RUNTIME_UNAVAILABLE, String.join("; ", runtime.get().detail()));
         }
         final String memoryShort = StartMemory.refusal(context, project.limits());
-        return memoryShort == null || taskName != null && isUp(context, taskName, project.name())
-                ? null
-                : refused(Outcome.MEMORY_SHORT, memoryShort);
+        return memoryShort == null || up ? null : refused(Outcome.MEMORY_SHORT, memoryShort);
     }
 
     /** Reads the project, or answers {@code null} where there is none or it does not read. */
@@ -588,23 +597,22 @@ public final class StartCheck {
     }
 
     /**
-     * Whether the task's container is up already: it holds its memory, and Start weighs none for
-     * it.
+     * Finds the container of a task that is there: one that is up holds its memory, and Start
+     * weighs none for it.
      */
-    private static boolean isUp(
+    private static java.util.Optional<org.fuin.porelo.runtime.ContainerSummary> keptContainer(
             final PoreloContext context, final String taskName, final String project) {
         try {
             return new TaskIdentities(context).lookup(taskName, project)
                             instanceof TaskIdentities.Found found
-                    && context.containers().poreloTasks().stream()
-                            .anyMatch(
-                                    task ->
-                                            task.name().equals(found.identity().container())
-                                                    && task.running());
+                    ? context.containers().poreloTasks().stream()
+                            .filter(task -> task.name().equals(found.identity().container()))
+                            .findFirst()
+                    : java.util.Optional.empty();
         } catch (org.fuin.porelo.core.process.CommandException ex) {
             CalledOff.passOn(ex);
-            // Not known to be up, so it is weighed as a task that starts.
-            return false;
+            // Not known to be there, so it is weighed as a task that starts.
+            return java.util.Optional.empty();
         }
     }
 

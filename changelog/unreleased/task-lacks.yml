@@ -1,0 +1,2 @@
+title: "`porelo task list --json`, `porelo task status --json` and the daemon's answer say for each task which runtime it runs under (`runtime`) and which protections it does not have (`lacks`); `porelo task status` prints both for a gVisor task"
+type: added

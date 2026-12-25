@@ -27,6 +27,7 @@ import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.app.vault.Probe;
 import org.fuin.porelo.core.project.Limits;
 import org.fuin.porelo.core.project.SecurityClass;
+import org.fuin.porelo.core.project.TaskRuntime;
 import org.fuin.porelo.runtime.ContainerDescription;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.runtime.container.ContainerRuntime;
@@ -169,6 +170,16 @@ final class NetworkBlockProof {
      *     throwaway task or its files could not be removed.
      */
     Probe probe() {
+        return probe(TaskRuntime.STANDARD);
+    }
+
+    /**
+     * Makes, probes and removes a throwaway task of one runtime.
+     *
+     * @param under What it runs under; a gVisor one is of class offline, the only one there is.
+     * @return The finding, as {@link #probe()} says it.
+     */
+    Probe probe(final TaskRuntime under) {
         final ContainerRuntime runtime;
         final Optional<String> image;
         final Optional<String> host;
@@ -229,7 +240,14 @@ final class NetworkBlockProof {
         }
         Probe found;
         try (StandIn gate = StandIn.open()) {
-            found = probed(runtime, image.orElseThrow(), host.orElseThrow(), throwaway, gate);
+            found =
+                    probed(
+                            runtime,
+                            under,
+                            image.orElseThrow(),
+                            host.orElseThrow(),
+                            throwaway,
+                            gate);
         } catch (IOException | RuntimeException ex) {
             found =
                     Probe.unknown(
@@ -327,27 +345,30 @@ final class NetworkBlockProof {
 
     private Probe probed(
             final ContainerRuntime runtime,
+            final TaskRuntime under,
             final String image,
             final String host,
             final Throwaway throwaway,
             final StandIn gate)
             throws IOException {
+        final SecurityClass kind =
+                under == TaskRuntime.GVISOR ? SecurityClass.OFFLINE : SecurityClass.GUARDED;
         final List<String> upstreams = TaskRunner.hostResolvers();
         // By its pid file ended with the throwaway task's other helpers.
         final NetworkServices services = NetworkServices.unrecorded(context);
         final NetworkServices.Ports ports =
                 services.start(
                         throwaway.container(),
-                        new NetworkServices.Names(
-                                SecurityClass.GUARDED, List.of(), List.of(), List.of()),
+                        new NetworkServices.Names(kind, List.of(), List.of(), List.of()),
                         gate.port());
-        final EgressRules rules = rules(host, gate.port(), ports);
-        final Path sidecar = prepare(throwaway.state(), host, rules);
+        final EgressRules rules = rules(kind, host, gate.port(), ports);
+        final Path sidecar = prepare(throwaway.state(), kind, host, rules);
         final ContainerDescription description =
                 new ContainerDescription(throwaway.container(), image)
                         .command("sleep", "infinity")
                         // A task's own, as one with no limits of its project's.
                         .limits(Limits.defaults())
+                        .runtime(under)
                         .resolver(ContainerDescription.TASK_LOOPBACK)
                         .annotation(Sidecar.ANNOTATION, sidecar.toString());
         // Whole: only a container whose id is known is removed again.
@@ -376,7 +397,7 @@ final class NetworkBlockProof {
                     "see that the hooks are registered and nothing else loads rules into"
                             + " a task: 'porelo setup --hooks-only'");
         }
-        services.forward(throwaway.container(), ports, SecurityClass.GUARDED);
+        services.forward(throwaway.container(), ports, kind);
         final ProbeResult result =
                 context.enforcement()
                         .probe(
@@ -386,7 +407,7 @@ final class NetworkBlockProof {
                                         LOOPBACK,
                                         gate.port(),
                                         "gate",
-                                        true,
+                                        NetworkServices.proxied(kind),
                                         TaskNetwork.CANARIES,
                                         upstreams),
                                 (listeners, canary) -> {});
@@ -413,17 +434,21 @@ final class NetworkBlockProof {
         };
     }
 
-    /** Decides a guarded task's rules. */
+    /** Decides the rules of a task of a class. */
     private static EgressRules rules(
-            final String host, final int gatePort, final NetworkServices.Ports ports) {
+            final SecurityClass kind,
+            final String host,
+            final int gatePort,
+            final NetworkServices.Ports ports) {
         final List<HostEndpoint> endpoints = new ArrayList<>();
         endpoints.add(new HostEndpoint("gate", host, gatePort, Destination.Protocol.TCP));
-        endpoints.addAll(NetworkServices.endpoints(ports, SecurityClass.GUARDED));
-        return new EgressRules(SecurityClass.GUARDED, endpoints, host, List.of());
+        endpoints.addAll(NetworkServices.endpoints(ports, kind));
+        return new EgressRules(kind, endpoints, host, List.of());
     }
 
     /** Writes what the hooks read for a task: its ruleset and sidecar. */
-    private Path prepare(final Path state, final String host, final EgressRules rules)
+    private Path prepare(
+            final Path state, final SecurityClass kind, final String host, final EgressRules rules)
             throws IOException {
         final EgressEnforcement.Prepared prepared = context.enforcement().prepare(state, rules);
         final Path ruleset = prepared.rules();
@@ -433,7 +458,7 @@ final class NetworkBlockProof {
         new Sidecar(
                         Sidecar.VERSION,
                         "doctor",
-                        SecurityClass.GUARDED.name().toLowerCase(java.util.Locale.ROOT),
+                        kind.name().toLowerCase(java.util.Locale.ROOT),
                         ruleset.toString(),
                         PoreloBinary.path(),
                         state.toString(),

@@ -217,12 +217,16 @@ final class GvisorContainer {
      */
     static @Nullable String forget(final PodmanSettings settings, final Recorded recorded) {
         final String left = ended(settings, recorded);
-        settings.runner().run(Command.of(List.of(SYSTEMCTL, "--user", "revert", recorded.slice())));
+        if (left == null) {
+            // Never while something may be left in it: the bound still holds that.
+            settings.runner()
+                    .run(Command.of(List.of(SYSTEMCTL, "--user", "revert", recorded.slice())));
+        }
         return left;
     }
 
     /** Ends every process in a container's slice; says what is left when that cannot be done. */
-    private static @Nullable String ended(final PodmanSettings settings, final Recorded recorded) {
+    static @Nullable String ended(final PodmanSettings settings, final Recorded recorded) {
         final CommandResult stopped =
                 settings.runner()
                         .run(Command.of(List.of(SYSTEMCTL, "--user", "stop", recorded.slice())));

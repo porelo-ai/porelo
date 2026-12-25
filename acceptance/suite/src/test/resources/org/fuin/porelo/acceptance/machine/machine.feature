@@ -147,6 +147,13 @@ Feature: The commands a machine answers about itself
                 credentials_outside gate; do
                 printf '%s' "$answer" | grep -q "\"$word\"" || { echo "not named: $word in $answer"; exit 1; }
             done
+            # Named only where a label is in force: an account's own install under AppArmor has none.
+            enforced=$(cat /sys/fs/selinux/enforce 2>/dev/null)
+            if [ "$enforced" = 1 ] || porelo doctor --color never | grep -Eq '^apparmor profile +installed'; then
+                printf '%s' "$answer" | grep -q '"security_label"' || { echo "not named: security_label"; exit 1; }
+            elif printf '%s' "$answer" | grep -q '"security_label"'; then
+                echo "named without a label in force: security_label"; exit 1
+            fi
             echo "every function and protection named"
             porelo doctor --color never | grep -E '^(functions|protections) '
             """

@@ -146,7 +146,8 @@ curl --unix-socket "$XDG_RUNTIME_DIR/porelo/porelod.sock" --json '{}' http://loc
 `functions` names each function of its contract whose methods it answers; `protections` names each protection it
 keeps for a task that runs here now, such as `egress_enforced` or `gate`. A word not named is a protection not
 there. A word rests on a reading of the machine that began at most 30 seconds before the answer, and each start
-still proves its own. The contract's `Describe` says what each word promises; `porelo doctor` prints both lists.
+still proves its own. `security_label` is named only where SELinux or Porelo's AppArmor profile confines a standard
+task; no start needs it. The contract's `Describe` says what each word promises; `porelo doctor` prints both lists.
 
 ### What runs unchecked is marked
 

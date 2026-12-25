@@ -117,6 +117,15 @@ public class SetupCommand implements Callable<Integer>, PoreloFactory.ContextAwa
         daemon(out);
         final boolean vault = vault(out, err);
         credentials(out);
+        GvisorReadiness.of(context)
+                .rootCommand()
+                .ifPresent(
+                        command ->
+                                out.println(
+                                        "gvisor    a project asks for it; an administrator"
+                                                + " installs it with '"
+                                                + command
+                                                + "'"));
         out.println();
         final java.util.List<String> missing =
                 MachineReadiness.probesFor(context).stream()

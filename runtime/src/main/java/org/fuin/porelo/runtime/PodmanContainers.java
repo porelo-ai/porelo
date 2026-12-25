@@ -48,11 +48,36 @@ final class PodmanContainers implements TaskContainers {
         // The arguments name the variables; the values travel in this process's environment, where
         // they are not world-readable. The two halves come from the same object so neither can be
         // sent without the other.
-        return settings.runner()
-                .runOrFail(
-                        settings.podman(arguments.toArray(String[]::new))
-                                .withEnvironment(specification.environment()))
-                .trimmedOutput();
+        final String id =
+                settings.runner()
+                        .runOrFail(
+                                settings.podman(arguments.toArray(String[]::new))
+                                        .withEnvironment(specification.environment()))
+                        .trimmedOutput();
+        if (specification.runtime() == TaskRuntime.GVISOR) {
+            madeForGvisor(id);
+        }
+        return id;
+    }
+
+    /**
+     * Takes a new container away again that podman made for another program than gVisor: its
+     * settings can name one for an image's platform, which goes before the one it is told.
+     */
+    private void madeForGvisor(final String id) {
+        boolean made = false;
+        try {
+            made = GvisorContainer.recorded(settings, id).isPresent();
+        } finally {
+            if (!made) {
+                settings.runner().run(settings.podman("rm", "--force", id));
+            }
+        }
+        if (!made) {
+            throw new ContainerException(
+                    "podman made the container for another runtime than gVisor, so it was removed:"
+                            + " look for platform_to_oci_runtime in this account's containers.conf");
+        }
     }
 
     /**
@@ -76,8 +101,19 @@ final class PodmanContainers implements TaskContainers {
         final Optional<GvisorContainer.Recorded> gvisor =
                 GvisorContainer.recorded(settings, target);
         if (gvisor.isPresent()) {
-            settings.runner()
-                    .runOrFail(GvisorContainer.bounded(settings, container, gvisor.get(), start));
+            final Command bounded =
+                    GvisorContainer.bounded(settings, container, gvisor.get(), start);
+            try {
+                settings.runner().runOrFail(bounded);
+            } catch (final CommandException ex) {
+                if (!gvisor.get().running()) {
+                    final String left = GvisorContainer.ended(settings, gvisor.get());
+                    if (left != null) {
+                        ex.addSuppressed(new ContainerException(left));
+                    }
+                }
+                throw ex;
+            }
             return;
         }
         settings.runner()

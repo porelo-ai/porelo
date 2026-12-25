@@ -1533,6 +1533,42 @@ class StartCheckTest {
         assertThat(held.detail()).isEqualTo(TaskBranch.goingOnHeld("porelo/old", "porelo-uc_old"));
     }
 
+    // Harm: a person is told that a task can start again, and the start then refuses it.
+    @Test
+    void aTaskThatIsThereIsJudgedByTheRuntimeItWasMadeFor(@TempDir Path dir) throws Exception {
+        final var runtime = new org.fuin.porelo.runtime.recording.RecordingRuntime();
+        final PoreloContext context = context(dir).withRuntimes(settings -> runtime);
+        final Path project = upstreams(dir);
+        org.fuin.porelo.app.TaskIdentityFixture.running(
+                context.paths(), "porelo-uc_old", "uc", "old", "b".repeat(64));
+        final var task =
+                new org.fuin.porelo.runtime.recording.RecordingRuntime.Task(
+                        "porelo-uc_old", "b".repeat(64));
+        task.labels.put(org.fuin.porelo.wire.Sidecar.PROJECT_LABEL, "uc");
+        task.labels.put(org.fuin.porelo.wire.Sidecar.REPOSITORY_LABEL, "backend");
+        // A word no Porelo knows is refused on every machine, one with gVisor included.
+        task.labels.put("org.fuin.porelo.runtime", "other");
+        runtime.state().tasks.put(task.name, task);
+
+        assertThat(StartCheck.check(context, again(project)).outcome())
+                .isEqualTo(StartCheck.Outcome.RUNTIME_UNAVAILABLE);
+        task.running = true;
+        assertThat(StartCheck.check(context, again(project)).outcome())
+                .as("it is up and needs no start")
+                .isNotEqualTo(StartCheck.Outcome.RUNTIME_UNAVAILABLE);
+    }
+
+    private static StartCheckRequest again(final Path project) {
+        return StartCheckRequest.builder()
+                .projectFile(project)
+                .repository("backend")
+                .taskName("old")
+                .agentName(null)
+                .providerName(null)
+                .credentialType(null)
+                .build();
+    }
+
     @Test
     void aPullRequestBesideAnotherBranchIsRefusedBeforeItIsRead(@TempDir Path dir) {
         final StartCheck.Result refused =

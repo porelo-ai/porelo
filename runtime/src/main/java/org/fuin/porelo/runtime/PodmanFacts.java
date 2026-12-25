@@ -67,6 +67,11 @@ final class PodmanFacts implements RuntimeFacts {
     }
 
     @Override
+    public boolean selinuxLabels() {
+        return podman.selinuxLabels();
+    }
+
+    @Override
     public Optional<String> unsupported() {
         return podman.unsupportedVersion();
     }

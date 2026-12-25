@@ -28,6 +28,14 @@ public interface RuntimeFacts {
     Set<Guarantee> guarantees();
 
     /**
+     * Says whether this runtime gives the containers it creates an SELinux label, asked anew each
+     * time: the account's settings can take the labels off.
+     *
+     * @return {@code false} too where it could not be asked.
+     */
+    boolean selinuxLabels();
+
+    /**
      * Says why this runtime cannot keep Porelo's promises, if it cannot.
      *
      * @return The reason, or empty when it is supported.

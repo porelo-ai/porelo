@@ -408,6 +408,7 @@ public class TaskRunner {
                 state.resolve(HAND_IN_LIMIT_FILE),
                 String.valueOf(limits.handIn()),
                 StandardCharsets.UTF_8);
+        TaskLacks.record(state, project.runtime(), podman.facts());
         out.println(
                 "limits    "
                         + (limits.memory() == null ? "no memory cap" : limits.memory() + " memory")

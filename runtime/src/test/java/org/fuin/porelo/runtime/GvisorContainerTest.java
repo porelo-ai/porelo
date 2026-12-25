@@ -75,13 +75,29 @@ class GvisorContainerTest {
 
     @Test
     void aGvisorContainerIsMadeWithTheFixedProgramItsFlagsAndTheLimitItMeets() {
+        runner.answering("inspect", RECORDED);
+
         podman().create(description().runtime(TaskRuntime.GVISOR));
 
+        assertThat(runner.lines()).noneMatch(line -> line.contains(" rm "));
         assertThat(runner.only("create").describe())
                 .startsWith("podman " + OPTIONS + " create ")
                 .contains("--ulimit nproc=100:100")
                 .contains("--security-opt label=disable")
                 .contains("--label org.fuin.porelo.runtime=gvisor");
+    }
+
+    // Harm: the task runs on the machine's own kernel while its label says gVisor.
+    @Test
+    void aContainerPodmanMadeForAnotherRuntimeIsTakenAwayAndRefused() {
+        runner.answering("create", ID + "\n");
+        runner.answering("inspect", RECORDED.replaceFirst(".*", "crun"));
+
+        assertThatThrownBy(() -> podman().create(description().runtime(TaskRuntime.GVISOR)))
+                .isInstanceOf(ContainerException.class)
+                .hasMessageContaining("platform_to_oci_runtime");
+
+        assertThat(runner.lines().getLast()).isEqualTo("podman rm --force " + ID);
     }
 
     @Test
@@ -149,6 +165,19 @@ class GvisorContainerTest {
         runner.answering("inspect", RECORDED).failing("systemctl --user stop", 1, "no");
 
         assertThat(podman().containers().forceRemove(ID)).contains("may be left", ID);
+        assertThat(runner.lines())
+                .as("what is left keeps its memory bound")
+                .noneMatch(line -> line.contains("revert"));
+    }
+
+    @Test
+    void aStartThatFailsEndsWhatItLeftAndSaysWhyItFailed() {
+        runner.answering("inspect", RECORDED).failing(" start " + ID, 126, "hook failed");
+
+        assertThatThrownBy(() -> podman().start(ID)).isInstanceOf(CommandException.class);
+
+        assertThat(runner.lines().getLast())
+                .isEqualTo("/usr/bin/systemctl --user stop porelo-" + ID + ".slice");
     }
 
     @Test

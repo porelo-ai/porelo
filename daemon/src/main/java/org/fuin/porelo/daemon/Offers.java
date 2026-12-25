@@ -12,6 +12,7 @@ import org.fuin.porelo.app.MachineReadiness;
 import org.fuin.porelo.app.MachineReadiness.Footing;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.task.TaskMethodRights;
+import org.fuin.porelo.app.taskstate.TaskLacks;
 import org.fuin.porelo.app.vault.Probe;
 import org.fuin.porelo.contracts.daemon.taskcontrol.DescribeAnswer;
 import org.fuin.porelo.contracts.http.ContractRoutes;
@@ -22,7 +23,7 @@ import org.fuin.porelo.runtime.container.Guarantee;
  * a task that runs here now, both computed here alone.
  *
  * <p>The protection words are one list: each {@link Guarantee} of the runtime, its name in lower
- * case, and Porelo's own three, which the runtime knows nothing of. A word is named only on probes
+ * case, and Porelo's own four, which the runtime knows nothing of. A word is named only on probes
  * that answered OK in time, and never where a start is refused on every task: a protection left out
  * is the failure a client can live with, one named wrongly is not.
  */
@@ -38,7 +39,8 @@ final class Offers {
     static final String GATE = "gate";
 
     /** Porelo's own words, after the runtime's, in the contract's order. */
-    static final List<String> PORELO = List.of(EGRESS_ENFORCED, CREDENTIALS_OUTSIDE, GATE);
+    static final List<String> PORELO =
+            List.of(TaskLacks.SECURITY_LABEL, EGRESS_ENFORCED, CREDENTIALS_OUTSIDE, GATE);
 
     /** How long the probes of one answer may take together, as the contract says. */
     static final Duration DEADLINE = Duration.ofSeconds(10);
@@ -256,6 +258,9 @@ final class Offers {
             if (kept.contains(guarantee)) {
                 named.add(word(guarantee));
             }
+        }
+        if (held.contains(Footing.SECURITY_LABEL)) {
+            named.add(TaskLacks.SECURITY_LABEL);
         }
         // Its programs are held already, or nothing is named.
         named.add(EGRESS_ENFORCED);

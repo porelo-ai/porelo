@@ -861,6 +861,26 @@ class TaskResumerTest {
                 .noneMatch(line -> line.contains("podman start"));
     }
 
+    // Harm: a task brought back says of itself what its first start found, or nothing.
+    @Test
+    void aTaskBroughtBackRecordsWhatItLacksNow() throws Exception {
+        final PoreloContext context = task("Exited (0)");
+        runner.answering(
+                "ps", CONTAINER + "\tExited (0)\t\t\tuc\toffline\t\t\t" + ID + "\t\tstandard\n");
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        Files.writeString(state.resolve("lacks"), "an earlier start's word\n");
+
+        comesUp();
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome())
+                .as("%s", resumed.problems())
+                .isEqualTo(TaskControl.Outcome.RESUMED);
+        assertThat(org.fuin.porelo.app.taskstate.TaskLacks.read(state))
+                .hasValueSatisfying(
+                        lacks -> assertThat(lacks).doesNotContain("an earlier start's word"));
+    }
+
     // Harm: a task its project put behind gVisor's kernel comes back on the machine's own.
     @Test
     void aStoppedGvisorTaskDoesNotComeBackWhereGvisorIsMissing() throws Exception {

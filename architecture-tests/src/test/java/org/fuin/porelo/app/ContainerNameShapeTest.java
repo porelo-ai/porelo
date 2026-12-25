@@ -43,6 +43,12 @@ class ContainerNameShapeTest {
                             "runtime/src/main/java/org/fuin/porelo/runtime/PodmanSessions.java",
                             "the prompt 'porelo[<task>]' it sets in a task's shell"),
                     Map.entry(
+                            "core-process/src/main/java/org/fuin/porelo/core/process/MemoryGroup.java",
+                            "a systemd slice, 'porelo-<container id>.slice'"),
+                    Map.entry(
+                            "core-process/src/main/java/org/fuin/porelo/core/process/Scope.java",
+                            "a systemd slice, 'porelo-<container id>.slice'"),
+                    Map.entry(
                             "runtime/src/main/java/org/fuin/porelo/runtime/CommitHook.java",
                             "the trailer keys 'Porelo-...' an agent's command may not print"),
                     Map.entry(

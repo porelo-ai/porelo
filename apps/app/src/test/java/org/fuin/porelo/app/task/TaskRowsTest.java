@@ -39,6 +39,8 @@ class TaskRowsTest {
                 .startAction("RUNNING")
                 .startDetail("")
                 .repository("api")
+                .runtime("gvisor")
+                .lacks(List.of("security_label"))
                 .commit("0123456789abcdef")
                 .derived(
                         new AgentWaiting.Derived(
@@ -128,5 +130,17 @@ class TaskRowsTest {
 
         row.remove("workspace");
         assertThat(TaskRows.read(row).readOnly()).as("an older daemon's row").isFalse();
+    }
+
+    // Harm: a client reads that a task lacks no protection where nobody recorded any.
+    @Test
+    void aRowCarriesRuntimeAndLacksTogetherOrNeither() {
+        final Map<String, Object> row = everythingSet().asMap();
+        assertThat(row)
+                .containsEntry("runtime", "gvisor")
+                .containsEntry("lacks", List.of("security_label"));
+
+        row.remove("lacks");
+        assertThat(TaskRows.read(row).asMap()).doesNotContainKeys("runtime", "lacks");
     }
 }

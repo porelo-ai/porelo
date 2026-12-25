@@ -425,6 +425,11 @@ public final class TestRuntimes {
         }
 
         @Override
+        public boolean selinuxLabels() {
+            return facts.selinuxLabels();
+        }
+
+        @Override
         public Optional<String> unsupported() {
             return facts.unsupported();
         }

@@ -168,6 +168,8 @@ class TaskRunnerVolumesTest {
                         "OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}",
                         "--pids-limit",
                         "2048",
+                        "--label",
+                        "org.fuin.porelo.runtime=standard",
                         "--network",
                         "private",
                         "--http-proxy=false",

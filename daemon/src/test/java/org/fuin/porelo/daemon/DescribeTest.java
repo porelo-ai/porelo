@@ -111,6 +111,7 @@ class DescribeTest {
                 case PODMAN, HOOKS, PASTA, ROOTLESS_NETWORK, OPENSSH, ENFORCEMENT_PROGRAMS ->
                         expected.clear();
                 case GIT -> expected.remove(Offers.GATE);
+                case SECURITY_LABEL -> expected.remove("security_label");
             }
             assertThat(named).as("%s %s", failing, state).isEqualTo(expected);
         }
@@ -165,6 +166,8 @@ class DescribeTest {
         assertThat(took).isLessThan(Duration.ofSeconds(5));
         final List<String> expected = new ArrayList<>(Offers.words());
         expected.remove(Offers.GATE);
+        // Read after git, so it was not reached.
+        expected.remove("security_label");
         assertThat(named).isEqualTo(expected);
     }
 
@@ -393,7 +396,11 @@ class DescribeTest {
                 .containsExactlyElementsOf(
                         concat(
                                 words.values(),
-                                List.of("egress_enforced", "credentials_outside", "gate")));
+                                List.of(
+                                        "security_label",
+                                        "egress_enforced",
+                                        "credentials_outside",
+                                        "gate")));
     }
 
     @Test

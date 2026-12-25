@@ -584,6 +584,35 @@ What remains: a window's terminal device belongs to root, so a program that reop
 in a root server, so a `run-shell` line in it runs as the container's root. That is the person's own
 file, never the agent's.
 
+### A task under gVisor
+
+A project of class `offline` can have its tasks run under [gVisor](https://gvisor.dev) instead of on the host's kernel
+([`project.runtime`](project-file.md)). gVisor is a kernel of its own, one for each task and running as a program of
+the account: what the agent runs asks that kernel, and only gVisor itself asks the host's. A fault in the host's kernel
+that a program in a container could use is then out of the agent's direct reach. The firewall, the gate, the names, the
+mounts and the user inside stay as described on this page.
+
+What such a task gives up or does differently:
+
+- **No security label confines it.** gVisor's kernel has no AppArmor, and it refuses a container with an SELinux label,
+  so the task runs without one. `porelo task status` names this as `lacks security_label`, and the daemon's answer
+  carries it for every task: a standard one lacks it too on a machine where neither SELinux nor Porelo's AppArmor
+  profile is in force.
+- **The memory limit ends the whole task.** Under the host's kernel one program is ended when a task reaches its limit;
+  under gVisor all of the task's memory belongs to one program, the kernel, and with it the task ends. Its processor
+  and process limits hold as for any other task.
+- **`porelo task port` does not reach it**, and refuses: gVisor keeps the task's loopback to itself.
+- **Many small files are slower to write**: 2,000 of them took about 2.5 times as long as in a standard task, measured
+  once.
+- **The project's image is still built on the host's kernel**; only the task runs under gVisor.
+
+A task keeps the runtime it was made with: one that was there before its project turned to gVisor goes on under the
+host's kernel until it is removed and started anew.
+
+A start is refused, never made on the standard runtime instead, when gVisor is missing, too old, not root's alone or
+being removed. The refusal says which and what helps; `porelo doctor` says so before a start, all but a removal under
+way.
+
 ## The event log
 
 The account records each security-relevant event in `$XDG_STATE_HOME/porelo/events.jsonl`:

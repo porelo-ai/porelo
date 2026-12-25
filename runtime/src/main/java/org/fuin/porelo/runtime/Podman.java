@@ -647,6 +647,17 @@ public class Podman
     }
 
     /**
+     * Says whether podman gives its containers an SELinux label.
+     *
+     * @return {@code false} too where podman did not answer.
+     */
+    boolean selinuxLabels() {
+        final CommandResult result =
+                runner.run(podman("info", "--format", "{{.Host.Security.SELinuxEnabled}}"));
+        return result.successful() && "true".equals(result.trimmedOutput());
+    }
+
+    /**
      * Returns how podman connects a rootless container to the network.
      *
      * <p>Asked rather than assumed, because it decides whether a task may start: {@link
@@ -826,7 +837,7 @@ public class Podman
         } catch (final RuntimeException ex) {
             return Optional.empty();
         }
-        if (!result.successful()) {
+        if (!result.successful() || result.standardOutputCut()) {
             return Optional.empty();
         }
         final List<List<String>> processes =

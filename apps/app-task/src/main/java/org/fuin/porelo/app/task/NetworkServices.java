@@ -578,7 +578,7 @@ public final class NetworkServices {
      * @param securityClass The class.
      * @return Whether it has one.
      */
-    static boolean proxied(final SecurityClass securityClass) {
+    public static boolean proxied(final SecurityClass securityClass) {
         return securityClass != SecurityClass.OFFLINE;
     }
 

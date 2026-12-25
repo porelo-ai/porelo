@@ -81,7 +81,8 @@ project:
   #   gvisor    gVisor's kernel, one for each task. Only for class offline; guarded and online are
   #             refused. An administrator puts gVisor on the machine with
   #             'porelo-gvisor.sh install'.
-  # Only the project's file says it, never a repository's own.
+  # Only the project's file says it, never a repository's own. A task keeps the runtime it was
+  # made with; one made before a change here is removed and started anew to get the new one.
   runtime: "standard"
 
 # Optional. The repositories this project's agents change.

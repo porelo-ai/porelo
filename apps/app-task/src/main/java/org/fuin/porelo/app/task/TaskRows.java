@@ -109,6 +109,11 @@ final class TaskRows {
                 .readOnly(
                         "readOnly".equals(row.get("workspace"))
                                 || "allRepositories".equals(row.get("workspace")))
+                .runtime(absent(row, "runtime"))
+                .lacks(
+                        row.get("lacks") instanceof List<?> lacks
+                                ? lacks.stream().map(String::valueOf).toList()
+                                : null)
                 // Absent where the start named none, and from an older daemon.
                 .effort(absent(row, "effort"))
                 .build();

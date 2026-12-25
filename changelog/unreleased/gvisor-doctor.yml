@@ -1,0 +1,2 @@
+title: "`porelo doctor` says whether this machine can run a gVisor task and what such a task lacks, and shows its network block under gVisor too; `porelo setup` names the root command that installs gVisor where a project asks for it"
+type: added

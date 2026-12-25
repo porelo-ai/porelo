@@ -732,6 +732,33 @@ class TaskLifecycleCommandsTest {
                                         || line.startsWith("podman kill"));
     }
 
+    // Harm: a person takes a task for one confined as every other, which it is not.
+    @Test
+    void saysThatATaskRunsUnderGvisorAndWhatItLacksAndNothingOfAStandardOne(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = context(dir);
+        final String row = "porelo-uc-shell-1\tUp 4 minutes\t1700000000\t0\tuc\toffline\t\t\t";
+        Files.writeString(stateOf("porelo-uc-shell-1").resolve("lacks"), "security_label\n");
+        workspaceReports(dir, "0 0");
+        runner.answering("ps", row + "c0ffeec0ffee\t\tgvisor\n");
+
+        assertThat(execute(context, "task", "status", "porelo-uc-shell-1")).isZero();
+        assertThat(out.toString())
+                .contains("runtime    gvisor")
+                .contains("lacks      security_label");
+
+        out.getBuffer().setLength(0);
+        assertThat(execute(context, "task", "status", "porelo-uc-shell-1", "--json")).isZero();
+        assertThat(out.toString())
+                .contains("\"runtime\":\"gvisor\"")
+                .contains("\"lacks\":[\"security_label\"]");
+
+        out.getBuffer().setLength(0);
+        runner.answering("ps", row + "c0ffeec0ffee\t\tstandard\n");
+        assertThat(execute(context, "task", "status", "porelo-uc-shell-1")).isZero();
+        assertThat(out.toString()).doesNotContain("runtime    ").doesNotContain("lacks  ");
+    }
+
     @Test
     void saysWhatBecameOfItsMcpEndpointAndNothingForATaskWithout(@TempDir Path dir)
             throws IOException {

@@ -455,9 +455,10 @@ class ContainerCreationTest {
 
         assertThat(world.podmanCommands())
                 .as("stopped, removed and asked about, by the id, in this order")
-                .hasSize(3)
                 .satisfiesExactly(
                         stop -> assertThat(stop).contains("stop").endsWith(StepWorld.MADE),
+                        runtime ->
+                                assertThat(runtime).contains("OCIRuntime").endsWith(StepWorld.MADE),
                         remove -> assertThat(remove).contains("rm").endsWith(StepWorld.MADE),
                         asked ->
                                 assertThat(asked)

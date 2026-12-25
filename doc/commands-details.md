@@ -953,6 +953,10 @@ without `--result` answers `NoResultNamed`, a name no task holds `NoSuchTask`.
 
 ### JSON task status
 
+`runtime` is `standard` or `gvisor`, and `lacks` lists the protections the task does not have, in the words of
+[what the daemon offers](running.md#what-the-daemon-offers), as its last start recorded them. An empty list says it
+lacks none; a task started before both were recorded carries neither. The printed status names both for a gVisor task.
+
 `task status --json` adds, after `name`, `state`, `running`, `project`, `repository` and `parameters` in that
 order, `task` for the short name, `container` for the full container name, and `model`, `modelLabel` and
 `modelFrom` from the task's saved profile. `name` keeps its full container name for existing readers. A task on its
@@ -2875,6 +2879,14 @@ says which functions of its contract it offers and which protections it keeps fo
 ([what the daemon offers](running.md#what-the-daemon-offers)). Only the daemon knows what it registered, so doctor
 asks it and adds nothing; `protections` says `none` where it names none. Where no daemon answers, one `functions`
 line says so and why, and `--json` carries neither key.
+
+### gVisor
+
+The `gvisor` line says whether this machine can run a task under [gVisor](security.md#a-task-under-gvisor), its
+release and what such a task lacks. A machine that cannot is a fault only where a project of this account asks for
+`gvisor`: the line then names the projects and the one command an administrator runs, which `porelo setup` prints too.
+An older release that still carries a task is no fault, and the line names both releases. Where gVisor can run, the
+`network block` proof is made under it as well.
 
 ### Forge file checks
 

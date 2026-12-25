@@ -1135,7 +1135,12 @@ public final class MachineReadiness {
          */
         ENFORCEMENT_PROGRAMS,
         /** git, which the gate serves its mirror with: the {@code git} line. */
-        GIT
+        GIT,
+        /**
+         * A security label that confines a standard task's processes; no start needs it, and this
+         * report has no line for it.
+         */
+        SECURITY_LABEL
     }
 
     /**
@@ -1157,7 +1162,15 @@ public final class MachineReadiness {
                     requiredOf(org.fuin.porelo.shield.EgressEnforcement.Requirement.Program.class);
             case GIT -> java.util.List.of(git());
             case ROOTLESS_NETWORK -> java.util.List.of(rootlessNetwork());
+            case SECURITY_LABEL -> java.util.List.of(securityLabel());
         };
+    }
+
+    private Probe securityLabel() {
+        final String name = "security label";
+        return org.fuin.porelo.app.taskstate.TaskLacks.labelled(context.facts())
+                ? Probe.ok(name, "confines a task's processes")
+                : Probe.unknown(name, "neither SELinux nor AppArmor confines a task", "none");
     }
 
     /**
@@ -1501,7 +1514,24 @@ public final class MachineReadiness {
 
     /** Shows whether a task's block holds with what is here. */
     Probe proof() {
-        return new NetworkBlockProof(context).probe();
+        final NetworkBlockProof proof = new NetworkBlockProof(context);
+        final Probe standard = proof.probe();
+        return standard.state() == Probe.State.OK
+                        && org.fuin.porelo.app.task.RuntimeCheck.here().fault().isEmpty()
+                ? underGvisorToo(
+                        standard, proof.probe(org.fuin.porelo.core.project.TaskRuntime.GVISOR))
+                : standard;
+    }
+
+    /** One line of two proofs: the one that did not hold, else both. */
+    static Probe underGvisorToo(final Probe standard, final Probe gvisor) {
+        return gvisor.state() == Probe.State.OK
+                ? Probe.ok(standard.name(), standard.detail() + ", and under gVisor")
+                : new Probe(
+                        gvisor.name(),
+                        gvisor.state(),
+                        "under gVisor: " + gvisor.detail(),
+                        gvisor.action());
     }
 
     private java.util.List<Probe> keepassxc() {
@@ -1737,6 +1767,7 @@ public final class MachineReadiness {
         }
         finished.accept(socketPolicy());
         finished.accept(appArmorProfile());
+        finished.accept(GvisorReadiness.of(context).probe());
         finished.accept(
                 daemon(
                         context.paths().daemonSocket(),

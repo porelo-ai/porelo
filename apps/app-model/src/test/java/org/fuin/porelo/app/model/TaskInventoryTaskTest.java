@@ -103,6 +103,8 @@ class TaskInventoryTaskTest {
                                 TaskInventory.EndOutcome.DONE, "why", "2026-01-01T00:00:02Z"))
                 .result(new TaskResult.Taken("out.txt", TaskResult.State.HANDED, 4L))
                 .readOnly(true)
+                .runtime("gvisor")
+                .lacks(List.of("security_label"))
                 .effort("high")
                 .conversation("plan-1")
                 .helpersEnded(HELPERS_ENDED)
@@ -211,6 +213,8 @@ class TaskInventoryTaskTest {
                                 null,
                                 null,
                                 false,
+                                null,
+                                null,
                                 null,
                                 null,
                                 List.of()));
@@ -381,6 +385,8 @@ class TaskInventoryTaskTest {
                 .as("result")
                 .isEqualTo(new TaskResult.Taken("out.txt", TaskResult.State.HANDED, 4L));
         assertThat(full.readOnly()).as("readOnly").isEqualTo(true);
+        assertThat(full.runtime()).as("runtime").isEqualTo("gvisor");
+        assertThat(full.lacks()).as("lacks").isEqualTo(List.of("security_label"));
         assertThat(full.effort()).as("effort").isEqualTo("high");
         assertThat(full.helpersEnded()).as("helpersEnded").isEqualTo(HELPERS_ENDED);
     }
@@ -414,6 +420,8 @@ class TaskInventoryTaskTest {
         final TaskInventory.Task.Builder reversed = TaskInventory.Task.builder();
         reversed.helpersEnded(HELPERS_ENDED);
         reversed.effort("high");
+        reversed.lacks(List.of("security_label"));
+        reversed.runtime("gvisor");
         reversed.readOnly(true);
         reversed.conversation("plan-1");
         reversed.result(new TaskResult.Taken("out.txt", TaskResult.State.HANDED, 4L));

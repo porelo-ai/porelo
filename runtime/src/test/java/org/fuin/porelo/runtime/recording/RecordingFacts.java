@@ -37,6 +37,12 @@ public final class RecordingFacts implements RuntimeFacts {
     }
 
     @Override
+    public boolean selinuxLabels() {
+        state.ask("selinuxLabels");
+        return state.selinuxLabels;
+    }
+
+    @Override
     public Optional<String> unsupported() {
         state.ask("unsupported");
         return Optional.ofNullable(state.unsupported);

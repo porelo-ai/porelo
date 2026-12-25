@@ -1,0 +1,2 @@
+title: "The daemon names the protection `security_label` where SELinux or AppArmor confines a task's processes, and only there"
+type: added
