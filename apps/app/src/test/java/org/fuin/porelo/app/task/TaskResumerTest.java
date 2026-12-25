@@ -125,10 +125,12 @@ class TaskResumerTest {
         final List<Integer> free = new java.util.ArrayList<>();
         try (java.net.ServerSocket one = new java.net.ServerSocket(0, 1, LOOPBACK);
                 java.net.ServerSocket two = new java.net.ServerSocket(0, 1, LOOPBACK);
-                java.net.ServerSocket three = new java.net.ServerSocket(0, 1, LOOPBACK)) {
+                java.net.ServerSocket three = new java.net.ServerSocket(0, 1, LOOPBACK);
+                java.net.ServerSocket four = new java.net.ServerSocket(0, 1, LOOPBACK)) {
             free.add(one.getLocalPort());
             free.add(two.getLocalPort());
             free.add(three.getLocalPort());
+            free.add(four.getLocalPort());
         }
         return new TaskHelpers.Helper(
                 "egress",
@@ -142,6 +144,8 @@ class TaskResumerTest {
                                 .toString(),
                         "--resolver-port",
                         String.valueOf(free.get(0)),
+                        "--lookup-port",
+                        String.valueOf(free.get(3)),
                         "--http-port",
                         String.valueOf(free.get(1)),
                         "--https-port",
@@ -205,10 +209,9 @@ class TaskResumerTest {
                                 String.join(
                                         ",",
                                         on.get(on.indexOf("--resolver-port") + 1),
+                                        on.get(on.indexOf("--lookup-port") + 1),
                                         on.get(on.indexOf("--http-port") + 1),
-                                        on.get(on.indexOf("--https-port") + 1)),
-                                "--udp",
-                                on.get(on.indexOf("--resolver-port") + 1)),
+                                        on.get(on.indexOf("--https-port") + 1))),
                         Map.of(),
                         TaskHelpers.BEFORE);
         new TaskHelpers(List.of(services, holder)).writeTo(state);
@@ -344,6 +347,46 @@ class TaskResumerTest {
         assertThat(contents(state)).as("its state as it was").isEqualTo(stateBefore);
         assertThat(runner.lines())
                 .noneMatch(line -> line.contains("podman start") || line.contains("podman rm"));
+    }
+
+    @Test
+    void aTaskRecordedWithoutALookupPortIsRefusedBeforeAnyHelperStartsAndKeepsItsWork()
+            throws Exception {
+        // Harm: it comes back with no name resolving, or its work is taken for lost.
+        final PoreloContext context = task("Exited (0)");
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        final List<String> command = new java.util.ArrayList<>(services(context).command());
+        final int at = command.indexOf("--lookup-port");
+        command.subList(at, at + 2).clear();
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "egress", command, Map.of(), TaskHelpers.BEFORE)))
+                .writeTo(state);
+        final Map<Path, String> stateBefore = contents(state);
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.GUARANTEE_MISSING);
+        assertThat(HelperStandIn.started(network())).as("no helper started").isZero();
+        assertThat(contents(state)).as("its state as it was").isEqualTo(stateBefore);
+        assertThat(runner.lines())
+                .noneMatch(line -> line.contains("podman start") || line.contains("podman rm"));
+        final java.io.StringWriter said = new java.io.StringWriter();
+        assertThat(
+                        ResumeLines.render(
+                                resumed,
+                                CONTAINER,
+                                new java.io.PrintWriter(said),
+                                new java.io.PrintWriter(said),
+                                null))
+                .isEqualTo(69);
+        assertThat(said.toString())
+                .contains(
+                        CONTAINER + " cannot be started again",
+                        "earlier form of its network",
+                        "its work is still in the stopped container",
+                        "podman cp " + CONTAINER + ":/workspace ./recovered");
     }
 
     @Test

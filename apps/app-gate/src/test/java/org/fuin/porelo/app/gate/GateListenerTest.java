@@ -39,7 +39,7 @@ class GateListenerTest {
         try (HeldPorts held = new HeldPorts();
                 ServerSocket server = new ServerSocket(0, 8, LOOPBACK);
                 GateListener listener = GateListener.open(address(0), server.getLocalPort(), err)) {
-            assertThat(held.take(List.of(listener.port()), List.of())).isEmpty();
+            assertThat(held.take(List.of(listener.port()))).isEmpty();
             listener.start();
             final CompletableFuture<Void> serving =
                     CompletableFuture.runAsync(
@@ -67,7 +67,7 @@ class GateListenerTest {
         try (HeldPorts held = new HeldPorts();
                 ServerSocket server = new ServerSocket(0, 8, LOOPBACK)) {
             final GateListener listener = GateListener.open(address(0), server.getLocalPort(), err);
-            assertThat(held.take(List.of(listener.port()), List.of())).isEmpty();
+            assertThat(held.take(List.of(listener.port()))).isEmpty();
             listener.start();
             try (Socket open = new Socket(LOOPBACK, listener.port());
                     Socket carried = server.accept()) {

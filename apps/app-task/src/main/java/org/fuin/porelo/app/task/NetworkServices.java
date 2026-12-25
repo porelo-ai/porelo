@@ -1,7 +1,6 @@
 package org.fuin.porelo.app.task;
 
 import java.io.IOException;
-import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -29,6 +28,7 @@ import org.fuin.porelo.shield.Destination;
 import org.fuin.porelo.shield.HostEndpoint;
 import org.fuin.porelo.supervisor.HeldPorts;
 import org.fuin.porelo.supervisor.HostName;
+import org.fuin.porelo.supervisor.NameResolver;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.HelperPid;
 import org.fuin.porelo.wire.LimitFactors;
@@ -54,8 +54,6 @@ public final class NetworkServices {
     static final String KEEPER = "ports";
 
     private static final String TCP = "--tcp";
-
-    private static final String UDP = "--udp";
 
     /** Where the program listens, and the only place it does. */
     private static final String LOOPBACK = "127.0.0.1";
@@ -85,6 +83,8 @@ public final class NetworkServices {
 
     private static final String RESOLVER_PORT = "--resolver-port";
 
+    private static final String LOOKUP_PORT = "--lookup-port";
+
     private static final String HTTP_PORT = "--http-port";
 
     private static final String HTTPS_PORT = "--https-port";
@@ -106,16 +106,18 @@ public final class NetworkServices {
     /**
      * The program's ports on this host's loopback.
      *
-     * @param resolver For names, over UDP and TCP.
+     * @param resolver For what the task asks as standard DNS over TCP.
+     * @param lookup For each lookup it asks as a datagram, carried over a connection of its own.
      * @param http For what the task sends to port 80, or zero for a task without a proxy.
      * @param https For what the task sends to port 443, or zero as well.
      */
-    public record Ports(int resolver, int http, int https) {
+    public record Ports(int resolver, int lookup, int http, int https) {
 
         /** Each port by what it serves, as a refusal names it. */
         private Map<String, Integer> named() {
             final Map<String, Integer> named = new LinkedHashMap<>();
             named.put("resolver", resolver);
+            named.put("lookup listener", lookup);
             if (http > 0) {
                 named.put("http proxy", http);
             }
@@ -158,7 +160,7 @@ public final class NetworkServices {
         }
     }
 
-    /** Chooses three ports nothing on this host's loopback listens on. */
+    /** Chooses four ports nothing on this host's loopback listens on. */
     @FunctionalInterface
     interface PortChoice {
 
@@ -258,7 +260,7 @@ public final class NetworkServices {
                 final Ports ports =
                         proxied(names.securityClass())
                                 ? chosen
-                                : new Ports(chosen.resolver(), 0, 0);
+                                : new Ports(chosen.resolver(), chosen.lookup(), 0, 0);
                 final List<String> holding = holding(state, ports, gate);
                 final Process keeper = begin(container, KEEPER, holding, state);
                 if (up(keeper, state.resolve(KEEPER + ".pid"), limits)) {
@@ -330,9 +332,9 @@ public final class NetworkServices {
 
     /** The command line of what holds a task's ports, which a resume starts again as it is. */
     static List<String> holding(final Path state, final Ports ports, final int gate) {
-        final List<Integer> tcp = new ArrayList<>(ports.named().values());
+        final List<Integer> held = new ArrayList<>(ports.named().values());
         if (gate > 0) {
-            tcp.add(gate);
+            held.add(gate);
         }
         return List.of(
                 PoreloBinary.path(),
@@ -341,19 +343,16 @@ public final class NetworkServices {
                 "--pid-file",
                 state.resolve(KEEPER + ".pid").toString(),
                 TCP,
-                String.join(",", tcp.stream().map(String::valueOf).toList()),
-                UDP,
-                String.valueOf(ports.resolver()));
+                String.join(",", held.stream().map(String::valueOf).toList()));
     }
 
     /**
      * What holds a task's ports.
      *
      * @param command Its command line.
-     * @param tcp The ports held for connections.
-     * @param udp The ports held for datagrams.
+     * @param ports The ports it holds.
      */
-    record Keeper(List<String> command, List<Integer> tcp, List<Integer> udp) {}
+    record Keeper(List<String> command, List<Integer> ports) {}
 
     /**
      * Reads what holds a task's ports from what its start recorded.
@@ -365,13 +364,13 @@ public final class NetworkServices {
         return helpers.stream()
                 .filter(helper -> KEEPER.equals(helper.name()))
                 .map(TaskHelpers.Helper::command)
-                .map(command -> new Keeper(command, ports(command, TCP), ports(command, UDP)))
-                .filter(keeper -> !keeper.tcp().isEmpty() && !keeper.udp().isEmpty())
+                .map(command -> new Keeper(command, ports(command)))
+                .filter(keeper -> !keeper.ports().isEmpty())
                 .findFirst();
     }
 
-    private static List<Integer> ports(final List<String> command, final String option) {
-        final int at = command.indexOf(option);
+    private static List<Integer> ports(final List<String> command) {
+        final int at = command.indexOf(TCP);
         if (at < 0 || at + 1 >= command.size()) {
             return List.of();
         }
@@ -414,6 +413,8 @@ public final class NetworkServices {
                                 state.resolve(HELPER + ".pid").toString(),
                                 RESOLVER_PORT,
                                 String.valueOf(ports.resolver()),
+                                LOOKUP_PORT,
+                                String.valueOf(ports.lookup()),
                                 "--answer",
                                 ContainerDescription.TASK_LOOPBACK,
                                 "--host-address",
@@ -456,23 +457,23 @@ public final class NetworkServices {
      *
      * @param ports The program's ports.
      * @param securityClass The task's class.
-     * @return The endpoints: the resolver's, and the proxy's where the class has one.
+     * @return The endpoints: the resolver's two, and the proxy's where the class has one.
      */
     public static List<HostEndpoint> endpoints(
             final Ports ports, final SecurityClass securityClass) {
         final List<HostEndpoint> endpoints = new ArrayList<>();
-        endpoints.add(endpoint("resolver", ports.resolver(), Destination.Protocol.UDP));
-        endpoints.add(endpoint("resolver", ports.resolver(), Destination.Protocol.TCP));
+        endpoints.add(endpoint("resolver", ports.resolver()));
+        endpoints.add(endpoint("lookup listener", ports.lookup()));
         if (proxied(securityClass)) {
-            endpoints.add(endpoint("http proxy", ports.http(), Destination.Protocol.TCP));
-            endpoints.add(endpoint("https proxy", ports.https(), Destination.Protocol.TCP));
+            endpoints.add(endpoint("http proxy", ports.http()));
+            endpoints.add(endpoint("https proxy", ports.https()));
         }
         return List.copyOf(endpoints);
     }
 
-    private static HostEndpoint endpoint(
-            final String name, final int port, final Destination.Protocol protocol) {
-        return new HostEndpoint(name, ContainerDescription.HOST_LOOPBACK, port, protocol);
+    private static HostEndpoint endpoint(final String name, final int port) {
+        return new HostEndpoint(
+                name, ContainerDescription.HOST_LOOPBACK, port, Destination.Protocol.TCP);
     }
 
     /**
@@ -568,17 +569,21 @@ public final class NetworkServices {
      */
     static String forwarder(final Ports ports, final boolean proxied, final LimitFactors limits) {
         final List<String> lines = new ArrayList<>();
-        // The resolver answers at once, and a lookup's process stays for this long after it.
+        // Over TCP: a datagram is lost where another program of this host has the port pasta sends
+        // it from. The question ends with its stream and the answer comes as one write, so it goes
+        // back as one datagram; the process waits no longer for it than the resolver takes.
         lines.add(
                 Containerfile.SOCAT
-                        + " -t 1 UDP4-RECVFROM:"
+                        + " -t "
+                        + Math.max(1, NameResolver.limit(limits).toSeconds())
+                        + " UDP4-RECVFROM:"
                         + DNS
                         + ",bind="
                         + ContainerDescription.TASK_LOOPBACK
-                        + ",fork UDP4-SENDTO:"
+                        + ",fork TCP4:"
                         + ContainerDescription.HOST_LOOPBACK
                         + ":"
-                        + ports.resolver()
+                        + ports.lookup()
                         + " &");
         lines.add(tcp(DNS, ports.resolver(), limits));
         if (proxied) {
@@ -662,7 +667,7 @@ public final class NetworkServices {
      * Reads the ports a task's program was started with from what its start recorded.
      *
      * @param helpers The recorded helpers.
-     * @return The ports, or empty when none is recorded that names the resolver's and both or
+     * @return The ports, or empty when none is recorded that names the resolver's two and both or
      *     neither of the proxy's.
      */
     static Optional<Ports> recorded(final List<TaskHelpers.Helper> helpers) {
@@ -672,15 +677,29 @@ public final class NetworkServices {
                 .flatMap(
                         helper -> {
                             final int resolver = port(helper.command(), RESOLVER_PORT);
+                            final int lookup = port(helper.command(), LOOKUP_PORT);
                             final int http = port(helper.command(), HTTP_PORT);
                             final int https = port(helper.command(), HTTPS_PORT);
                             final boolean web =
                                     helper.command().contains(HTTP_PORT)
                                             || helper.command().contains(HTTPS_PORT);
-                            return resolver > 0 && (!web || http > 0 && https > 0)
-                                    ? Optional.of(new Ports(resolver, http, https))
+                            return resolver > 0 && lookup > 0 && (!web || http > 0 && https > 0)
+                                    ? Optional.of(new Ports(resolver, lookup, http, https))
                                     : Optional.empty();
                         });
+    }
+
+    /**
+     * Says whether a task's program was recorded without a port for lookups: its forwarder and its
+     * firewall send them where nothing answers any more.
+     *
+     * @param helpers The recorded helpers.
+     * @return Whether it was; {@code false} where no such program is recorded at all.
+     */
+    static boolean withoutLookupPort(final List<TaskHelpers.Helper> helpers) {
+        return helpers.stream()
+                .filter(helper -> HELPER.equals(helper.name()))
+                .anyMatch(helper -> port(helper.command(), LOOKUP_PORT) <= 0);
     }
 
     /**
@@ -728,15 +747,13 @@ public final class NetworkServices {
         final Map<String, Integer> named =
                 new LinkedHashMap<>(recorded(helpers).map(Ports::named).orElse(Map.of()));
         keeper(helpers).stream()
-                .flatMap(keeper -> keeper.tcp().stream())
+                .flatMap(keeper -> keeper.ports().stream())
                 .filter(port -> !named.containsValue(port))
                 .findFirst()
                 .ifPresent(port -> named.put("git gate", port));
         for (final Map.Entry<String, Integer> each : named.entrySet()) {
-            final List<Integer> port = List.of(each.getValue());
             try (HeldPorts shared = new HeldPorts()) {
-                if (!shared.take(port, "resolver".equals(each.getKey()) ? port : List.of())
-                        .isEmpty()) {
+                if (!shared.take(List.of(each.getValue())).isEmpty()) {
                     return "port "
                             + each.getValue()
                             + " of this host, which the task's "
@@ -751,37 +768,35 @@ public final class NetworkServices {
         return null;
     }
 
-    /** Three free ports, held at once so that they differ. */
+    /** Four free ports, held at once so that they differ. */
     private static Ports free(final int taken) throws IOException {
         for (int attempt = 0; attempt < TRIES; attempt++) {
-            try (ServerSocket resolver = bound(0);
-                    ServerSocket http = bound(0);
-                    ServerSocket https = bound(0);
-                    DatagramSocket udp = new DatagramSocket(address(resolver.getLocalPort()))) {
+            try (ServerSocket resolver = bound();
+                    ServerSocket lookup = bound();
+                    ServerSocket http = bound();
+                    ServerSocket https = bound()) {
                 final Ports ports =
-                        new Ports(udp.getLocalPort(), http.getLocalPort(), https.getLocalPort());
+                        new Ports(
+                                resolver.getLocalPort(),
+                                lookup.getLocalPort(),
+                                http.getLocalPort(),
+                                https.getLocalPort());
                 if (!ports.named().containsValue(taken)) {
                     return ports;
                 }
-            } catch (java.net.BindException ex) {
-                // Another program holds the resolver's number over UDP: another one is taken.
             }
         }
         throw new IOException("no free ports were found on " + LOOPBACK);
     }
 
-    private static ServerSocket bound(final int port) throws IOException {
+    private static ServerSocket bound() throws IOException {
         final ServerSocket socket = new ServerSocket();
         try {
-            socket.bind(address(port));
+            socket.bind(new InetSocketAddress(InetAddress.ofLiteral(LOOPBACK), 0));
             return socket;
         } catch (IOException ex) {
             socket.close();
             throw ex;
         }
-    }
-
-    private static InetSocketAddress address(final int port) {
-        return new InetSocketAddress(InetAddress.ofLiteral(LOOPBACK), port);
     }
 }

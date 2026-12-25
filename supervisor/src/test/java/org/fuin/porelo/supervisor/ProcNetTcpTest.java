@@ -11,6 +11,9 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Semaphore;
 import org.fuin.porelo.supervisor.PeerOwners.Owner;
 import org.junit.jupiter.api.Test;
@@ -118,6 +121,30 @@ class ProcNetTcpTest {
         assertThat(tables.owners(at("127.0.0.1", 40_000), at("127.0.0.1", 8080)))
                 .as("a client gone already")
                 .isEmpty();
+    }
+
+    @Test
+    void tellsEachOfSeveralPeersByItsOwnSocketsAlone() throws IOException {
+        // Harm: a lookup of another account is taken for the task's that arrived beside it.
+        final String twice =
+                TCP
+                        + "   3: 0100007F:B3A6 0100007F:1F90 01 00000000:00000000 00:00000000" // not-a-citation
+                        + " 00000000  1000        0 52213 1 0000000000000000 20 4 30 10 -1\n"
+                        + "   4: 0100007F:B3A6 0100007F:1F90 01 00000000:00000000 00:00000000" // not-a-citation
+                        + " 00000000  1001        0 52214 1 0000000000000000 20 4 30 10 -1\n";
+        final InetSocketAddress one = at("127.0.0.1", 45_986);
+        final InetSocketAddress claimed = at("127.0.0.1", 45_990);
+        final InetSocketAddress mapped = at("127.0.0.1", 49_153);
+        final InetSocketAddress gone = at("127.0.0.1", 40_000);
+
+        assertThat(
+                        tables(twice, TCP6)
+                                .owners(Set.of(one, claimed, mapped, gone), at("127.0.0.1", 8080)))
+                .isEqualTo(
+                        Map.of(
+                                one, List.of(new Owner(1001, true)),
+                                claimed, List.of(new Owner(1000, true), new Owner(1001, true)),
+                                mapped, List.of(new Owner(1002, true))));
     }
 
     @Test

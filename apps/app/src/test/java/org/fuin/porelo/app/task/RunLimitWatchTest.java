@@ -120,8 +120,6 @@ class RunLimitWatchTest {
                                                 "--pid-file",
                                                 state().resolve("ports.pid").toString(),
                                                 "--tcp",
-                                                "" + port,
-                                                "--udp",
                                                 "" + port),
                                         java.util.Map.of(),
                                         org.fuin.porelo.app.taskstate.TaskHelpers.BEFORE)))

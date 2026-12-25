@@ -7,7 +7,6 @@ import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
-import java.nio.channels.DatagramChannel;
 import java.nio.channels.FileChannel;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.charset.StandardCharsets;
@@ -35,7 +34,6 @@ import org.fuin.porelo.supervisor.NameResolver;
 import org.fuin.porelo.supervisor.PeerOwners;
 import org.fuin.porelo.supervisor.PortRelay;
 import org.fuin.porelo.supervisor.ProcNetTcp;
-import org.fuin.porelo.supervisor.ProcNetUdp;
 import org.fuin.porelo.supervisor.SameAccount;
 import org.fuin.porelo.supervisor.SupervisorException;
 import org.fuin.porelo.supervisor.TaskNames;
@@ -72,6 +70,12 @@ public class ShieldServeCommand implements Callable<Integer>, PoreloFactory.Cont
     /** How many connections may wait to be accepted: a build opens many at once. */
     private static final int WAITING = 256;
 
+    /**
+     * The same for lookups, which come in larger bursts and share the queue with whatever another
+     * account opens; the kernel cuts it to its own limit.
+     */
+    private static final int LOOKUPS_WAITING = 4096;
+
     @Option(
             names = "--state",
             paramLabel = "<directory>",
@@ -91,8 +95,17 @@ public class ShieldServeCommand implements Callable<Integer>, PoreloFactory.Cont
             names = "--resolver-port",
             paramLabel = "<port>",
             required = true,
-            description = "Port on loopback for name lookups, over UDP and TCP.")
+            description = "Port on loopback for standard DNS over TCP.")
     private int resolverPort;
+
+    @Option(
+            names = "--lookup-port",
+            paramLabel = "<port>",
+            required = true,
+            description =
+                    "Port on loopback for single name lookups: one question for each connection,"
+                            + " ended by the end of its stream.")
+    private int lookupPort;
 
     @Option(
             names = "--http-port",
@@ -150,8 +163,6 @@ public class ShieldServeCommand implements Callable<Integer>, PoreloFactory.Cont
 
     private PeerOwners connecting = new ProcNetTcp();
 
-    private PeerOwners sending = new ProcNetUdp();
-
     @Override
     public void setContext(PoreloContext context) {
         this.context = context;
@@ -199,24 +210,22 @@ public class ShieldServeCommand implements Callable<Integer>, PoreloFactory.Cont
                             connections);
             final SameAccount asking =
                     SameAccount.ofThisProcess(
-                            sending,
+                            connecting,
                             uid -> {
-                                // A refused sender has no line: a datagram costs nothing, so there
-                                // could be any number.
+                                // One that is refused has no line, since there could be any number.
                                 if (SameAccount.UNREAD.equals(uid)) {
                                     refused(
                                             connections,
-                                            "the senders of lookups cannot be looked up, so none"
+                                            "the accounts lookups come from cannot be looked up, so none"
                                                     + " is answered");
                                 }
                             });
             final TaskNames names = names();
-            final DatagramChannel udp = opened(HeldPorts.datagrams(resolverPort), opened);
             final NameResolver resolver =
                     opened(
                             new NameResolver(
-                                    udp,
-                                    listener(resolverPort, opened),
+                                    listener(lookupPort, LOOKUPS_WAITING, opened),
+                                    listener(resolverPort, WAITING, opened),
                                     names,
                                     answered,
                                     host,
@@ -236,6 +245,7 @@ public class ShieldServeCommand implements Callable<Integer>, PoreloFactory.Cont
                                                     speaks == EgressProxy.Speaks.HTTP
                                                             ? plain
                                                             : secure,
+                                                    WAITING,
                                                     opened),
                                             speaks,
                                             names,
@@ -273,6 +283,7 @@ public class ShieldServeCommand implements Callable<Integer>, PoreloFactory.Cont
             HelperPid.record(pidFile);
             final PrintWriter out = spec.commandLine().getOut();
             out.println("resolver  " + LOOPBACK + ":" + resolverPort);
+            out.println("lookups   " + LOOPBACK + ":" + lookupPort);
             if (!proxies.isEmpty()) {
                 out.println("http      " + LOOPBACK + ":" + httpPort);
                 out.println("https     " + LOOPBACK + ":" + httpsPort);
@@ -335,14 +346,12 @@ public class ShieldServeCommand implements Callable<Integer>, PoreloFactory.Cont
     }
 
     /**
-     * Has the owners of connections and of datagrams looked up elsewhere, for a test.
+     * Has the owners of connections looked up elsewhere, for a test.
      *
      * @param connections Where the owner of a connection's far end is looked up.
-     * @param datagrams Where the owner of a datagram's sender is.
      */
-    void ownersFrom(PeerOwners connections, PeerOwners datagrams) {
+    void ownersFrom(PeerOwners connections) {
         this.connecting = connections;
-        this.sending = datagrams;
     }
 
     private TaskNames names() {
@@ -419,9 +428,9 @@ public class ShieldServeCommand implements Callable<Integer>, PoreloFactory.Cont
         };
     }
 
-    private static ServerSocketChannel listener(int port, List<AutoCloseable> opened)
+    private static ServerSocketChannel listener(int port, int waiting, List<AutoCloseable> opened)
             throws IOException {
-        return opened(HeldPorts.listener(loopback(port), WAITING), opened);
+        return opened(HeldPorts.listener(loopback(port), waiting), opened);
     }
 
     private static <T extends AutoCloseable> T opened(T each, List<AutoCloseable> opened) {

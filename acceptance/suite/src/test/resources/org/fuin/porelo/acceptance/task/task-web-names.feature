@@ -140,12 +140,14 @@ Feature: A task reaches the web by the names it declared, through a resolver and
             coproc OWN { exec python3 -I -c 'import socket,sys; s=socket.create_server(("127.0.0.1",0)); print(s.getsockname()[1], flush=True); sys.stdin.read()'; }
             read -r -t 10 other <&"${OWN[0]}"
             tried "its resolver" 169.254.1.2 "$(port resolver)"
+            tried "its lookups" 169.254.1.2 "$(port lookup)"
             tried "its proxy" 169.254.1.2 "$(port https)"
             tried "another port of this host" 169.254.1.2 "$other"
             podman exec --user agent {task} getent ahostsv4 forge.host-service.test | awk '{ print "the host service is " $1; exit }'
             podman exec --user agent {task} dig +noall +comments undeclared.example | grep -o 'status: [A-Z]*' | sed 's/^/an undeclared name: /'
             """
         Then its output contains "its resolver: open"
+        And its output contains "its lookups: open"
         And its output contains "its proxy: <proxy>"
         And its output contains "another port of this host: closed"
         And its output contains "the host service is 169.254.1.2"
@@ -169,13 +171,13 @@ Feature: A task reaches the web by the names it declared, through a resolver and
             states=$(dirname {state})
             pid_of() { cut -d' ' -f1 "$states/porelo-webpair_$1/egress.pid"; }
             port() { tr '\0' '\n' < "/proc/$(pid_of "$1")/cmdline" | grep -A1 -x -- "--$2-port" | tail -n 1; }
-            for kind in resolver http https; do
+            for kind in resolver lookup http https; do
                 podman exec --user agent {task} timeout 5 bash -c "echo > /dev/tcp/169.254.1.2/$(port one $kind)" 2>/dev/null; rc=$?
                 case $rc in 0) echo "the other's $kind: open" ;; 1|124) echo "the other's $kind: closed" ;; *) echo "the other's $kind: could not be tried ($rc)" ;; esac
             done
             one=$(pid_of one); two=$(pid_of two)
-            ports_one="$(port one resolver) $(port one http) $(port one https)"
-            ports_two="$(port two resolver) $(port two http) $(port two https)"
+            ports_one="$(port one resolver) $(port one lookup) $(port one http) $(port one https)"
+            ports_two="$(port two resolver) $(port two lookup) $(port two http) $(port two https)"
             left() {
                 kill -0 "$2" 2>/dev/null && echo "$1: its program was left" || echo "$1: no program was left"
                 for p in $3; do ss -ltunH "sport = :$p" | grep -q . && echo "$1: port $p was left"; done
@@ -188,6 +190,7 @@ Feature: A task reaches the web by the names it declared, through a resolver and
             left "removed" "$two" "$ports_two"
             """
         Then its output contains "the other's resolver: closed"
+        And its output contains "the other's lookup: closed"
         And its output contains "the other's http: closed"
         And its output contains "the other's https: closed"
         And its output contains "stopped: no program was left"
@@ -225,6 +228,46 @@ Feature: A task reaches the web by the names it declared, through a resolver and
         And its output contains "resumed: 0"
         And its output contains "resumed: open"
 
+    Scenario: a task's lookups are answered whatever ports other programs of this host hold
+        Given a project called "webports" of class "guarded" whose project file also says:
+            """
+            egress:
+              domains: [salsa.debian.org]
+            """
+        When a task called "asking" is started in "webports" for the "stub" agent and left running
+        And a script runs about the task:
+            """
+            # What the task sends leaves it from one of twenty ports, and other programs of this host have them all.
+            pid=$(podman inspect --format '{{.State.Pid}}' {task})
+            podman unshare nsenter --target "$pid" --net sh -c 'echo "45000 45019" > /proc/sys/net/ipv4/ip_local_port_range'
+            podman exec --user agent {task} cat /proc/sys/net/ipv4/ip_local_port_range | tr '\t' ' ' | sed 's/^/source ports: /'
+            cat > "$HOME/hold.py" <<'EOF'
+            import errno, socket, sys
+            held = []
+            for port in range(45000, 45020):
+                for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+                    one = socket.socket(socket.AF_INET, kind)
+                    held.append(one)
+                    try:
+                        one.bind(("127.0.0.1", port))
+                    except OSError as failed:
+                        # Another program has it already, which serves as well.
+                        if failed.errno != errno.EADDRINUSE:
+                            raise
+            print("all held", flush=True)
+            sys.stdin.read()
+            EOF
+            coproc HOLD { exec python3 -I "$HOME/hold.py"; }
+            read -r -t 10 said <&"${HOLD[0]}"; echo "on this host: $said"
+            # Fewer than there are ports, since each stays taken in the task for a minute after its lookup.
+            podman exec --user agent {task} sh -c 'for i in $(seq 1 15); do dig +tries=1 +time=2 +short salsa.debian.org A; done' > "$HOME/answers.txt"
+            echo "answered: $(grep -c -x -F 127.0.0.2 "$HOME/answers.txt") of 15"
+            rm -f "$HOME/hold.py" "$HOME/answers.txt"
+            """
+        Then its output contains "source ports: 45000 45019"
+        And its output contains "on this host: all held"
+        And its output contains "answered: 15 of 15"
+
     Scenario: no other account takes a port of a task whose helpers ended, and what holds the ports comes back
         Given a project called "webheld" of class "guarded" whose project file also says:
             """
@@ -236,39 +279,38 @@ Feature: A task reaches the web by the names it declared, through a resolver and
         And a script runs about the task:
             """
             word() { tr '\0' '\n' < "/proc/$(cut -d' ' -f1 {state}/ports.pid)/cmdline" | grep -A1 -x -- "$1" | tail -n 1; }
-            tcp=$(word --tcp); udp=$(word --udp)
+            tcp=$(word --tcp)
+            lookup=$(tr '\0' '\n' < "/proc/$(cut -d' ' -f1 {state}/egress.pid)/cmdline" | grep -A1 -x -- --lookup-port | tail -n 1)
             echo "held ports: $(echo "$tcp" | tr ',' '\n' | wc -l)"
             cat > "$HOME/take.py" <<'EOF'
             import itertools, os, socket, sys
             print("as another account" if os.getuid() == 1000 else "as this account")
-            def bound(kind, address, port, options):
-                with socket.socket(socket.AF_INET, kind) as tried:
+            def bound(address, port, options):
+                with socket.socket() as tried:
                     for option in options:
                         tried.setsockopt(socket.SOL_SOCKET, option, 1)
                     try:
                         tried.bind((address, port))
-                        if kind == socket.SOCK_STREAM:
-                            tried.listen()
+                        tried.listen()
                         return True
                     except OSError:
                         return False
             both = (socket.SO_REUSEADDR, socket.SO_REUSEPORT)
             took = []
-            for name, kind, ports in (("tcp", socket.SOCK_STREAM, sys.argv[1]), ("udp", socket.SOCK_DGRAM, sys.argv[2])):
-                print(name + ": a free port is taken" if bound(kind, "127.0.0.1", 0, both) else name + ": nothing could be tried")
-                for port in ports.split(","):
-                    for count in range(3):
-                        for options in itertools.combinations(both, count):
-                            for address in ("127.0.0.1", "0.0.0.0"):
-                                if bound(kind, address, int(port), options):
-                                    took.append(name + " " + port)
+            print("a free port is taken" if bound("127.0.0.1", 0, both) else "nothing could be tried")
+            for port in sys.argv[1].split(","):
+                for count in range(3):
+                    for options in itertools.combinations(both, count):
+                        for address in ("127.0.0.1", "0.0.0.0"):
+                            if bound(address, int(port), options):
+                                took.append(port)
             print("took " + ", ".join(took) if took else "took none")
             EOF
             # An account of this host's beside the person's own: one of those podman maps for it.
-            other() { podman unshare setpriv --reuid 1000 --regid 1000 --clear-groups python3 -I - "$tcp" "$udp" < "$HOME/take.py" | sed "s/^/$1: /"; }
-            # The resolver, the holder and, from its next look on, porelod.
-            for i in $(seq 1 90); do [ "$(ss -uanH "sport = :$udp" | wc -l)" -ge 3 ] && break; sleep 1; done
-            echo "sockets on the resolver's port: $(ss -uanH "sport = :$udp" | wc -l)"
+            other() { podman unshare setpriv --reuid 1000 --regid 1000 --clear-groups python3 -I - "$tcp" < "$HOME/take.py" | sed "s/^/$1: /"; }
+            # Bound without listening, beside the resolver: the holder and, from its next look on, porelod.
+            for i in $(seq 1 90); do [ "$(ss -tanHB "sport = :$lookup" | wc -l)" -ge 2 ] && break; sleep 1; done
+            echo "holders of the lookups' port: $(ss -tanHB "sport = :$lookup" | wc -l)"
             other "all run"
             kill "$(cut -d' ' -f1 {state}/egress.pid)" "$(cut -d' ' -f1 {state}/gate.pid)"; sleep 2
             other "helpers ended"
@@ -288,11 +330,10 @@ Feature: A task reaches the web by the names it declared, through a resolver and
             podman exec --user agent --workdir /workspace {task} git ls-remote origin >/dev/null 2>&1 && echo "resumed: its gate answers"
             rm -f "$HOME/take.py"
             """
-        Then its output contains "held ports: 4"
-        And its output contains "sockets on the resolver's port: 3"
+        Then its output contains "held ports: 5"
+        And its output contains "holders of the lookups' port: 2"
         And its output contains "all run: as another account"
-        And its output contains "all run: tcp: a free port is taken"
-        And its output contains "all run: udp: a free port is taken"
+        And its output contains "all run: a free port is taken"
         And its output contains "all run: took none"
         And its output contains "helpers ended: took none"
         And its output contains "ended: closed"

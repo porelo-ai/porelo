@@ -671,7 +671,17 @@ each under crun and gVisor release 20261224.0, in a container with a task's opti
 - Files of a mounted directory arrive in both directions while the container runs. pip and apt-get reach a plain http
   address of this host.
 
-**What it does not show:** IPv6, DNS over TCP, a whole task under gVisor, and Maven, npm or an agent at a plain http
+**A lookup is carried over TCP**, one connection for each, and the end of the stream ends the question. pasta sends a
+task's datagram on from the same port on this host, and where another program has that port, the datagram is lost and
+its tool waits for seconds. Measured on Ubuntu in a namespace of pasta `0.0~git20260120.386b5f5` alone, held to 20 source
+ports with all of them taken on the host: 0 of 20 lookups were answered over UDP, 20 of 20 over TCP.
+
+- **Standard DNS over TCP** puts a length before each question, which `socat` cannot add.
+- **A socket file of the host** is not opened by gVisor unless it is told to, by its own help.
+- **The resolver's socket in the task's network namespace** is not expected to be reached under gVisor, which has a
+  network stack of its own; this was not measured.
+
+**What it does not show:** IPv6, a whole task or a lookup under gVisor, and Maven, npm or an agent at a plain http
 address of this host. Under gVisor the agent's user can bind a free low port on the task's loopback, so the forwarder
 holds its ports before the agent starts. On Fedora `runsc` refuses a container with an SELinux label.
 
@@ -687,12 +697,12 @@ alone (`SO_REUSEPORT`).
 
 **Measured** on Ubuntu 26.04 (kernel 7.0) with two accounts: a port nobody held was taken by the other account
 whatever options it set; a held one was refused in all 18 tries, while it was served and after its server had ended. A
-connection to a held port nobody served was refused, and each of 200 datagrams reached the program that served.
+connection to a held port nobody served was refused.
 
 **Not chosen:**
 
 - **Sockets in an owner-only directory**, as the vault has: the forwarder, the firewall's rules and the gate's address
-  would all change, and lookups over UDP do not fit them.
+  would all change.
 - **Noticing the end and cutting the task off**: the port is free from the end until it is noticed.
 
 **Accepted exposure:** a port is free once the helper, `porelod` and the program that serves it are all gone at once.

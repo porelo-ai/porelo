@@ -1,0 +1,2 @@
+title: "A task's name lookups no longer depend on which ports other programs of this host use: one that left from a port another program had was lost, and its tool waited for seconds"
+type: fixed

@@ -288,7 +288,11 @@ final class TaskResumer {
         } catch (final org.fuin.porelo.core.process.CommandException ex) {
             return unreachable(ex.getMessage(), recorded.helpers().size(), logs);
         }
-        final String earlier = earlierNetwork(container);
+        final TaskHelpers known =
+                Files.isDirectory(state)
+                        ? recorded
+                        : TaskHelpers.readFrom(context.paths().tasks().taskRecord(container));
+        final String earlier = earlierNetwork(container, known, up);
         if (earlier != null) {
             return new Resumed(
                     Outcome.GUARANTEE_MISSING,
@@ -320,10 +324,6 @@ final class TaskResumer {
                     Outcome.ALREADY_RUNNING, 0, recorded.helpers().size(), null, logs, List.of());
         }
 
-        final TaskHelpers known =
-                Files.isDirectory(state)
-                        ? recorded
-                        : TaskHelpers.readFrom(context.paths().tasks().taskRecord(container));
         final java.util.Optional<NetworkServices.Ports> networkPorts =
                 NetworkServices.recorded(known.helpers());
         final String portTaken = NetworkServices.taken(known.helpers());
@@ -1449,17 +1449,23 @@ final class TaskResumer {
      * any more, so it can never come back; its files stay.
      *
      * @param container The task.
+     * @param known What its start recorded.
+     * @param up Whether it runs now.
      * @return The refusal, or {@code null} for a task of today's form or one without a record,
      *     whose container its hooks refuse.
      */
-    private @Nullable String earlierNetwork(final String container) {
+    private @Nullable String earlierNetwork(
+            final String container, final TaskHelpers known, final boolean up) {
         final org.fuin.porelo.wire.Sidecar sidecar = sidecar(container);
-        return sidecar == null || org.fuin.porelo.wire.Sidecar.NETWORK.equals(sidecar.network())
+        final boolean today =
+                sidecar == null || org.fuin.porelo.wire.Sidecar.NETWORK.equals(sidecar.network());
+        return today && !NetworkServices.withoutLookupPort(known.helpers())
                 ? null
                 : container
                         + " was made with an earlier form of its network, which this Porelo no"
-                        + " longer serves, so it cannot run again; take its files out with 'podman"
-                        + " cp "
+                        + " longer serves, so it cannot run again; its work is still in the "
+                        + (up ? "" : "stopped ")
+                        + "container; take its files out with 'podman cp "
                         + container
                         + ":/workspace ./recovered' and start the task anew";
     }

@@ -6,7 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
+import java.net.StandardSocketOptions;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -35,9 +37,9 @@ class NetworkServicesTest {
 
     private static final String CONTAINER = "porelo-uc-1";
 
-    private static final NetworkServices.Ports FIRST = new NetworkServices.Ports(41, 42, 43);
+    private static final NetworkServices.Ports FIRST = new NetworkServices.Ports(41, 45, 42, 43);
 
-    private static final NetworkServices.Ports SECOND = new NetworkServices.Ports(51, 52, 53);
+    private static final NetworkServices.Ports SECOND = new NetworkServices.Ports(51, 55, 52, 53);
 
     private static final InetAddress LOOPBACK = InetAddress.ofLiteral("127.0.0.1");
 
@@ -101,10 +103,7 @@ class NetworkServicesTest {
 
         assertThat(NetworkServices.keeper(recorded))
                 .hasValueSatisfying(
-                        keeper -> {
-                            assertThat(keeper.tcp()).containsExactly(41, 42, 43, 44);
-                            assertThat(keeper.udp()).containsExactly(41);
-                        });
+                        keeper -> assertThat(keeper.ports()).containsExactly(41, 45, 42, 43, 44));
         assertThat(asked).hasSize(2);
         assertThat(asked.getFirst()).contains("hold");
         assertThat(asked.getLast()).contains("serve");
@@ -133,7 +132,8 @@ class NetworkServicesTest {
         assertThat(ports).isEqualTo(SECOND);
         assertThat(begun).hasSize(3);
         assertThat(NetworkServices.keeper(recorded))
-                .hasValueSatisfying(keeper -> assertThat(keeper.tcp()).containsExactly(51, 52, 53));
+                .hasValueSatisfying(
+                        keeper -> assertThat(keeper.ports()).containsExactly(51, 55, 52, 53));
     }
 
     @Test
@@ -175,23 +175,37 @@ class NetworkServicesTest {
         assertThat(NetworkServices.endpoints(FIRST, SecurityClass.OFFLINE))
                 .extracting(HostEndpoint::port, HostEndpoint::protocol)
                 .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple(41, Destination.Protocol.UDP),
-                        org.assertj.core.groups.Tuple.tuple(41, Destination.Protocol.TCP));
+                        org.assertj.core.groups.Tuple.tuple(41, Destination.Protocol.TCP),
+                        org.assertj.core.groups.Tuple.tuple(45, Destination.Protocol.TCP));
         assertThat(NetworkServices.forwarder(FIRST, false, LimitFactors.DEFAULT))
                 .contains("UDP4-RECVFROM:53", "TCP4-LISTEN:53")
                 .doesNotContain("LISTEN:80", "LISTEN:443");
     }
 
+    /** A port held as a task's holder does, which shares it: freed, any program could take it. */
+    private static ServerSocket shared() throws IOException {
+        final ServerSocket socket = new ServerSocket();
+        try {
+            socket.setOption(StandardSocketOptions.SO_REUSEPORT, true);
+            socket.bind(new InetSocketAddress(LOOPBACK, 0));
+            return socket;
+        } catch (final IOException ex) {
+            socket.close();
+            throw ex;
+        }
+    }
+
     @Test
     void anOfflineTaskComesBackWhateverHoldsThePortsItNeverHad() throws IOException {
         // Harm: a task without a proxy is refused its return over a port nothing of it uses.
-        final int free;
-        try (ServerSocket resolver = new ServerSocket(0, 1, LOOPBACK)) {
-            free = resolver.getLocalPort();
-        }
-        try (ServerSocket other = new ServerSocket(0, 1, LOOPBACK)) {
+        try (ServerSocket resolver = shared();
+                ServerSocket lookups = shared();
+                ServerSocket other = new ServerSocket(0, 1, LOOPBACK)) {
+            final int free = resolver.getLocalPort();
+            final int lookup = lookups.getLocalPort();
             choices.addFirst(
-                    new NetworkServices.Ports(free, other.getLocalPort(), other.getLocalPort()));
+                    new NetworkServices.Ports(
+                            free, lookup, other.getLocalPort(), other.getLocalPort()));
             services("record; exec sleep 60")
                     .start(
                             CONTAINER,
@@ -292,8 +306,12 @@ class NetworkServicesTest {
                                                     + " TCP4:169.254.1.2:43",
                                             "TCP4-LISTEN:80,bind=127.0.0.2,backlog=256,fork"
                                                     + " TCP4:169.254.1.2:42",
-                                            "UDP4-RECVFROM:53,bind=127.0.0.2,fork"
-                                                    + " UDP4-SENDTO:169.254.1.2:41");
+                                            "TCP4-LISTEN:53,bind=127.0.0.2,backlog=256,fork"
+                                                    + " TCP4:169.254.1.2:41",
+                                            // Harm: over UDP, or cut after a second, a lookup is
+                                            // lost and its tool waits five seconds for it.
+                                            "-t 10 UDP4-RECVFROM:53,bind=127.0.0.2,fork"
+                                                    + " TCP4:169.254.1.2:45 &");
                         });
     }
 
@@ -340,15 +358,17 @@ class NetworkServicesTest {
     @Test
     void aRecordedPortAnotherProgramHoldsIsNamed() throws IOException {
         // Harm: a task comes back with its firewall open to another program's port.
-        final int free;
-        try (ServerSocket resolver = new ServerSocket(0, 1, LOOPBACK)) {
-            free = resolver.getLocalPort();
-        }
-        try (ServerSocket other = new ServerSocket(0, 1, LOOPBACK)) {
+        try (ServerSocket one = shared();
+                ServerSocket two = shared();
+                ServerSocket other = new ServerSocket(0, 1, LOOPBACK)) {
+            final int free = one.getLocalPort();
+            final int second = two.getLocalPort();
             final int port = other.getLocalPort();
-            assertThat(taken(new NetworkServices.Ports(port, 0, 0), 0))
+            assertThat(taken(new NetworkServices.Ports(port, free, 0, 0), 0))
                     .contains("port " + port, "resolver", "another program");
-            assertThat(taken(new NetworkServices.Ports(free, 0, 0), port))
+            assertThat(taken(new NetworkServices.Ports(free, port, 0, 0), 0))
+                    .contains("port " + port, "lookup listener", "another program");
+            assertThat(taken(new NetworkServices.Ports(free, second, 0, 0), port))
                     .contains("port " + port, "git gate", "another program");
         }
     }

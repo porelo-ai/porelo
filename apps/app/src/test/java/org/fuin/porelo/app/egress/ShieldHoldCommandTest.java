@@ -31,9 +31,7 @@ class ShieldHoldCommandTest {
                             "--pid-file",
                             pid.toString(),
                             "--tcp",
-                            port + "," + other.getLocalPort(),
-                            "--udp",
-                            String.valueOf(port));
+                            port + "," + other.getLocalPort());
 
             assertThat(exit).isEqualTo(73);
             assertThat(err.toString()).contains("tcp " + other.getLocalPort());

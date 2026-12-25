@@ -122,7 +122,7 @@ final class PortKeeping implements AutoCloseable {
                 keeper == null
                         ? List.of()
                         : held.computeIfAbsent(container, none -> new HeldPorts())
-                                .take(keeper.tcp(), keeper.udp()));
+                                .take(keeper.ports()));
     }
 
     private void settle(final String container, final Looked found) throws IOException {

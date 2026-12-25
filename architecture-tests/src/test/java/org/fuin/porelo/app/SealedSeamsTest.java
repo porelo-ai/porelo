@@ -29,7 +29,7 @@ class SealedSeamsTest {
     /** Each sealed member, as {@code <class>#<name>(<parameter count>)}. */
     static final List<String> SEALED =
             List.of(
-                    "org.fuin.porelo.app.egress.ShieldServeCommand#ownersFrom(2)",
+                    "org.fuin.porelo.app.egress.ShieldServeCommand#ownersFrom(1)",
                     "org.fuin.porelo.app.vault.HostForgeTokenCommand#gathering(7)",
                     "org.fuin.porelo.app.model.CredentialDeclarations#recordOnly(1)",
                     "org.fuin.porelo.app.model.CredentialDeclarations#describedBy(1)",

@@ -5,32 +5,29 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.Inet4Address;
 import java.net.InetSocketAddress;
-import java.net.SocketAddress;
-import java.net.StandardSocketOptions;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
-import java.nio.channels.DatagramChannel;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
 import java.util.function.Consumer;
-import java.util.stream.Collectors;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Answers a task's name lookups itself, over UDP and TCP, and asks no other resolver.
+ * Answers a task's name lookups itself and asks no other resolver.
+ *
+ * <p>A lookup the task sent as a datagram arrives over a connection of its own, which the task's
+ * forwarder opens ({@link LookupListener}): carried on as a datagram, it is lost where another
+ * program of this host has the port it leaves from. What the task asks over TCP arrives at a second
+ * listener as standard DNS, each question behind its length.
  *
  * <p>A name the task may reach has one address, at which its connections come to the proxy; a
  * declared service of this host has this host's; every other name does not exist. Any other type of
@@ -42,31 +39,25 @@ import org.jspecify.annotations.Nullable;
  */
 public final class NameResolver implements Runnable, AutoCloseable {
 
-    /** Decides whose datagrams are answered. */
+    /** Decides whose lookups are answered. */
     @FunctionalInterface
-    public interface Senders {
+    public interface Askers {
 
         /**
-         * Tells which datagrams are answered, by what is so once all of them have arrived.
+         * Tells which connections are answered, by what is so once all of them have arrived.
          *
-         * @param senders Where they came from.
-         * @param receiver The address they were received at.
+         * @param peers Their far addresses.
+         * @param here The address they arrived at.
          * @return Those that are.
          */
-        Set<InetSocketAddress> admitted(Set<InetSocketAddress> senders, InetSocketAddress receiver);
+        Set<InetSocketAddress> admitted(Set<InetSocketAddress> peers, InetSocketAddress here);
     }
 
-    /** How many TCP connections it answers at once; one more is closed as it arrives. */
+    /** How many connections of standard DNS it answers at once; one more is closed. */
     static final int MAX_CONNECTIONS = 64;
 
-    /** How long a TCP connection has for each whole question, before the limit factor. */
+    /** The limit of one question, before the limit factor. */
     private static final Duration QUESTION = Duration.ofSeconds(10);
-
-    /** What is asked for the socket's own buffer; the system gives as much as it allows. */
-    private static final int BUFFER = 4 * 1024 * 1024;
-
-    /** How many datagrams wait at most to be answered. */
-    private static final int MAX_WAITING = 1024;
 
     private static final int MAX_FAILURES = 10;
 
@@ -101,7 +92,7 @@ public final class NameResolver implements Runnable, AutoCloseable {
                     Map.entry(65, "HTTPS"),
                     Map.entry(255, "ANY"));
 
-    private final DatagramChannel udp;
+    private final LookupListener lookups;
 
     private final ServerSocketChannel tcp;
 
@@ -113,13 +104,9 @@ public final class NameResolver implements Runnable, AutoCloseable {
 
     private final PortRelay.Admission admission;
 
-    private final Senders senders;
-
     private final TaskLog log;
 
     private final Duration question;
-
-    private final BlockingQueue<Question> waiting = new LinkedBlockingQueue<>(MAX_WAITING);
 
     private final Semaphore slots = new Semaphore(MAX_CONNECTIONS);
 
@@ -130,144 +117,82 @@ public final class NameResolver implements Runnable, AutoCloseable {
     /**
      * Constructor.
      *
-     * @param udp The bound datagram socket, which the resolver closes.
-     * @param tcp The bound listener, which the resolver closes.
+     * @param lookups The bound listener for single lookups, which the resolver closes.
+     * @param tcp The bound listener for standard DNS, which the resolver closes.
      * @param names What the task may reach.
      * @param proxy The address of every name it may reach.
      * @param host The address of this host's declared services, or {@code null} where there are
      *     none.
-     * @param admission Which TCP connections are answered.
-     * @param senders Whose datagrams are answered; any other is dropped without a line, since each
+     * @param admission Which connections of standard DNS are answered.
+     * @param askers Whose lookups are answered; any other is closed without a line, since each
      *     could be one of very many.
      * @param log Takes each question's line.
-     * @param limits The factors its time limit follows.
+     * @param limits The factors its time limits follow.
      */
     public NameResolver(
-            DatagramChannel udp,
+            ServerSocketChannel lookups,
             ServerSocketChannel tcp,
             TaskNames names,
             Inet4Address proxy,
             @Nullable Inet4Address host,
             PortRelay.Admission admission,
-            Senders senders,
+            Askers askers,
             Consumer<String> log,
             LimitFactors limits) {
         this(
-                udp,
+                lookups,
                 tcp,
                 names,
                 proxy,
                 host,
                 admission,
-                senders,
+                askers,
                 new TaskLog(log, Clock.systemUTC()),
-                limits.machines(QUESTION));
+                limit(limits));
     }
 
     /** Constructor with the clock and the time limit, for a test. */
     NameResolver(
-            DatagramChannel udp,
+            ServerSocketChannel lookups,
             ServerSocketChannel tcp,
             TaskNames names,
             Inet4Address proxy,
             @Nullable Inet4Address host,
             PortRelay.Admission admission,
-            Senders senders,
+            Askers askers,
             TaskLog log,
             Duration question) {
-        this.udp = udp;
         this.tcp = tcp;
         this.names = names;
         this.proxy = proxy.getAddress();
         this.host = host == null ? null : host.getAddress();
         this.admission = admission;
-        this.senders = senders;
         this.log = log;
         this.question = question;
+        this.lookups = new LookupListener(lookups, askers, this::answer, question);
     }
 
-    private record Question(InetSocketAddress from, byte[] message) {}
+    /**
+     * Returns how long a lookup may take from its admission to its answer written, and a connection
+     * of standard DNS for each question.
+     *
+     * @param limits The account's factors.
+     * @return It.
+     */
+    public static Duration limit(LimitFactors limits) {
+        return limits.machines(QUESTION);
+    }
 
-    /** Answers until it is closed, or until one of its two sockets keeps failing. */
+    /** Answers until it is closed, or until one of its two listeners keeps failing. */
     @Override
     public void run() {
-        try {
-            udp.setOption(StandardSocketOptions.SO_RCVBUF, BUFFER);
-        } catch (IOException ex) {
-            // It has less room for a burst then.
-        }
         final Thread connections =
                 Thread.ofPlatform().name("porelo-names-tcp").daemon(true).start(this::accept);
-        final Thread answers =
-                Thread.ofPlatform().name("porelo-names-udp").daemon(true).start(this::answer);
         try {
-            // It only receives: a build asks many names at once, and what waits in the socket while
-            // their senders are looked up would soon be more than the system keeps.
-            final ByteBuffer buffer = ByteBuffer.allocate(4096);
-            int failed = 0;
-            while (running) {
-                try {
-                    final SocketAddress from = udp.receive(buffer.clear());
-                    final byte[] message = new byte[buffer.flip().remaining()];
-                    buffer.get(message);
-                    if (from instanceof InetSocketAddress sender) {
-                        // One more than are kept is lost, as it would be in the socket.
-                        waiting.offer(new Question(sender, message));
-                    }
-                    failed = 0;
-                } catch (IOException ex) {
-                    failed++;
-                    if (!running || failed >= MAX_FAILURES) {
-                        return;
-                    }
-                    Thread.sleep(BACK_OFF.multipliedBy(failed));
-                }
-            }
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
+            lookups.run();
         } finally {
             close();
             connections.interrupt();
-            answers.interrupt();
-        }
-    }
-
-    /** Answers all the questions that wait together, so that they share one look at the senders. */
-    private void answer() {
-        try {
-            while (running) {
-                final List<Question> questions = new ArrayList<>();
-                questions.add(waiting.take());
-                waiting.drainTo(questions);
-                answer(questions);
-            }
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-        } catch (IOException ex) {
-            // The socket is closed.
-        } finally {
-            close();
-        }
-    }
-
-    private void answer(List<Question> questions) throws IOException {
-        if (!(udp.getLocalAddress() instanceof InetSocketAddress receiver)) {
-            return;
-        }
-        final Set<InetSocketAddress> admitted =
-                senders.admitted(
-                        questions.stream().map(Question::from).collect(Collectors.toSet()),
-                        receiver);
-        for (final Question each : questions) {
-            final byte[] answer =
-                    admitted.contains(each.from()) ? answer(ByteBuffer.wrap(each.message())) : null;
-            if (answer != null) {
-                try {
-                    udp.send(ByteBuffer.wrap(answer), each.from());
-                } catch (IOException ex) {
-                    // This one's answer is lost, never the others'; its client asks again.
-                }
-            }
         }
     }
 
@@ -452,15 +377,11 @@ public final class NameResolver implements Runnable, AutoCloseable {
     @Override
     public void close() {
         running = false;
-        try {
-            udp.close();
-        } catch (IOException ex) {
-            // Nothing useful to do while shutting down.
-        }
+        lookups.close();
         try {
             tcp.close();
         } catch (IOException ex) {
-            // The same.
+            // Nothing useful to do while shutting down.
         }
         open.forEach(NameResolver::quietly);
     }

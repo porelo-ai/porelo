@@ -43,6 +43,8 @@ class NetworkBlockCheckTest {
                             "serve",
                             "--resolver-port",
                             "42000",
+                            "--lookup-port",
+                            "42003",
                             "--http-port",
                             "42001",
                             "--https-port",

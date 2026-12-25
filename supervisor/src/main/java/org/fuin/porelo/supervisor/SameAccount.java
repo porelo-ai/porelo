@@ -28,7 +28,7 @@ public final class SameAccount implements PortRelay.Admission {
     /** How a refused peer is named whose owner cannot be told. */
     public static final String UNKNOWN = "unknown";
 
-    /** What is told, once, when the senders of datagrams can no longer be looked up. */
+    /** What is told, once, when the peers of many connections cannot be looked up. */
     public static final String UNREAD = "unread";
 
     private final long uid;
@@ -68,8 +68,7 @@ public final class SameAccount implements PortRelay.Admission {
     /**
      * Admits only the account that runs this process, looked up where the caller says.
      *
-     * @param owners Where the owner of a connection's far end, or of a datagram's sender, is looked
-     *     up.
+     * @param owners Where the owner of a connection's far end is looked up.
      * @param refused Told the peer of each refusal.
      * @return The check.
      * @throws SupervisorException If this process's own account cannot be read, or is one the
@@ -164,18 +163,17 @@ public final class SameAccount implements PortRelay.Admission {
     }
 
     /**
-     * Admits datagrams by the account that owns the socket each was sent from. When that cannot be
-     * looked up, all are refused and {@link #UNREAD} is told, again only once a lookup worked.
+     * Admits connections by the account that opened each, all of them looked up together. When that
+     * cannot be done, all are refused and {@link #UNREAD} is told, again only once a lookup worked.
      *
-     * @param senders Where they came from.
-     * @param receiver The address they were received at.
+     * @param peers Their far addresses.
+     * @param here The address they arrived at.
      * @return Those of this account; one that cannot be told is not among them.
      */
-    public Set<InetSocketAddress> admitted(
-            Set<InetSocketAddress> senders, InetSocketAddress receiver) {
+    public Set<InetSocketAddress> admitted(Set<InetSocketAddress> peers, InetSocketAddress here) {
         Map<InetSocketAddress, List<PeerOwners.Owner>> found;
         try {
-            found = owners.owners(senders, receiver);
+            found = owners.owners(peers, here);
             unread = false;
         } catch (IOException | RuntimeException ex) {
             found = Map.of();
@@ -185,9 +183,9 @@ public final class SameAccount implements PortRelay.Admission {
             }
         }
         final Set<InetSocketAddress> admitted = new HashSet<>();
-        for (final InetSocketAddress sender : senders) {
-            if (told(peer(found.getOrDefault(sender, List.of())))) {
-                admitted.add(sender);
+        for (final InetSocketAddress each : peers) {
+            if (told(peer(found.getOrDefault(each, List.of())))) {
+                admitted.add(each);
             }
         }
         return admitted;

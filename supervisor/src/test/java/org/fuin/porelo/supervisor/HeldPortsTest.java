@@ -6,14 +6,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.net.BindException;
 import java.net.ConnectException;
-import java.net.DatagramPacket;
-import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.ByteBuffer;
-import java.nio.channels.DatagramChannel;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 import java.util.List;
@@ -37,10 +34,8 @@ class HeldPortsTest {
 
     @BeforeEach
     void aFreePort() throws IOException {
-        try (ServerSocket tcp = new ServerSocket(0, 1, LOOPBACK);
-                DatagramSocket udp =
-                        new DatagramSocket(new InetSocketAddress(LOOPBACK, tcp.getLocalPort()))) {
-            port = udp.getLocalPort();
+        try (ServerSocket free = new ServerSocket(0, 1, LOOPBACK)) {
+            port = free.getLocalPort();
         }
         address = new InetSocketAddress(LOOPBACK, port);
     }
@@ -48,16 +43,13 @@ class HeldPortsTest {
     @Test
     void aPortWhoseServerEndedIsRefusedToAProgramThatDoesNotShareIt() throws IOException {
         try (HeldPorts held = new HeldPorts()) {
-            assertThat(held.take(List.of(port), List.of(port))).isEmpty();
+            assertThat(held.take(List.of(port))).isEmpty();
             HeldPorts.listener(address, 8).close();
-            HeldPorts.datagrams(port).close();
 
             assertThatThrownBy(() -> new ServerSocket(port, 1, LOOPBACK).close())
                     .isInstanceOf(BindException.class);
             assertThatThrownBy(() -> new ServerSocket(port).close())
                     .as("every address of this host, the loopback among them")
-                    .isInstanceOf(BindException.class);
-            assertThatThrownBy(() -> new DatagramSocket(address).close())
                     .isInstanceOf(BindException.class);
         }
         try (ServerSocket free = new ServerSocket(port, 1, LOOPBACK)) {
@@ -68,7 +60,7 @@ class HeldPortsTest {
     @Test
     void nobodyListeningAConnectionIsRefusedAndOneServedAgainIsAnswered() throws IOException {
         try (HeldPorts held = new HeldPorts()) {
-            held.take(List.of(port), List.of());
+            held.take(List.of(port));
             for (int run = 0; run < 2; run++) {
                 assertThatThrownBy(() -> new Socket(LOOPBACK, port).close())
                         .isInstanceOf(ConnectException.class);
@@ -83,30 +75,9 @@ class HeldPortsTest {
             }
         }
         try (HeldPorts again = new HeldPorts()) {
-            assertThat(again.take(List.of(port), List.of()))
+            assertThat(again.take(List.of(port)))
                     .as("held anew right after connections ended")
                     .isEmpty();
-        }
-    }
-
-    @Test
-    void everyDatagramReachesTheOneThatServesWhateverPortItCameFrom() throws IOException {
-        // Harm: some of the task's lookups go to the socket that only holds, and time out.
-        try (HeldPorts held = new HeldPorts()) {
-            held.take(List.of(), List.of(port));
-            try (DatagramChannel serving = HeldPorts.datagrams(port);
-                    HeldPorts second = new HeldPorts()) {
-                assertThat(second.take(List.of(), List.of(port))).isEmpty();
-                serving.socket().setSoTimeout(5_000);
-                for (int sent = 0; sent < 200; sent++) {
-                    try (DatagramSocket client = new DatagramSocket()) {
-                        client.send(new DatagramPacket(new byte[] {(byte) sent}, 1, address));
-                    }
-                    final DatagramPacket got = new DatagramPacket(new byte[1], 1);
-                    serving.socket().receive(got);
-                    assertThat(got.getData()[0]).isEqualTo((byte) sent);
-                }
-            }
         }
     }
 
@@ -114,7 +85,7 @@ class HeldPortsTest {
     void whatCouldNotBeHeldIsNamedAndTheRestIsKept() throws IOException {
         try (ServerSocket other = new ServerSocket(0, 1, LOOPBACK);
                 HeldPorts held = new HeldPorts()) {
-            assertThat(held.take(List.of(port, other.getLocalPort()), List.of(port)))
+            assertThat(held.take(List.of(other.getLocalPort(), port)))
                     .singleElement()
                     .asString()
                     .startsWith("tcp " + other.getLocalPort());

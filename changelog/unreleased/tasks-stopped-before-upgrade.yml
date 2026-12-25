@@ -1,2 +1,2 @@
-title: "Stop every task before this upgrade: a task that runs across it goes on, but once stopped it does not start again while its helpers from before still run. If one was forgotten, do not remove it: restart the machine, which ends them, then run `porelo task start`, and it comes back with all of its work"
+title: "A task made before this version cannot be started again after the upgrade, so hand its work over before you upgrade: a task that runs across it goes on until it is stopped. Its work stays in the stopped container, and `podman cp <container>:/workspace ./recovered` copies it out"
 type: changed

@@ -6,15 +6,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
-import java.net.DatagramPacket;
-import java.net.DatagramSocket;
+import java.io.IOException;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
-import java.nio.channels.DatagramChannel;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -23,7 +22,11 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import org.junit.jupiter.api.AfterEach;
@@ -43,23 +46,30 @@ class NameResolverTest {
     private static final InetSocketAddress ANY_PORT =
             new InetSocketAddress(InetAddress.ofLiteral("127.0.0.1"), 0);
 
+    /** What one lookup, and each question of standard DNS, has in all. */
+    private static final Duration LIMIT = Duration.ofMillis(500);
+
     private final List<String> log = new CopyOnWriteArrayList<>();
 
     private volatile boolean admitted = true;
 
-    private volatile NameResolver.Senders senders = (from, receiver) -> from;
+    private volatile NameResolver.Askers askers = (peers, here) -> peers;
 
     private NameResolver resolver;
 
-    private InetSocketAddress udp;
+    private InetSocketAddress lookups;
 
     private InetSocketAddress tcp;
 
     @BeforeEach
     void serve() throws Exception {
-        final DatagramChannel datagrams = DatagramChannel.open().bind(ANY_PORT);
+        serve(LIMIT);
+    }
+
+    private void serve(final Duration limit) throws Exception {
+        final ServerSocketChannel asking = ServerSocketChannel.open().bind(ANY_PORT, 4096);
         final ServerSocketChannel listener = ServerSocketChannel.open().bind(ANY_PORT);
-        udp = (InetSocketAddress) datagrams.getLocalAddress();
+        lookups = (InetSocketAddress) asking.getLocalAddress();
         tcp = (InetSocketAddress) listener.getLocalAddress();
         final TaskNames names =
                 new TaskNames() {
@@ -75,18 +85,18 @@ class NameResolverTest {
                 };
         resolver =
                 new NameResolver(
-                        datagrams,
+                        asking,
                         listener,
                         names,
                         (Inet4Address) InetAddress.ofLiteral("127.0.0.2"),
                         (Inet4Address) InetAddress.ofLiteral("192.0.2.9"),
                         client -> admitted,
-                        (from, receiver) -> senders.admitted(from, receiver),
+                        (peers, here) -> askers.admitted(peers, here),
                         new TaskLog(
                                 log::add,
                                 Clock.fixed(
                                         Instant.parse("2026-11-14T09:00:00.123Z"), ZoneOffset.UTC)),
-                        Duration.ofMillis(500));
+                        limit);
         Thread.ofPlatform().daemon(true).start(resolver);
     }
 
@@ -137,7 +147,7 @@ class NameResolverTest {
         question[12] = 9;
         question[14] = '.';
 
-        assertThat(read(datagram(question))).isEqualTo("3 none");
+        assertThat(read(lookup(question))).isEqualTo("3 none");
         assertThat(log).containsExactly("2026-11-14T09:00:00Z A a?example.org refused");
     }
 
@@ -145,12 +155,12 @@ class NameResolverTest {
     void whatIsNoQuestionGetsNoAnswerOfAName() throws Exception {
         final byte[] pointer = question("a.example.org", A);
         pointer[12] = (byte) 0xc0;
-        assertThat(read(datagram(pointer))).as("a pointer").isEqualTo("1 none");
+        assertThat(read(lookup(pointer))).as("a pointer").isEqualTo("1 none");
         final byte[] cut = Arrays.copyOf(question("a.example.org", A), 20);
-        assertThat(read(datagram(cut))).as("a name cut off").isEqualTo("1 none");
+        assertThat(read(lookup(cut))).as("a name cut off").isEqualTo("1 none");
         final byte[] update = question("a.example.org", A);
         update[2] = 0x28;
-        assertThat(read(datagram(update))).as("another kind of message").isEqualTo("4 none");
+        assertThat(read(lookup(update))).as("another kind of message").isEqualTo("4 none");
         final byte[] answer = question("a.example.org", A);
         answer[2] = (byte) 0x80;
         assertThat(resolver.answer(ByteBuffer.wrap(answer))).as("an answer").isNull();
@@ -159,50 +169,267 @@ class NameResolverTest {
     }
 
     /** The check as the command makes it, over this machine's socket tables. */
-    private static NameResolver.Senders ofThisAccount() {
-        return SameAccount.ofThisProcess(new ProcNetUdp(), uid -> {})::admitted;
+    private static NameResolver.Askers ofThisAccount() {
+        return SameAccount.ofThisProcess(new ProcNetTcp(), uid -> {})::admitted;
+    }
+
+    /** As {@link #ofThisAccount()}, with the connections from some ports made another account's. */
+    private static NameResolver.Askers ofThisAccountBut(final Set<Integer> others) {
+        final PeerOwners tables = new ProcNetTcp();
+        return SameAccount.ofThisProcess(
+                        new PeerOwners() {
+                            @Override
+                            public List<Owner> owners(
+                                    final InetSocketAddress peer, final InetSocketAddress local) {
+                                throw new UnsupportedOperationException("one at a time");
+                            }
+
+                            @Override
+                            public Map<InetSocketAddress, List<Owner>> owners(
+                                    final Set<InetSocketAddress> peers,
+                                    final InetSocketAddress local)
+                                    throws IOException {
+                                final Map<InetSocketAddress, List<Owner>> found =
+                                        new HashMap<>(tables.owners(peers, local));
+                                found.replaceAll(
+                                        (peer, owners) ->
+                                                others.contains(peer.getPort())
+                                                        ? List.of(new Owner(4711, true))
+                                                        : owners);
+                                return found;
+                            }
+                        },
+                        uid -> {})
+                ::admitted;
     }
 
     @Test
-    void aBurstOfLookupsIsAnsweredWholeThoughSomeSendersAreGone() throws Exception {
-        senders = ofThisAccount();
+    void aBurstOfLookupsIsAnsweredWholeWhileOthersOfItAreAnotherAccounts() throws Exception {
+        // Harm: a build that asks many names at once is told that some do not exist, or waits.
+        final Set<Integer> others = ConcurrentHashMap.newKeySet();
+        askers = ofThisAccountBut(others);
         final byte[] question = question("a.example.org", A);
-        final List<DatagramSocket> asking = new ArrayList<>();
+        final List<Socket> asking = new ArrayList<>();
+        final List<Socket> foreign = new ArrayList<>();
         try {
-            for (int i = 0; i < 200; i++) {
-                asking.add(new DatagramSocket(0, udp.getAddress()));
-            }
-            final long since = System.nanoTime();
-            for (int i = 0; i < 200; i++) {
-                asking.get(i).send(new DatagramPacket(question, question.length, udp));
-                if (i % 4 == 0) {
-                    try (DatagramSocket gone = new DatagramSocket(0, udp.getAddress())) {
-                        gone.send(new DatagramPacket(question, question.length, udp));
+            for (int i = 0; i < 300; i++) {
+                if (i % 3 == 0) {
+                    final Socket other = new Socket();
+                    foreign.add(other);
+                    other.bind(ANY_PORT);
+                    others.add(other.getLocalPort());
+                    other.connect(lookups);
+                    try {
+                        other.getOutputStream().write(question);
+                        other.shutdownOutput();
+                    } catch (final SocketException ex) {
+                        // Closed already.
                     }
                 }
+                final Socket client = connected(lookups);
+                asking.add(client);
+                client.getOutputStream().write(question);
+                client.shutdownOutput();
             }
-            for (final DatagramSocket each : asking) {
-                each.setSoTimeout(5000);
-                final DatagramPacket answer = new DatagramPacket(new byte[512], 512);
-                each.receive(answer);
-                assertThat(read(Arrays.copyOf(answer.getData(), answer.getLength())))
+            for (final Socket each : asking) {
+                assertThat(read(each.getInputStream().readAllBytes()))
                         .isEqualTo("0 [127, 0, 0, 2]");
             }
-            assertThat(Duration.ofNanos(System.nanoTime() - since))
-                    .as("shorter than a client waits before it asks again")
-                    .isLessThan(Duration.ofSeconds(5));
+            for (final Socket each : foreign) {
+                each.setSoTimeout(5000);
+                try {
+                    assertThat(each.getInputStream().read()).as("no answer").isEqualTo(-1);
+                } catch (final SocketException ex) {
+                    // Closed unread, which the kernel answers with a reset.
+                }
+            }
         } finally {
-            asking.forEach(DatagramSocket::close);
+            closed(asking);
+            closed(foreign);
         }
-        assertThat(asked("b.example.org", A)).as("still answering").isEqualTo("3 none");
+        assertThat(log).as("a line for each of the task's own").hasSize(300);
     }
 
     @Test
-    void aSenderOfAnotherAccountOrNoneGetsNoAnswerAndNoLine() throws Exception {
+    void silentConnectionsOfAnotherAccountDoNotDelayALookupBehindThem() throws Exception {
+        // Harm: any account of this host keeps a task from every name.
+        final Set<Integer> others = ConcurrentHashMap.newKeySet();
+        final NameResolver.Askers check = ofThisAccountBut(others);
+        final CountDownLatch looking = new CountDownLatch(1);
+        final CountDownLatch all = new CountDownLatch(1);
+        final List<Integer> together = new CopyOnWriteArrayList<>();
+        askers =
+                (peers, here) -> {
+                    together.add(peers.size());
+                    looking.countDown();
+                    try {
+                        all.await();
+                    } catch (final InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return check.admitted(peers, here);
+                };
+        final List<Socket> silent = new ArrayList<>();
+        try (Socket client = new Socket()) {
+            for (int i = 0; i < 600; i++) {
+                final Socket other = new Socket();
+                silent.add(other);
+                other.bind(ANY_PORT);
+                others.add(other.getLocalPort());
+                other.connect(lookups);
+                if (i == 0) {
+                    // The others wait together while who this one is is looked up.
+                    looking.await();
+                }
+            }
+            client.connect(lookups);
+            client.setSoTimeout(5000);
+            client.getOutputStream().write(question("a.example.org", A));
+            client.shutdownOutput();
+            final long since = System.nanoTime();
+            all.countDown();
+
+            assertThat(read(client.getInputStream().readAllBytes())).isEqualTo("0 [127, 0, 0, 2]");
+            assertThat(Duration.ofNanos(System.nanoTime() - since))
+                    .as("none of them is waited for")
+                    .isLessThan(LIMIT.multipliedBy(4));
+            assertThat(together).as("looked up in one reading").containsExactly(1, 600);
+        } finally {
+            closed(silent);
+        }
+    }
+
+    @Test
+    void aQuestionIsAnsweredOnceItsStreamEndsAndTheConnectionWithIt() throws Exception {
+        resolver.close();
+        serve(Duration.ofMinutes(5));
+        final byte[] question = question("a.example.org", A);
+        try (Socket client = connected(lookups)) {
+            client.setTcpNoDelay(true);
+            client.getOutputStream().write(question, 0, 20);
+            Thread.sleep(50);
+            client.getOutputStream().write(question, 20, question.length - 20);
+            client.setSoTimeout(300);
+            assertThatThrownBy(() -> client.getInputStream().read())
+                    .as("whole, but its stream goes on")
+                    .isInstanceOf(SocketTimeoutException.class);
+            client.setSoTimeout(5000);
+            client.shutdownOutput();
+
+            assertThat(read(client.getInputStream().readAllBytes())).isEqualTo("0 [127, 0, 0, 2]");
+        }
+        assertThat(log).hasSize(1);
+    }
+
+    @Test
+    void theLongestQuestionIsAnsweredAndALongerOrAnEmptyOneIsNot() throws Exception {
+        final byte[] question = question("a.example.org", A);
+
+        assertThat(read(lookup(Arrays.copyOf(question, 4096)))).isEqualTo("0 [127, 0, 0, 2]");
+        log.clear();
+        assertThat(lookup(Arrays.copyOf(question, 4097))).isEmpty();
+        assertThat(lookup(new byte[0])).isEmpty();
+        assertThat(log).isEmpty();
+    }
+
+    @Test
+    void aConnectionThatGoesOnSendingIsClosedAtItsOneDeadline() throws Exception {
+        // Harm: a few connections that dribble hold every place for good.
+        try (Socket client = connected(lookups)) {
+            client.setTcpNoDelay(true);
+            final long since = System.nanoTime();
+            final Thread dribbling =
+                    Thread.ofPlatform()
+                            .daemon(true)
+                            .start(
+                                    () -> {
+                                        try {
+                                            for (int i = 0; i < 100; i++) {
+                                                client.getOutputStream().write(0);
+                                                Thread.sleep(50);
+                                            }
+                                        } catch (final Exception ex) {
+                                            // Closed.
+                                        }
+                                    });
+            try {
+                assertThat(client.getInputStream().read()).isEqualTo(-1);
+            } catch (final SocketException ex) {
+                // Reset, which is closed too.
+            }
+            assertThat(Duration.ofNanos(System.nanoTime() - since))
+                    .isBetween(LIMIT.dividedBy(2), LIMIT.multipliedBy(5));
+            dribbling.interrupt();
+            dribbling.join();
+        }
+        assertThat(log).isEmpty();
+    }
+
+    @Test
+    void oneMoreThanHavePlacesWaitsAndIsAnsweredOnceOneIsFree() throws Exception {
+        // Harm: a lookup of a large burst is lost instead of answered a moment later.
+        resolver.close();
+        serve(Duration.ofMinutes(5));
+        final List<Socket> silent = new ArrayList<>();
+        try {
+            for (int i = 0; i < LookupListener.MAX_OPEN; i++) {
+                silent.add(connected(lookups));
+            }
+            try (Socket client = connected(lookups)) {
+                client.getOutputStream().write(question("a.example.org", A));
+                client.shutdownOutput();
+                client.setSoTimeout(500);
+                assertThatThrownBy(() -> client.getInputStream().read())
+                        .as("neither answered nor closed")
+                        .isInstanceOf(SocketTimeoutException.class);
+
+                silent.getFirst().close();
+
+                client.setSoTimeout(5000);
+                assertThat(read(client.getInputStream().readAllBytes()))
+                        .isEqualTo("0 [127, 0, 0, 2]");
+            }
+        } finally {
+            closed(silent);
+        }
+    }
+
+    @Test
+    void anotherAccountsConnectionIsClosedUnreadWhileEveryPlaceIsTaken() throws Exception {
+        // Harm: another account's connections wait for places and take them from the task's own.
+        resolver.close();
+        serve(Duration.ofMinutes(5));
+        final Set<Integer> others = ConcurrentHashMap.newKeySet();
+        final NameResolver.Askers check = ofThisAccountBut(others);
+        final CountDownLatch looked = new CountDownLatch(LookupListener.MAX_OPEN);
+        askers =
+                (peers, here) -> {
+                    peers.forEach(peer -> looked.countDown());
+                    return check.admitted(peers, here);
+                };
+        final List<Socket> silent = new ArrayList<>();
+        try (Socket other = new Socket()) {
+            for (int i = 0; i < LookupListener.MAX_OPEN; i++) {
+                silent.add(connected(lookups));
+            }
+            // The next one is taken only once each of these has its place.
+            looked.await();
+            other.bind(ANY_PORT);
+            others.add(other.getLocalPort());
+            other.connect(lookups);
+            other.setSoTimeout(5000);
+
+            assertThat(other.getInputStream().read()).as("closed without a place").isEqualTo(-1);
+        } finally {
+            closed(silent);
+        }
+    }
+
+    @Test
+    void aLookupOfAnotherAccountOrOfNoneToldGetsNoAnswerAndNoLine() throws Exception {
         final long own =
                 SameAccount.effectiveUid(
                         java.nio.file.Files.readString(java.nio.file.Path.of("/proc/self/status")));
-        final byte[] question = question("a.example.org", A);
         for (final List<PeerOwners.Owner> found :
                 List.of(
                         List.of(new PeerOwners.Owner(own + 1, true)),
@@ -210,37 +437,30 @@ class NameResolverTest {
                         List.of(
                                 new PeerOwners.Owner(own, true),
                                 new PeerOwners.Owner(own + 1, true)))) {
-            senders = SameAccount.ofThisProcess((peer, local) -> found, uid -> {})::admitted;
-            try (DatagramSocket other = new DatagramSocket(0, udp.getAddress())) {
-                other.setSoTimeout(300);
-                other.send(new DatagramPacket(question, question.length, udp));
-                assertThatThrownBy(() -> other.receive(new DatagramPacket(new byte[512], 512)))
-                        .as("%s", found)
-                        .isInstanceOf(SocketTimeoutException.class);
-            }
+            askers = SameAccount.ofThisProcess((peer, local) -> found, uid -> {})::admitted;
+            assertThat(lookup(question("a.example.org", A))).as("%s", found).isEmpty();
         }
         assertThat(log).isEmpty();
     }
 
     @Test
-    void aSenderThatIsGoneIsDroppedWithoutALine() throws Exception {
+    void aLookupWhoseAskerIsGoneIsDroppedWithoutALine() throws Exception {
         final CountDownLatch gone = new CountDownLatch(1);
         final CountDownLatch checked = new CountDownLatch(1);
-        final NameResolver.Senders check = ofThisAccount();
-        senders =
-                (from, receiver) -> {
+        final NameResolver.Askers check = ofThisAccount();
+        askers =
+                (peers, here) -> {
                     try {
                         gone.await();
                     } catch (final InterruptedException ex) {
                         Thread.currentThread().interrupt();
                     }
-                    final var admitted = check.admitted(from, receiver);
+                    final var admitted = check.admitted(peers, here);
                     checked.countDown();
                     return admitted;
                 };
-        final byte[] question = question("a.example.org", A);
-        try (DatagramSocket client = new DatagramSocket(0, udp.getAddress())) {
-            client.send(new DatagramPacket(question, question.length, udp));
+        try (Socket client = connected(lookups)) {
+            client.getOutputStream().write(question("a.example.org", A));
         }
         gone.countDown();
         checked.await();
@@ -251,7 +471,7 @@ class NameResolverTest {
 
     @Test
     void severalQuestionsAreAnsweredOverOneConnection() throws Exception {
-        try (Socket client = connected()) {
+        try (Socket client = connected(tcp)) {
             assertThat(read(over(client, question("a.example.org", A))))
                     .isEqualTo("0 [127, 0, 0, 2]");
             assertThat(read(over(client, question("b.example.org", A)))).isEqualTo("3 none");
@@ -260,7 +480,7 @@ class NameResolverTest {
 
     @Test
     void aConnectionThatAsksNothingIsClosedInTime() throws Exception {
-        try (Socket client = connected()) {
+        try (Socket client = connected(tcp)) {
             client.getOutputStream().write(0);
             assertThat(client.getInputStream().read()).isEqualTo(-1);
         }
@@ -269,14 +489,14 @@ class NameResolverTest {
     @Test
     void aConnectionOfAnotherAccountIsClosed() throws Exception {
         admitted = false;
-        try (Socket client = connected()) {
+        try (Socket client = connected(tcp)) {
             assertThat(client.getInputStream().read()).isEqualTo(-1);
         }
         assertThat(log).isEmpty();
     }
 
-    private Socket connected() throws Exception {
-        final Socket client = new Socket(tcp.getAddress(), tcp.getPort());
+    private static Socket connected(final InetSocketAddress to) throws Exception {
+        final Socket client = new Socket(to.getAddress(), to.getPort());
         client.setSoTimeout(5000);
         return client;
     }
@@ -291,16 +511,26 @@ class NameResolverTest {
     }
 
     private String asked(final String name, final int type) throws Exception {
-        return read(datagram(question(name, type)));
+        return read(lookup(question(name, type)));
     }
 
-    private byte[] datagram(final byte[] question) throws Exception {
-        try (DatagramSocket socket = new DatagramSocket(0, udp.getAddress())) {
-            socket.setSoTimeout(5000);
-            socket.send(new DatagramPacket(question, question.length, udp));
-            final DatagramPacket answer = new DatagramPacket(new byte[512], 512);
-            socket.receive(answer);
-            return Arrays.copyOf(answer.getData(), answer.getLength());
+    /** Asks as the task's forwarder does, and returns all that came back. */
+    private byte[] lookup(final byte[] question) throws Exception {
+        try (Socket client = connected(lookups)) {
+            try {
+                client.getOutputStream().write(question);
+                client.shutdownOutput();
+                return client.getInputStream().readAllBytes();
+            } catch (final SocketException ex) {
+                // Closed before it was read, which the kernel answers with a reset.
+                return new byte[0];
+            }
+        }
+    }
+
+    private static void closed(final List<Socket> sockets) throws IOException {
+        for (final Socket each : sockets) {
+            each.close();
         }
     }
 

@@ -48,6 +48,8 @@ description: How porelo's parts behave: containers, firewall, credentials, tasks
   person allowed.
 - **A task's ports on this host are held until it stops**, by its helper `ports` (`shield hold`) and by porelod
   (`PortKeeping`): whatever serves one binds it through `HeldPorts`, since a plain bind is refused beside them.
+- **A lookup goes from the forwarder to the resolver over a TCP connection of its own** (`LookupListener`), its question
+  ended by the end of the stream: a datagram is lost where another program of the host has its source port.
 - **A start's order is fixed**: ports held, program on them, rules, container, loaded rules compared, forwarder as the
   container's root, probe, helpers. Nothing of the agent's user runs before the forwarder listens.
 - **The rules stand on the task's interfaces (family `netdev`, hook `egress`), with no conntrack and no `oif lo`**:

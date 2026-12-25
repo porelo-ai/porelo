@@ -47,7 +47,8 @@ public final class EgressProxy implements Runnable, AutoCloseable {
 
     /**
      * How many connections it carries at once; one more is closed as it arrives. Two descriptors
-     * each, on two proxies, stay with the resolver's connections below the usual limit of 1024.
+     * each, on two proxies, stay with at most 2,048 connections of the resolver's below 4,096, the
+     * usual hard limit, to which the program raises its own.
      */
     static final int MAX_CONNECTIONS = 192;
 

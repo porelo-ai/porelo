@@ -85,9 +85,7 @@ class PortKeepingTest {
                                                 "--pid-file",
                                                 pid().toString(),
                                                 "--tcp",
-                                                ports.get(0) + "," + ports.get(1),
-                                                "--udp",
-                                                String.valueOf(ports.get(0))),
+                                                ports.get(0) + "," + ports.get(1)),
                                         Map.of(),
                                         TaskHelpers.BEFORE)))
                 .writeTo(state);

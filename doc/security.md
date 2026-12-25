@@ -441,6 +441,10 @@ that blocks first; the proxy decides again at each connection, by the name in it
   program of the agent's can take a port in its place, and the start goes on only once it is shown to
   listen. The container's `resolv.conf` names this address. No tool in the task needs a proxy setting.
 
+- **Each lookup reaches the resolver over a TCP connection of its own**, never as a datagram, so it does not matter
+  which ports other programs of this host use. Connections of another account are closed unread as they come.
+  At most 1,024 lookups are answered at once; the next ones wait.
+
 - **A task of class `offline` has the resolver alone**, which knows its declared host services.
 
 ### What resolves

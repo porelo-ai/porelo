@@ -6,8 +6,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
-import java.net.DatagramPacket;
-import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -61,6 +59,8 @@ class ShieldServeCommandTest {
 
     private int resolverPort;
 
+    private int lookupPort;
+
     private int httpPort;
 
     private int httpsPort;
@@ -106,12 +106,13 @@ class ShieldServeCommandTest {
 
     private void start(final String... more) throws Exception {
         final List<ServerSocket> free = new ArrayList<>();
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 4; i++) {
             free.add(new ServerSocket(0));
         }
         resolverPort = free.get(0).getLocalPort();
         httpPort = free.get(1).getLocalPort();
         httpsPort = free.get(2).getLocalPort();
+        lookupPort = free.get(3).getLocalPort();
         for (final ServerSocket each : free) {
             each.close();
         }
@@ -129,6 +130,8 @@ class ShieldServeCommandTest {
                                 state.resolve("egress.pid").toString(),
                                 "--resolver-port",
                                 String.valueOf(resolverPort),
+                                "--lookup-port",
+                                String.valueOf(lookupPort),
                                 "--http-port",
                                 String.valueOf(httpPort),
                                 "--https-port",
@@ -146,7 +149,7 @@ class ShieldServeCommandTest {
                             .getSubcommands()
                             .get("serve")
                             .getCommand();
-            command.ownersFrom(owners, owners);
+            command.ownersFrom(owners);
         }
         serving =
                 Thread.ofPlatform()
@@ -181,7 +184,7 @@ class ShieldServeCommandTest {
         GrantedNames.remove(state, name);
     }
 
-    /** Asks the resolver, and returns the code of its answer. */
+    /** Asks the resolver, and returns the code of its answer, or -1 where it gave none. */
     private int asked(final String name) throws Exception {
         final var question = new java.io.ByteArrayOutputStream();
         question.writeBytes(new byte[] {0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0});
@@ -190,17 +193,15 @@ class ShieldServeCommandTest {
             question.writeBytes(label.getBytes(StandardCharsets.US_ASCII));
         }
         question.writeBytes(new byte[] {0, 0, 1, 0, 1});
-        try (DatagramSocket socket = new DatagramSocket()) {
+        try (Socket socket = new Socket(InetAddress.ofLiteral("127.0.0.1"), lookupPort)) {
             socket.setSoTimeout(5000);
-            socket.send(
-                    new DatagramPacket(
-                            question.toByteArray(),
-                            question.size(),
-                            InetAddress.ofLiteral("127.0.0.1"),
-                            resolverPort));
-            final DatagramPacket answer = new DatagramPacket(new byte[512], 512);
-            socket.receive(answer);
-            return answer.getData()[3] & 15;
+            socket.getOutputStream().write(question.toByteArray());
+            socket.shutdownOutput();
+            final byte[] answer = socket.getInputStream().readAllBytes();
+            return answer.length == 0 ? -1 : answer[3] & 15;
+        } catch (final SocketException ex) {
+            // Closed before it was read, which the kernel answers with a reset.
+            return -1;
         }
     }
 
@@ -276,8 +277,7 @@ class ShieldServeCommandTest {
         start("--allow", HERE);
 
         assertThat(line(HERE)).endsWith(" - - refused: another account connected, uid 4711");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> asked(HERE))
-                .isInstanceOf(java.net.SocketTimeoutException.class);
+        assertThat(asked(HERE)).as("no answer").isEqualTo(-1);
         assertThat(state.resolve(ShieldServeCommand.RESOLVER_LOG)).isEmptyFile();
     }
 
@@ -356,8 +356,10 @@ class ShieldServeCommandTest {
     @Test
     void aTaskWithoutAProxyIsServedItsNamesAndHasNoWebPorts() throws Exception {
         // Harm: a port of this host is held for a proxy the task never uses.
-        try (ServerSocket free = new ServerSocket(0)) {
+        try (ServerSocket free = new ServerSocket(0);
+                ServerSocket second = new ServerSocket(0)) {
             resolverPort = free.getLocalPort();
+            lookupPort = second.getLocalPort();
         }
         final CommandLine porelo = PoreloCli.commandLine(context);
         porelo.setOut(new PrintWriter(said));
@@ -371,6 +373,8 @@ class ShieldServeCommandTest {
             state.resolve("egress.pid").toString(),
             "--resolver-port",
             String.valueOf(resolverPort),
+            "--lookup-port",
+            String.valueOf(lookupPort),
             "--answer",
             "127.0.0.2",
             "--host-service",
@@ -379,7 +383,7 @@ class ShieldServeCommandTest {
             "192.0.2.9"
         };
         serving = Thread.ofPlatform().start(() -> code.set(porelo.execute(arguments)));
-        for (int i = 0; i < 400 && !said.toString().contains("resolver  "); i++) {
+        for (int i = 0; i < 400 && !said.toString().contains("lookups   "); i++) {
             assertThat(serving.isAlive()).as("said: %s", said).isTrue();
             Thread.sleep(25);
         }
@@ -401,6 +405,7 @@ class ShieldServeCommandTest {
                                 "--pid-file",
                                 state.resolve("egress.pid").toString(),
                                 "--resolver-port=0",
+                                "--lookup-port=0",
                                 "--http-port=0",
                                 "--answer",
                                 answer));

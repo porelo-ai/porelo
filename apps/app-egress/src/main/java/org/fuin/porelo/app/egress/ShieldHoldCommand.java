@@ -34,23 +34,15 @@ public class ShieldHoldCommand implements Callable<Integer> {
             paramLabel = "<port>",
             required = true,
             split = ",",
-            description = "Ports on loopback to hold for connections.")
+            description = "Ports on loopback to hold.")
     private List<Integer> tcp;
-
-    @Option(
-            names = "--udp",
-            paramLabel = "<port>",
-            required = true,
-            split = ",",
-            description = "Ports on loopback to hold for datagrams.")
-    private List<Integer> udp;
 
     @Spec private CommandSpec spec;
 
     @Override
     public Integer call() throws Exception {
         try (HeldPorts held = new HeldPorts()) {
-            final List<String> missing = held.take(tcp, udp);
+            final List<String> missing = held.take(tcp);
             if (!missing.isEmpty()) {
                 final var err = spec.commandLine().getErr();
                 err.println("porelo: cannot hold " + String.join(", ", missing));

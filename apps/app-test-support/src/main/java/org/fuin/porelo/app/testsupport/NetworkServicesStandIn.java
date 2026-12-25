@@ -71,6 +71,7 @@ public final class NetworkServicesStandIn implements BeforeEachCallback, AfterEa
     public static List<String> recorded(final Path state) throws IOException {
         final InetAddress loopback = InetAddress.getLoopbackAddress();
         try (ServerSocket resolver = new ServerSocket(0, 1, loopback);
+                ServerSocket lookup = new ServerSocket(0, 1, loopback);
                 ServerSocket http = new ServerSocket(0, 1, loopback);
                 ServerSocket https = new ServerSocket(0, 1, loopback)) {
             return List.of(
@@ -81,6 +82,8 @@ public final class NetworkServicesStandIn implements BeforeEachCallback, AfterEa
                     state.resolve("egress.pid").toString(),
                     "--resolver-port",
                     String.valueOf(resolver.getLocalPort()),
+                    "--lookup-port",
+                    String.valueOf(lookup.getLocalPort()),
                     "--http-port",
                     String.valueOf(http.getLocalPort()),
                     "--https-port",

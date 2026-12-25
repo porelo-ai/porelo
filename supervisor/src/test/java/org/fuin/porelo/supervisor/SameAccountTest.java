@@ -295,7 +295,7 @@ class SameAccountTest {
 
     /** Harm: every lookup of a task goes unanswered, and nothing says why. */
     @Test
-    void sendersThatCannotBeLookedUpAreRefusedAndToldOnceUntilALookupWorks() {
+    void peersThatCannotBeLookedUpAreRefusedAndToldOnceUntilALookupWorks() {
         final List<String> refused = new CopyOnWriteArrayList<>();
         final boolean[] reads = {false};
         final SameAccount check =
@@ -310,19 +310,19 @@ class SameAccountTest {
                         refused::add);
         final InetSocketAddress here =
                 new InetSocketAddress(InetAddress.ofLiteral("127.0.0.1"), 53);
-        final java.util.Set<InetSocketAddress> sender =
+        final java.util.Set<InetSocketAddress> peers =
                 java.util.Set.of(new InetSocketAddress(InetAddress.ofLiteral("127.0.0.1"), 4000));
 
-        assertThat(check.admitted(sender, here)).isEmpty();
-        assertThat(check.admitted(sender, here)).isEmpty();
+        assertThat(check.admitted(peers, here)).isEmpty();
+        assertThat(check.admitted(peers, here)).isEmpty();
         assertThat(refused)
                 .filteredOn(SameAccount.UNREAD::equals)
-                .as("told once, not for every datagram")
+                .as("told once, not for every connection")
                 .hasSize(1);
         reads[0] = true;
-        assertThat(check.admitted(sender, here)).isEqualTo(sender);
+        assertThat(check.admitted(peers, here)).isEqualTo(peers);
         reads[0] = false;
-        assertThat(check.admitted(sender, here)).isEmpty();
+        assertThat(check.admitted(peers, here)).isEmpty();
         assertThat(refused).filteredOn(SameAccount.UNREAD::equals).hasSize(2);
     }
 }

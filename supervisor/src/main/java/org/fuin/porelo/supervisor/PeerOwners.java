@@ -8,8 +8,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Tells which accounts own the far end of a TCP connection made on this machine, or the socket a
- * datagram was sent from.
+ * Tells which accounts own the far end of a TCP connection made on this machine.
  *
  * <p>Read through this interface so that a test can stand in for the kernel's socket tables.
  */
@@ -29,8 +28,7 @@ public interface PeerOwners {
     /**
      * Returns the owner of every distinct socket of this machine whose own address is {@code peer}
      * and whose far address is {@code local}: the socket that opened the connection a listener
-     * accepted, or that sent the datagram. It may stop once it found two, since two already cannot
-     * be told by.
+     * accepted. It may stop once it found two, since two already cannot be told by.
      *
      * @param peer The accepted connection's far address.
      * @param local The accepted connection's own address.
@@ -41,10 +39,10 @@ public interface PeerOwners {
     List<Owner> owners(InetSocketAddress peer, InetSocketAddress local) throws IOException;
 
     /**
-     * Returns the owners for several peers of one receiver, looked up after this was called.
+     * Returns the owners for several peers of one listener, looked up after this was called.
      *
      * @param peers The far addresses.
-     * @param local The receiver's own address.
+     * @param local The listener's own address.
      * @return The owners by peer; a peer no socket was found for has none, or no entry.
      * @throws IOException As for one, and then none of them is told.
      */
