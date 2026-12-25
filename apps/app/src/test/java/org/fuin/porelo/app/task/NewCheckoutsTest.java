@@ -176,6 +176,65 @@ class NewCheckoutsTest {
         assertThat(told).containsExactly("zoo", "zoo.", "app", "app.");
     }
 
+    @Test
+    void aStartStillWithoutItsAgentIsToldOfItsRepositories() {
+        assertThat(asked(chosen(one, "app"), chosen(two, "-")))
+                .as("one cannot take part")
+                .satisfies(
+                        found -> {
+                            assertThat(found.outcome())
+                                    .isEqualTo(StartCheck.Outcome.SOURCES_REFUSED);
+                            assertThat(found.sources())
+                                    .extracting(SourceChecks.Check::outcome)
+                                    .containsExactly(
+                                            SourceChecks.Outcome.READY,
+                                            SourceChecks.Outcome.NOT_ALLOWED);
+                        });
+        assertThat(asked(chosen(one, "app"), chosen(two, "zoo")))
+                .as("each can take part, and the agent is still missing")
+                .satisfies(
+                        found -> {
+                            assertThat(found.outcome()).isEqualTo(StartCheck.Outcome.NO_AGENT);
+                            assertThat(found.sources())
+                                    .extracting(SourceChecks.Check::outcome)
+                                    .containsOnly(SourceChecks.Outcome.READY)
+                                    .hasSize(2);
+                        });
+    }
+
+    @Test
+    void aShutVaultLeavesTheRepositoriesUnasked() throws IOException {
+        // The credential that reads one may lie in it: asked without, it would be refused as one
+        // that cannot take part, where all it takes is to open the vault.
+        Files.createDirectories(context.vault().path().getParent());
+        context.vault()
+                .write(
+                        java.util.Map.of(
+                                "marker", new org.fuin.porelo.vault.VaultEntry("fixture", "key")),
+                        "test passphrase".toCharArray());
+
+        final StartCheck.Result found = asked(chosen(one, "app"), chosen(two, "-"));
+
+        assertThat(found.outcome()).isEqualTo(StartCheck.Outcome.NO_AGENT);
+        assertThat(found.sources()).isEmpty();
+    }
+
+    /** What a start in a new checkout of these is told where no agent is installed. */
+    private StartCheck.Result asked(final ChosenSource... sources) {
+        return StartCheck.check(
+                context.withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN),
+                StartCheckRequest.builder()
+                        .projectFile(new DefaultProject(context).file())
+                        .taskName("t1")
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .needsRepository(true)
+                        .sources(List.of(sources))
+                        .checkout(new NewCheckout(folder.toString(), "both"))
+                        .build());
+    }
+
     private static ChosenSource chosen(final Path repository, final String directory) {
         return new ChosenSource(repository.toString(), null, directory);
     }

@@ -203,6 +203,23 @@ public final class StartCheck {
     }
 
     /**
+     * What is still open about the agent, its provider or its credential. None of it says anything
+     * of the repositories, which are checked beside it, so that a person hears of them before
+     * choosing an agent.
+     */
+    private static final java.util.Set<Outcome> AGENT_OPEN =
+            java.util.EnumSet.of(
+                    Outcome.NO_AGENT,
+                    Outcome.UNKNOWN_AGENT,
+                    Outcome.SEVERAL_AGENTS,
+                    Outcome.NO_PROVIDER_CHOSEN,
+                    Outcome.UNKNOWN_PROVIDER,
+                    Outcome.WRONG_DIALECT,
+                    Outcome.UNKNOWN_TO_AGENT,
+                    Outcome.CREDENTIAL_MISSING,
+                    Outcome.CREDENTIAL_UNUSABLE);
+
+    /**
      * Settles a start in a checkout it has to make first: its place, then all that holds for the
      * project's own agent, image and egress, then its repositories, which reaches the network.
      */
@@ -246,7 +263,10 @@ public final class StartCheck {
             return Result.checkout(ex);
         }
         final Result rest = shortNameRule(context, plain(request));
-        if (rest.outcome() != Outcome.READY) {
+        // A shut vault may hold what reads the repositories: they are asked once it is open.
+        if (rest.outcome() != Outcome.READY
+                && (!AGENT_OPEN.contains(rest.outcome())
+                        || context.readableCredentials().isEmpty())) {
             return rest;
         }
         final String taskName = request.taskName();
