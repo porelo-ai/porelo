@@ -314,6 +314,37 @@ public final class PoreloDaemon {
             @Nullable ReviewParts reviews,
             org.fuin.porelo.app.agents.@Nullable KnownAgents known,
             OfferedFunctions functions) {
+        return serving(
+                supplied,
+                socket,
+                peers,
+                caller,
+                suppliedSignIns,
+                sweep,
+                reviews,
+                known,
+                functions,
+                null);
+    }
+
+    /**
+     * Serves the methods as the one above does, from the inventory given, which the daemon's own
+     * watch of the tasks reads too.
+     *
+     * @param inventory What tasks exist, or {@code null} for one of this server's own.
+     * @return The server, not yet running.
+     */
+    private static DaemonSocket serving(
+            PoreloContext supplied,
+            Path socket,
+            PeerReader peers,
+            org.fuin.porelo.contracts.http.Caller.@Nullable Owner caller,
+            org.fuin.porelo.app.vault.@Nullable AgentSignInRuns suppliedSignIns,
+            ReadingSweep sweep,
+            @Nullable ReviewParts reviews,
+            org.fuin.porelo.app.agents.@Nullable KnownAgents known,
+            OfferedFunctions functions,
+            @Nullable TaskInventory inventory) {
         // A server that cannot be made, its socket taken or a method that fails to register,
         // leaves no sweep on the shared timer for the life of the process; an Error neither.
         boolean served = false;
@@ -328,7 +359,8 @@ public final class PoreloDaemon {
                             sweep,
                             reviews,
                             known,
-                            functions);
+                            functions,
+                            inventory);
             served = true;
             return server;
         } finally {
@@ -347,7 +379,8 @@ public final class PoreloDaemon {
             ReadingSweep sweep,
             @Nullable ReviewParts reviews,
             org.fuin.porelo.app.agents.@Nullable KnownAgents known,
-            OfferedFunctions functions) {
+            OfferedFunctions functions,
+            @Nullable TaskInventory suppliedInventory) {
         final PoreloContext context =
                 supplied.hostVault() instanceof org.fuin.porelo.app.base.HostVaultOwner
                         ? supplied
@@ -365,7 +398,8 @@ public final class PoreloDaemon {
                 new DaemonContracts(DaemonContracts.Rules.NONE, functions);
         // One for the daemon's life: what it derives about waiting for a person is read at a pace
         // that is cheap only when the same instance is asked again.
-        final TaskInventory inventory = TaskInventory.deriving(context);
+        final TaskInventory inventory =
+                suppliedInventory == null ? TaskInventory.deriving(context) : suppliedInventory;
 
         // Stop and Remove come from TaskControl, which is what 'porelo task stop' and 'porelo task
         // remove' render. The refusals are the reason that matters: one that exists in the CLI and
@@ -1040,6 +1074,7 @@ public final class PoreloDaemon {
         final Path socket = owned.paths().daemonSocket();
         final org.fuin.porelo.app.vault.AgentSignInRuns signIns =
                 org.fuin.porelo.app.vault.AgentSignInRuns.of(owned);
+        final TaskInventory inventory = TaskInventory.deriving(owned);
         // Closed last: it is the first resource, so no reading outlives the sockets.
         try (org.fuin.porelo.app.agents.KnownAgents known =
                         new org.fuin.porelo.app.agents.KnownAgents(
@@ -1055,9 +1090,15 @@ public final class PoreloDaemon {
                                 signIns,
                                 new ReadingSweep(owned.limits().polling(ReadingSweep.EVERY)),
                                 watches.reviews(),
-                                known);
-                McpTaskSockets taskSockets =
-                        new McpTaskSockets(owned, signIns, watches.reviews())) {
+                                known,
+                                OfferedFunctions.ALL,
+                                inventory);
+                McpTaskSockets taskSockets = new McpTaskSockets(owned, signIns, watches.reviews());
+                // Closed first, so it has written its last line before another daemon may begin.
+                org.fuin.porelo.app.task.ActivityWatch activity =
+                        new org.fuin.porelo.app.task.ActivityWatch(
+                                org.fuin.porelo.app.task.ActivityWatch.Parts.of(
+                                        owned, inventory))) {
             // The socket is this daemon's now, and no call is answered yet: what lies there is an
             // earlier daemon's.
             org.fuin.porelo.app.gate.SignedMerging.clear(owned);
@@ -1068,11 +1109,12 @@ public final class PoreloDaemon {
             // A task still running keeps its porelo-mcp, pointed at a socket the daemon before
             // this one unlinked: each gets it back at the same path, or is ended.
             reopenTaskSockets(taskSockets, System.out);
-            closeOnSignal(taskSockets, server);
+            closeOnSignal(activity, taskSockets, server);
             // Started here and not in serving(), as nothing in a test should start agents by
             // existing: the first Agents call finds them known.
             known.fill();
             final boolean noticing = startBackgroundWork(owned, watches);
+            activity.start();
             // An update replaces this binary and starts nothing: this notices, and has the
             // account's own manager restart the daemon on the new one.
             SelfReplacement.ofThisProcess(owned.runner(), owned.limits()).start();
@@ -1089,11 +1131,15 @@ public final class PoreloDaemon {
      * still starting. SIGKILL still leaves it, and nothing can change that; the next start unlinks
      * a socket it has proved nobody is listening on.
      */
-    private static void closeOnSignal(final McpTaskSockets taskSockets, final DaemonSocket server) {
+    private static void closeOnSignal(
+            final org.fuin.porelo.app.task.ActivityWatch activity,
+            final McpTaskSockets taskSockets,
+            final DaemonSocket server) {
         Runtime.getRuntime()
                 .addShutdownHook(
                         new Thread(
                                 () -> {
+                                    activity.close();
                                     try {
                                         taskSockets.close();
                                     } finally {

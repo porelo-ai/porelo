@@ -18,7 +18,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The step log of this process: one line when a step begins and one when it ends, with how long it
- * took, for finding where time goes.
+ * took, for finding where time goes, and one line when something of a task changed.
  *
  * <p>A line holds the task's name and fixed words, and nothing else a person or a program wrote.
  * Only a program's own entry point installs one that writes; until then nothing is written, so a
@@ -100,6 +100,16 @@ public final class StepLog {
         /** It was called off, or begins again. */
         CANCELED
     }
+
+    /** What of a task an event line tells. */
+    public enum Event {
+        /** What its agent is doing. */
+        AGENT_ACTIVITY,
+        /** Whether its agent's screen asks the person. */
+        AGENT_QUESTION
+    }
+
+    private static final Pattern STATE = Pattern.compile("[a-z]+( [a-z]+)*");
 
     /** What stands for a task no step can name yet. */
     static final String NO_TASK = "-";
@@ -206,6 +216,31 @@ public final class StepLog {
         write(step, name, task, "start");
         // Taken after the line is written, so what writing it costs is not the step's.
         return new Step(name, task, step, nanos.getAsLong());
+    }
+
+    /**
+     * Writes that something of a task changed.
+     *
+     * @param event What.
+     * @param task The task's name as {@code task status --json} says it.
+     * @param state What it is now: lower-case words.
+     */
+    public void changed(final Event event, final String task, final String state) {
+        if (!STATE.matcher(state).matches()) {
+            throw new IllegalArgumentException("not a state's words");
+        }
+        final Consumer<String> to = lines;
+        if (to != null) {
+            to.accept(
+                    TIME.format(clock.instant())
+                            + prefix
+                            + "event="
+                            + event.name().toLowerCase(Locale.ROOT).replace('_', '-')
+                            + " task="
+                            + named(() -> task)
+                            + " "
+                            + state);
+        }
     }
 
     /** A step that has begun. */

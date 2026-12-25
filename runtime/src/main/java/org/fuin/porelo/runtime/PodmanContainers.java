@@ -531,9 +531,22 @@ final class PodmanContainers implements TaskContainers {
         return taskCandidates().stream().filter(settings::recognized).toList();
     }
 
+    @Override
+    public List<ContainerSummary> poreloTasksSoon() {
+        return listed(taskListing().withTimeout(settings.limits().get().machines(QUESTION_LIMIT)))
+                .stream()
+                .filter(settings::recognized)
+                .toList();
+    }
+
     /** Unverified task-shaped containers, including ones whose recorded id no longer matches. */
     @Override
     public List<ContainerSummary> taskCandidates() {
+        return listed(taskListing());
+    }
+
+    /** What asks the runtime for every container's row. */
+    private Command taskListing() {
         // A tab rather than a space: the state is a phrase ("Up 4 minutes"), so anything the state
         // itself can contain cannot be the separator. Each label asked for by name. '{{.Labels}}'
         // renders Go's own map formatting - 'map[a:b c:d]', space separated, colon separated - not
@@ -541,27 +554,30 @@ final class PodmanContainers implements TaskContainers {
         // no project: the parser and the test agreed with each other and with nothing else. 'index'
         // answers the one value, and empty when the container carries no such label, so there is no
         // format to get wrong.
-        return settings.listing(
-                        settings.podman(
-                                "ps",
-                                "--all",
-                                "--no-trunc",
-                                "--format",
-                                "{{.Names}}\t{{.Status}}\t{{.StartedAt}}\t{{.ExitedAt}}"
-                                        + "\t{{index .Labels \""
-                                        + Sidecar.PROJECT_LABEL
-                                        + "\"}}"
-                                        + "\t{{index .Labels \""
-                                        + Sidecar.CLASS_LABEL
-                                        + "\"}}"
-                                        + "\t{{index .Labels \""
-                                        + Sidecar.REPOSITORY_LABEL
-                                        + "\"}}"
-                                        + "\t{{index .Labels \""
-                                        + Sidecar.COMMIT_LABEL
-                                        + "\"}}\t{{.ID}}\t{{index .Labels \""
-                                        + Sidecar.TASK_LABEL
-                                        + "\"}}"))
+        return settings.podman(
+                "ps",
+                "--all",
+                "--no-trunc",
+                "--format",
+                "{{.Names}}\t{{.Status}}\t{{.StartedAt}}\t{{.ExitedAt}}"
+                        + "\t{{index .Labels \""
+                        + Sidecar.PROJECT_LABEL
+                        + "\"}}"
+                        + "\t{{index .Labels \""
+                        + Sidecar.CLASS_LABEL
+                        + "\"}}"
+                        + "\t{{index .Labels \""
+                        + Sidecar.REPOSITORY_LABEL
+                        + "\"}}"
+                        + "\t{{index .Labels \""
+                        + Sidecar.COMMIT_LABEL
+                        + "\"}}\t{{.ID}}\t{{index .Labels \""
+                        + Sidecar.TASK_LABEL
+                        + "\"}}");
+    }
+
+    private List<ContainerSummary> listed(final Command listing) {
+        return settings.listing(listing)
                 .standardOutput()
                 .lines()
                 .map(String::stripLeading)

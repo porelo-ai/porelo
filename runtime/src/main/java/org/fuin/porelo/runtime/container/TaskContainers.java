@@ -27,6 +27,14 @@ public interface TaskContainers {
     List<ContainerSummary> poreloTasks();
 
     /**
+     * Lists what {@link #poreloTasks()} lists, for a caller that asks again and again beside other
+     * work: gives up after {@link #QUESTION_LIMIT}.
+     *
+     * @return Summaries, running or not, in the order the containers were created.
+     */
+    List<ContainerSummary> poreloTasksSoon();
+
+    /**
      * Lists the containers shaped like a task, whether or not their id is the one Porelo recorded.
      * A runtime that cannot be asked throws {@link org.fuin.porelo.core.process.CommandException}.
      *

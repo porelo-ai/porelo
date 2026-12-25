@@ -1,8 +1,11 @@
 package org.fuin.porelo.runtime.container;
 
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.fuin.porelo.core.process.MemoryGroup;
 import org.fuin.porelo.wire.ProcessStart;
 
@@ -32,6 +35,19 @@ public interface TaskProcesses {
                 .flatMap(handle -> ProcessStart.ticks(handle.pid()))
                 .map(ticks -> ticks == process.started())
                 .orElse(false);
+    }
+
+    /**
+     * Tells which of several runs still go on, from the host's process table alone and without
+     * asking the runtime: for a watch that looks often, in one call for all it knows.
+     *
+     * @param marks Marks this runtime gave.
+     * @return Those whose init process is still the one it was.
+     */
+    default Set<RunMark> goingOn(final Collection<RunMark> marks) {
+        return marks.stream()
+                .filter(mark -> processOf(mark).map(this::holds).orElse(false))
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     /**

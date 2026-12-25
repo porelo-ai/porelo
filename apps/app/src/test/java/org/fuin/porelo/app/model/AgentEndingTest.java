@@ -87,6 +87,81 @@ class AgentEndingTest {
     }
 
     @Test
+    void aWatchAsksTheAgentOncePerQuietLogAndNeitherTheWorkspaceNorAGrowingOne(@TempDir Path dir)
+            throws IOException {
+        final Path log = Files.writeString(dir.resolve("task.log"), "{\"type\":\"agent_end\"}\n");
+        final AtomicInteger asked = new AtomicInteger();
+        final FakeCommandRunner runner = new FakeCommandRunner();
+        final AgentEnding ending =
+                new AgentEnding(
+                        new org.fuin.porelo.runtime.Podman(runner),
+                        Clock.fixed(NOW, ZoneOffset.UTC),
+                        (agent, lines) -> {
+                            asked.incrementAndGet();
+                            return new AgentEnd(true, "", AgentEnd.AGENT, null);
+                        });
+
+        Files.setLastModifiedTime(log, FileTime.from(NOW.minusSeconds(2)));
+        assertThat(ending.hasEnded("porelo-p-t", "example", dir)).as("still written").isFalse();
+        assertThat(asked).hasValue(0);
+
+        Files.setLastModifiedTime(log, FileTime.from(NOW.minusSeconds(60)));
+        for (int look = 0; look < 200; look++) {
+            assertThat(ending.hasEnded("porelo-p-t", "example", dir)).isTrue();
+        }
+        assertThat(asked).hasValue(1);
+        assertThat(ending.hasEnded("porelo-p-t", null, dir)).as("a shell").isFalse();
+        assertThat(runner.invocations()).as("the workspace is not asked").isEmpty();
+    }
+
+    @Test
+    void anAgentThatKeepsPausingItsLogIsAskedAboutOnceAMinute(@TempDir Path dir)
+            throws IOException {
+        // A line every eleven seconds had every installed agent started as often.
+        final Path log = dir.resolve("task.log");
+        final AtomicInteger asked = new AtomicInteger();
+        final java.util.concurrent.atomic.AtomicReference<Instant> now =
+                new java.util.concurrent.atomic.AtomicReference<>(NOW);
+        final AgentEnding ending =
+                new AgentEnding(
+                        new org.fuin.porelo.runtime.Podman(new FakeCommandRunner()),
+                        new Clock() {
+                            @Override
+                            public java.time.ZoneId getZone() {
+                                return ZoneOffset.UTC;
+                            }
+
+                            @Override
+                            public Clock withZone(final java.time.ZoneId zone) {
+                                return this;
+                            }
+
+                            @Override
+                            public Instant instant() {
+                                return now.get();
+                            }
+                        },
+                        (agent, lines) -> {
+                            asked.incrementAndGet();
+                            return lines.getFirst().equals("end")
+                                    ? new AgentEnd(true, "", AgentEnd.AGENT, null)
+                                    : null;
+                        });
+        for (int pause = 0; pause < 60; pause++) {
+            Files.writeString(log, "x\n".repeat(pause + 1));
+            Files.setLastModifiedTime(log, FileTime.from(now.get()));
+            now.set(now.get().plusSeconds(11));
+            assertThat(ending.hasEnded("porelo-p-t", "example", dir)).isFalse();
+        }
+        assertThat(asked.get()).as("in eleven minutes").isBetween(9, 11);
+
+        Files.writeString(log, "end\n");
+        Files.setLastModifiedTime(log, FileTime.from(now.get()));
+        now.set(now.get().plusSeconds(61));
+        assertThat(ending.hasEnded("porelo-p-t", "example", dir)).as("a real end").isTrue();
+    }
+
+    @Test
     void anEndLineThatCarriesTheWholeRunIsStillOfferedWhole(@TempDir Path dir) throws IOException {
 
         // An agent's end event can hold every message of its run, the output of every tool it ran

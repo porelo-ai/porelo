@@ -1979,6 +1979,162 @@ public final class TaskInventory {
         return summaries.stream().map(summary -> describe(summary, waiting)).toList();
     }
 
+    /**
+     * What a watch's look at a running task found.
+     *
+     * @param activity What the work is doing, as a listing says it.
+     * @param screen What an attached agent's screen says about waiting for the person.
+     * @param undecided Whether a later look decides the activity: the agent showed rest on one look
+     *     only, or its screen could not be read and was not tried again.
+     */
+    public record Looked(Activity activity, AgentWaiting.Screen screen, boolean undecided) {}
+
+    /** The refs a mirror packed, read again when the file changed. */
+    record Packed(
+            java.nio.file.attribute.FileTime written, long size, java.util.Set<String> refs) {}
+
+    final Map<Path, Packed> packed = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * The tasks that have a state directory with a container of Porelo's, by name, each with that
+     * container's id. Reads one directory and starts no program.
+     *
+     * @return Them.
+     * @throws java.io.IOException When the directory cannot be read.
+     */
+    public Map<String, String> held() throws java.io.IOException {
+        final Path runtime = parts.paths().get().xdg().runtime();
+        final Map<String, String> held = new java.util.TreeMap<>();
+        if (!Files.isDirectory(runtime)) {
+            return held;
+        }
+        try (Stream<Path> entries = Files.list(runtime)) {
+            for (final Path entry : (Iterable<Path>) entries::iterator) {
+                final String name = entry.getFileName().toString();
+                final String id = ContainerName.isTask(name) ? Sidecar.recordedId(entry) : null;
+                if (id != null) {
+                    held.put(name, id);
+                }
+            }
+        }
+        return held;
+    }
+
+    /**
+     * Looks at a running task for its activity and its agent's question alone. Everything comes
+     * from files; a program runs only where the task's screen file has no writer, at most once a
+     * minute, and once for each log that fell quiet.
+     *
+     * @param summary The task as the runtime listed it, running.
+     * @return What was found.
+     */
+    public Looked look(final ContainerSummary summary) {
+        final String container = summary.name();
+        final Path state = parts.paths().get().tasks().containerState(container);
+        final org.fuin.porelo.wire.TaskProfile profile =
+                org.fuin.porelo.wire.TaskProfile.readFrom(state);
+        final String agent = profile == null ? null : profile.agent();
+        final AgentWaiting.Glance seen =
+                agentWaiting == null
+                        ? new AgentWaiting.Glance(
+                                AgentWaiting.Screen.UNSEEN,
+                                AgentWaiting.Turn.CANNOT_SAY,
+                                false,
+                                false)
+                        : agentWaiting.glance(
+                                container,
+                                agent,
+                                profile == null ? null : profile.mode().name(),
+                                state);
+        final String question = org.fuin.porelo.wire.Waiting.about(state);
+        final String waitingFor =
+                question != null ? question : refWaits(summary, profile) ? "gate" : null;
+        if (ending != null && ending.hasEnded(container, agent, state)) {
+            return new Looked(Activity.ENDED, seen.screen(), false);
+        }
+        final Activity observed = activityOf(summary, lastWrote(state), waitingFor, seen.turn());
+        return new Looked(
+                observed == Activity.IDLE && declaredDone(container) ? Activity.DONE : observed,
+                seen.screen(),
+                waitingFor == null
+                        && (seen.restOnce()
+                                || seen.kept() && seen.screen() == AgentWaiting.Screen.UNSEEN));
+    }
+
+    /**
+     * What a listing says of a task whose container stopped.
+     *
+     * @param container The task.
+     * @return Dead, or done where it said so.
+     */
+    public Activity stopped(final String container) {
+        return declaredDone(container) ? Activity.DONE : Activity.DEAD;
+    }
+
+    /**
+     * Forgets what looks kept of a task that is gone.
+     *
+     * @param container The task.
+     */
+    public void forget(final String container) {
+        if (agentWaiting != null) {
+            agentWaiting.forgetGlance(container);
+        }
+        if (ending != null) {
+            ending.forget(container);
+        }
+        packed.keySet().removeIf(file -> !Files.isRegularFile(file));
+    }
+
+    private boolean declaredDone(final String container) {
+        final TaskDone.Declared declared = new TaskDone(parts.paths().get()).read(container);
+        return declared != null && declared.outcome() == TaskDone.Outcome.DONE;
+    }
+
+    /** As {@link #waitingAtGate}, from the mirror's own files. */
+    private boolean refWaits(
+            final ContainerSummary summary,
+            final org.fuin.porelo.wire.@Nullable TaskProfile profile) {
+        final String ref = profile == null ? null : profile.branch();
+        final String project = summary.project();
+        if (ref == null
+                || project == null
+                || !ref.startsWith(GitGate.INCOMING)
+                || GitGate.nameOf(ref) == null
+                || "online".equalsIgnoreCase(summary.securityClass())) {
+            return false;
+        }
+        final Path mirror = parts.mirror().apply(project, summary.repository());
+        final Path loose = mirror.resolve(ref).normalize();
+        return loose.startsWith(mirror.normalize()) && Files.isRegularFile(loose)
+                || packedRefs(mirror.resolve("packed-refs")).contains(ref);
+    }
+
+    private java.util.Set<String> packedRefs(final Path file) {
+        try {
+            if (!Files.isRegularFile(file)) {
+                packed.remove(file);
+                return java.util.Set.of();
+            }
+            final java.nio.file.attribute.FileTime written = Files.getLastModifiedTime(file);
+            final long size = Files.size(file);
+            final Packed known = packed.get(file);
+            if (known != null && known.size() == size && known.written().equals(written)) {
+                return known.refs();
+            }
+            final java.util.Set<String> refs = new java.util.HashSet<>();
+            try (Stream<String> lines = Files.lines(file)) {
+                lines.map(line -> line.substring(line.indexOf(' ') + 1))
+                        .filter(name -> name.startsWith(GitGate.INCOMING))
+                        .forEach(refs::add);
+            }
+            packed.put(file, new Packed(written, size, java.util.Set.copyOf(refs)));
+            return refs;
+        } catch (java.io.IOException | java.io.UncheckedIOException ex) {
+            return java.util.Set.of();
+        }
+    }
+
     private record WaitingMirror(Path path, GateMode mode) {}
 
     /**

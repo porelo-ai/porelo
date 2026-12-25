@@ -57,6 +57,68 @@ Feature: Porelo shows an agent waiting for a person, read by the agent's own dec
         And porelo shows the "stub" agent in task "attended" of "busy" working
         And a script runs "porelo task remove porelo-busy_attended --force"
 
+    Scenario: the begin and the end of an agent's question are written to the account's journal, once each
+        Given a daemon of this scenario's own
+        And a project called "asks" of class "guarded" with a file in it
+        And a script runs:
+            """
+            cd ~/asks && touch .porelo-stub-asks && git add -A && git commit -q -m 'ask first'
+            date +%s > ~/asks.since
+            """
+        And a terminal on the machine
+        When I run "porelo task start attended --project asks --repository asks --agent stub --clearance deny"
+        Then porelo shows the "stub" agent in task "attended" of "asks" waiting for a person
+        When a script runs:
+            """
+            journal() { journalctl --user -t porelo-steps --since "@$(cat ~/asks.since)" -o cat --no-pager; }
+            asked() { journal | grep -F " event=agent-question task=porelo-asks_attended "; }
+            until_said() { for i in $(seq 40); do asked | grep -q "$1" && break; sleep 0.5; done; }
+            until_said waiting
+            # Several looks more, each of which finds the same question.
+            sleep 10
+            asked | sed 's/^/while it asks: /'
+            echo "lines while it asks: $(asked | wc -l)"
+            porelo task remove porelo-asks_attended --force >/dev/null 2>&1
+            until_said over
+            sleep 4
+            asked | tail -n 1 | sed 's/^/after the removal: /'
+            echo "lines after the removal: $(asked | wc -l)"
+            journal | grep -i "trust" && echo "a line says too much"
+            rm ~/asks.since
+            """
+        Then its output has a line matching "while it asks: [0-9-]+T[0-9:]+[.][0-9]{3}Z porelod\[[0-9]+\] event=agent-question task=porelo-asks_attended waiting"
+        And its output has a line matching "lines while it asks: 1"
+        And its output has a line matching "after the removal: .* porelod\[[0-9]+\] event=agent-question task=porelo-asks_attended over"
+        And its output has a line matching "lines after the removal: 2"
+        And its output does not contain "a line says too much"
+
+    Scenario: an agent that comes to rest is written to the account's journal once, with no question
+        Given a daemon of this scenario's own
+        And a project called "settles" of class "guarded" with a file in it
+        And a script runs:
+            """
+            date +%s > ~/settles.since
+            """
+        And a terminal on the machine
+        When I run "porelo task start attended --project settles --repository settles --agent stub --clearance deny"
+        Then the "stub" agent in task "attended" of "settles" reaches work without being asked anything
+        When a script runs:
+            """
+            said() { journalctl --user -t porelo-steps --since "@$(cat ~/settles.since)" -o cat --no-pager |
+                grep " event=agent-$1 task=porelo-settles_attended "; }
+            for i in $(seq 40); do said activity | grep -q "at rest$" && break; sleep 0.5; done
+            sleep 10
+            echo "at rest: $(said activity | grep -c 'at rest$')"
+            porelo task remove porelo-settles_attended --force >/dev/null 2>&1
+            for i in $(seq 40); do said activity | grep -q "dead$" && break; sleep 0.5; done
+            said activity | tail -n 1 | sed 's/^/last: /'
+            echo "questions: $(said question | wc -l)"
+            rm ~/settles.since
+            """
+        Then its output has a line matching "at rest: 1"
+        And its output has a line matching "last: .* porelod\[[0-9]+\] event=agent-activity task=porelo-settles_attended dead"
+        And its output has a line matching "questions: 0"
+
     Scenario: what a finished unattended run said last is shown without opening its log
         Given a project called "ran" of class "guarded" with a file in it
         When a task called "run" nobody is watching is started in "ran" for the "stub" agent and ends within 120 seconds

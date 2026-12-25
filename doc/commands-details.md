@@ -882,6 +882,32 @@ only when two looks at its screen at least 1.5 s apart both show it. `task statu
 time themselves; the daemon's `Watch` takes its next read of the screen as the second look. `task list` shows the
 same activity in its `ACTIVITY` column.
 
+**While `porelod` runs, it writes each change to the account's journal**, whether or not anybody looks at the task,
+beside the lines of [where a start spends its time](running-details.md#where-a-start-spends-its-time), which says how
+to read them:
+
+```
+2026-01-02T03:04:05.060Z porelod[4711] event=agent-activity task=porelo-shop_fix-login at rest
+2026-01-02T03:04:09.112Z porelod[4711] event=agent-question task=porelo-shop_fix-login waiting
+2026-01-02T03:05:31.480Z porelod[4711] event=agent-question task=porelo-shop_fix-login over
+```
+
+- **`agent-activity`** says the activity from the table, in its words, once when it changes. A task that is removed
+  writes `dead`, unless its last line said `dead` or `done`.
+- **`agent-question`** says `waiting` when the screen of an attached agent begins to show a question the agent
+  declares, and `over` when the screen no longer shows one, or the task or its agent's run ended. `over` does not say
+  that somebody answered. An unattended run, a shell and an agent that declares no questions write none; what else a
+  task waits for, such as a clearance prompt or a push at the gate, is in its activity `waiting`.
+- **A line comes later than the change it tells.** `porelod` looks every 3 seconds, and rest needs two looks, so
+  `at rest` comes up to about 6 seconds late, and `idle` only after 60 quiet seconds. How a run ended is asked at
+  most once a minute for each task, so `ended` can come about a minute late. A question that comes and goes
+  between two looks is not written. A screen that cannot be read for one look changes nothing. Where a task does not
+  write its screen to the host, as after its writer ended, `porelod` captures it at most once a minute, and its lines
+  come that much later. When the container runtime does not answer, a task's start or end is written once it does.
+- **After a restart, `porelod` writes the activity of each task that is up once more**, and `waiting` where its agent
+  asks. What changed while it did not run is not written, and its own end writes no `over`.
+- **No line holds** the question, the screen, the prompt or a last message.
+
 `last call` says when the latest request the broker carried to the provider began, and `not known` where none
 did. Only a credential the broker holds passes it: an agent that keeps its own login in the task, or a key the
 task holds itself, reaches the provider without it and leaves nothing here. A request is written down when its

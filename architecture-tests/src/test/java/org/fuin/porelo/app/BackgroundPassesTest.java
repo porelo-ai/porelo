@@ -28,7 +28,8 @@ class BackgroundPassesTest {
                     "org.fuin.porelo.app.project.UpstreamWatch",
                     "org.fuin.porelo.app.messaging.MessageWatch",
                     "org.fuin.porelo.app.messaging.MailboxWatcher",
-                    "org.fuin.porelo.app.export.ExportSender");
+                    "org.fuin.porelo.app.export.ExportSender",
+                    "org.fuin.porelo.app.task.ActivityWatch");
 
     /** A pass's class or a class nested in it, from the names above. */
     private static final String A_PASS =

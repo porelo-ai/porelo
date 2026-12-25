@@ -203,6 +203,47 @@ class TaskInventoryWaitingTest {
         assertThat(tasks.getLast().waitingFor()).isNull();
     }
 
+    /** Looks at a task of the project, whose mirror packed the ref it waits by. */
+    private Path packed(final TaskInventory inventory, final String project) throws IOException {
+        final Path file = GateSupport.mirror(context, project, null).resolve("packed-refs");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, "0123 refs/porelo/incoming/fix\n");
+        task("fix", "guarded");
+        assertThat(look(inventory, project)).isEqualTo(TaskInventory.Activity.WAITING);
+        assertThat(inventory.packed).containsKey(file);
+        return file;
+    }
+
+    private static TaskInventory.Activity look(
+            final TaskInventory inventory, final String project) {
+        return inventory
+                .look(
+                        new org.fuin.porelo.runtime.ContainerSummary(
+                                "porelo-demo-fix", "Up", "", project, "guarded", null, null))
+                .activity();
+    }
+
+    @Test
+    void theRefsOfAMirrorFoundGoneAreNotKept() throws IOException {
+        final TaskInventory inventory = inventory();
+        Files.delete(packed(inventory, "demoone"));
+
+        look(inventory, "demoone");
+
+        assertThat(inventory.packed).isEmpty();
+    }
+
+    @Test
+    void theRefsOfAMirrorNobodyLooksAtAgainGoWithTheNextTaskThatIsGone() throws IOException {
+        final TaskInventory inventory = inventory();
+        Files.delete(packed(inventory, "demoone"));
+        final Path kept = packed(inventory, "demotwo");
+
+        inventory.forget("porelo-demo-fix");
+
+        assertThat(inventory.packed).containsOnlyKeys(kept);
+    }
+
     private Path task(String name, String securityClass) throws IOException {
         final Path state = context.paths().tasks().containerState("porelo-demo-" + name);
         Files.createDirectories(state);

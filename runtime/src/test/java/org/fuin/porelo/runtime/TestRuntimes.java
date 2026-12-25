@@ -321,6 +321,11 @@ public final class TestRuntimes {
         }
 
         @Override
+        public List<ContainerSummary> poreloTasksSoon() {
+            return containers.poreloTasksSoon();
+        }
+
+        @Override
         public List<ContainerSummary> taskCandidates() {
             return containers.taskCandidates();
         }

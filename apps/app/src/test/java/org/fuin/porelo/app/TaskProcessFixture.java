@@ -191,6 +191,11 @@ public final class TaskProcessFixture implements TaskProcesses {
         }
 
         @Override
+        public List<org.fuin.porelo.runtime.ContainerSummary> poreloTasksSoon() {
+            return runtime.poreloTasksSoon();
+        }
+
+        @Override
         public List<org.fuin.porelo.runtime.ContainerSummary> taskCandidates() {
             return runtime.taskCandidates();
         }

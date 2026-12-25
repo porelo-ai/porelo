@@ -351,6 +351,8 @@ journalctl --user -t porelo-steps -o cat -b
   cut off: Ctrl-C and a kill leave no end.
 - **No line holds** a directory, a repository, a prompt, a cause or anything else a step says of itself. Whoever may read
   the account's journal can read the lines, and the journal's own settings say how long it keeps them.
+- **A line with `event=`** in the place of `step=` tells a change of a running task, not a step: see
+  [status and activity](commands-details.md#status-and-activity).
 - **Without a journal there are no lines**, and the start goes on. A line that takes longer than a second is given up, and
   that process tries none for a minute.
 

@@ -47,6 +47,11 @@ public final class RecordingContainers implements TaskContainers {
     }
 
     @Override
+    public List<ContainerSummary> poreloTasksSoon() {
+        return poreloTasks();
+    }
+
+    @Override
     public List<ContainerSummary> taskCandidates() {
         state.ask("taskCandidates");
         refuse("taskCandidates");

@@ -85,6 +85,32 @@ class StepLogTest {
     }
 
     @Test
+    void aChangeOfATaskIsOneLineWithoutAStepsNumber() {
+        log.changed(StepLog.Event.AGENT_ACTIVITY, "porelo-p_work", "at rest");
+        log.changed(StepLog.Event.AGENT_QUESTION, "porelo-p_work", "waiting");
+
+        assertThat(lines)
+                .containsExactly(
+                        "2026-01-02T03:04:05.060Z porelo[42] event=agent-activity"
+                                + " task=porelo-p_work at rest",
+                        "2026-01-02T03:04:05.060Z porelo[42] event=agent-question"
+                                + " task=porelo-p_work waiting");
+    }
+
+    @Test
+    void aChangeCarriesNoOtherTextInItsNameOrItsState() {
+        log.changed(StepLog.Event.AGENT_ACTIVITY, "a\nevent=agent-question", "working");
+        assertThat(lines).singleElement().asString().endsWith("task=- working");
+        for (final String state : List.of("", "Trust this folder?", "over\nx", "a  b", "a=b")) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> log.changed(StepLog.Event.AGENT_QUESTION, "a", state))
+                    .as(state)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(lines).hasSize(1);
+    }
+
+    @Test
     void aNameThatIsNoContainersNameIsNotWritten() {
         for (final String name :
                 List.of(

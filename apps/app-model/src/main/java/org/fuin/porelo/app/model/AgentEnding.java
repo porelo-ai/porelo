@@ -406,6 +406,56 @@ public final class AgentEnding {
                 : fromLog(container, running, agent, state, !container.equals(over));
     }
 
+    /** How often a watch asks at most how a run ended: an agent decides when its log is quiet. */
+    static final java.time.Duration ASKED_AGAIN = java.time.Duration.ofMinutes(1);
+
+    private record Asked(
+            java.time.Instant at, long size, java.time.Instant written, boolean ended) {}
+
+    private final Map<String, Asked> asked = new ConcurrentHashMap<>();
+
+    /**
+     * Whether a running task's agent ended, as {@link #about} says it, for a watch that needs no
+     * more: neither the workspace nor the kernel's memory counts are asked, and the agent only once
+     * per quiet log and {@link #ASKED_AGAIN}. A log that changed meanwhile has not ended yet.
+     */
+    boolean hasEnded(final String container, final @Nullable String agent, final Path state) {
+        if (MemoryEnding.endedBy(state) != null || RunLimit.endedBy(state) != null) {
+            return true;
+        }
+        final Path log = state.resolve("task.log");
+        if (agent == null || !Files.isRegularFile(log)) {
+            return false;
+        }
+        final long size;
+        final java.time.Instant written;
+        try {
+            size = Files.size(log);
+            written = Files.getLastModifiedTime(log).toInstant();
+        } catch (IOException ex) {
+            return false;
+        }
+        if (written.isAfter(clock.instant().minus(QUIET))) {
+            return false;
+        }
+        final Asked before = asked.get(container);
+        if (before != null && before.size() == size && before.written().equals(written)) {
+            return before.ended();
+        }
+        final java.time.Instant now = clock.instant();
+        if (before != null && before.at().plus(ASKED_AGAIN).isAfter(now)) {
+            return false;
+        }
+        final boolean ended = reader.ended(agent, fromEnd(wholeLines(log, size))) != null;
+        asked.put(container, new Asked(now, size, written, ended));
+        return ended;
+    }
+
+    /** Forgets a task that is gone. */
+    void forget(final String container) {
+        asked.remove(container);
+    }
+
     /**
      * Reads how the agent ended from its log.
      *

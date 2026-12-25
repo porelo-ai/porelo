@@ -597,6 +597,173 @@ class AgentWaitingTest {
                 .isEmpty();
     }
 
+    // --- a watch's look
+
+    private static final Duration LOOKS = Duration.ofSeconds(3);
+
+    private AgentWaiting resting() {
+        return waiting(Map.of("asker", Optional.of(RESTING), "quiet", Optional.empty()));
+    }
+
+    private AgentWaiting.Glance glance(final AgentWaiting waiting) {
+        return waiting.glance(TASK, "asker", "AGENT", dir);
+    }
+
+    private void drawn(final String screen) throws IOException {
+        final Path written = ScreenFile.prepare(dir);
+        Files.writeString(written.resolve(ScreenFile.SCREEN), screen);
+        Files.writeString(written.resolve(ScreenFile.ALIVE), "");
+        Files.setLastModifiedTime(
+                written.resolve(ScreenFile.ALIVE),
+                java.nio.file.attribute.FileTime.from(clock.instant()));
+    }
+
+    @Test
+    void aScreenNoTaskWritesIsCapturedOnceAMinuteHoweverOftenAWatchLooks() {
+        // A writer that crashed cost a process in the container every three seconds.
+        final AgentWaiting waiting = resting();
+        runner.answering("capture-pane", "Trust this folder? [y/N]\n");
+        for (int look = 0; look < 200; look++) {
+            assertThat(glance(waiting).screen()).isEqualTo(AgentWaiting.Screen.WAITING);
+            clock.move(LOOKS);
+        }
+
+        assertThat(captures()).as("in ten minutes").isEqualTo(10);
+        assertThat(runner.invocations()).as("and no other program").hasSize(10);
+        assertThat(loaded).as("the agents are started for the first look alone").hasValue(1);
+    }
+
+    @Test
+    void aCaptureThatFailsIsNotTriedAgainForAMinuteEither() {
+        final AgentWaiting waiting = resting();
+        runner.failing("capture-pane", 1, "no server running");
+        assertThat(glance(waiting).kept()).isFalse();
+        for (int look = 0; look < 19; look++) {
+            clock.move(LOOKS);
+            assertThat(glance(waiting).kept()).as("look %d", look).isTrue();
+        }
+        assertThat(captures()).isEqualTo(1);
+
+        clock.move(LOOKS);
+        assertThat(glance(waiting).kept()).isFalse();
+        assertThat(captures()).isEqualTo(2);
+    }
+
+    @Test
+    void aScreenTheTaskWritesIsReadAtEveryLookWithoutAProgram() throws IOException {
+        final AgentWaiting waiting = resting();
+        drawn("working on it\n");
+        assertThat(glance(waiting).turn()).isEqualTo(AgentWaiting.Turn.WORKING);
+        clock.move(LOOKS);
+        drawn("ready for the next turn\n");
+        final AgentWaiting.Glance once = glance(waiting);
+        assertThat(once.restOnce()).as("one look at rest decides nothing").isTrue();
+        clock.move(LOOKS);
+        drawn("ready for the next turn\n");
+        final AgentWaiting.Glance twice = glance(waiting);
+
+        assertThat(twice.restOnce()).isFalse();
+        assertThat(twice.turn()).isEqualTo(AgentWaiting.Turn.AT_REST);
+        assertThat(runner.invocations()).isEmpty();
+    }
+
+    @Test
+    void aWatchReadsForItselfWhateverAListingRead() {
+        final AgentWaiting waiting = resting();
+        runner.answering("capture-pane", "Trust this folder? [y/N]\n");
+        attached(waiting);
+        runner.answering("capture-pane", "stub: at work, nothing asked\n");
+
+        assertThat(glance(waiting).screen()).isEqualTo(AgentWaiting.Screen.NOT_WAITING);
+        clock.move(LOOKS);
+        runner.answering("capture-pane", "Trust this folder? [y/N]\n");
+        attached(waiting);
+        assertThat(glance(waiting).screen())
+                .as("its own, for a minute")
+                .isEqualTo(AgentWaiting.Screen.NOT_WAITING);
+    }
+
+    @Test
+    void aWatchsLooksStartNoDayWithoutAMatchAndNoListingTakesThem() {
+        final AgentWaiting waiting = resting();
+        runner.answering("capture-pane", "stub: at work, nothing asked\n");
+        for (int hour = 0; hour < 30; hour++) {
+            glance(waiting);
+            clock.move(Duration.ofHours(1));
+        }
+        final long watched = captures();
+
+        assertThat(attached(waiting).unproven()).as("the listing's first look").isFalse();
+        assertThat(captures()).as("a listing reads for itself").isEqualTo(watched + 1);
+    }
+
+    @Test
+    void aCaptureThatHangsUnderAWatchHoldsUpNoListing() throws Exception {
+        final java.util.concurrent.CountDownLatch hanging =
+                new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.CountDownLatch answer =
+                new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicInteger calls = new AtomicInteger();
+        final AgentWaiting waiting =
+                new AgentWaiting(
+                        new AgentWaiting.Parts(
+                                () -> new PoreloPaths(XdgPaths.of(name -> null, dir), dir),
+                                () ->
+                                        org.fuin.porelo.wire.LimitFactors.parse(
+                                                "services=1.0,machines=10.0,polling=1.0,retries=1.0"),
+                                container -> {
+                                    if (calls.getAndIncrement() == 0) {
+                                        hanging.countDown();
+                                        try {
+                                            answer.await();
+                                        } catch (final InterruptedException ex) {
+                                            Thread.currentThread().interrupt();
+                                        }
+                                    }
+                                    return "stub: at work, nothing asked\n";
+                                },
+                                () -> Map.of("asker", Optional.of(RESTING))),
+                        clock);
+        final Thread watch = Thread.ofPlatform().daemon().start(() -> glance(waiting));
+        try {
+            hanging.await();
+            assertThat(attached(waiting).screen()).isEqualTo(AgentWaiting.Screen.NOT_WAITING);
+            assertThat(answer.getCount()).as("the watch's capture still hangs").isEqualTo(1);
+            assertThat(watch.isAlive()).as("and the watch with it").isTrue();
+        } finally {
+            answer.countDown();
+            watch.join();
+        }
+    }
+
+    @Test
+    void aWatchLooksAtNoScreenButAnAttachedAgentsThatDeclaresOne() {
+        final AgentWaiting waiting = resting();
+
+        assertThat(waiting.glance(TASK, "asker", "UNATTENDED", dir).screen())
+                .isEqualTo(AgentWaiting.Screen.UNDECLARED);
+        assertThat(waiting.glance(TASK, null, "SHELL", dir).screen())
+                .isEqualTo(AgentWaiting.Screen.UNDECLARED);
+        assertThat(loaded).as("no agent is started for them").hasValue(0);
+        assertThat(waiting.glance(TASK, "quiet", "AGENT", dir).screen())
+                .isEqualTo(AgentWaiting.Screen.UNDECLARED);
+        assertThat(captures()).isZero();
+    }
+
+    @Test
+    void aTaskMadeAgainUnderItsNameInheritsNoLookOfAWatch() throws IOException {
+        final AgentWaiting waiting = resting();
+        final Path id = dir.resolve(org.fuin.porelo.wire.Sidecar.RECORDED_ID);
+        Files.writeString(id, "a".repeat(64));
+        runner.answering("capture-pane", "Trust this folder? [y/N]\n");
+        glance(waiting);
+        Files.writeString(id, "b".repeat(64));
+        runner.answering("capture-pane", "stub: at work, nothing asked\n");
+        clock.move(LOOKS);
+
+        assertThat(glance(waiting).screen()).isEqualTo(AgentWaiting.Screen.NOT_WAITING);
+    }
+
     /** A clock a test moves. */
     private static final class MovingClock extends Clock {
 

@@ -55,6 +55,12 @@ public final class AgentWaiting {
     static final Duration SCREEN = Duration.ofSeconds(3);
 
     /**
+     * How often a watch has a screen captured that no task writes: a process in the container each
+     * time, for as long as the task runs.
+     */
+    static final Duration CAPTURED_AGAIN = Duration.ofMinutes(1);
+
+    /**
      * How long one capture of a screen may take before it is given up as unread: a capture hung in
      * {@code podman exec} held a whole listing for the runner's ten minutes.
      */
@@ -525,6 +531,88 @@ public final class AgentWaiting {
         }
     }
 
+    /**
+     * What one look of a watch found.
+     *
+     * @param screen What the screen says about waiting.
+     * @param turn Whether the agent rests or works.
+     * @param restOnce Whether it showed rest on one look only, so another one decides.
+     * @param kept Whether nothing new was read, so it says what the look before it said.
+     */
+    record Glance(Screen screen, Turn turn, boolean restOnce, boolean kept) {}
+
+    private final Map<String, Captured> glances = new ConcurrentHashMap<>();
+
+    /** The definition each watched task is read by: reading it anew starts every agent. */
+    private final Map<String, AgentDefinition> glanced = new ConcurrentHashMap<>();
+
+    /**
+     * Looks at a task's screen for a watch: reads what the task wrote, and has its screen captured
+     * only where it writes none and the watch had no look for a {@link #CAPTURED_AGAIN}. It takes
+     * no listing's reading, so what it finds is the same whether or not a client asks, changes
+     * nothing a listing reads and holds no lock, so no listing waits for it and no declaration's
+     * day without a match begins.
+     */
+    Glance glance(
+            final String container,
+            final @Nullable String agent,
+            final @Nullable String mode,
+            final Path state) {
+        final AgentDefinition definition =
+                agent == null || !"AGENT".equals(mode) ? null : glanced(container, agent);
+        final Waiting declared = definition == null ? null : definition.waiting();
+        if (definition == null || declared == null || declared.screen().isEmpty()) {
+            return new Glance(Screen.UNDECLARED, Turn.CANNOT_SAY, false, false);
+        }
+        final String identity = org.fuin.porelo.wire.Sidecar.recordedId(state);
+        final Captured last = glances.get(container);
+        final Captured before =
+                last != null && java.util.Objects.equals(last.identity(), identity) ? last : null;
+        final Instant now = clock.instant();
+        final Shown written = written(state);
+        final boolean kept =
+                written == null
+                        && before != null
+                        && before.at()
+                                .plus(parts.limits().get().polling(CAPTURED_AGAIN))
+                                .isAfter(now);
+        final Captured said =
+                kept
+                        ? java.util.Objects.requireNonNull(before)
+                        : judged(
+                                written == null ? captured(container) : written,
+                                now,
+                                clock.instant(),
+                                declared,
+                                definition.atRest(),
+                                before,
+                                identity);
+        glances.put(container, said);
+        return new Glance(
+                said.screen(),
+                turn(said, declared, definition.atRest()),
+                Rest.readable(declared, definition.atRest())
+                        && said.screen() == Screen.NOT_WAITING
+                        && said.restingSince() != null
+                        && !restHeld(said),
+                kept);
+    }
+
+    private @Nullable AgentDefinition glanced(final String container, final String agent) {
+        final AgentDefinition known = glanced.get(container);
+        final AgentDefinition definition = known == null ? definition(agent) : known;
+        if (definition != null) {
+            glanced.put(container, definition);
+        }
+        return definition;
+    }
+
+    /** Forgets a task that is gone. */
+    void forgetGlance(final String container) {
+        glances.remove(container);
+        glanced.remove(container);
+    }
+
     private Captured look(
             String container,
             Waiting declared,
@@ -534,7 +622,17 @@ public final class AgentWaiting {
             Path state) {
         final Instant start = clock.instant();
         final Shown shown = shown(container, state);
-        final Instant end = clock.instant();
+        return judged(shown, start, clock.instant(), declared, atRest, before, identity);
+    }
+
+    private static Captured judged(
+            final Shown shown,
+            final Instant start,
+            final Instant end,
+            final Waiting declared,
+            final org.fuin.porelo.agent.api.@Nullable AtRest atRest,
+            final @Nullable Captured before,
+            final @Nullable String identity) {
         final String text = shown.text();
         if (text == null) {
             // A capture given up is kept from when it was given up, so the listing that gave up
@@ -580,11 +678,17 @@ public final class AgentWaiting {
 
     /** Reads the screen: what the task wrote, or else a capture in the container, given a limit. */
     private Shown shown(final String container, final Path state) {
-        // What the task wrote, when its writer answers: a file, not a process in the container.
+        final Shown written = written(state);
+        return written == null ? captured(container) : written;
+    }
+
+    /** What the task wrote, when its writer answers: a file, not a process in the container. */
+    private @Nullable Shown written(final Path state) {
         final String written = ScreenFile.read(state, clock, parts.limits().get());
-        if (written != null) {
-            return new Shown(written.isEmpty() ? null : written, false);
-        }
+        return written == null ? null : new Shown(written.isEmpty() ? null : written, false);
+    }
+
+    private Shown captured(final String container) {
         final java.util.concurrent.FutureTask<@Nullable String> capture =
                 new java.util.concurrent.FutureTask<>(() -> parts.shown().apply(container));
         // A platform thread of its own, so a capture that hangs is given up, and interrupted,

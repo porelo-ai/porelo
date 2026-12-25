@@ -126,6 +126,21 @@ class PodmanContainersTest extends TaskContainersContract {
     }
 
     @Test
+    void onlyTheListingForARepeatedLookGivesUpSoon() {
+        final FakeCommandRunner repeated = new FakeCommandRunner().answering("ps", "");
+        final FakeCommandRunner once = new FakeCommandRunner().answering("ps", "");
+
+        new Podman(repeated).containers().poreloTasksSoon();
+        new Podman(once).containers().poreloTasks();
+
+        assertThat(repeated.only("ps").timeout()).isEqualTo(TaskContainers.QUESTION_LIMIT);
+        assertThat(once.only("ps").timeout())
+                .as("a start on a loaded machine waits as long as it did")
+                .isNull();
+        assertThat(repeated.only("ps").arguments()).isEqualTo(once.only("ps").arguments());
+    }
+
+    @Test
     void aRuntimeThatCannotBeStartedKeepsItsCauseAndDiagnostic() {
         final CommandException failure =
                 new CommandException(
