@@ -7,8 +7,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.machines.HostKey;
+import org.fuin.porelo.machines.Machines;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -195,5 +197,62 @@ class LegTest {
                 .contains("cp -r /home/build/.local/share/porelo/adapters ")
                 .contains("/home/build/.local/share/porelo/providers ")
                 .contains("/home/accept2/.local/share/porelo/");
+    }
+
+    // Harm: a leg that promises gVisor and runs the scenarios on the machine's own kernel.
+    @Test
+    void theRuntimeOptionTakesGvisorAndNothingElse() throws IOException {
+        final List<String> said = new ArrayList<>();
+        final String[] leg = {"leg", "--os", "ubuntu", "--repo", ".", "--runtime", "runsc"};
+
+        assertThat(Main.run(leg, said::add, LegTest::nothingToRent)).isEqualTo(2);
+        assertThat(said).containsExactly("--runtime takes gvisor, not runsc");
+
+        leg[leg.length - 1] = "gvisor";
+        assertThatThrownBy(() -> Main.run(leg, said::add, LegTest::nothingToRent))
+                .as("the option is taken, and the leg goes on to rent")
+                .hasMessage("nothing to rent");
+    }
+
+    @Test
+    void underGvisorBothPassesRunOnlyTheTaggedScenariosWithTheKitsProperty() {
+        assertThat(Leg.gvisorPasses(List.of("build", "accept2")))
+                .containsExactly(
+                        List.of(
+                                "-Dporelo.acceptance.users=build,accept2",
+                                "-Dporelo.acceptance.parallel=true",
+                                "-Dporelo.acceptance.parallelism=2",
+                                "-Dcucumber.filter.tags=@offline-task and not @standard-runtime"
+                                        + " and not @restart and not @upgrade and not"
+                                        + " @machine-package",
+                                "-Dporelo.acceptance.runtime=gvisor",
+                                Leg.FAIL_FAST),
+                        List.of(
+                                "-Dcucumber.filter.tags=@offline-task and not @standard-runtime"
+                                        + " and @restart and not @machine-package",
+                                "-Dporelo.acceptance.report=" + Leg.RESTART_REPORT,
+                                "-Dporelo.acceptance.runtime=gvisor",
+                                Leg.FAIL_FAST));
+    }
+
+    @Test
+    void withoutTheOptionTheLegsTwoPassesAreAsTheyWere() {
+        assertThat(Leg.suitePasses(List.of("build", "accept2")))
+                .containsExactly(
+                        List.of(
+                                "-Dporelo.acceptance.users=build,accept2",
+                                "-Dporelo.acceptance.parallel=true",
+                                "-Dporelo.acceptance.parallelism=2",
+                                "-Dcucumber.filter.tags=not @restart and not @upgrade"
+                                        + " and not @machine-package",
+                                Leg.FAIL_FAST),
+                        List.of(
+                                "-Dcucumber.filter.tags=@restart and not @machine-package",
+                                "-Dporelo.acceptance.report=" + Leg.RESTART_REPORT,
+                                Leg.FAIL_FAST));
+    }
+
+    private static Machines nothingToRent() {
+        throw new IllegalStateException("nothing to rent");
     }
 }

@@ -77,6 +77,8 @@ public final class Main {
                 """
             Usage: leg      --os <ubuntu|fedora> --repo <dir> [--key <file>] [--keep]
                             [--fetch <dir>] [--acceptance] [--type <t,t...>] [--accounts <n>]
+                            [--runtime gvisor] - with it the suite runs only the scenarios with
+                            a task in an offline project, and each such task under gVisor
                    deploy   --vm <user@host> --key <file> [--repo <dir>] [--skip-build]
                             [--run <n>] [--account] - builds here and installs on a machine
                             somebody keeps, with lingering on and the daemon restarted. --vm
@@ -196,6 +198,7 @@ public final class Main {
         boolean acceptance = false;
         String types = null;
         int accounts = 1;
+        boolean gvisor = false;
         for (int at = 1; at < args.length; at++) {
             switch (args[at]) {
                 case "--os" -> os = value(args, ++at);
@@ -213,6 +216,14 @@ public final class Main {
                     accounts = Integer.parseInt(count);
                 }
                 case "--acceptance" -> acceptance = true;
+                case "--runtime" -> {
+                    final String runtime = value(args, ++at);
+                    if (!"gvisor".equals(runtime)) {
+                        complain.accept("--runtime takes gvisor, not " + runtime);
+                        return 2;
+                    }
+                    gvisor = true;
+                }
                 // Which types to rent, in the order to try them.
                 case "--type" -> types = value(args, ++at);
                 default -> {
@@ -235,7 +246,8 @@ public final class Main {
                     keep,
                     into == null ? null : Path.of(into),
                     acceptance ? Path.of(repo) : null,
-                    accounts);
+                    accounts,
+                    gvisor);
         }
         return 0;
     }

@@ -61,6 +61,12 @@ public final class Leg {
             "not " + MACHINE_WIDE + " and not @upgrade and not " + PACKAGE_ONLY;
 
     /**
+     * The scenarios a run under gVisor takes: those with a task in an offline project, the one
+     * class that may ask for gVisor, without those that cannot work under it.
+     */
+    private static final String GVISOR_ONLY = "@offline-task and not @standard-runtime";
+
+    /**
      * How the product is built, named once and identical to what CI runs.
      *
      * <p><strong>The run number has to travel with it.</strong> These binaries are compiled here
@@ -176,6 +182,8 @@ public final class Leg {
      * @param suite The repository to run the acceptance suite from, or {@code null} not to.
      * @param accounts How many accounts run the suite's features beside each other; 1 runs them in
      *     order.
+     * @param gvisor Whether the suite runs only the scenarios with a task in an offline project,
+     *     those tasks under gVisor.
      * @throws IOException If any step fails, saying which.
      */
     public static void run(
@@ -187,7 +195,8 @@ public final class Leg {
             boolean keep,
             @Nullable Path into,
             @Nullable Path suite,
-            int accounts)
+            int accounts,
+            boolean gvisor)
             throws IOException {
         final List<String> users = accounts(accounts);
         // root, so this run's key can be given to the build user. The image carries whatever key
@@ -400,6 +409,7 @@ public final class Leg {
                                             lease.hostKey(),
                                             credential,
                                             users,
+                                            gvisor,
                                             environment));
                     // Said after the scenarios, from the cache's own log: what every account's
                     // pulls were answered with. Without it a log cannot show that the images came
@@ -477,6 +487,7 @@ public final class Leg {
      * @param hostKey The host key the machine was made with, which the suite's kit accepts alone.
      * @param credential The key the suite connects with.
      * @param users The prepared accounts.
+     * @param gvisor Whether only the scenarios under gVisor run.
      * @param environment Capabilities prepared for the ordinary features.
      * @throws IOException If the suite fails, or proves nothing.
      */
@@ -486,8 +497,17 @@ public final class Leg {
             HostKey hostKey,
             Credential credential,
             List<String> users,
+            boolean gvisor,
             Map<String, String> environment)
             throws IOException {
+        if (gvisor) {
+            final List<List<String>> passes = gvisorPasses(users);
+            step("only " + GVISOR_ONLY + ", their tasks under gVisor");
+            suite(repository, address, hostKey, credential, environment, passes.getFirst());
+            step("those that restart the machine, alone");
+            suite(repository, address, hostKey, credential, Map.of(), passes.getLast());
+            return;
+        }
         // Features beside each other, one account each, and then what touches the whole machine,
         // alone and afterwards: a restart takes every account's daemon and connection with it, so
         // it can neither run beside a feature nor between two scenarios of one. Which scenarios
@@ -522,6 +542,33 @@ public final class Leg {
                         "-Dporelo.acceptance.report=" + RESTART_REPORT,
                         FAIL_FAST));
     }
+
+    /**
+     * The passes under gVisor: the same two, with only the scenarios of a task in an offline
+     * project, and the kit's property that puts those under gVisor.
+     */
+    static List<List<String>> gvisorPasses(List<String> users) {
+        return List.of(
+                List.of(
+                        "-Dporelo.acceptance.users=" + String.join(",", users),
+                        "-Dporelo.acceptance.parallel=true",
+                        "-Dporelo.acceptance.parallelism=" + users.size(),
+                        "-Dcucumber.filter.tags=" + GVISOR_ONLY + " and " + MACHINE_WIDE_EXCLUDED,
+                        UNDER_GVISOR,
+                        FAIL_FAST),
+                List.of(
+                        "-Dcucumber.filter.tags="
+                                + GVISOR_ONLY
+                                + " and "
+                                + MACHINE_WIDE
+                                + " and not "
+                                + PACKAGE_ONLY,
+                        "-Dporelo.acceptance.report=" + RESTART_REPORT,
+                        UNDER_GVISOR,
+                        FAIL_FAST));
+    }
+
+    private static final String UNDER_GVISOR = "-Dporelo.acceptance.runtime=gvisor";
 
     /** Gives readiness only to the process that runs the prepared scenarios. */
     static ProcessBuilder suiteRunner(

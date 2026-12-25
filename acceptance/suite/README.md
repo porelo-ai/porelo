@@ -39,6 +39,10 @@ scenario's token alone, so a reviewer's start fetches the head the facts name.
 another, and `LongFeaturesFirst` hands out those with the tag first, so none of them begins when the other accounts are
 nearly done. The timeline a leg keeps shows which ones are that long; a missing tag costs time and nothing else.
 
+**A scenario that starts a task in an offline project carries `@offline-task`**, and a run under gVisor
+(`leg --runtime gvisor`) takes those alone. One that cannot work under gVisor by design carries `@standard-runtime`
+instead, with a comment that says why. `OfflineTaskTagTest` names a scenario with neither.
+
 **A run on a kept machine has one account, a leg has eight.** `Leg.prepare` gives the accounts beside the build user a copy of
 what the build user has installed, and only what it names. A scenario relying on something new in an account's install passes on one
 account and can fail on the others, so add it there; a run on one account cannot show this, only a Build's legs can.

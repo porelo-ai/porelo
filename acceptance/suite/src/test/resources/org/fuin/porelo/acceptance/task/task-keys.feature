@@ -1,4 +1,4 @@
-@slow
+@slow @offline-task
 Feature: The keys a person presses reach the program in a task
     # --agent is named because this machine may have more than one installed. Which agent is in the image is
     # irrelevant here: a program in the task's shell stands in for it and prints, in hex, the bytes that reached it.

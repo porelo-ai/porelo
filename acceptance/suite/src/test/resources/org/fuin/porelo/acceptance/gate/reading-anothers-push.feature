@@ -48,6 +48,7 @@ Feature: A task reads another task's push where it waits at the gate
         Then it exits zero
         And its output contains "nothing held"
 
+    @offline-task
     Scenario: a reviewer continues the developer's conversation on a waiting push
         Given a project called "conversedpush" of class "offline" with a file in it
         And the scenario's vault is open to its daemon

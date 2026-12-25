@@ -10,6 +10,7 @@
   `LegTreePathsTest` check every module and binary they name against the reactor and the image names in the poms,
   and run the install against a tree laid out as a build leaves it, so a regrouping that breaks one fails this
   build, not a leg.
+  With `--runtime gvisor` both passes run only the scenarios tagged `@offline-task`, their tasks under gVisor.
 - **`deploy`** installs a handover - the packages, the stub agent, the build readers - on a machine somebody keeps,
   machine-wide or into one account (`--account`). An account's install lives in its `$XDG_BIN_HOME`, and the deploy
   writes one marked line at the very top of the account's bash startup file that puts that directory first on `PATH`,

@@ -708,22 +708,11 @@ public class TerminalSteps {
                         + " "
                         + "&& git config user.email t@example.com && git config user.name T "
                         + "&& echo 'the project' > README.md");
-        world.run(
-                "cd ~/"
-                        + name
-                        + " && printf '%s\\n' "
-                        + "'project:' '  name: \""
-                        + name
-                        + "\"' "
-                        + Shell.quote("  security_class: \"" + securityClass + "\"")
-                        + " "
-                        // Double quotes, so the shell puts this account's home into it.
-                        + (upstream == null ? "" : "\"  upstream: \\\"" + upstream + "\\\"\" ")
-                        + projectImage(more)
-                                .lines()
-                                .map(Shell::quote)
-                                .collect(java.util.stream.Collectors.joining(" "))
-                        + " > project.yml");
+        final boolean gvisor = TaskRuntime.gvisor() && TaskRuntime.givesGvisor(securityClass, more);
+        if (gvisor) {
+            world.underGvisor(name);
+        }
+        world.run(projectFile(name, securityClass, gvisor, upstream, more));
         world.run("cd ~/" + name + " && git add -A && git commit -q -m initial");
         final Ssh.Output placed =
                 world.run(
@@ -736,6 +725,40 @@ public class TerminalSteps {
                                 + name
                                 + "/project.yml\"");
         assertThat(placed.status()).as("placing %s failed:%n%s", name, placed.all()).isZero();
+    }
+
+    /**
+     * Builds the command that writes a project's file into its directory.
+     *
+     * @param name The project's name, already checked.
+     * @param securityClass Its class.
+     * @param gvisor Whether the file asks for gVisor.
+     * @param upstream The upstream's address, already checked, or {@code null} for none.
+     * @param more The scenario's additional YAML.
+     * @return The command.
+     */
+    static String projectFile(
+            String name,
+            String securityClass,
+            boolean gvisor,
+            @org.jspecify.annotations.Nullable String upstream,
+            String more) {
+        return "cd ~/"
+                + name
+                + " && printf '%s\\n' "
+                + "'project:' '  name: \""
+                + name
+                + "\"' "
+                + Shell.quote("  security_class: \"" + securityClass + "\"")
+                + " "
+                + (gvisor ? Shell.quote("  runtime: " + TaskRuntime.GVISOR) + " " : "")
+                // Double quotes, so the shell puts this account's home into it.
+                + (upstream == null ? "" : "\"  upstream: \\\"" + upstream + "\\\"\" ")
+                + projectImage(more)
+                        .lines()
+                        .map(Shell::quote)
+                        .collect(java.util.stream.Collectors.joining(" "))
+                + " > project.yml";
     }
 
     /** Builds the project's image block and the scenario's additional YAML. */

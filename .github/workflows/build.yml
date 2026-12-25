@@ -305,6 +305,59 @@ jobs:
                   PORELO_CI_LEG: ${{ matrix.os }}
               run: ./mvnw -B -q -s settings.xml -N exec:exec@machines -Dmachines.args="sweep --mine"
 
+    # For a release alone: the scenarios of offline projects again, their tasks under gVisor. Publish waits for both, so
+    # a red one stops the release. Main has them once a night (gvisor.yml). Named apart from the legs, whose names
+    # 'proven' asks for.
+    gvisor-legs:
+        name: gVisor leg - ${{ matrix.os }}
+        runs-on: ubuntu-24.04
+        # As the legs: the step's limit is the time the leg holds its machine, and the clean-up runs after it.
+        timeout-minutes: 95
+        if: >-
+            github.server_url == 'https://github.com' && github.event_name == 'push'
+            && startsWith(github.ref, 'refs/tags/v')
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [fedora, ubuntu]
+
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            # For the acceptance suite, which runs from here rather than on the server.
+            - name: The pinned GraalVM
+              uses: ./.github/actions/pinned-jdk
+
+            - name: Build, install and run the offline projects' scenarios under gVisor on ${{ matrix.os }}
+              timeout-minutes: 80
+              env:
+                  HETZNER_API: ${{ secrets.HETZNER_API }}
+                  HETZNER_SSH: ${{ secrets.HETZNER_SSH }}
+                  # Apart from the legs' own, which share GITHUB_RUN_ID, so each clean-up finds its machine alone.
+                  PORELO_CI_LEG: gvisor-${{ matrix.os }}
+              run: |
+                  ./mvnw -B -q -s settings.xml -Ptools -pl acceptance/legs compile exec:exec@legs \
+                      -Dlegs.args="leg --os ${{ matrix.os }} --repo . --acceptance --accounts 8 --runtime gvisor ${{ vars.LEG_TYPES && format('--type {0}', vars.LEG_TYPES) || '' }}"
+
+            # Which thread ran which feature and when, so the features that end the pass last can be split.
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              if: always()
+              with:
+                  name: acceptance-timeline-gvisor-${{ matrix.os }}
+                  path: acceptance/suite/target/acceptance-timeline/
+                  retention-days: 14
+                  if-no-files-found: warn
+
+            # Only what this run made.
+            - name: Delete what this run created
+              if: always()
+              env:
+                  HETZNER_API: ${{ secrets.HETZNER_API }}
+                  PORELO_CI_LEG: gvisor-${{ matrix.os }}
+              run: ./mvnw -B -q -s settings.xml -N exec:exec@machines -Dmachines.args="sweep --mine"
+
     # When the legs were taken from a proof, the binaries Publish packages are built here, from this commit, with main's own
     # run number, which the binaries name: the proof's would carry its run's. Nothing is rented; the tree is the one the
     # proof ran its suite against.
@@ -390,14 +443,17 @@ jobs:
         runs-on: ubuntu-24.04
         # Four mirrors of three minutes for Ubuntu, four of five for Debian, and a fetch that is tried again for 15.
         timeout-minutes: 90
-        needs: [build, native-tests, proven, legs, native]
-        # With the legs passed, or taken from a proof and the binaries built on the runner.
+        needs: [build, native-tests, proven, legs, gvisor-legs, native]
+        # With the legs passed, or taken from a proof and the binaries built on the runner; a release with its gVisor
+        # legs passed too, which no other push runs.
         # A forge that publishes no packages deploys jars after the Build alone. A dispatch on main with publish_only
         # publishes after the native binaries alone, with no test run.
         if: >-
             !cancelled() && ((needs.build.result == 'success' && needs.native-tests.result == 'success'
                 && (needs.legs.result == 'success'
                     || (needs.proven.outputs.proven == 'yes' && needs.native.result == 'success')
+                    || vars.PORELO_PUBLISH == 'false')
+                && (!startsWith(github.ref, 'refs/tags/v') || needs.gvisor-legs.result == 'success'
                     || vars.PORELO_PUBLISH == 'false')
                 && github.event_name == 'push'
                 && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))

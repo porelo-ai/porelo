@@ -34,6 +34,8 @@
         <porelo.acceptance.parallel>false</porelo.acceptance.parallel>
         <!-- true ends the run at its first failed scenario; the legs set it, a run by hand wants every fault. -->
         <porelo.acceptance.failFast>false</porelo.acceptance.failFast>
+        <!-- gvisor runs the tasks of offline projects under gVisor; empty leaves every project file as it is. -->
+        <porelo.acceptance.runtime/>
         <!-- Package replacement has its own disposable account and pinned inputs; select it explicitly. -->
         <cucumber.filter.tags>not @upgrade</cucumber.filter.tags>
         <!-- Nothing to publish: this module is a test harness. -->
@@ -105,6 +107,7 @@
                         <porelo.acceptance.key>${porelo.acceptance.key}</porelo.acceptance.key>
                         <porelo.acceptance.users>${porelo.acceptance.users}</porelo.acceptance.users>
                         <porelo.acceptance.failFast>${porelo.acceptance.failFast}</porelo.acceptance.failFast>
+                        <porelo.acceptance.runtime>${porelo.acceptance.runtime}</porelo.acceptance.runtime>
                         <!-- A feature's scenarios in order on one thread, so it keeps its account;
                              features beside each other, each on a thread and account of its own. -->
                         <cucumber.execution.parallel.enabled>${porelo.acceptance.parallel}</cucumber.execution.parallel.enabled>

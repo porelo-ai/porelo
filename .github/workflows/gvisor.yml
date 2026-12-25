@@ -1,0 +1,61 @@
+# The scenarios of offline projects with their tasks under gVisor, once a night on main's newest commit. A workflow of
+# its own: the Build's jobs hang on the event's name, and its 'proven' takes over the legs of a scheduled run.
+name: gVisor
+
+on:
+    schedule:
+        - cron: '43 1 * * *'
+    workflow_dispatch:
+
+# One at a time; a start by hand waits for the night's run rather than ending it.
+concurrency:
+    group: ${{ github.workflow }}
+
+permissions:
+    contents: read
+
+jobs:
+    gvisor:
+        name: gVisor leg - ubuntu
+        runs-on: ubuntu-24.04
+        # The step that rents the machine stops at 80, the time the leg holds it, so the clean-up still runs inside this.
+        timeout-minutes: 95
+        if: github.server_url == 'https://github.com'
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  # Main also when started by hand from another branch.
+                  ref: main
+                  persist-credentials: false
+
+            # For the acceptance suite, which runs from here rather than on the server.
+            - name: The pinned GraalVM
+              uses: ./.github/actions/pinned-jdk
+
+            - name: Build, install and run the offline projects' scenarios under gVisor on ubuntu
+              timeout-minutes: 80
+              env:
+                  HETZNER_API: ${{ secrets.HETZNER_API }}
+                  HETZNER_SSH: ${{ secrets.HETZNER_SSH }}
+                  # The clean-up finds this run's machine by it.
+                  PORELO_CI_LEG: gvisor-ubuntu
+              run: |
+                  ./mvnw -B -q -s settings.xml -Ptools -pl acceptance/legs compile exec:exec@legs \
+                      -Dlegs.args="leg --os ubuntu --repo . --acceptance --accounts 8 --runtime gvisor ${{ vars.LEG_TYPES && format('--type {0}', vars.LEG_TYPES) || '' }}"
+
+            # Which thread ran which feature and when, so the features that end the pass last can be split.
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              if: always()
+              with:
+                  name: acceptance-timeline-gvisor-ubuntu
+                  path: acceptance/suite/target/acceptance-timeline/
+                  retention-days: 14
+                  if-no-files-found: warn
+
+            # Only what this run made.
+            - name: Delete what this run created
+              if: always()
+              env:
+                  HETZNER_API: ${{ secrets.HETZNER_API }}
+                  PORELO_CI_LEG: gvisor-ubuntu
+              run: ./mvnw -B -q -s settings.xml -N exec:exec@machines -Dmachines.args="sweep --mine"

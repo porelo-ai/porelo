@@ -1,4 +1,4 @@
-@slow
+@slow @offline-task
 Feature: An offline project takes its code from a bundle and carries its work out in one
 
     A hand-written offline project has its code seeded into the gate from a bundle a person carried to

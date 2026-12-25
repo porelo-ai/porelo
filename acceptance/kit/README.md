@@ -43,6 +43,7 @@ so an ordinary build is unaffected:
 | `porelo.acceptance.key` | Private key file. Or `PORELO_ACCEPTANCE_KEY` in the environment, holding the key itself - which is how CI does it, so that no key is ever written to a filesystem. |
 | `porelo.acceptance.as` | Whose Porelo to drive, when it is not the connecting user. |
 | `porelo.acceptance.features` | Where feature files live, repository-relative, so an annotation lands on the right line. Default `src/test/resources/`. |
+| `porelo.acceptance.runtime` | `gvisor` runs the tasks of offline projects under gVisor: each project file the kit writes for class `offline` says `runtime: gvisor`, unless the scenario's own YAML names a runtime, and a scenario fails, naming the task, when a task of such a project does not run under it. The machine needs gVisor installed. Unset or empty changes nothing; any other value is refused. |
 
 ## The message filter in every account
 
@@ -81,16 +82,15 @@ packages hold `usr/bin/porelo-mcp`); its override is `PORELO_ACCEPTANCE_MCP` wit
 ## The program that runs the containers
 
 A scenario that has to hold whatever program podman runs containers with names it: `Given podman runs this account's
-containers with crun`, or with `runsc`. For `runsc`, `ContainerRuntimeSteps` fetches gVisor's package of one pinned
-release from `storage.googleapis.com`, checks its sha256 before it unpacks anything, keeps the programs under
-`$XDG_DATA_HOME/porelo-acceptance/runsc-<release>`, and puts one file of its own into the account's
-`containers.conf.d`. That file names the program with its flag `ignore-cgroups` and, where SELinux is on, turns
-labels off. The step fails unless `podman info` then names the program, and the file goes at the scenario's end,
-after its tasks. Porelo itself neither names nor installs the program. With `ignore-cgroups` the limits of memory,
-processors and processes do not hold, so no scenario about them runs with `runsc`.
+containers with crun`, or with `runsc`. For `runsc` the machine needs gVisor, installed by Porelo's own
+`porelo-gvisor.sh install`, as a leg does it; the step fails without it. `ContainerRuntimeSteps` puts one file of its
+own into the account's `containers.conf.d`, which names the installed program with its flag `ignore-cgroups` and, where
+SELinux is on, turns labels off. The step fails unless `podman info` then names the program, and the file goes at the
+scenario's end, after its tasks. With `ignore-cgroups` the limits of memory, processors and processes do not hold for a
+task made this way, so no scenario about them runs with `runsc`.
 
 `When a task called "..." is started in "..." without an agent and left running` starts the kind of task these
-scenarios use. The machine needs `curl`, `sha256sum` and `python3`.
+scenarios use.
 
 ## Two vocabularies
 

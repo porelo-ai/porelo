@@ -1,5 +1,5 @@
 # Reads porelo's facts as --json fields: the stub's trailer from porelo agents --json.
-@slow
+@slow @offline-task
 Feature: Being inside a task, the way a person is
     # --agent is named because this machine may have more than one installed. CI builds and installs
     # only the stub, so the scenarios passed there without it and could never pass on a machine that

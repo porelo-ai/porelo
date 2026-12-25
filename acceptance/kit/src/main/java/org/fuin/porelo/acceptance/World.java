@@ -53,6 +53,8 @@ public final class World implements AutoCloseable {
 
     private @Nullable String emptyCall;
 
+    private final java.util.Set<String> gvisorProjects = new java.util.LinkedHashSet<>();
+
     private boolean daemonWasRunning;
 
     private @Nullable String daemonUnit;
@@ -435,6 +437,24 @@ public final class World implements AutoCloseable {
         synchronized (PROJECTS) {
             PROJECTS.computeIfAbsent(account, any -> new java.util.LinkedHashSet<>()).add(name);
         }
+    }
+
+    /**
+     * Remembers a project whose file the kit had ask for gVisor in this scenario.
+     *
+     * @param project The project's name.
+     */
+    void underGvisor(String project) {
+        gvisorProjects.add(project);
+    }
+
+    /**
+     * Returns the projects of this scenario whose files the kit had ask for gVisor.
+     *
+     * @return Their names.
+     */
+    java.util.Set<String> gvisorProjects() {
+        return java.util.Set.copyOf(gvisorProjects);
     }
 
     /**

@@ -104,7 +104,7 @@ Feature: The tasks of a conversation talk to each other, and to nobody else
         When a script runs "porelo task remove porelo-default_chatting --force && porelo project default remove conversing && rm -rf ~/conversing-default"
         Then it exits zero
 
-    @slow
+    @slow @offline-task
     Scenario: a start in an offline project goes on without a chat and says so
         Given the suite runs as an unprivileged user
         And the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
