@@ -340,6 +340,7 @@ journalctl --user -t porelo-steps -o cat -b
   `image-base` then says `cache=all`.
 - **A part's time** runs from podman's line for its first step to its line for the first step of the next part, or to
   the end of the build. `image-base` begins earlier, before Porelo looks for the images and fetches the missing ones.
+  `image-prepare` runs from the beginning of `start-image` until the start asks for the image.
   Waiting for another build of the project is in `start-image` alone.
 - **`image-other`** stands for the whole build after the fetching where podman counts other steps than Porelo wrote, as
   with a second `FROM` or a here-document among the project's lines. A command that prints a line exactly like one

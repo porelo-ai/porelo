@@ -10,8 +10,12 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.app.NoPodman;
 import org.fuin.porelo.app.OwnPorelo;
+import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.model.StartSteps;
@@ -43,14 +47,21 @@ class LaunchStepLinesTest {
 
     private final List<String> lines = new ArrayList<>();
 
+    /** Open once a start has written the end of what it does before it asks for the image. */
+    private final CountDownLatch prepared = new CountDownLatch(1);
+
     private final StepLog.Installed installed =
             StepLog.install(
                     StepLog.of(
                             "porelo",
-                            line ->
-                                    lines.add(
-                                            line.replaceAll("^\\S+ porelo\\[\\d+\\] ", "")
-                                                    .replaceAll(" ms=\\d+$", ""))));
+                            line -> {
+                                lines.add(
+                                        line.replaceAll("^\\S+ porelo\\[\\d+\\] ", "")
+                                                .replaceAll(" ms=\\d+$", ""));
+                                if (line.contains(" image-prepare end ")) {
+                                    prepared.countDown();
+                                }
+                            }));
 
     private final FakeCommandRunner runner = new FakeCommandRunner();
 
@@ -177,6 +188,46 @@ class LaunchStepLinesTest {
                         "task=" + CONTAINER + " image-project start",
                         "task=" + CONTAINER + " image-project end result=ok cache=some",
                         "task=" + CONTAINER + " start-image end result=ok");
+    }
+
+    /** Guards a wait for another build of the project that is counted as the start's own work. */
+    @Test
+    void theWaitForAnotherBuildOfTheProjectIsNoPartOfTheImage() throws Exception {
+        final PoreloContext context = StartRunPinTest.context(runner, dir);
+        final Path lock =
+                context.paths().tasks().buildContext("acme").resolveSibling("acme.build.lock");
+        final CountDownLatch building = new CountDownLatch(1);
+        final CompletableFuture<Boolean> otherBuild =
+                CompletableFuture.supplyAsync(
+                        () -> {
+                            try {
+                                return FileLocks.holding(
+                                        lock,
+                                        () -> {
+                                            building.countDown();
+                                            return awaited(prepared);
+                                        });
+                            } catch (java.io.IOException ex) {
+                                throw new java.io.UncheckedIOException(ex);
+                            }
+                        });
+        assertThat(awaited(building)).as("the other build holds the lock").isTrue();
+
+        launch(context, TaskMode.SHELL);
+
+        assertThat(otherBuild.get(30, TimeUnit.SECONDS))
+                .as("the preparing ended while the other build still ran")
+                .isTrue();
+        assertThat(names()).contains("image-base");
+    }
+
+    private static boolean awaited(final CountDownLatch latch) {
+        try {
+            return latch.await(20, TimeUnit.SECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 
     @Test
