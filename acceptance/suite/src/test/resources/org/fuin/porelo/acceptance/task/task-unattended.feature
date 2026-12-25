@@ -27,6 +27,28 @@ Feature: An unattended run, started at the terminal and through the daemon
             """
         Then its output contains "the agent's output was kept"
 
+    Scenario: at a terminal the agent's output is followed in lines to read, and a pipe gets it as it came
+        When a script runs:
+            """
+            porelo task start watched --project unattended --repository unattended --agent stub --clearance deny -P "say hello and stop" >/dev/null 2>&1
+            log="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/porelo/porelo-unattended_watched/task.log"
+            printf 'before\033[8mhidden\n' >> "$log"
+            timeout 120 python3 -I -c 'import pty, sys; pty.spawn(sys.argv[1:])' porelo task logs porelo-unattended_watched task.log --follow > "$HOME/seen.txt" 2>&1 < /dev/null & watching=$!
+            seen() { for i in $(seq 1 60); do grep -qaF "$1" "$HOME/seen.txt" && return; sleep 1; done; }
+            seen 'before'
+            printf 'written while it is watched\n' >> "$log"
+            seen 'written while it is watched'
+            kill "$watching"
+            grep -aoF 'before\x1b[8mhidden' "$HOME/seen.txt"
+            grep -aoF 'written while it is watched' "$HOME/seen.txt" | sed 's/^/followed: /'
+            porelo task logs porelo-unattended_watched task.log | cmp - "$log" && echo "a pipe gets the log as it is"
+            rm -f "$HOME/seen.txt"
+            porelo task remove porelo-unattended_watched --force >/dev/null 2>&1
+            """
+        Then its output contains "before\x1b[8mhidden"
+        And its output contains "followed: written while it is watched"
+        And its output contains "a pipe gets the log as it is"
+
     Scenario: the daemon says whether work can start, and why not, before anything is started
         Given a daemon of this scenario's own
         When a script runs:

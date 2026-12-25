@@ -116,4 +116,47 @@ class TaskLogsCommandTest {
         assertThat(written[0]).as("every byte, one character each").isEqualTo(size);
         assertThat(last.toString()).isEqualTo("end\n");
     }
+
+    @Test
+    void anAgentsOutputIsMadeSafeAtATerminalAndGoesToAPipeAsItCame(@TempDir Path dir)
+            throws Exception {
+        // Harm: a program that reads the log gets other bytes, or a person's terminal is steered.
+        final String container = StartRunPinTest.CONTAINER;
+        final String id = "a".repeat(64);
+        final var runtime = new org.fuin.porelo.runtime.recording.RecordingRuntime();
+        final var context =
+                StartRunPinTest.context(new org.fuin.porelo.testing.FakeCommandRunner(), dir)
+                        .withRuntimes(settings -> runtime);
+        org.fuin.porelo.app.TaskIdentityFixture.running(
+                context.paths(), container, "acme", "t1", id);
+        final var task = new org.fuin.porelo.runtime.recording.RecordingRuntime.Task(container, id);
+        task.running = true;
+        task.since = "2026-11-14T08:00:00Z";
+        runtime.state().tasks.put(container, task);
+        final String raw = "one\u001b[2J\ntwo";
+        Files.writeString(
+                context.paths().tasks().containerState(container).resolve("task.log"), raw);
+
+        assertThat(logs(context, container, false)).as("into a pipe").isEqualTo(raw);
+        assertThat(logs(context, container, true))
+                .as("at a terminal")
+                .isEqualTo("one\\x1b[2J\ntwo\n");
+    }
+
+    private static String logs(
+            final org.fuin.porelo.app.base.PoreloContext context,
+            final String container,
+            final boolean terminal) {
+        final StringWriter out = new StringWriter();
+        final StringWriter err = new StringWriter();
+        final TaskLogsCommand command = new TaskLogsCommand(() -> terminal);
+        command.setContext(context);
+        final int code =
+                new picocli.CommandLine(command)
+                        .setOut(new PrintWriter(out))
+                        .setErr(new PrintWriter(err))
+                        .execute(container, "task.log");
+        assertThat(code).as(err.toString()).isZero();
+        return out.toString();
+    }
 }

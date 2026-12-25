@@ -213,7 +213,7 @@ At a terminal a shut vault asks for its passphrase; a script must unlock it firs
 | `porelo task records --project PROJECT --since TIME [--json]` | A project's task records whose task ended at `TIME` or later, or works still, removed tasks' among them, oldest first: what each worked on, from when to when, its tool calls and its reports. |
 | `porelo task shown TASK [--save DIR] [--json]` | The pictures a task showed its person with `Show`, a removed task's too, oldest first: each one's number, time, kind, size in pixels and bytes, and the name the agent gave, as display text only. `--save DIR` writes Porelo's own copies into an existing directory as `<task>-<number>.<kind>`, never under the agent's name and never over a file already there; `--json` answers as the daemon's `Shown`. |
 | `porelo task reports TASK [--after N] [--json]` | What a task reported back with `Report`, a removed task's too, oldest first, the ones numbered after `N` (all by default), at most 1 MiB: with `--json` the answer of the daemon's `Reports`, `reports`, `last` and `more`. |
-| `porelo task logs TASK [LOG]` | Shows what the task's helpers on this machine wrote. |
+| `porelo task logs TASK [LOG]` | Shows what the task's helpers on this machine wrote, and in `task.log` what an unattended agent printed. |
 | `porelo task logs TASK --zip [FILE] [--with-agent-output]` | Keeps the task's logs, its status, files and talk log in one archive readable by you only, with `SHA256SUMS`. |
 | `porelo task attach TASK` | Opens a running task's session. Ctrl+b then d leaves it without ending it. |
 | `porelo task stop TASK` | Stops a task and its helpers. Container and workspace stay. |
@@ -832,8 +832,10 @@ say so; and at a terminal, a passphrase kept in the keyring that no longer opens
 
 ### Logs
 
-**`task logs`** shows the files of the gate, broker, relay, resolver, proxy and clearance watcher, not the
-agent's output. `resolver.log` and `proxy.log` are the names the task asked for and connected to, each with `allowed` or
+**`task logs`** shows the files of the gate, broker, relay, resolver, proxy and clearance watcher, and in `task.log`
+what an unattended agent printed. `porelo task logs TASK task.log --follow` shows that at a terminal while the agent
+runs, in the agent's own words, or as it came where the agent does not answer; a line of more than 4 MiB is left out
+and named. Into a pipe or a file the log goes as it came. `resolver.log` and `proxy.log` are the names the task asked for and connected to, each with `allowed` or
 `refused`. `events.jsonl` is what the firewall blocked: look there when a task starts and then
 does nothing. The logs **do not survive a restart**: `--zip` keeps them, with what `task status`, `task files` and
 `talk log` say about the task, in `porelo-logs-<task>-<UTC time>.zip` here or in the file you name.

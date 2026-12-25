@@ -114,6 +114,7 @@ Other task options:
 
 - `porelo task refresh TASK` updates the gate’s source and tells the agent to fetch it.
 - `porelo task logs TASK gate.log -f` follows a log.
+- `porelo task logs TASK task.log -f` shows what an unattended agent is doing, in lines to read.
 - `porelo task stop --all` stops every task and helper.
 - `porelo task remove TASK --rescue` pushes unpushed work to the gate before removal.
 - `porelo task remove TASK --force` removes the task and discards its work.

@@ -1,0 +1,2 @@
+title: "`porelo task logs TASK task.log` shows an unattended agent's output at a terminal in lines a person can read, with `--follow` while the agent runs"
+type: added

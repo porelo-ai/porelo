@@ -5,14 +5,20 @@ import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.function.BooleanSupplier;
+import org.fuin.porelo.agent.api.InstalledAgent;
+import org.fuin.porelo.agent.api.InstalledAgents;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.cli.StandardInput;
 import org.fuin.porelo.app.cli.Suggests;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskTarget;
 import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.wire.TaskProfile;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
@@ -26,7 +32,8 @@ import picocli.CommandLine.Spec;
  * <p><strong>These are the node's logs, not the container's.</strong> The gate, the credential
  * broker, the relay, the resolver and the clearance watcher all run on this machine; what the agent
  * itself printed went to whoever was attached. So this is where an operator looks when a task
- * started and then did nothing.
+ * started and then did nothing. An unattended agent's output is kept here too, in {@code task.log};
+ * at a terminal the agent puts it into words.
  *
  * <p><strong>Why it had to exist.</strong> {@code Logs} and {@code Tail} have been on the contract
  * for a while, so an interface on another machine could read these and a person sitting at the
@@ -39,7 +46,11 @@ import picocli.CommandLine.Spec;
 @Command(
         name = "logs",
         mixinStandardHelpOptions = true,
-        description = "Shows what a task's helpers on this machine wrote.")
+        description = {
+            "Shows what a task's helpers on this machine wrote.",
+            "task.log is what an unattended agent printed: in lines to read at a terminal, as it came"
+                    + " into a pipe or a file."
+        })
 public class TaskLogsCommand implements Callable<Integer>, PoreloFactory.ContextAware, Suggests {
 
     /** How often a followed log is re-read. */
@@ -85,7 +96,24 @@ public class TaskLogsCommand implements Callable<Integer>, PoreloFactory.Context
 
     @Spec private CommandSpec spec;
 
+    private final BooleanSupplier terminal;
+
     private PoreloContext context = PoreloContext.UNSET;
+
+    /** The command as a person types it. */
+    public TaskLogsCommand() {
+        // Its input does not matter: nothing is asked, and the output is what is read.
+        this(() -> StandardInput.real().outputTerminal());
+    }
+
+    /**
+     * The command with what says whether a person reads along.
+     *
+     * @param terminal Whether the output goes to a terminal.
+     */
+    TaskLogsCommand(final BooleanSupplier terminal) {
+        this.terminal = terminal;
+    }
 
     @Override
     public void setContext(PoreloContext context) {
@@ -220,6 +248,9 @@ public class TaskLogsCommand implements Callable<Integer>, PoreloFactory.Context
         }
 
         final Path file = context.paths().tasks().containerState(container).resolve(log);
+        if (TaskLogArchive.AGENT_OUTPUT.equals(log) && terminal.getAsBoolean()) {
+            return agentOutput(container, file, out, err);
+        }
         long position = print(file, 0, out);
         while (follow) {
             try {
@@ -232,6 +263,48 @@ public class TaskLogsCommand implements Callable<Integer>, PoreloFactory.Context
             position = print(file, position, out);
         }
         return 0;
+    }
+
+    /** Shows what the agent printed in its own words; a pipe gets the log as it is instead. */
+    private int agentOutput(
+            final String task, final Path file, final PrintWriter out, final PrintWriter err)
+            throws IOException {
+        final TaskProfile profile =
+                TaskProfile.readFrom(context.paths().tasks().containerState(task));
+        final String name = profile == null ? null : profile.agent();
+        try (InstalledAgents agents = context.agents()) {
+            final InstalledAgent agent = name == null ? null : agents.find(name).orElse(null);
+            if (agent == null) {
+                err.println(
+                        "porelo: "
+                                + (name == null
+                                        ? "no agent is recorded for " + task
+                                        : "the agent "
+                                                + name
+                                                + " is not installed or did not start")
+                                + ", so its output is shown as it came");
+                err.flush();
+            }
+            final AgentLogText text =
+                    new AgentLogText(
+                            file, agent == null ? ArrayList::new : agent::format, out, err);
+            if (!follow) {
+                if (!text.show(true) && Files.isRegularFile(file) && Files.size(file) > 0) {
+                    out.println("(nothing to render; showing the raw output)");
+                    out.println();
+                    new AgentLogText(file, ArrayList::new, out, err).show(true);
+                }
+                return 0;
+            }
+            while (true) {
+                text.show(false);
+                Thread.sleep(
+                        context.limits().polling(java.time.Duration.ofMillis(FOLLOW_INTERVAL)));
+            }
+        } catch (final InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return 0;
+        }
     }
 
     /**
