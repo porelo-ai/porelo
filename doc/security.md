@@ -363,7 +363,10 @@ environment and tools named by their full paths, under a deadline the host enfor
 - a connection to the task's proxy that gives this name must be closed by it; a task of class
   `offline` has no proxy, so this part is left out;
 - the host's upstream resolvers, asked directly over UDP and TCP, must not answer within the one
-  second the probe waits for each; a resolver slower than that counts as held. A task on a host
+  second the probe waits for each, and silence alone shows nothing, since a query can be lost
+  anywhere: the task's own firewall counts the queries it refuses to each of these resolvers, by
+  protocol, and each count must have risen while the probe ran. A resolver at an address that is
+  the task's own network's needs no count, since a query to it never leaves the task. A task on a host
   that names no upstream resolver is refused, since nothing past its own resolver could be tried.
 
 What it reached refuses with exit 69 and a line naming it; a probe that shows nothing readable
@@ -373,7 +376,11 @@ them, as an offline host does. A new task is removed; one brought back is stoppe
 and keeps its workspace and records. A task that was running already, where a session may be at
 work, is stopped only when something was reached: a probe that showed nothing readable refuses
 the new session alone. The probe's own refused connections raise no clearance question while it
-runs. The image carries `dig` for it.
+runs. The image carries `dig` and `socat` for it.
+
+The counts are read from the host, in the task's network, before and after the probe; nothing inside the
+task takes part. They count what these rules refuse, so `porelo doctor`, too, compares the rules loaded
+in its throwaway task with the ones it prepared before it probes.
 
 ### What the rules say
 

@@ -773,10 +773,40 @@ final class TaskResumer {
      * Why an agent's session was not made anew in a running task.
      *
      * @param lines What is said.
-     * @param stopped Whether the task was stopped with its helpers, as one whose probe reached
-     *     something is; one whose probe showed nothing readable keeps running.
+     * @param task What became of the task.
      */
-    record SessionRefusal(List<String> lines, boolean stopped) {
+    record SessionRefusal(List<String> lines, After task) {
+
+        /** What became of a task a session was refused in. */
+        enum After {
+            /** Stopped with its helpers, as one whose probe reached something is. */
+            STOPPED(
+                    " was stopped with its helpers and no session was started in it; its workspace"
+                            + " and records are kept"),
+
+            /** Left as it was, as one whose probe showed nothing readable is. */
+            KEPT(" keeps running with its helpers; no new session was started in it"),
+
+            /** To be stopped, and not shown to be. */
+            UNCERTAIN(
+                    " may still run, since it could not be stopped; no session was started in it");
+
+            private final String said;
+
+            After(final String said) {
+                this.said = said;
+            }
+
+            /**
+             * Says it of a task.
+             *
+             * @param container The task.
+             * @return The sentence.
+             */
+            String of(final String container) {
+                return container + said;
+            }
+        }
 
         /** Copies the lines. */
         SessionRefusal {
@@ -816,8 +846,13 @@ final class TaskResumer {
                                         : java.util.Optional.of(
                                                 new SessionRefusal(
                                                         refused.problems(),
-                                                        refused.outcome()
-                                                                != Outcome.BLOCK_UNREADABLE_KEPT));
+                                                        switch (refused.outcome()) {
+                                                            case BLOCK_UNREADABLE_KEPT ->
+                                                                    SessionRefusal.After.KEPT;
+                                                            case NOT_TAKEN_BACK ->
+                                                                    SessionRefusal.After.UNCERTAIN;
+                                                            default -> SessionRefusal.After.STOPPED;
+                                                        }));
                             })
                     .orElse(null);
         } catch (final java.io.IOException ex) {
@@ -877,17 +912,21 @@ final class TaskResumer {
                 said.add(refusal.line());
                 final boolean open = refusal.reason() == StartRefusal.NETWORK_BLOCK_OPEN;
                 final boolean kept = live && !open;
-                refusal.armed()
-                        .settle(
-                                () ->
-                                        kept
-                                                ? Boolean.TRUE
-                                                : unwind(container, state, own, true, said),
-                                () -> Boolean.FALSE);
-                yield new Resumed(
+                final boolean down =
+                        refusal.armed()
+                                .settle(
+                                        () ->
+                                                kept
+                                                        ? Boolean.TRUE
+                                                        : unwind(container, state, own, true, said),
+                                        () -> Boolean.TRUE);
+                final Outcome shown =
                         open
                                 ? Outcome.BLOCK_OPEN
-                                : kept ? Outcome.BLOCK_UNREADABLE_KEPT : Outcome.BLOCK_UNREADABLE,
+                                : kept ? Outcome.BLOCK_UNREADABLE_KEPT : Outcome.BLOCK_UNREADABLE;
+                yield new Resumed(
+                        // What could not be stopped is said, never that the task is down.
+                        down ? shown : Outcome.NOT_TAKEN_BACK,
                         started,
                         recorded.helpers().size(),
                         drift,

@@ -59,6 +59,18 @@ class NftEgressEnforcementTest {
             \t\telements = { 80, 443 }
             \t}
 
+            \tset asked_udp {
+            \t\ttype ipv4_addr
+            \t\tcounter
+            \t\telements = { 10.0.0.53 counter packets 3 bytes 186,
+            \t\t\t     10.0.0.54 counter packets 0 bytes 0 }
+            \t}
+
+            \tset asked_tcp {
+            \t\ttype ipv4_addr
+            \t\tcounter
+            \t}
+
             \tchain egress {
             \t\ttype filter hook egress device "eth0" priority filter; policy drop;
             \t\tether type arp accept
@@ -68,6 +80,8 @@ class NftEgressEnforcementTest {
             \t\tip daddr @allowed_v4 tcp dport @allowed_ports accept
             \t\tip6 daddr @allowed_v6 tcp dport @allowed_ports accept
             \t\ticmpv6 type { mld-listener-report, mld-listener-done, nd-router-solicit, mld2-listener-report } drop
+            \t\tudp dport 53 ip daddr @asked_udp continue
+            \t\ttcp dport 53 ip daddr @asked_tcp continue
             \t\tlog prefix "porelo-drop " group 1 queue-threshold 1
             \t}
             }
@@ -506,6 +520,234 @@ class NftEgressEnforcementTest {
                 .isEqualTo(new ProbeResult.Open("192.0.2.1:443"));
         assertThat(enforcement.blocked(CONTAINER))
                 .isEqualTo(states.resolve(CONTAINER).resolve("events.jsonl"));
+    }
+
+    private static final String BEFORE = counts("10.0.0.53 counter packets 3 bytes 186", "");
+
+    /** A listing of the table with these elements in the two counting sets. */
+    private static String counts(final String udp, final String tcp) {
+        return "table netdev porelo {\n"
+                + set("asked_udp", udp)
+                + set("asked_tcp", tcp)
+                + "\tchain egress {\n\t}\n}\n";
+    }
+
+    private static String set(final String name, final String elements) {
+        return "\tset "
+                + name
+                + " {\n\t\ttype ipv4_addr\n\t\tcounter\n"
+                + (elements.isEmpty() ? "" : "\t\telements = { " + elements + " }\n")
+                + "\t}\n";
+    }
+
+    /**
+     * Probes with these upstreams; the listing is the first before the probe and the last after.
+     */
+    private ProbeResult probed(final String before, final String after, final String... upstreams) {
+        runner.answering("list table netdev porelo", before);
+        final ProbeResult shown = runtime.state().probe;
+        runtime.state().probing =
+                () -> {
+                    runner.answering("list table netdev porelo", after);
+                    return shown;
+                };
+        return enforcement.probe(
+                CONTAINER,
+                new TaskNetwork.Target(
+                        "169.254.1.2",
+                        "127.0.0.1",
+                        5301,
+                        "its resolver",
+                        false,
+                        List.of("example.com"),
+                        List.of(upstreams)),
+                (listeners, canary) -> {});
+    }
+
+    private static String element(final String address, final int packets) {
+        return address + " counter packets " + packets + " bytes " + packets * 62;
+    }
+
+    @Test
+    void aResolverIsClosedOnlyWhenARefusedQueryWasCountedForEachProtocol() {
+        final String before = counts(element("10.0.0.53", 3), element("10.0.0.53", 0));
+
+        assertThat(
+                        probed(
+                                before,
+                                counts(element("10.0.0.53", 4), element("10.0.0.53", 1)),
+                                "10.0.0.53"))
+                .isEqualTo(new ProbeResult.Holds());
+        assertThat(
+                        probed(
+                                before,
+                                counts(element("10.0.0.53", 3), element("10.0.0.53", 1)),
+                                "10.0.0.53"))
+                .as("an old count that did not rise, and one of the other protocol")
+                .isEqualTo(
+                        new ProbeResult.Unreadable(
+                                "the firewall counted no refused query to 10.0.0.53:53 over udp, so"
+                                        + " it is not shown to be closed; run 'porelo doctor', and"
+                                        + " start again"));
+        assertThat(
+                        probed(
+                                before,
+                                counts(element("10.0.0.53", 4), element("10.0.0.53", 0)),
+                                "10.0.0.53"))
+                .extracting(Object::toString)
+                .asString()
+                .contains("10.0.0.53:53 over tcp")
+                .doesNotContain("over udp");
+    }
+
+    @Test
+    void everyAskedResolverNeedsACountOfItsOwn() {
+        final String before =
+                counts(
+                        element("10.0.0.53", 0) + ",\n\t\t\t     " + element("110.0.0.53", 0),
+                        element("10.0.0.53", 0) + ", " + element("110.0.0.53", 0));
+        final String after =
+                counts(
+                        element("10.0.0.53", 0) + ",\n\t\t\t     " + element("110.0.0.53", 1),
+                        element("10.0.0.53", 1) + ", " + element("110.0.0.53", 1));
+
+        assertThat(probed(before, after, "10.0.0.53", "110.0.0.53"))
+                .extracting(Object::toString)
+                .asString()
+                .contains(" 10.0.0.53:53 over udp")
+                .doesNotContain("110.0.0.53:53");
+        assertThat(probed(before, after, "110.0.0.53")).isEqualTo(new ProbeResult.Holds());
+        assertThat(probed(before, after, "10.0.0.5"))
+                .as("one the listing does not name")
+                .isInstanceOf(ProbeResult.Unreadable.class);
+    }
+
+    @Test
+    void theElementsAreReadHoweverNftBreaksThem() {
+        final String broken = "\n\t\t\t10.0.0.53 counter\n\t\t\tpackets %d bytes 62,\n\t\t";
+
+        assertThat(
+                        probed(
+                                counts(broken.formatted(0), broken.formatted(0)),
+                                counts(broken.formatted(1), broken.formatted(1)),
+                                "10.0.0.53"))
+                .isEqualTo(new ProbeResult.Holds());
+    }
+
+    @Test
+    void theResolversAreCountedInBothSetsOfTheRunsOwnNetwork() {
+        probed(BEFORE, BEFORE, "10.0.0.53", "10.0.0.54", "10.0.0.53");
+
+        assertThat(runner.invocations().get(0).describe())
+                .isEqualTo(
+                        "podman unshare /usr/sbin/nsenter --target 4711 --net /usr/sbin/nft"
+                                + " add element netdev porelo asked_udp { 10.0.0.53, 10.0.0.54 };"
+                                + " add element netdev porelo asked_tcp { 10.0.0.53, 10.0.0.54 }");
+    }
+
+    @Test
+    void whatTheTaskReachedIsSaidWhateverTheCounts() {
+        final ProbeResult open = new ProbeResult.Open("the upstream resolver 10.0.0.53:53");
+        runtime.state().probe = open;
+        final String risen = counts(element("10.0.0.53", 9), element("10.0.0.53", 9));
+
+        assertThat(probed(BEFORE, risen, "10.0.0.53")).as("counted").isEqualTo(open);
+        runner.failing("add element", 1, "Error: No such file or directory");
+        assertThat(probed(BEFORE, risen, "10.0.0.53")).as("not countable").isEqualTo(open);
+    }
+
+    @Test
+    void whatCannotBeCountedIsNotShownClosed() {
+        final String risen = counts(element("10.0.0.53", 9), element("10.0.0.53", 9));
+        final String none = counts(element("10.0.0.53", 0), element("10.0.0.53", 0));
+        final String older = "table netdev porelo {\n\tchain egress {\n\t}\n}\n";
+
+        assertThat(probed(older, risen, "10.0.0.53"))
+                .extracting(Object::toString)
+                .asString()
+                .contains("no set asked_udp");
+        assertThat(probed(none, "", "10.0.0.53"))
+                .as("a listing that shows nothing")
+                .isInstanceOf(ProbeResult.Unreadable.class);
+        assertThat(probed(none, risen, "resolver.test } ; flush ruleset"))
+                .as("no address")
+                .isInstanceOf(ProbeResult.Unreadable.class);
+        assertThat(runner.invocations()).noneMatch(command -> command.describe().contains("flush"));
+
+        runner.failing("add element", 1, "Error: No such file or directory");
+        assertThat(probed(none, risen, "10.0.0.53"))
+                .as("sets that could not be filled")
+                .isInstanceOf(ProbeResult.Unreadable.class);
+    }
+
+    @Test
+    void aRunReplacedDuringTheProbeIsNotShownClosed() {
+        final String none = counts(element("10.0.0.53", 0), element("10.0.0.53", 0));
+        runner.answering("list table netdev porelo", none);
+        runtime.state().probing =
+                () -> {
+                    runtime.state().tasks.get(CONTAINER).started = 200;
+                    runner.answering(
+                            "list table netdev porelo",
+                            counts(element("10.0.0.53", 1), element("10.0.0.53", 1)));
+                    return new ProbeResult.Holds();
+                };
+
+        assertThat(
+                        enforcement.probe(
+                                CONTAINER,
+                                new TaskNetwork.Target(
+                                        "169.254.1.2",
+                                        "127.0.0.1",
+                                        5301,
+                                        "its resolver",
+                                        false,
+                                        List.of("example.com"),
+                                        List.of("10.0.0.53")),
+                                (listeners, canary) -> {}))
+                .isInstanceOf(ProbeResult.Unreadable.class);
+    }
+
+    @Test
+    void aRunReplacedDuringTheProbeOfItsOwnAddressesIsNotShownClosed() throws Exception {
+        Files.writeString(
+                Files.createDirectories(states.resolve(CONTAINER))
+                        .resolve(org.fuin.porelo.wire.OwnAddresses.FILE),
+                "10.0.0.53\n");
+        runtime.state().probing =
+                () -> {
+                    runtime.state().tasks.get(CONTAINER).started = 200;
+                    return new ProbeResult.Holds();
+                };
+
+        assertThat(
+                        enforcement.probe(
+                                CONTAINER,
+                                new TaskNetwork.Target(
+                                        "169.254.1.2",
+                                        "127.0.0.1",
+                                        5301,
+                                        "its resolver",
+                                        false,
+                                        List.of("example.com"),
+                                        List.of("10.0.0.53")),
+                                (listeners, canary) -> {}))
+                .isInstanceOf(ProbeResult.Unreadable.class);
+    }
+
+    @Test
+    void anAddressOfTheTasksOwnNeedsNoCountAndOneLikeItDoes() throws Exception {
+        final String none = counts(element("10.0.0.53", 0), element("10.0.0.53", 0));
+        assertThat(probed(none, none, "10.0.0.53"))
+                .as("with no record, nothing is the task's own")
+                .isInstanceOf(ProbeResult.Unreadable.class);
+
+        Files.writeString(
+                states.resolve(CONTAINER).resolve(org.fuin.porelo.wire.OwnAddresses.FILE),
+                "10.0.0.53\n127.0.0.1\n");
+
+        assertThat(probed(none, none, "10.0.0.53")).isEqualTo(new ProbeResult.Holds());
+        assertThat(probed(none, none, "10.0.0.5")).isInstanceOf(ProbeResult.Unreadable.class);
     }
 
     private void interfaces(final String recorded) throws java.io.IOException {

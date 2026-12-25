@@ -47,6 +47,7 @@ would change the answer.
 | **The machine and the daemon** | | |
 | A task's names and web connections pass a program on this host, reached by a forwarder in the task | measured under crun and gVisor: the task reaches this host's loopback over TCP and UDP and shows as the person's account; no network link of Porelo's own | [entry](#a-tasks-names-and-web-connections-pass-a-program-on-this-host-reached-by-a-forwarder-in-the-task) |
 | A task's ports on this host are held for as long as it runs | a helper of the task and `porelod` bind them without listening, so no other account's program takes one when what serves it ends; accepted: all of them gone at once | [entry](#a-tasks-ports-on-this-host-are-held-for-as-long-as-it-runs) |
+| A closed resolver is shown by the firewall's count, not by silence | the probe reads from the host how many queries the task's rules refused, since a lost query looks like a refused one; accepted: a query that never reaches the rules refuses the start | [entry](#a-closed-resolver-is-shown-by-the-firewalls-count-not-by-silence) |
 | The proxy knows the server name a task gives, not the host asked for inside | accepted: it never opens TLS, so on a front shared by many names a task can name a declared host outside and another inside | [entry](#the-proxy-knows-the-server-name-a-task-gives-not-the-host-asked-for-inside) |
 | Declaring a host service opens the host's loopback 443 | accepted: every task of a project naming a host service reaches whatever listens there; one port, by signed declaration, including offline | [entry](#declaring-a-host-service-opens-the-hosts-loopback-443) |
 | A weaker machine is reported, not refused | `DEGRADED` exits zero and starts tasks; only `MISSING` fails | [entry](#a-weaker-machine-is-reported-not-refused) |
@@ -2275,3 +2276,14 @@ compares from the host's own forge with the forge administrator's token. It hold
 alone, since the prompt for the central token and the fetch from the central forge can take minutes in which a removal
 of the forge is not to be refused, and reads the port again while it holds it. While the forge is being taken out, when
 its lock file is missing or cannot be checked, or when the port has changed, no clone starts and the check ends with 69.
+
+## A closed resolver is shown by the firewall's count, not by silence
+
+The probe of a task's block takes an upstream resolver for closed only when the task's own rules counted a refused
+query to it, for UDP and for TCP, while the probe ran. No answer alone is not enough: a query lost on this host looks
+the same as one the firewall refused. The counts are read from the host in the task's network, so neither the reader of
+the firewall's record nor anything inside the task has a part in it, and a reader that does not run refuses no start.
+**The exposure:** the rules tell packets apart by address, protocol and port, so a refused query of any program of the
+task counts; it shows the same rules closed. **What it costs:** a query that never reaches the rules refuses the start,
+although nothing was open. **The exception:** an address of the task's own network, as the hook recorded it before the
+container's programs ran, needs no count, since a query to it never leaves the task.

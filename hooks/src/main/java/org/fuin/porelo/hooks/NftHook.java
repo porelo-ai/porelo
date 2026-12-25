@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.function.LongFunction;
 import org.fuin.porelo.wire.EgressInterfaces;
+import org.fuin.porelo.wire.OwnAddresses;
 import org.fuin.porelo.wire.Sidecar;
 import org.fuin.porelo.wire.SystemProgram;
 
@@ -30,7 +31,7 @@ import org.fuin.porelo.wire.SystemProgram;
  * exists only now: the names of the interfaces the container has, on every one of which but the
  * loopback the rules stand. It records them beside the ruleset, for the comparison of what is
  * loaded; a container with no such interface, or one whose name a ruleset may not carry, is
- * refused.
+ * refused. The network's own addresses are recorded too, for the probe of the block.
  */
 public class NftHook extends Hook {
 
@@ -40,14 +41,19 @@ public class NftHook extends Hook {
      */
     static final Duration LIMIT = Duration.ofSeconds(20);
 
+    /** Where the kernel shows its processes. */
+    private static final Path PROC = Path.of("/proc");
+
     private final LongFunction<List<String>> program;
 
     private final Duration limit;
 
-    private final Interfaces interfaces;
+    private final Table interfaces;
 
-    /** Reads the table of a process's network interfaces. */
-    interface Interfaces {
+    private final Table addresses;
+
+    /** Reads one of the kernel's tables of a process's network. */
+    interface Table {
 
         /**
          * Reads it.
@@ -69,7 +75,7 @@ public class NftHook extends Hook {
         // transitions into a confined domain that cannot open the operator's runtime files, and the
         // denial is dontaudit'ed - so a path fails as "Permission denied" with nothing in the audit
         // log.
-        this(NftHook::command, LIMIT, NftHook::table);
+        this(NftHook::command, LIMIT, NftHook::table, pid -> OwnAddresses.table(PROC, pid));
     }
 
     static List<String> command(long pid, Function<String, Path> lookup) {
@@ -94,16 +100,32 @@ public class NftHook extends Hook {
      *     given process.
      * @param limit How long it may take.
      * @param interfaces Reads the interfaces of the given process's namespace.
+     * @param addresses Reads its routes, which name its own addresses.
      */
-    NftHook(LongFunction<List<String>> program, Duration limit, Interfaces interfaces) {
+    NftHook(LongFunction<List<String>> program, Duration limit, Table interfaces, Table addresses) {
         super("nft", true);
         this.program = program;
         this.limit = limit;
         this.interfaces = interfaces;
+        this.addresses = addresses;
     }
 
     static String table(long pid) throws IOException {
-        return EgressInterfaces.table(Path.of("/proc"), pid);
+        return EgressInterfaces.table(PROC, pid);
+    }
+
+    /**
+     * Records the network's own addresses, which only now stand in the kernel's table whatever the
+     * runtime. Without the record nothing counts as the task's own, so it refuses no container.
+     */
+    private void recordAddresses(final Path state, final long pid) throws IOException {
+        // An earlier run's addresses say nothing about this one's.
+        OwnAddresses.forget(state);
+        try {
+            OwnAddresses.write(state, OwnAddresses.of(addresses.of(pid)));
+        } catch (IOException ex) {
+            OwnAddresses.forget(state);
+        }
     }
 
     @Override
@@ -136,6 +158,7 @@ public class NftHook extends Hook {
                         .getBytes(StandardCharsets.UTF_8);
         // Before the rules: loaded with no record beside them, nothing could compare them.
         EgressInterfaces.write(Path.of(sidecar.stateDirectory()), names);
+        recordAddresses(Path.of(sidecar.stateDirectory()), state.pid());
         final Process process =
                 new ProcessBuilder(program.apply(state.pid())).redirectErrorStream(true).start();
 

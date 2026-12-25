@@ -99,7 +99,8 @@ class NftHookTest {
                 new NftHook(
                         pid -> List.of("sh", "-c", "exec sleep 60"),
                         Duration.ofSeconds(1),
-                        pid -> ONE_INTERFACE);
+                        pid -> ONE_INTERFACE,
+                        pid -> "");
 
         final int exit =
                 assertTimeoutPreemptively(
@@ -140,7 +141,8 @@ class NftHookTest {
                                                     reason, new java.io.IOException(reason));
                                         }),
                         NftHook.LIMIT,
-                        pid -> ONE_INTERFACE);
+                        pid -> ONE_INTERFACE,
+                        pid -> "");
 
         assertThat(execute(hook, dir, "createRuntime"))
                 .as("a refused program must never leave a container running without its firewall")
@@ -151,7 +153,17 @@ class NftHookTest {
     }
 
     /** A hook that keeps what it would load, in a namespace with these interfaces. */
-    private int load(final Path dir, final String ruleset, final NftHook.Interfaces interfaces)
+    private int load(final Path dir, final String ruleset, final NftHook.Table interfaces)
+            throws Exception {
+        return load(dir, ruleset, interfaces, pid -> "");
+    }
+
+    /** As {@link #load(Path, String, NftHook.Table)}, with these routes. */
+    private int load(
+            final Path dir,
+            final String ruleset,
+            final NftHook.Table interfaces,
+            final NftHook.Table addresses)
             throws Exception {
         execute(dir, "poststop");
         Files.writeString(dir.resolve("ruleset.nft"), ruleset);
@@ -159,9 +171,47 @@ class NftHookTest {
                 new NftHook(
                         pid -> List.of("sh", "-c", "cat > \"$1\"", "nft", dir + "/loaded"),
                         NftHook.LIMIT,
-                        interfaces),
+                        interfaces,
+                        addresses),
                 dir,
                 "createRuntime");
+    }
+
+    @Test
+    void theNetworksOwnAddressesAreRecordedOfThisRunAlone(@TempDir final Path dir)
+            throws Exception {
+        assertThat(
+                        load(
+                                dir,
+                                RULES,
+                                pid -> ONE_INTERFACE,
+                                pid ->
+                                        """
+                                        Local:
+                                          +-- 0.0.0.0/0 3 0 5
+                                             |-- 10.0.0.0
+                                                /24 link UNICAST
+                                             |-- 10.0.0.53
+                                                /32 host LOCAL
+                                             |-- 10.0.0.255
+                                                /32 link BROADCAST
+                                        """))
+                .isZero();
+        assertThat(org.fuin.porelo.wire.OwnAddresses.read(dir)).containsExactly("10.0.0.53");
+
+        assertThat(
+                        load(
+                                dir,
+                                RULES,
+                                pid -> ONE_INTERFACE,
+                                pid -> {
+                                    throw new java.io.IOException("no table");
+                                }))
+                .as("without them every asked resolver needs a count, which refuses no container")
+                .isZero();
+        assertThat(org.fuin.porelo.wire.OwnAddresses.read(dir))
+                .as("an earlier run's say nothing about this one")
+                .isEmpty();
     }
 
     @Test
@@ -272,7 +322,8 @@ class NftHookTest {
                 new NftHook(
                         pid -> List.of("sh", "-c", "exec 0<&-; exit 0"),
                         NftHook.LIMIT,
-                        pid -> ONE_INTERFACE);
+                        pid -> ONE_INTERFACE,
+                        pid -> "");
 
         assertThat(execute(hook, dir, "createRuntime"))
                 .as("the namespace holds no rules, or a part of them")

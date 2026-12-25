@@ -316,14 +316,7 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
                     new TaskResumer(context).sessionRefused(container);
             if (refused != null) {
                 refused.lines().forEach(line -> err.println("porelo: " + line));
-                err.println(
-                        "porelo: "
-                                + container
-                                + (refused.stopped()
-                                        ? " was stopped with its helpers and no session was started"
-                                                + " in it; its workspace and records are kept"
-                                        : " keeps running with its helpers; no new session was"
-                                                + " started in it"));
+                err.println("porelo: " + refused.task().of(container));
                 err.flush();
                 return StartRefusal.NETWORK_BLOCK_OPEN.exitCode();
             }

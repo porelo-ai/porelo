@@ -581,20 +581,34 @@ public class TaskRunner {
      *     task could send to.
      */
     public static java.util.List<String> hostResolvers() {
-        final java.util.List<String> found = new java.util.ArrayList<>();
         try {
-            for (final String line : Files.readAllLines(Path.of("/etc/resolv.conf"))) {
-                if (line.startsWith("nameserver ")) {
-                    final String address = line.substring("nameserver ".length()).strip();
-                    if (!address.startsWith("127.") && !address.contains(":")) {
-                        found.add(address);
-                    }
-                }
-            }
+            return resolvers(Files.readAllLines(Path.of("/etc/resolv.conf")));
         } catch (IOException ex) {
-            // Fall through to the default below.
+            return resolvers(java.util.List.of());
         }
-        return found.isEmpty() ? java.util.List.of("8.8.8.8") : found;
+    }
+
+    /**
+     * Reads the resolvers out of the lines of a {@code resolv.conf}, as the C library does: words
+     * with any blank between them, the address the second.
+     *
+     * @param lines The lines.
+     * @return Each address a task could send to, once, or a public one when there is none.
+     */
+    static java.util.List<String> resolvers(final java.util.List<String> lines) {
+        final java.util.Set<String> found = new java.util.LinkedHashSet<>();
+        for (final String line : lines) {
+            final String[] words = line.split("[ \\t]+");
+            if (words.length < 2 || !"nameserver".equals(words[0])) {
+                continue;
+            }
+            // A comment may stand right behind the address.
+            final String address = words[1].split("[#;]", 2)[0];
+            if (!address.isEmpty() && !address.startsWith("127.") && !address.contains(":")) {
+                found.add(address);
+            }
+        }
+        return found.isEmpty() ? java.util.List.of("8.8.8.8") : java.util.List.copyOf(found);
     }
 
     /**

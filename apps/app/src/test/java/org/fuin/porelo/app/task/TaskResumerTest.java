@@ -1178,6 +1178,27 @@ class TaskResumerTest {
                 .noneMatch(line -> line.contains("podman rm"));
     }
 
+    /** Harm: a task nobody could show closed would run on, told of as taken down. */
+    @Test
+    void aTaskWhoseBlockIsNotShownAndThatCannotBeStoppedIsSaidToRunOn() throws Exception {
+        final PoreloContext context =
+                task(
+                        "Exited (0)",
+                        (container, target, listening) -> {
+                            runner.failing("podman stop", 125, "runtime refused");
+                            return new org.fuin.porelo.runtime.container.ProbeResult.Unreadable(
+                                    "the firewall counted no refused query");
+                        });
+        comesUp();
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.NOT_TAKEN_BACK);
+        assertThat(resumed.problems())
+                .anyMatch(line -> line.contains("counted no refused query"))
+                .anyMatch(line -> line.contains("could not be stopped"));
+    }
+
     @Test
     void aResumedTaskIsProbedAsAStartIsAndHandedBackWhenItsBlockHolds() throws Exception {
         final List<String> probed = new java.util.ArrayList<>();
@@ -1355,8 +1376,28 @@ class TaskResumerTest {
         assertThat(probed).containsExactly(CONTAINER);
         assertThat(refused).isNotNull();
         assertThat(refused.lines()).anyMatch(line -> line.contains("does not hold"));
-        assertThat(refused.stopped()).isTrue();
+        assertThat(refused.task()).isEqualTo(TaskResumer.SessionRefusal.After.STOPPED);
         assertThat(runner.lines()).anyMatch(line -> line.contains("podman stop"));
+    }
+
+    @Test
+    void aTaskThatCouldNotBeStoppedIsNotSaidToBe() throws Exception {
+        final PoreloContext context =
+                task(
+                        "Up 4 minutes",
+                        (container, target, listening) ->
+                                new org.fuin.porelo.runtime.container.ProbeResult.Open(
+                                        "169.254.1.2:41234"));
+        runner.failing("podman stop", 125, "Error: the stop was refused");
+
+        final TaskResumer.SessionRefusal refused =
+                new TaskResumer(context).sessionRefused(CONTAINER);
+
+        assertThat(refused).isNotNull();
+        assertThat(refused.lines()).anyMatch(line -> line.contains("could not be stopped"));
+        assertThat(refused.task().of(CONTAINER))
+                .contains("may still run")
+                .doesNotContain("was stopped");
     }
 
     @Test
@@ -1370,7 +1411,7 @@ class TaskResumerTest {
                 new TaskResumer(context).sessionRefused(CONTAINER);
 
         assertThat(refused).as("no new session").isNotNull();
-        assertThat(refused.stopped()).isFalse();
+        assertThat(refused.task()).isEqualTo(TaskResumer.SessionRefusal.After.KEPT);
         assertThat(refused.lines()).anyMatch(line -> line.contains("did not end within"));
         assertThat(runner.lines().subList(asked, runner.lines().size()))
                 .as("neither its container nor a helper is stopped")

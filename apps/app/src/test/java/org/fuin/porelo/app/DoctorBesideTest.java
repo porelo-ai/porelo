@@ -283,7 +283,10 @@ class DoctorBesideTest {
                                             command -> {
                                                 throw new AssertionError("no command runs here");
                                             })
-                                    .withRuntimes(settings -> runtime),
+                                    .withRuntimes(settings -> runtime)
+                                    .withEnforcement(
+                                            org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared
+                                                    ::of),
                             Clock.systemUTC(),
                             new NetworkBlockProof.ShutdownHooks() {
                                 @Override

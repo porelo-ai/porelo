@@ -83,13 +83,13 @@ Feature: What leaves a task's network interface is stopped, whatever program run
             | crun    |
             | runsc   |
 
-    Scenario Outline: rules that let everything through start and resume nothing with <program>, and the probe finds them
+    Scenario Outline: rules that let everything through start and resume nothing with <program>, and doctor names them
         Given a project called "netopen-<program>" of class "guarded" with a file in it
         And podman runs this account's containers with <program>
         When a task called "open" is started in "netopen-<program>" without an agent and left running
-        # A hook of the test's own, sorted after Porelo's firewall hook, accepts every frame. A start
-        # and a resume compare the loaded rules first; doctor's throwaway task is only probed. The trap
-        # removes the hook and its directory however the script ends.
+        # A hook of the test's own, sorted after Porelo's firewall hook, accepts every frame. A start,
+        # a resume and doctor compare the loaded rules first. The trap removes the hook and its
+        # directory however the script ends.
         And a script runs about the task:
             """
             hooks="${XDG_CONFIG_HOME:-$HOME/.config}/containers/oci/hooks.d"
@@ -126,7 +126,69 @@ Feature: What leaves a task's network interface is stopped, whatever program run
         And its output contains "differ: not decided: accept"
         And its output contains "it does not run"
         And its output contains "started with open rules: 70"
-        And its output has a line matching "network block .*a throwaway task from .* reached .*"
+        And its output has a line matching "network block .*the rules loaded in a throwaway task from .* not decided: accept.*"
+
+        Examples:
+            | program |
+            | crun    |
+            | runsc   |
+
+    Scenario Outline: a resolver nothing answered from is not taken for closed with <program>, unless Porelo's own rules refused the query
+        Given a project called "netcount-<program>" of class "guarded" with a file in it
+        And podman runs this account's containers with <program>
+        When a task called "counted" is started in "netcount-<program>" without an agent and left running
+        # A hook of the test's own loads a table beside Porelo's that drops every query over UDP before
+        # Porelo's rules see it, as a query lost on its way would be: no answer comes, and none was
+        # refused by the rules. The trap removes the hook and its directory however the script ends.
+        And a script runs about the task:
+            """
+            hooks="${XDG_CONFIG_HOME:-$HOME/.config}/containers/oci/hooks.d"
+            dir="${XDG_STATE_HOME:-$HOME/.local/state}/porelo-acceptance-lost-query"
+            trap 'rm -f "$hooks/zz-acceptance-lost-query.json"; rm -rf "$dir"' EXIT
+            # The script's own shell carries its text, this name included.
+            helpers() { pgrep --ignore-ancestors -u "$(id -u)" -f 'porelo-netcount-<program>_' > /dev/null; }
+            helpers && echo "a running task's helpers are seen"
+            pid=$(podman inspect --format '{{.State.Pid}}' {task})
+            podman unshare nsenter --target "$pid" --net nft list set netdev porelo asked_udp | tr -d '\n' \
+                | grep -oE 'counter packets [0-9]+' | awk '{ if ($3 < 1 || $3 > 20) bad = 1; n++ } END { print (n && !bad) ? "a refused query is a packet, not thousands" : "counted otherwise" }'
+            porelo task stop {task} > /dev/null 2>&1
+            porelo task start {task} --detach > /dev/null 2>&1; echo "resumed as prepared: $?"
+            porelo task stop {task} > /dev/null 2>&1
+            mkdir -p "$hooks" "$dir"
+            cat > "$dir/lost-query" <<'HOOK'
+            #!/bin/sh
+            pid=$(sed -n 's/.*"pid": *\([0-9][0-9]*\).*/\1/p')
+            link=$(sed -n '3,$s/^ *\([^:]*\):.*/\1/p' "/proc/$pid/net/dev" | grep -vx lo | head -n 1)
+            printf 'table netdev lost {\n chain c {\n type filter hook egress device "%s" priority -500; policy accept;\n ip daddr != 169.254.1.2 udp dport 53 drop\n }\n}\n' "$link" \
+                | nsenter --target "$pid" --net nft --file -
+            HOOK
+            chmod 755 "$dir/lost-query"
+            cat > "$hooks/zz-acceptance-lost-query.json" <<JSON
+            {"version":"1.0.0","hook":{"path":"$dir/lost-query","args":["lost-query"],"timeout":30},
+             "when":{"annotations":{"org\\\\.fuin\\\\.porelo\\\\.sidecar":".*porelo-(netcount-<program>_|doctor-).*"}},
+             "stages":["createRuntime"]}
+            JSON
+            porelo task start {task} --detach > "$dir/resumed.txt" 2>&1; echo "resumed with the query lost: $?"
+            sed 's/^/resume: /' "$dir/resumed.txt"
+            podman ps --format '{{.Names}}' | grep -qx {task} && echo "it runs" || echo "it does not run"
+            porelo task start fresh --project netcount-<program> --repository netcount-<program> --no-agent --detach > "$dir/started.txt" 2>&1
+            echo "started with the query lost: $?"
+            sed 's/^/start: /' "$dir/started.txt"
+            podman ps -a --format '{{.Names}}' | grep "^porelo-netcount-<program>_fresh" || echo "no container of the refused start is left"
+            helpers && echo "a helper is left" || echo "no helper of either is left"
+            porelo doctor | grep -E '^network block '
+            """
+        Then its output contains "a running task's helpers are seen"
+        And its output contains "a refused query is a packet, not thousands"
+        And its output contains "resumed as prepared: 0"
+        And its output contains "resumed with the query lost: 69"
+        And its output has a line matching "resume: .*the firewall counted no refused query to .*:53 over udp.*"
+        And its output contains "it does not run"
+        And its output contains "started with the query lost: 69"
+        And its output has a line matching "start: .*the firewall counted no refused query to .*:53 over udp.*"
+        And its output contains "no container of the refused start is left"
+        And its output contains "no helper of either is left"
+        And its output has a line matching "network block .*the firewall counted no refused query to .*:53 over udp.*"
 
         Examples:
             | program |

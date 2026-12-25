@@ -20,6 +20,16 @@ table netdev porelo {
         elements = { 80, 443 }
     }
 
+    set asked_udp {
+        type ipv4_addr
+        counter
+    }
+
+    set asked_tcp {
+        type ipv4_addr
+        counter
+    }
+
     chain egress {
         # The nft hook names every network interface of the task here but its loopback.
         type filter hook egress devices = { @INTERFACES@ } priority filter; policy drop;
@@ -34,6 +44,11 @@ table netdev porelo {
         icmpv6 type { mld-listener-report, mld-listener-done, nd-router-solicit, mld2-listener-report } drop
 
         # Everything that reaches this point is dropped by the chain policy.
+        # A query to an upstream resolver is counted first, for the probe of this
+        # block. The protocol stands before the address: the kernel counts where
+        # the address matches, whatever the packet's protocol.
+        udp dport 53 ip daddr @asked_udp continue
+        tcp dport 53 ip daddr @asked_tcp continue
         # It is logged first, which is what the clearance prompt is built on.
         log prefix "porelo-drop " group 1 queue-threshold 1
     }

@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
@@ -24,8 +25,10 @@ import org.fuin.porelo.runtime.container.RunMark;
 import org.fuin.porelo.runtime.container.TaskNetwork;
 import org.fuin.porelo.runtime.container.TaskProcesses;
 import org.fuin.porelo.wire.EgressInterfaces;
+import org.fuin.porelo.wire.OwnAddresses;
 import org.fuin.porelo.wire.ReaderEvents;
 import org.fuin.porelo.wire.SystemProgram;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The block as nftables in the task's own network namespace enforces it: a ruleset the nft hook
@@ -214,7 +217,61 @@ public final class NftEgressEnforcement implements EgressEnforcement {
             final String container,
             final TaskNetwork.Target target,
             final TaskNetwork.Listening listening) {
-        return runtime.get().network().probe(container, target, listening);
+        Handle handle = null;
+        List<String> asked = List.of();
+        RefusedQueries before = null;
+        String uncounted = "the task does not run";
+        try {
+            handle = (Handle) enforced(container).orElse(null);
+            if (handle != null) {
+                // Read once the run is known: an earlier run's record names addresses of its own.
+                final Set<String> own = OwnAddresses.read(states.apply(container));
+                // A query to an address of the task's own never leaves the task, so nothing
+                // refuses it.
+                asked =
+                        target.upstreams().stream()
+                                .distinct()
+                                .filter(each -> !own.contains(each))
+                                .toList();
+                before = asked.isEmpty() ? RefusedQueries.NONE : handle.counting(asked);
+            }
+        } catch (RuntimeException ex) {
+            uncounted = String.valueOf(ex.getMessage());
+        }
+        // Also without the counts: what the task reached is said whatever they show.
+        final ProbeResult result = runtime.get().network().probe(container, target, listening);
+        if (!(result instanceof ProbeResult.Holds)) {
+            return result;
+        }
+        if (handle == null || before == null) {
+            return uncounted(uncounted);
+        }
+        final RefusedQueries after;
+        try {
+            if (asked.isEmpty()) {
+                // Nothing to count, but what was probed must be the run whose addresses were read.
+                handle.stillHeld();
+                return result;
+            }
+            after = handle.counted();
+        } catch (RuntimeException ex) {
+            return uncounted(ex.getMessage());
+        }
+        final List<String> unshown = after.notRisen(before, asked);
+        return unshown.isEmpty()
+                ? result
+                : new ProbeResult.Unreadable(
+                        "the firewall counted no refused query to "
+                                + String.join(", ", unshown)
+                                + ", so it is not shown to be closed; run 'porelo doctor', and"
+                                + " start again");
+    }
+
+    private static ProbeResult uncounted(final @Nullable String why) {
+        return new ProbeResult.Unreadable(
+                "the queries its firewall refuses could not be counted, so the upstream resolvers"
+                        + " are not shown to be closed: "
+                        + why);
     }
 
     @Override
@@ -264,7 +321,7 @@ public final class NftEgressEnforcement implements EgressEnforcement {
                 + said.group(3);
     }
 
-    private static List<String> lines(final String text) {
+    static List<String> lines(final String text) {
         return text.lines()
                 .map(String::strip)
                 .filter(line -> !line.isEmpty() && !line.startsWith("#"))
@@ -272,7 +329,7 @@ public final class NftEgressEnforcement implements EgressEnforcement {
     }
 
     /** The lines inside the block a line opens, without its opening and closing lines. */
-    private static List<String> block(final List<String> lines, final String opening) {
+    static List<String> block(final List<String> lines, final String opening) {
         final int start = lines.indexOf(opening);
         if (start < 0) {
             return List.of();
@@ -484,6 +541,32 @@ public final class NftEgressEnforcement implements EgressEnforcement {
                 differences.add("the loaded rules are in another order");
             }
             return List.copyOf(differences);
+        }
+
+        /**
+         * Has the queries to these resolvers counted from now on, and returns the counts so far: an
+         * address counted before keeps its count.
+         */
+        private RefusedQueries counting(final List<String> resolvers) {
+            nft(RefusedQueries.asking(resolvers));
+            return counted();
+        }
+
+        /** Returns the counts of the refused queries as they stand. */
+        private RefusedQueries counted() {
+            final String listing = nft(List.of("list", "table", "netdev", "porelo"));
+            // What was listed is that process's only while it still runs.
+            stillHeld();
+            return RefusedQueries.of(listing);
+        }
+
+        private String nft(final List<String> arguments) {
+            final List<String> command = new ArrayList<>();
+            command.add(programs.apply("nft").toString());
+            command.addAll(arguments);
+            return runner.runOrFail(
+                            Command.of(entered(entry.inNetwork(List.copyOf(command), programs))))
+                    .standardOutput();
         }
 
         private EgressPolicy policy() {

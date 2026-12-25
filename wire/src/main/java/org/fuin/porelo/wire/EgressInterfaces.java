@@ -2,13 +2,9 @@ package org.fuin.porelo.wire;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -116,28 +112,7 @@ public final class EgressInterfaces {
      * @throws IOException If they cannot be written.
      */
     public static void write(final Path state, final List<String> names) throws IOException {
-        final Path staged = state.resolve("." + FILE + ".tmp");
-        Files.deleteIfExists(staged);
-        // Written by a hook, under whatever umask the container runtime has; this says its own.
-        try (var channel =
-                Files.newByteChannel(
-                        staged,
-                        Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE),
-                        PosixFilePermissions.asFileAttribute(
-                                PosixFilePermissions.fromString("rw-------")))) {
-            final ByteBuffer text =
-                    ByteBuffer.wrap(
-                            (String.join("\n", checked(names)) + "\n")
-                                    .getBytes(StandardCharsets.UTF_8));
-            while (text.hasRemaining()) {
-                channel.write(text);
-            }
-        }
-        Files.move(
-                staged,
-                state.resolve(FILE),
-                StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE);
+        StateRecord.write(state, FILE, checked(names));
     }
 
     /**

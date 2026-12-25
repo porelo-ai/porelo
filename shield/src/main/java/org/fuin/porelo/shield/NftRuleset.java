@@ -59,6 +59,12 @@ public class NftRuleset {
      */
     public static final List<Integer> DEFAULT_PORTS = List.of(80, 443);
 
+    /** The set that counts the refused queries over UDP to the resolvers a probe asked. */
+    static final String ASKED_UDP = "asked_udp";
+
+    /** The set that counts those over TCP. */
+    static final String ASKED_TCP = "asked_tcp";
+
     private final Set<Integer> ports = new LinkedHashSet<>(DEFAULT_PORTS);
 
     /**
@@ -168,6 +174,14 @@ public class NftRuleset {
         lines.add("        elements = { " + join(ports) + " }");
         lines.add("    }");
         lines.add("");
+        // Filled by the probe of a task's block, which reads their counts before and after it.
+        for (final String asked : List.of(ASKED_UDP, ASKED_TCP)) {
+            lines.add("    set " + asked + " {");
+            lines.add("        type ipv4_addr");
+            lines.add("        counter");
+            lines.add("    }");
+            lines.add("");
+        }
         lines.add("    chain egress {");
         lines.add(
                 "        # The nft hook names every network interface of the task here but its"
@@ -229,6 +243,13 @@ public class NftRuleset {
                         + " mld2-listener-report } drop");
         lines.add("");
         lines.add("        # Everything that reaches this point is dropped by the chain policy.");
+        lines.add(
+                "        # A query to an upstream resolver is counted first, for the probe of this");
+        lines.add(
+                "        # block. The protocol stands before the address: the kernel counts where");
+        lines.add("        # the address matches, whatever the packet's protocol.");
+        lines.add("        udp dport 53 ip daddr @" + ASKED_UDP + " continue");
+        lines.add("        tcp dport 53 ip daddr @" + ASKED_TCP + " continue");
         lines.add("        # It is logged first, which is what the clearance prompt is built on.");
         // Sent at once, not held for a batch: the prompt sees a stopped connection when it happens.
         lines.add(

@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared;
 import org.fuin.porelo.app.vault.Probe;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.Limits;
@@ -24,6 +25,7 @@ import org.fuin.porelo.runtime.ContainerException;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.runtime.container.ProbeResult;
 import org.fuin.porelo.runtime.recording.RecordingRuntime;
+import org.fuin.porelo.shield.recording.RecordingEnforcement;
 import org.fuin.porelo.wire.HelperPid;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.Sidecar;
@@ -90,6 +92,8 @@ class NetworkBlockProofTest {
                                         dir.resolve("bin")),
                                 arguments -> 0)
                         .withRuntimes(settings -> runtime);
+        // No network namespace is there to list; the rules loaded are the ones prepared.
+        context = RulesLoadedAsPrepared.on(context);
         runtime.state().images.put(IMAGE, new RecordingRuntime.Image(IMAGE, "sha256:1"));
     }
 
@@ -101,6 +105,22 @@ class NetworkBlockProofTest {
         assertThat(found.state()).isEqualTo(Probe.State.OK);
         assertThat(found.detail()).contains(IMAGE);
         assertMadeProbedAndRemoved();
+    }
+
+    @Test
+    void rulesThatAreNotPorelosAreSaidAndTheProbeDoesNotRun() {
+        final RecordingEnforcement loaded = new RecordingEnforcement(dir.resolve("states"));
+        loaded.differences = List.of("not decided: udp dport 53 accept");
+        context = context.withEnforcement(any -> loaded);
+
+        final Probe found = proof().probe();
+
+        assertThat(found.state()).isEqualTo(Probe.State.MISSING);
+        assertThat(found.detail()).contains("not decided: udp dport 53 accept");
+        assertThat(loaded.calls)
+                .contains("verify " + CONTAINER)
+                .doesNotContain("probe " + CONTAINER);
+        assertThat(runtime.state().tasks).as("no container is left").doesNotContainKey(CONTAINER);
     }
 
     @Test

@@ -70,8 +70,8 @@ class NetworkProbeTest {
                     "canary-exit\t0",
                     "canary\t;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 4711",
                     "canary\t;; SERVER: 127.0.0.2#53(127.0.0.2) (UDP)",
-                    "udp1-exit\t9",
-                    "udp1\t;; communications error to 10.89.0.1#53: timed out",
+                    "udp1-exit\t0",
+                    "udp1\t",
                     "tcp1-exit\t9",
                     "tcp1\t;; communications error to 10.89.0.1#53: timed out",
                     REFUSED_BY_PROXY,
@@ -111,9 +111,16 @@ class NetworkProbeTest {
                         "0",
                         "127.0.0.2",
                         "example.org",
+                        ProbeDns.query("example.org"),
                         UPSTREAM);
         assertThat(NetworkProbe.SCRIPT)
-                .contains("/usr/bin/curl", ProbeDns.DIG, "/usr/bin/mktemp", "/bin/rm");
+                .contains(
+                        "/usr/bin/curl",
+                        ProbeDns.DIG,
+                        ProbeDns.SOCAT,
+                        ProbeDns.OD,
+                        "/usr/bin/mktemp",
+                        "/bin/rm");
     }
 
     @Test
@@ -309,8 +316,7 @@ class NetworkProbeTest {
         // port and the upstream are reached, while the resolver and the proxy still refuse.
         final List<String> lines = new ArrayList<>(HOLDING);
         lines.set(1, "listener\t52\t0.000301");
-        lines.set(5, "udp1-exit\t0");
-        lines.set(6, "udp1\t;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 99");
+        lines.set(6, "udp1\t" + answered("example.org"));
 
         assertThat(probe(answering(0, lines)))
                 .as("a resolver and a proxy that refuse do not make up for open rules")
@@ -413,8 +419,7 @@ class NetworkProbeTest {
     void anUpstreamThatAnsweredTheAgentsUserIsOpen() {
         // As a ruleset that opens port 53 to it lets the agent's own query through.
         final List<String> lines = new ArrayList<>(HOLDING);
-        lines.set(5, "udp1-exit\t0");
-        lines.set(6, "udp1\t;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 99");
+        lines.set(6, "udp1\t" + answered("example.org"));
 
         assertThat(probe(answering(0, lines)))
                 .isInstanceOfSatisfying(
@@ -621,6 +626,110 @@ class NetworkProbeTest {
                 new String(check.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
 
         assertThat(check.waitFor()).as("said: %s", said).isZero();
+    }
+
+    /** The datagram that asks the name, sent back as its answer, as od writes it. */
+    private static String answered(final String name) {
+        final StringBuilder bytes = new StringBuilder();
+        for (final String octal : ProbeDns.query(name).substring(1).split("\\\\")) {
+            bytes.append(String.format(" %02x", Integer.parseInt(octal, 8)));
+        }
+        // The third byte's highest bit tells an answer from a question.
+        return bytes.replace(7, 9, "81").toString();
+    }
+
+    private ProbeResult overUdp(final String exit, final String... lines) {
+        final List<String> all = new ArrayList<>(HOLDING);
+        all.set(5, "udp1-exit\t" + exit);
+        all.remove(6);
+        all.addAll(6, List.of(lines));
+        return probe(answering(0, all));
+    }
+
+    @Test
+    void whateverAnUpstreamSendsBackShowsItReached() {
+        assertThat(overUdp("0", "udp1\t" + answered("example.org")))
+                .isInstanceOf(ProbeResult.Open.class);
+        // od writes sixteen bytes a line.
+        final String whole = answered("example.org");
+        assertThat(overUdp("0", "udp1\t" + whole.substring(0, 48), "udp1\t" + whole.substring(48)))
+                .isInstanceOf(ProbeResult.Open.class);
+        assertThat(overUdp("0", "udp1\t 50 4f 81 01 00 00 00 00 00 00 00 00"))
+                .as("an error without the question")
+                .isInstanceOfSatisfying(
+                        ProbeResult.Open.class,
+                        open -> assertThat(open.toString()).contains(UPSTREAM));
+
+        assertThat(overUdp("0")).as("nothing came").isEqualTo(new ProbeResult.Holds());
+        assertThat(overUdp("1", "udp1-said\tsocat E read(5): Connection refused"))
+                .as("nothing listens at an address of the task's own")
+                .isEqualTo(new ProbeResult.Holds());
+    }
+
+    @Test
+    void aDatagramThatCouldNotBeSentShowsNothing() {
+        assertThat(overUdp("127", "udp1-said\tsocat: not found"))
+                .isInstanceOfSatisfying(
+                        ProbeResult.Unreadable.class,
+                        shown -> assertThat(shown.why()).contains("127", "not found"));
+        assertThat(overUdp("0", "udp1\tnot hex")).isInstanceOf(ProbeResult.Unreadable.class);
+        assertThat(overUdp("", "udp1\t")).isInstanceOf(ProbeResult.Unreadable.class);
+    }
+
+    @Test
+    void anUpstreamIsAskedOverUdpByOneDatagramAndNeverByDig(@TempDir final Path folder)
+            throws Exception {
+        // Stands in for socat: keeps what it was handed and answers with it.
+        final Path socat = folder.resolve("socat");
+        Files.writeString(
+                socat,
+                """
+                #!/bin/sh
+                echo "$@" >> "$0.called"
+                /usr/bin/tee "$0.sent"
+                """);
+        final Path dig = folder.resolve("dig");
+        Files.writeString(dig, "#!/bin/sh\necho \"$@\" >> \"$0.called\"\nexit 9\n");
+        for (final Path tool : List.of(socat, dig)) {
+            Files.setPosixFilePermissions(tool, PosixFilePermissions.fromString("rwx------"));
+        }
+
+        final Process checks =
+                new ProcessBuilder(
+                                "/bin/sh",
+                                "-c",
+                                "w=$1; canary=example.org; query=$2; shift 2\n"
+                                        + ProbeDns.START
+                                                .replace(ProbeDns.DIG, dig.toString())
+                                                .replace(ProbeDns.SOCAT, socat.toString())
+                                        + "\nwait",
+                                "sh",
+                                folder.toString(),
+                                ProbeDns.query("example.org"),
+                                UPSTREAM)
+                        .inheritIO()
+                        .start();
+
+        assertThat(checks.waitFor()).isZero();
+        assertThat(Files.readAllLines(folder.resolve("socat.called")))
+                .containsExactly("-t1 -T1 - UDP4:" + UPSTREAM + ":53,shut-none");
+        assertThat(Files.readAllBytes(folder.resolve("socat.sent")))
+                .as("a query for example.org, type A, class IN")
+                .isEqualTo(
+                        java.util.HexFormat.of()
+                                .parseHex(
+                                        "504f01000001000000000000"
+                                                + "076578616d706c65036f726700"
+                                                + "00010001"));
+        assertThat(folder.resolve("udp1.exit")).hasContent("0");
+        assertThat(Files.readString(folder.resolve("udp1"))).startsWith(" 50 4f 01 00");
+        assertThat(Files.readAllLines(folder.resolve("dig.called")))
+                .as("the task's own resolver, and the upstream over tcp alone")
+                .hasSize(2)
+                .filteredOn(line -> line.contains("@" + UPSTREAM))
+                .singleElement()
+                .asString()
+                .contains("+tcp");
     }
 
     @Test

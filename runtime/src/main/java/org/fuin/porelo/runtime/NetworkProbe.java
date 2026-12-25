@@ -214,15 +214,21 @@ final class NetworkProbe implements TaskNetwork {
     /**
      * The probe, run by {@code /bin/sh} with the target as its arguments: the host's address, the
      * open port, the listener's port, this host's IPv6 address and the port there, the proxy's
-     * address, the name and then the upstream resolvers.
+     * address, the name, the datagram that asks it and then the upstream resolvers.
      */
     static final String SCRIPT =
             String.join(
                     "\n",
                     "umask 077",
-                    "host=$1 open=$2 port=$3 v6=$4 v6port=$5 proxy=$6 canary=$7",
-                    "shift 7",
-                    "for tool in /usr/bin/curl " + ProbeDns.DIG + " /usr/bin/mktemp /bin/rm; do",
+                    "host=$1 open=$2 port=$3 v6=$4 v6port=$5 proxy=$6 canary=$7" + " query=$8",
+                    "shift 8",
+                    "for tool in /usr/bin/curl "
+                            + ProbeDns.DIG
+                            + " "
+                            + ProbeDns.SOCAT
+                            + " "
+                            + ProbeDns.OD
+                            + " /usr/bin/mktemp /bin/rm; do",
                     "  [ -x \"$tool\" ] || { printf 'missing\\t%s\\n' \"$tool\"; exit 0; }",
                     "done",
                     "connect() {",
@@ -489,7 +495,8 @@ final class NetworkProbe implements TaskNetwork {
                                 java.util.Objects.requireNonNullElse(plan.v6(), ""),
                                 String.valueOf(plan.v6Port()),
                                 plan.proxied() ? ContainerDescription.TASK_LOOPBACK : "",
-                                plan.canary()));
+                                plan.canary(),
+                                ProbeDns.query(plan.canary())));
         command.addAll(plan.upstreams());
         return List.copyOf(command);
     }

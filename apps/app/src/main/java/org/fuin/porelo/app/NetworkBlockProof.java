@@ -341,7 +341,8 @@ final class NetworkBlockProof {
                         new NetworkServices.Names(
                                 SecurityClass.GUARDED, List.of(), List.of(), List.of()),
                         gate.port());
-        final Path sidecar = prepare(throwaway.state(), host, gate.port(), ports);
+        final EgressRules rules = rules(host, gate.port(), ports);
+        final Path sidecar = prepare(throwaway.state(), host, rules);
         final ContainerDescription description =
                 new ContainerDescription(throwaway.container(), image)
                         .command("sleep", "infinity")
@@ -358,6 +359,23 @@ final class NetworkBlockProof {
         Sidecar.recordId(throwaway.state(), id);
         throwaway.recorded();
         runtime.containers().start(throwaway.container());
+        // Before the probe, as at a start: what it counts refused is refused by the rules decided.
+        final List<String> differences =
+                context.enforcement()
+                        .enforced(throwaway.container())
+                        .orElseThrow(
+                                () -> new IOException("the throwaway task did not stay running"))
+                        .verify(rules);
+        if (!differences.isEmpty()) {
+            return Probe.missing(
+                    NAME,
+                    "the rules loaded in a throwaway task from "
+                            + image
+                            + " are not Porelo's: "
+                            + String.join("; ", differences),
+                    "see that the hooks are registered and nothing else loads rules into"
+                            + " a task: 'porelo setup --hooks-only'");
+        }
         services.forward(throwaway.container(), ports, SecurityClass.GUARDED);
         final ProbeResult result =
                 context.enforcement()
@@ -395,21 +413,19 @@ final class NetworkBlockProof {
         };
     }
 
-    /** Writes what the hooks read for a task: a guarded task's ruleset and sidecar. */
-    private Path prepare(
-            final Path state,
-            final String host,
-            final int gatePort,
-            final NetworkServices.Ports ports)
-            throws IOException {
+    /** Decides a guarded task's rules. */
+    private static EgressRules rules(
+            final String host, final int gatePort, final NetworkServices.Ports ports) {
         final List<HostEndpoint> endpoints = new ArrayList<>();
         endpoints.add(new HostEndpoint("gate", host, gatePort, Destination.Protocol.TCP));
         endpoints.addAll(NetworkServices.endpoints(ports, SecurityClass.GUARDED));
-        final EgressEnforcement.Prepared prepared =
-                context.enforcement()
-                        .prepare(
-                                state,
-                                new EgressRules(SecurityClass.GUARDED, endpoints, host, List.of()));
+        return new EgressRules(SecurityClass.GUARDED, endpoints, host, List.of());
+    }
+
+    /** Writes what the hooks read for a task: its ruleset and sidecar. */
+    private Path prepare(final Path state, final String host, final EgressRules rules)
+            throws IOException {
+        final EgressEnforcement.Prepared prepared = context.enforcement().prepare(state, rules);
         final Path ruleset = prepared.rules();
         Files.writeString(
                 state.resolve(TaskRunner.HOST_ADDRESS_FILE), host, StandardCharsets.UTF_8);

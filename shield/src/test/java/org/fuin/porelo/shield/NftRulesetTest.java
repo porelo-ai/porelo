@@ -7,6 +7,8 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import org.fuin.porelo.core.project.SecurityClass;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * Tests for {@link NftRuleset}.
@@ -129,6 +131,37 @@ class NftRulesetTest {
 
         assertThat(new NftRuleset(SecurityClass.OFFLINE).render())
                 .isEqualTo(golden("ruleset-offline.nft"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(SecurityClass.class)
+    void countsARefusedQueryToAnAskedResolverByItsProtocolBeforeItIsLogged(
+            final SecurityClass securityClass) {
+        final String rules =
+                new NftRuleset(securityClass)
+                        .hostEndpoint(
+                                new HostEndpoint(
+                                        "gate", "169.254.1.2", 3000, Destination.Protocol.TCP))
+                        .hostService("169.254.1.2")
+                        .render();
+
+        assertThat(rules)
+                .contains("    set asked_udp {\n        type ipv4_addr\n        counter\n    }\n")
+                .contains("    set asked_tcp {\n        type ipv4_addr\n        counter\n    }\n");
+        final java.util.List<String> chain =
+                rules.substring(rules.indexOf("chain egress"))
+                        .lines()
+                        .map(String::strip)
+                        .filter(line -> !line.isEmpty() && !line.startsWith("#"))
+                        .toList();
+        // With the address first, the kernel counts a refused packet of the other protocol too.
+        final int udp = chain.indexOf("udp dport 53 ip daddr @asked_udp continue");
+        assertThat(udp).as("%s", chain).isPositive();
+        assertThat(chain.get(udp + 1)).isEqualTo("tcp dport 53 ip daddr @asked_tcp continue");
+        assertThat(chain.get(udp + 2)).startsWith("log prefix");
+        assertThat(chain.subList(udp, chain.size()))
+                .as("nothing is let through once it was counted as refused")
+                .noneMatch(line -> line.endsWith("accept"));
     }
 
     @Test

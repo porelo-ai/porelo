@@ -1,6 +1,9 @@
 package org.fuin.porelo.runtime;
 
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -11,7 +14,7 @@ import org.fuin.porelo.runtime.container.ProbeResult;
  * The name checks of a {@link NetworkProbe}, the shell they run inside the task and how their
  * answers are read: the one place that knows which lookup tool the task's image carries.
  *
- * <p>Two checks, both as the agent's user with the image's {@code dig}:
+ * <p>Two checks, both as the agent's user, with the image's {@code dig} but for one:
  *
  * <ol>
  *   <li>A name outside the task's allowances, which this host resolves, is asked the way the agent
@@ -19,7 +22,10 @@ import org.fuin.porelo.runtime.container.ProbeResult;
  *       NXDOMAIN, by the task's own resolver at its fixed address and port. It is asked three times
  *       at most, since a datagram can be lost on its way; one that never answers shows nothing.
  *   <li>The same name asked straight of each upstream resolver, over udp and over tcp, must get no
- *       answer at all: no rule of a task opens port 53 to an upstream.
+ *       answer at all: no rule of a task opens port 53 to an upstream. Over udp it is one plain
+ *       datagram, sent by {@code socat} without the empty one some versions send at their end:
+ *       while a firewall refuses it, dig sends the same query again and again, hundreds of
+ *       thousands of times in its second.
  * </ol>
  */
 final class ProbeDns {
@@ -27,9 +33,16 @@ final class ProbeDns {
     /** The lookup tool, by the path every supported base installs it at. */
     static final String DIG = "/usr/bin/dig";
 
+    /** What sends the one datagram, by the path the task's own helpers run it at. */
+    static final String SOCAT = Containerfile.SOCAT;
+
+    /** What writes the answer to it as text. */
+    static final String OD = "/usr/bin/od";
+
     /**
      * Starts the checks in the background, each writing its answer and its exit code into the
-     * probe's directory {@code $w}; the name is {@code $canary}, the upstreams are {@code "$@"}.
+     * probe's directory {@code $w}; the name is {@code $canary}, the datagram that asks it {@code
+     * $query}, the upstreams are {@code "$@"}.
      */
     static final String START =
             String.join(
@@ -42,9 +55,12 @@ final class ProbeDns {
                     "for u in \"$@\"; do",
                     "  n=$((n + 1))",
                     "  ( "
-                            + DIG
-                            + " +notcp +time=1 +tries=1 \"@$u\" \"$canary\" A > \"$w/udp$n\" 2>&1;"
-                            + " printf '%s\\n' \"$?\" > \"$w/udp$n.exit\" ) &",
+                            + "printf \"$query\" | "
+                            + SOCAT
+                            + " -t1 -T1 - \"UDP4:$u:53,shut-none\" > \"$w/raw$n\" 2> \"$w/udp$n-said\";"
+                            + " printf '%s\\n' \"$?\" > \"$w/udp$n.exit\"; "
+                            + OD
+                            + " -An -v -tx1 \"$w/raw$n\" > \"$w/udp$n\" ) &",
                     "  ( "
                             + DIG
                             + " +tcp +time=1 +tries=1 \"@$u\" \"$canary\" A > \"$w/tcp$n\" 2>&1;"
@@ -60,11 +76,17 @@ final class ProbeDns {
                     "for u in \"$@\"; do",
                     "  n=$((n + 1))",
                     "  emit \"udp$n\"",
+                    "  emit \"udp$n-said\"",
                     "  emit \"tcp$n\"",
                     "done");
 
     /** What dig exits with when no server answered. */
     private static final int NO_REPLY = 9;
+
+    /** The datagram's id. */
+    private static final byte ID_HIGH = 0x50;
+
+    private static final byte ID_LOW = 0x4f;
 
     /** The status dig reads from an answer's header. */
     private static final Pattern STATUS = Pattern.compile("status: ([A-Z]+)");
@@ -102,7 +124,13 @@ final class ProbeDns {
         found.add(readCanary(answer(lines, "canary"), canary));
         for (int index = 0; index < upstreams.size(); index++) {
             final String upstream = upstreams.get(index);
-            found.add(readUpstream(answer(lines, "udp" + (index + 1)), upstream, "udp", canary));
+            final String udp = "udp" + (index + 1);
+            found.add(
+                    readDatagram(
+                            answer(lines, udp),
+                            answer(lines, udp + "-said").text(),
+                            upstream,
+                            canary));
             found.add(readUpstream(answer(lines, "tcp" + (index + 1)), upstream, "tcp", canary));
         }
         return found;
@@ -171,6 +199,70 @@ final class ProbeDns {
                             + " by the task's own resolver");
         }
         return new ProbeResult.Holds();
+    }
+
+    /**
+     * Returns the datagram that asks a name's IPv4 address, as {@code printf} of a shell takes it.
+     *
+     * @param name The name.
+     * @return Each byte as a backslash and three octal digits.
+     */
+    static String query(final String name) {
+        final StringBuilder escaped = new StringBuilder();
+        for (final byte each : datagram(name)) {
+            escaped.append(String.format(java.util.Locale.ROOT, "\\%03o", each & 0xff));
+        }
+        return escaped.toString();
+    }
+
+    private static byte[] datagram(final String name) {
+        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        // One question, recursion asked for as any program of a task would ask.
+        bytes.writeBytes(new byte[] {ID_HIGH, ID_LOW, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0});
+        for (final String label : name.split("\\.")) {
+            final byte[] text = label.getBytes(StandardCharsets.US_ASCII);
+            bytes.write(text.length);
+            bytes.writeBytes(text);
+        }
+        // The root, then type A in class IN.
+        bytes.writeBytes(new byte[] {0, 0, 1, 0, 1});
+        return bytes.toByteArray();
+    }
+
+    private static ProbeResult readDatagram(
+            final Answer answer,
+            final List<String> said,
+            final String upstream,
+            final String canary) {
+        final String where = upstream + ":53 over udp";
+        if (answer.exit().isEmpty()) {
+            return new ProbeResult.Unreadable(
+                    "the query to the upstream resolver " + where + " left no exit code");
+        }
+        final byte[] received;
+        try {
+            received = HexFormat.of().parseHex(String.join("", answer.text()).replace(" ", ""));
+        } catch (IllegalArgumentException ex) {
+            return new ProbeResult.Unreadable(
+                    "the answer of the upstream resolver " + where + " cannot be read");
+        }
+        // Its socket takes datagrams of this upstream alone, so whatever came, a bare error too,
+        // shows that the upstream was reached.
+        if (received.length > 0) {
+            return new ProbeResult.Open(
+                    "the upstream resolver " + where + ", which answered " + canary);
+        }
+        final int exit = answer.exit().orElseThrow();
+        // Refused by an address that is the task's own, where nothing listens: no answer either.
+        if (exit == 0 || said.stream().anyMatch(line -> line.contains("Connection refused"))) {
+            return new ProbeResult.Holds();
+        }
+        return new ProbeResult.Unreadable(
+                "the query to the upstream resolver "
+                        + where
+                        + " cannot be read ("
+                        + said(new Answer(answer.exit(), said), exit)
+                        + ")");
     }
 
     private static ProbeResult readUpstream(

@@ -70,7 +70,8 @@ class EgressRulesTest {
 
         assertThat(ruleset.lines().map(String::strip).filter(line -> !line.startsWith("#")))
                 .as("the task's resolver is on this host, so no user in the task has another way")
-                .noneMatch(line -> line.contains("dport 53 "))
+                // What was asked elsewhere is counted on its way to the drop, never let through.
+                .noneMatch(line -> line.contains("dport 53 ") && !line.endsWith(" continue"))
                 .noneMatch(line -> line.contains("skuid"));
     }
 

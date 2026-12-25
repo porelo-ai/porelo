@@ -18,8 +18,9 @@ import org.fuin.porelo.shield.NftEgressEnforcement;
 
 /**
  * The enforcement of a test whose task starts or resumes with no network namespace to list: the
- * rules loaded in a task are always the ones prepared, and every other call is the nftables
- * enforcement's every context has, whose probe the test's runtime answers.
+ * rules loaded in a task are always the ones prepared, the test's runtime alone answers the probe,
+ * with no firewall that could count a query, and every other call is the nftables enforcement's
+ * every context has.
  *
  * <p>Allowing or withdrawing a destination goes to the nftables enforcement's handle, and fails
  * with an {@link EnforcementException} for a task it finds no process of, as a stopped one: never
@@ -33,7 +34,10 @@ public final class RulesLoadedAsPrepared implements EgressEnforcement {
 
     private final EgressEnforcement nft;
 
+    private final PoreloContext context;
+
     private RulesLoadedAsPrepared(final PoreloContext context) {
+        this.context = context;
         this.nft =
                 new NftEgressEnforcement(
                         context.runner(),
@@ -135,7 +139,7 @@ public final class RulesLoadedAsPrepared implements EgressEnforcement {
             final String container,
             final TaskNetwork.Target target,
             final TaskNetwork.Listening listening) {
-        return nft.probe(container, target, listening);
+        return context.runtime().network().probe(container, target, listening);
     }
 
     @Override
