@@ -52,6 +52,8 @@ package org.fuin.porelo.core.project;
  * @param mcpServers The MCP servers outside of Porelo a task reaches through the gateway, each name
  *     with the destination it is for, in the order the file names them. A name is the vault entry
  *     where the server takes a key.
+ * @param runtime Whose kernel its tasks run on; {@link TaskRuntime#STANDARD} unless the file says
+ *     otherwise.
  */
 public record Project(
         String name,
@@ -82,7 +84,8 @@ public record Project(
         @org.jspecify.annotations.Nullable ServiceInstance git,
         @org.jspecify.annotations.Nullable ServiceInstance reviews,
         CommitTrailers commits,
-        java.util.Map<String, String> mcpServers) {
+        java.util.Map<String, String> mcpServers,
+        TaskRuntime runtime) {
 
     /** A credential found in the workspace is said, and the start goes on. */
     public static final String SECRETS_WARN = "warn";
@@ -229,6 +232,7 @@ public record Project(
                             + secrets.replaceAll("\\p{Cntrl}", "?")
                             + "'");
         }
+        runtime = runtime == null ? TaskRuntime.STANDARD : runtime;
         parameters = parameters == null ? Parameters.none() : parameters;
         commits = commits == null ? CommitTrailers.NONE : commits;
         providers =
@@ -346,6 +350,15 @@ public record Project(
                                     + " in as a file with 'porelo gate restore'.");
                 }
             }
+        }
+        if (runtime == TaskRuntime.GVISOR && securityClass != SecurityClass.OFFLINE) {
+            throw new ProjectException(
+                    "Project '"
+                            + name
+                            + "' is "
+                            + securityClass.name().toLowerCase(java.util.Locale.ROOT)
+                            + ", so its tasks cannot run under gvisor: that needs the class"
+                            + " offline. Remove 'project.runtime' or make the project offline.");
         }
         if (securityClass == SecurityClass.ONLINE && (upstream == null || upstream.isBlank())) {
             // An online project puts the agent's remote at the upstream itself, so without one
@@ -651,6 +664,7 @@ public record Project(
         builder.reviews = reviews;
         builder.commits = commits;
         builder.mcpServers = mcpServers;
+        builder.runtime = runtime;
         builder.supplied.addAll(Builder.REQUIRED);
         return builder;
     }
@@ -702,6 +716,7 @@ public record Project(
         private @org.jspecify.annotations.Nullable ServiceInstance reviews;
 
         private CommitTrailers commits = CommitTrailers.NONE;
+        private TaskRuntime runtime = TaskRuntime.STANDARD;
 
         private Builder() {}
 
@@ -1085,6 +1100,18 @@ public record Project(
         }
 
         /**
+         * Sets {@code runtime}. Defaults to {@link TaskRuntime#STANDARD}.
+         *
+         * @param value Whose kernel its tasks run on.
+         * @return This builder.
+         */
+        public Builder runtime(final TaskRuntime value) {
+            this.runtime = java.util.Objects.requireNonNull(value, "runtime");
+            supplied.add("runtime");
+            return this;
+        }
+
+        /**
          * Builds the Project.
          *
          * @return The Project.
@@ -1126,7 +1153,8 @@ public record Project(
                     git,
                     reviews,
                     commits,
-                    mcpServers);
+                    mcpServers,
+                    runtime);
         }
     }
 }

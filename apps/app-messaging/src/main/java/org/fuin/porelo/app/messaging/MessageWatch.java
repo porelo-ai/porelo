@@ -23,6 +23,7 @@ import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.core.project.TaskRuntime;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.jspecify.annotations.Nullable;
 
@@ -1199,12 +1200,19 @@ public final class MessageWatch implements AutoCloseable {
             return;
         }
         final java.util.Set<String> running = new java.util.HashSet<>();
+        final java.util.Set<String> gvisor = new java.util.HashSet<>();
         try {
             final List<org.fuin.porelo.runtime.ContainerSummary> listed = watchPeers.tasks();
             (listed != null ? listed : parts.tasks().get())
                     .stream()
                             .filter(org.fuin.porelo.runtime.ContainerSummary::running)
-                            .forEach(task -> running.add(task.name()));
+                            .forEach(
+                                    task -> {
+                                        running.add(task.name());
+                                        if (TaskRuntime.GVISOR.word().equals(task.runtime())) {
+                                            gvisor.add(task.name());
+                                        }
+                                    });
         } catch (final RuntimeException ex) {
             // Nothing said which tasks run: what is held stays held until a pass can say.
             return;
@@ -1231,7 +1239,7 @@ public final class MessageWatch implements AutoCloseable {
         }
         conversationFeatures.keySet().retainAll(conversations.keySet());
         try {
-            use.keep(running, screened, parts.forgeTokens().get(), conversations);
+            use.keep(running, gvisor, screened, parts.forgeTokens().get(), conversations);
         } catch (final RuntimeException ex) {
             said("the installation's features could not be held: " + ex.getMessage());
         }

@@ -83,3 +83,40 @@ Feature: A task whose agent the kernel ended for memory says so and names the li
         And its output contains "the run goes on"
         And its output contains "the stop ended with 0"
         And its output contains "stopped endedBy: None"
+
+    # Under gVisor the limit ends the whole task and not the agent alone; what is said of it is the same.
+    @offline-task
+    Scenario: an offline task that reached its limit says so, keeps its files and leaves the task beside it alone
+        Given a project called "starved" of class "offline" whose project file also says:
+            """
+            limits:
+              memory: 256m
+            """
+        And a daemon of this scenario's own
+        When a script runs:
+            """
+            begin() { timeout 600 porelo task start "$@" --project starved --repository starved --agent stub --clearance deny; }
+            begin beside --attach shell --detach >/dev/null 2>&1; echo "the one beside started with $?"
+            begin big -P 'say hello and stop' >/dev/null 2>&1; echo "the first run ended with $?"
+            c=porelo-starved_big
+            podman exec --user agent "$c" sh -c 'echo kept > /workspace/kept; echo kept > /home/agent/kept'
+            porelo task stop "$c" >/dev/null 2>&1
+            begin big -P 'stub takes memory' >/dev/null 2>&1
+            porelo task status "$c" | grep -o 'its memory limit of 256m was reached' | sed 's/^/the page: /'
+            porelo task status "$c" --json \
+                | python3 -c 'import json,sys; print("endedBy:", json.load(sys.stdin).get("endedBy"))'
+            podman exec porelo-starved_beside echo "the one beside goes on"
+            porelo task stop "$c" >/dev/null 2>&1
+            begin big -P 'say hello and stop' >/dev/null 2>&1; echo "the next run ended with $?"
+            podman exec --user agent "$c" cat /workspace/kept /home/agent/kept | sort | uniq -c
+            porelo task remove "$c" --force >/dev/null 2>&1
+            porelo task remove porelo-starved_beside --force >/dev/null 2>&1
+            true
+            """
+        Then its output contains "the one beside started with 0"
+        And its output contains "the first run ended with 0"
+        And its output contains "the page: its memory limit of 256m was reached"
+        And its output contains "endedBy: memory_limit"
+        And its output contains "the one beside goes on"
+        And its output contains "the next run ended with 0"
+        And its output contains "2 kept"

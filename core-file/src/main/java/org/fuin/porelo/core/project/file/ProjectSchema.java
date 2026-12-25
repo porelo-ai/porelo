@@ -7,6 +7,7 @@ import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.core.project.McpEndpoint;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectKey;
+import org.fuin.porelo.core.project.TaskRuntime;
 
 /**
  * Every key a project file may hold, described for an editor a person new to Porelo can fill.
@@ -313,6 +314,16 @@ final class ProjectSchema {
                             "string",
                             List.of(Project.SECRETS_WARN, Project.SECRETS_REFUSE),
                             Project.SECRETS_WARN,
+                            false),
+                    new ProjectKey(
+                            "project",
+                            "runtime",
+                            "Whose kernel the project's tasks run on: standard is the machine's"
+                                    + " own, gvisor is gVisor's, one for each task. gvisor needs"
+                                    + " the class offline and gVisor installed on the machine.",
+                            "string",
+                            List.of(TaskRuntime.STANDARD.word(), TaskRuntime.GVISOR.word()),
+                            TaskRuntime.STANDARD.word(),
                             false),
                     key(
                             "project",

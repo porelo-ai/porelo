@@ -188,6 +188,36 @@ public final class Scope {
     }
 
     /**
+     * Wraps a command as {@link #required(String, String, List, List, Function)} does, in a slice
+     * of the caller's own below {@link #SLICE}.
+     *
+     * @param description What the scope is for.
+     * @param unit The scope's unit name.
+     * @param slice The slice's unit name.
+     * @param command Program and arguments.
+     * @param limits The scope's properties, at least one.
+     * @param environment Looks up a variable.
+     * @return The command in its scope.
+     * @throws IllegalStateException If there is no user manager to hold the limits.
+     */
+    public static List<String> required(
+            String description,
+            String unit,
+            String slice,
+            List<String> command,
+            List<String> limits,
+            Function<String, @Nullable String> environment) {
+        if (!slice.matches("porelo-[A-Za-z0-9_]{1,200}\\.slice")) {
+            throw new IllegalArgumentException("no slice of Porelo's");
+        }
+        final List<String> wrapped =
+                new ArrayList<>(required(description, unit, command, limits, environment));
+        final int at = wrapped.indexOf("--slice=" + SLICE);
+        wrapped.set(at, "--slice=" + slice);
+        return List.copyOf(wrapped);
+    }
+
+    /**
      * Wraps a command in a scope of its own under the unit name given, as {@link #required(String,
      * List, List, Function)} does, so its caller can stop that scope by name once the command
      * ended: a command killed before systemd moved it into its new scope leaves the scope empty and
@@ -234,15 +264,31 @@ public final class Scope {
         if (command.isEmpty() || limits.isEmpty()) {
             throw new IllegalArgumentException("a bounded helper needs a command and limits");
         }
-        // The fixed launcher alone: a systemd-run found through the caller's PATH could be any
-        // program, and the limits are only as real as the launcher that sets them.
-        final Path launcher = Path.of(REQUIRED_SYSTEMD_RUN);
-        if (OFF.equals(environment.apply(SWITCH))
-                || !executable.test(launcher)
-                || !manager(environment, present)) {
+        if (!available(environment, present, executable)) {
             throw new IllegalStateException("required process scope is unavailable");
         }
-        return scoped(launcher.toString(), description, command, limits);
+        return scoped(REQUIRED_SYSTEMD_RUN, description, command, limits);
+    }
+
+    /**
+     * Says whether {@link #required(String, List, List)} can bound a command here.
+     *
+     * @param environment Looks up a variable.
+     * @return {@code true} when a user manager is there to hold the limits.
+     */
+    public static boolean available(final Function<String, @Nullable String> environment) {
+        return available(environment, Files::exists, Files::isExecutable);
+    }
+
+    private static boolean available(
+            final Function<String, @Nullable String> environment,
+            final Predicate<Path> present,
+            final Predicate<Path> executable) {
+        // The fixed launcher alone: a systemd-run found through the caller's PATH could be any
+        // program, and the limits are only as real as the launcher that sets them.
+        return !OFF.equals(environment.apply(SWITCH))
+                && executable.test(Path.of(REQUIRED_SYSTEMD_RUN))
+                && manager(environment, present);
     }
 
     /**

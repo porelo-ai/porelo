@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import org.fuin.porelo.core.project.Limits;
+import org.fuin.porelo.core.project.TaskRuntime;
 
 /**
  * Turns a {@link ContainerDescription} into podman's arguments: the one place the flags of a task
@@ -104,6 +105,19 @@ public final class PodmanArguments {
         }
         arguments.add("--pids-limit");
         arguments.add(String.valueOf(description.pids()));
+
+        if (description.runtime() == TaskRuntime.GVISOR) {
+            // gVisor leaves control groups alone, so this is the limit the task meets.
+            arguments.add("--ulimit");
+            arguments.add("nproc=" + description.pids() + ":" + description.pids());
+            // It refuses a container with an SELinux label.
+            arguments.add("--security-opt");
+            arguments.add("label=disable");
+        }
+        // On every container: podman copies the image's labels, and one that named another runtime
+        // would be told of this container.
+        arguments.add("--label");
+        arguments.add(GvisorContainer.LABEL + "=" + description.runtime().word());
 
         // A private network namespace is what makes a per-container firewall possible at all: the
         // nft hook installs the ruleset inside this namespace. Do NOT spell this as

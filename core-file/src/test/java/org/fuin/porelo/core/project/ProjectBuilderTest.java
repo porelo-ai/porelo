@@ -126,7 +126,8 @@ class ProjectBuilderTest {
                                 null,
                                 null,
                                 CommitTrailers.NONE,
-                                java.util.Map.of()));
+                                java.util.Map.of(),
+                                TaskRuntime.STANDARD));
     }
 
     @ParameterizedTest
@@ -166,6 +167,9 @@ class ProjectBuilderTest {
         assertThatThrownBy(() -> Project.builder().review(null))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessage("review");
+        assertThatThrownBy(() -> Project.builder().runtime(null))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessage("runtime");
     }
 
     @Test
@@ -198,7 +202,9 @@ class ProjectBuilderTest {
         final Project full = full();
         final Project minimal = requiredBut("").build();
         for (final RecordComponent component : COMPONENTS) {
-            if (Project.Builder.REQUIRED.contains(component.getName())) {
+            // Only an offline project names another runtime; TaskRuntimeSettingTest carries it.
+            if (Project.Builder.REQUIRED.contains(component.getName())
+                    || component.getName().equals("runtime")) {
                 continue;
             }
             assertThat(component.getAccessor().invoke(full))
@@ -290,7 +296,10 @@ class ProjectBuilderTest {
         assertThat(reversed.build()).isEqualTo(full());
     }
 
-    /** Every key a project file has, each set to a value its default is not. */
+    /**
+     * Every key a project file has, each set to a value its default is not, but for the runtime,
+     * whose other value an online project may not name.
+     */
     static final String EVERY_KEY =
             """
             project:
@@ -363,12 +372,13 @@ class ProjectBuilderTest {
             ProjectReader.read(new java.io.StringReader(EVERY_KEY), "test");
 
     @Test
-    void aFileWithEveryKeySetIsReadIntoEveryComponentButTheImageVariant()
+    void aFileWithEveryKeySetIsReadIntoEveryComponentButTheImageVariantAndTheRuntime()
             throws ReflectiveOperationException {
         final Project minimal = requiredBut("").build();
         for (final RecordComponent component : COMPONENTS) {
             if (Project.Builder.REQUIRED.contains(component.getName())
-                    || component.getName().equals("imageVariant")) {
+                    || component.getName().equals("imageVariant")
+                    || component.getName().equals("runtime")) {
                 continue;
             }
             assertThat(component.getAccessor().invoke(FULL))

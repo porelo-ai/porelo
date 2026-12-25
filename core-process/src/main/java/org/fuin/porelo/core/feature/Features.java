@@ -18,6 +18,9 @@ public final class Features {
     /** The host's own forge, whose tokens a host makes for its tasks. */
     public static final String FORGE = "forge";
 
+    /** gVisor, the runtime a project's tasks may run under instead of the machine's own. */
+    public static final String GVISOR = "gvisor";
+
     /** The features the installation knows, in the order it installs them. */
     public static final List<String> KNOWN = List.of("matrix", FORGE, "kvm", "vm-pool", FILTER);
 

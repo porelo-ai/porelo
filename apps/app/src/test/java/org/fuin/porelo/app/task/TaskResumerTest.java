@@ -861,6 +861,23 @@ class TaskResumerTest {
                 .noneMatch(line -> line.contains("podman start"));
     }
 
+    // Harm: a task its project put behind gVisor's kernel comes back on the machine's own.
+    @Test
+    void aStoppedGvisorTaskDoesNotComeBackWhereGvisorIsMissing() throws Exception {
+        final PoreloContext context = task("Exited (0)");
+        runner.answering(
+                "ps", CONTAINER + "\tExited (0)\t\t\tuc\toffline\t\t\t" + ID + "\t\tgvisor\n");
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.GUARANTEE_MISSING);
+        assertThat(resumed.problems())
+                .singleElement()
+                .asString()
+                .contains("gVisor is not installed", "porelo-gvisor.sh install");
+        assertThat(runner.lines()).noneMatch(line -> line.contains("podman start"));
+    }
+
     @Test
     void aRuntimeWithoutTheProcessRoleRefusesAResumeNamesItAndChangesNothing() throws Exception {
         final PoreloContext context =

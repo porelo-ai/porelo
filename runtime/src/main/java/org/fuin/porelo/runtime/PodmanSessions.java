@@ -432,7 +432,7 @@ public final class PodmanSessions implements TaskSessions {
                 Podman.firstToGo(
                         List.of(),
                         entering(
-                                settings.taskProfile(),
+                                GvisorContainer.taskProfile(settings, settings.target(container)),
                                 List.of(
                                         "sh",
                                         "-c",
@@ -693,7 +693,9 @@ public final class PodmanSessions implements TaskSessions {
                                 .filter(word -> !"--env".equals(word))
                                 .map(word -> word.split("=", 2)[0])
                                 .toList(),
-                        entering(settings.taskProfile(), command)));
+                        entering(
+                                GvisorContainer.taskProfile(settings, settings.target(container)),
+                                command)));
         return List.copyOf(arguments);
     }
 

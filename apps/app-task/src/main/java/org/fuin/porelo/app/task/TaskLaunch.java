@@ -2719,6 +2719,7 @@ public final class TaskLaunch {
                         this::readProject,
                         this::refusedWithoutHost,
                         this::refusedWithoutProcesses,
+                        this::refusedForRuntime,
                         this::refusedForMemory,
                         this::makeCheckout,
                         this::readPullRequest,
@@ -2868,6 +2869,24 @@ public final class TaskLaunch {
     }
 
     /**
+     * Refuses a start whose project names a runtime this machine cannot carry a task on, before
+     * anything of it is made; the task never starts on another one instead.
+     */
+    private java.util.Optional<StartResult> refusedForRuntime(final LaunchReporter reporter) {
+        if (request.dryRun()) {
+            return CARRY_ON;
+        }
+        return RuntimeCheck.here()
+                .refusal(underway.project().runtime())
+                .map(
+                        refused ->
+                                reporter.refuse(
+                                        refused.reason(),
+                                        true,
+                                        refused.detail().toArray(String[]::new)));
+    }
+
+    /**
      * Refuses a start that no longer fits the person's memory on this host, before anything of it
      * is made. The values come first, as {@link StartCheck} asks them: a start they refuse never
      * succeeds, so it is not told to wait for memory.
@@ -2914,6 +2933,9 @@ public final class TaskLaunch {
             }
             final Project project = goOn.value().project();
             project.parameters().resolve(request.parameters());
+            if (RuntimeCheck.here().refusal(project.runtime()).isPresent()) {
+                return java.util.Optional.empty();
+            }
             return java.util.Optional.ofNullable(StartMemory.refusal(context, project.limits()))
                     .map(
                             refused ->

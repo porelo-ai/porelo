@@ -385,6 +385,7 @@ public class TaskRunner {
                         .command("sleep", "infinity")
                         // The project's alone, whichever of its repositories the task works on.
                         .limits(project.limits())
+                        .runtime(project.runtime())
                         .resolver(ContainerDescription.TASK_LOOPBACK)
                         .annotation(Sidecar.ANNOTATION, sidecarFile.toString())
                         // The same two facts as in the sidecar, on the container itself. The

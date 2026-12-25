@@ -457,7 +457,11 @@ class PodmanTest {
                 .as("a container already gone is no refusal")
                 .isNull();
 
-        assertThat(runner.lines()).hasSize(2);
+        assertThat(runner.lines())
+                .filteredOn(line -> !line.contains("inspect"))
+                .containsExactly(
+                        "podman stop --time 5 porelo-uc-shell-1",
+                        "podman rm --force porelo-uc-shell-1");
     }
 
     @Test

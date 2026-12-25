@@ -30,7 +30,8 @@ public enum StartRefusal {
 
     /**
      * This machine's container runtime, podman, OpenSSH or commit hooks are below what a task
-     * needs, its runtime cannot start a stopped task again, or it lacks a role the start needs.
+     * needs, its runtime cannot start a stopped task again, it lacks a role the start needs, or it
+     * cannot run a task under the runtime its project names.
      */
     MACHINE_UNSUPPORTED(69),
 
@@ -260,6 +261,12 @@ public enum StartRefusal {
      * nothing was made, and the start may be made again once the removal ended.
      */
     FORGE_BEING_TAKEN_OUT(75),
+
+    /**
+     * gVisor is being taken out, so no task starts that runs under it; nothing was made, and the
+     * start may be made again once the removal ended and gVisor is installed again.
+     */
+    GVISOR_BEING_TAKEN_OUT(75),
 
     /**
      * A part of the installation the task's conversation needs is being taken out, so the task was

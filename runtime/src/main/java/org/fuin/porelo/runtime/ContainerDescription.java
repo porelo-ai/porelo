@@ -80,6 +80,29 @@ public class ContainerDescription {
 
     private int pids = org.fuin.porelo.core.project.Limits.DEFAULT_PIDS;
 
+    private org.fuin.porelo.core.project.TaskRuntime runtime =
+            org.fuin.porelo.core.project.TaskRuntime.STANDARD;
+
+    /**
+     * Sets what runs the container, the machine's own runtime unless it is set.
+     *
+     * @param chosen The runtime.
+     * @return This description.
+     */
+    public ContainerDescription runtime(final org.fuin.porelo.core.project.TaskRuntime chosen) {
+        this.runtime = chosen;
+        return this;
+    }
+
+    /**
+     * Returns what runs the container.
+     *
+     * @return The runtime.
+     */
+    public org.fuin.porelo.core.project.TaskRuntime runtime() {
+        return runtime;
+    }
+
     /**
      * Constructor with the required data.
      *

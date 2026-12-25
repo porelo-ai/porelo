@@ -24,6 +24,8 @@ public final class MemoryGroup {
     /** Where the OCI runtime puts a container's processes, below the group podman limits. */
     private static final String INNER = "container";
 
+    private static final Pattern SLICE = Pattern.compile("porelo-[0-9a-f]{64}\\.slice");
+
     private final Path folder;
 
     /**
@@ -69,7 +71,37 @@ public final class MemoryGroup {
             return null;
         }
         final Path parent = group.getParent();
-        return new MemoryGroup(parent != null && group.endsWith(INNER) ? parent : group);
+        final boolean bounded =
+                parent != null
+                        && parent.getFileName() != null
+                        && SLICE.matcher(parent.getFileName().toString()).matches();
+        return new MemoryGroup(
+                parent != null && (bounded || group.endsWith(INNER)) ? parent : group);
+    }
+
+    /**
+     * Names the slice that holds one container's memory limit where its runtime holds none itself.
+     * It lies in {@link Scope#SLICE} and outlives the scope the container runs in.
+     *
+     * @param id The container's id.
+     * @return The slice's unit name.
+     */
+    public static String sliceOf(final String id) {
+        final String name = "porelo-" + id + ".slice";
+        if (!SLICE.matcher(name).matches()) {
+            throw new IllegalArgumentException("no container's id");
+        }
+        return name;
+    }
+
+    /**
+     * Says whether the group is the slice {@link #sliceOf} names. Its processes are the runtime's
+     * own, so none of them can be ended for memory and the task go on.
+     *
+     * @return {@code true} for such a slice.
+     */
+    public boolean ownSlice() {
+        return SLICE.matcher(String.valueOf(folder.getFileName())).matches();
     }
 
     /**
@@ -88,6 +120,15 @@ public final class MemoryGroup {
      */
     public boolean gone() {
         return Files.notExists(folder);
+    }
+
+    /**
+     * Says whether the group is known to be there with no process left in it or below it.
+     *
+     * @return {@code true} once the kernel says so; {@code false} too where it cannot be read.
+     */
+    public boolean empty() {
+        return Long.valueOf(0).equals(counted("cgroup.events", "populated"));
     }
 
     /**

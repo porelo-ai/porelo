@@ -59,6 +59,7 @@ class PodmanRestartsTest extends TaskRestartsContract {
                 .copyOut(TASK, "/workspace/notes.txt", directory.resolve("notes.txt"));
 
         assertThat(podman.calls)
+                .filteredOn(call -> !call.contains("inspect"))
                 .containsExactly(
                         List.of("podman", "start", ID),
                         List.of(
@@ -99,6 +100,10 @@ class PodmanRestartsTest extends TaskRestartsContract {
             if (asked.size() == 4 && asked.get(0).equals("stop") && asked.get(3).equals(ID)) {
                 running = false;
                 return answered(command, ID);
+            }
+            if (asked.size() == 5 && asked.get(3).startsWith("{{.OCIRuntime}}")) {
+                // A container of the machine's own runtime.
+                return answered(command, "crun\n" + ID + "\n0\n0\n2048");
             }
             if (asked.equals(List.of("start", ID))) {
                 running = true;

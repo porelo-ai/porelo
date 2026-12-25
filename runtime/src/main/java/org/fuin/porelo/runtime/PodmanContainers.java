@@ -7,6 +7,7 @@ import java.util.Optional;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.project.TaskRuntime;
 import org.fuin.porelo.runtime.container.ContainerState;
 import org.fuin.porelo.runtime.container.IdentityState;
 import org.fuin.porelo.runtime.container.RunAnswer;
@@ -38,7 +39,11 @@ final class PodmanContainers implements TaskContainers {
      */
     @Override
     public String create(ContainerDescription specification) {
-        final List<String> arguments = new ArrayList<>(List.of("create"));
+        final List<String> arguments = new ArrayList<>();
+        if (specification.runtime() == TaskRuntime.GVISOR) {
+            arguments.addAll(GvisorContainer.OPTIONS);
+        }
+        arguments.add("create");
         arguments.addAll(PodmanArguments.create(specification));
         // The arguments name the variables; the values travel in this process's environment, where
         // they are not world-readable. The two halves come from the same object so neither can be
@@ -66,8 +71,15 @@ final class PodmanContainers implements TaskContainers {
         // network and whatever the hooks start in the caller's control group, and a monitor that
         // dies takes the container with it - measured, when the caller was the daemon and the
         // daemon was stopped.
-        final Command start =
-                withNetworkConfiguration(settings.podman("start", settings.target(container)));
+        final String target = settings.target(container);
+        final Command start = withNetworkConfiguration(settings.podman("start", target));
+        final Optional<GvisorContainer.Recorded> gvisor =
+                GvisorContainer.recorded(settings, target);
+        if (gvisor.isPresent()) {
+            settings.runner()
+                    .runOrFail(GvisorContainer.bounded(settings, container, gvisor.get(), start));
+            return;
+        }
         settings.runner()
                 .runOrFail(
                         new Command(
@@ -155,12 +167,24 @@ final class PodmanContainers implements TaskContainers {
      */
     @Override
     public @Nullable String forceRemove(String container) {
+        final String target = settings.target(container);
+        final Optional<GvisorContainer.Recorded> gvisor = gvisorToForget(target);
         final CommandResult result =
-                settings.runner().run(settings.podman("rm", "--force", settings.target(container)));
+                settings.runner().run(settings.podman("rm", "--force", target));
         if (result.successful() || result.standardError().contains("no such container")) {
-            return null;
+            return gvisor.map(recorded -> GvisorContainer.forget(settings, recorded)).orElse(null);
         }
         return refusal(result);
+    }
+
+    /** What was recorded for a gVisor container; empty too when it cannot be read any more. */
+    private Optional<GvisorContainer.Recorded> gvisorToForget(final String target) {
+        try {
+            return GvisorContainer.recorded(settings, target);
+        } catch (final CommandException | ContainerException ex) {
+            // The removal goes on, and podman says itself what it could not remove.
+            return Optional.empty();
+        }
     }
 
     /**
@@ -573,6 +597,8 @@ final class PodmanContainers implements TaskContainers {
                         + Sidecar.COMMIT_LABEL
                         + "\"}}\t{{.ID}}\t{{index .Labels \""
                         + Sidecar.TASK_LABEL
+                        + "\"}}\t{{index .Labels \""
+                        + GvisorContainer.LABEL
                         + "\"}}");
     }
 
@@ -595,7 +621,8 @@ final class PodmanContainers implements TaskContainers {
                                         label(parts, 6),
                                         label(parts, 7),
                                         label(parts, 9),
-                                        label(parts, 8)))
+                                        label(parts, 8),
+                                        label(parts, 10)))
                 .toList();
     }
 

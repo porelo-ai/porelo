@@ -85,9 +85,9 @@ class LaunchCleanupTest {
         assertThat(answer).isEqualTo(FAILED);
         assertThat(podmanCommands())
                 .as("stopped, removed and asked about, by the id, in this order")
-                .hasSize(3)
                 .satisfiesExactly(
                         stop -> assertThat(stop).contains("stop").endsWith(MADE),
+                        runtime -> assertThat(runtime).contains("OCIRuntime").endsWith(MADE),
                         remove -> assertThat(remove).contains("rm").endsWith(MADE),
                         asked -> assertThat(asked).contains("container inspect").endsWith(MADE));
         assertThat(notices.lines).as("it is gone, so nothing is said").isEmpty();

@@ -120,7 +120,23 @@ class MemoryShortTest {
                         (launch, dir) -> launch.parameters(value),
                         (check, dir) -> check.parameters(value),
                         StartCheck.Outcome.PARAMETER_REFUSED,
-                        StartRefusal.WRONG_USE));
+                        StartRefusal.WRONG_USE),
+                new Case(
+                        "a runtime this machine cannot carry a task on",
+                        "",
+                        (context, dir) -> {
+                            final Path file = dir.resolve("project.yml");
+                            Files.writeString(
+                                    file,
+                                    Files.readString(file)
+                                            .replace(
+                                                    "security_class: guarded",
+                                                    "security_class: offline\n  runtime: gvisor"));
+                        },
+                        (launch, dir) -> launch,
+                        (check, dir) -> check,
+                        StartCheck.Outcome.RUNTIME_UNAVAILABLE,
+                        StartRefusal.MACHINE_UNSUPPORTED));
     }
 
     static Stream<Case> maySucceedLater() {

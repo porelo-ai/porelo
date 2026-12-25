@@ -123,7 +123,8 @@ final class Sections {
                         "review",
                         "nickname",
                         "short",
-                        "secrets"));
+                        "secrets",
+                        "runtime"));
         keys.put(
                 "repositories.<name>",
                 List.of(

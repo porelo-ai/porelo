@@ -396,10 +396,13 @@ final class TaskResumer {
         // "4 of 4 stopped" while they went on running. Symmetrical with stopping a task that has
         // already gone: doing it twice is not an error, it is simply already done.
         final boolean up;
+        final java.util.Optional<org.fuin.porelo.runtime.ContainerSummary> listed;
         try {
-            up =
+            listed =
                     context.containers().poreloTasks().stream()
-                            .anyMatch(task -> task.name().equals(container) && task.running());
+                            .filter(task -> task.name().equals(container))
+                            .findFirst();
+            up = listed.isPresent() && listed.get().running();
         } catch (final org.fuin.porelo.core.process.CommandException ex) {
             return unreachable(ex.getMessage(), recorded.helpers().size(), logs);
         }
@@ -493,6 +496,25 @@ final class TaskResumer {
                     null,
                     logs,
                     List.of(missing.get()));
+        }
+        // Beside it: on the runtime its container was made for, never on another.
+        final java.util.Optional<StartResult.Refused> runtime =
+                RuntimeCheck.here(features)
+                        .refusalOf(
+                                listed.map(org.fuin.porelo.runtime.ContainerSummary::runtime)
+                                        .orElse(null));
+        if (runtime.isPresent()) {
+            return new Resumed(
+                    switch (runtime.get().reason()) {
+                        case GVISOR_BEING_TAKEN_OUT -> Outcome.GVISOR_BEING_TAKEN_OUT;
+                        case START_FAILED -> Outcome.FEATURES_UNCHECKED;
+                        default -> Outcome.GUARANTEE_MISSING;
+                    },
+                    0,
+                    recorded.helpers().size(),
+                    null,
+                    logs,
+                    runtime.get().detail());
         }
         // Beside it: without pasta's mapping it would come back without a way to its gate.
         final java.util.Optional<String> unreached =

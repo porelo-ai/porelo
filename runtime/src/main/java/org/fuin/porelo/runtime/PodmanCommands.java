@@ -161,7 +161,8 @@ final class PodmanCommands implements TaskCommands {
         arguments.addAll(PodmanArguments.passedThrough(environment.keySet()));
         arguments.addAll(Podman.NO_START_FILES);
         arguments.add(settings.target(container));
-        arguments.addAll(Podman.firstToGo(environment.keySet(), podman.entering(command)));
+        arguments.addAll(
+                Podman.firstToGo(environment.keySet(), podman.entering(container, command)));
         return List.copyOf(arguments);
     }
 

@@ -66,7 +66,16 @@ final class StartFeatures {
                 features, Features.FORGE, StartRefusal.FORGE_BEING_TAKEN_OUT, "this host's forge");
     }
 
-    private static Optional<StartResult.Refused> check(
+    /**
+     * Holds a feature for the check alone and says whether it is being taken out.
+     *
+     * @param locks The machine's feature locks.
+     * @param feature The feature.
+     * @param reason The refusal while it is being taken out.
+     * @param named What a person reads for it.
+     * @return The refusal, or empty when it is not being taken out.
+     */
+    static Optional<StartResult.Refused> check(
             final FeatureLocks locks,
             final String feature,
             final StartRefusal reason,

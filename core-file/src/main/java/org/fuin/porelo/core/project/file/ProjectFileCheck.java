@@ -17,6 +17,7 @@ import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.core.project.SnippetFiles;
+import org.fuin.porelo.core.project.TaskRuntime;
 import org.fuin.porelo.core.project.TaskVariables;
 import org.fuin.porelo.core.project.ToolRepository;
 import org.jspecify.annotations.Nullable;
@@ -738,10 +739,37 @@ public final class ProjectFileCheck {
                     "project.secrets",
                     "'project.secrets' is warn or refuse, not '" + shown(info.secrets()) + "'");
         }
+        runtime(info.runtime(), label, securityClass);
         nickname(info.nickname(), "project.nickname");
         org.fuin.porelo.core.project.ShortName.refusal(info.shortName())
                 .ifPresent(reason -> fault("project.short", "project.short: " + reason));
         return securityClass;
+    }
+
+    private void runtime(
+            final @Nullable String word,
+            final String label,
+            final @Nullable SecurityClass securityClass) {
+        if (word == null) {
+            return;
+        }
+        final TaskRuntime runtime = TaskRuntime.of(word).orElse(null);
+        if (runtime == null) {
+            fault(
+                    "project.runtime",
+                    "'project.runtime' is standard or gvisor, not '" + shown(word) + "'");
+        } else if (runtime == TaskRuntime.GVISOR
+                && securityClass != null
+                && securityClass != SecurityClass.OFFLINE) {
+            fault(
+                    "project.runtime",
+                    "Project '"
+                            + label
+                            + "' is "
+                            + securityClass.name().toLowerCase(Locale.ROOT)
+                            + ", so its tasks cannot run under gvisor: that needs the class"
+                            + " offline. Remove 'project.runtime' or make the project offline.");
+        }
     }
 
     private void image(final Image image, final String path) {

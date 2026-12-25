@@ -27,6 +27,9 @@ final class FeatureUse {
     static final FeatureNeeds.Kind LENDS =
             new FeatureNeeds.Kind("lends forge tokens to", "task", "tasks");
 
+    /** A running task whose kernel gVisor is. */
+    static final FeatureNeeds.Kind RUNS = new FeatureNeeds.Kind("runs", "task", "tasks");
+
     /** A conversation the daemon polls. */
     static final FeatureNeeds.Kind POLLS =
             new FeatureNeeds.Kind("polls", "conversation", "conversations");
@@ -37,6 +40,8 @@ final class FeatureUse {
 
     private final FeatureNeeds.Kept polled;
 
+    private final FeatureNeeds.Kept run;
+
     /**
      * Holds through the daemon's one set of needs.
      *
@@ -46,12 +51,14 @@ final class FeatureUse {
         this.screened = needs.kept(SCREENS);
         this.lent = needs.kept(LENDS);
         this.polled = needs.kept(POLLS);
+        this.run = needs.kept(RUNS);
     }
 
     /**
      * Holds what a pass found needed and lets go of the rest.
      *
      * @param running The tasks whose containers run now.
+     * @param gvisor Those of them that run under gVisor.
      * @param screened The tasks whose mailboxes the pass moves, which the filter screens.
      * @param forgeTokens The tasks whose forge token of the host's forge is kept, or empty when
      *     that cannot be read now, as while the vault is shut: then what is held for a task still
@@ -60,6 +67,7 @@ final class FeatureUse {
      */
     void keep(
             final Set<String> running,
+            final Set<String> gvisor,
             final Set<String> screened,
             final Optional<Set<String>> forgeTokens,
             final Map<String, String> conversations) {
@@ -75,5 +83,10 @@ final class FeatureUse {
         }
         lent.keep(lends);
         polled.keep(conversations);
+        final Map<String, String> runs = new LinkedHashMap<>();
+        for (final String task : gvisor) {
+            runs.put(task, Features.GVISOR);
+        }
+        run.keep(runs);
     }
 }

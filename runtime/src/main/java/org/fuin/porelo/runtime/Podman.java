@@ -176,7 +176,6 @@ public class Podman
         this.runner = settings.runner();
         this.executable = settings.executable();
         this.networkConfiguration = settings.networkConfiguration();
-        this.taskProfile = settings.taskProfile();
     }
 
     /** What this runtime is made with, shared by every class that acts for it. */
@@ -403,11 +402,6 @@ public class Podman
     }
 
     /**
-     * The AppArmor profile an agent's start is put into, or {@code null} to start it as it comes.
-     */
-    private final @Nullable String taskProfile;
-
-    /**
      * Returns this runtime putting every start of the agent, or of what the agent controls, into an
      * AppArmor profile: the agent's unattended run, an attached shell and the task's session, whose
      * tmux server runs the agent. Porelo's own short execs - {@code infocmp}, {@code tee}, {@code
@@ -427,11 +421,13 @@ public class Podman
     /**
      * Returns a start of the agent as it is to be run in the container.
      *
+     * @param container The container, by its name or id.
      * @param command Program and arguments.
      * @return The command, through {@link PodmanSessions#ENTER} where a task profile holds.
      */
-    List<String> entering(List<String> command) {
-        return PodmanSessions.entering(taskProfile, command);
+    List<String> entering(String container, List<String> command) {
+        return PodmanSessions.entering(
+                GvisorContainer.taskProfile(settings, settings.target(container)), command);
     }
 
     /**
@@ -770,7 +766,7 @@ public class Podman
     /**
      * Lists the processes running in a container, each by the words of its command line, as the
      * host's process table shows them: nothing runs inside the container, whose image carries no
-     * {@code ps}.
+     * {@code ps}. Only a gVisor container is asked inside, since its own kernel alone knows them.
      *
      * @param container Container name or id.
      * @return The words of each process, or empty when the runtime did not say: a container that is
@@ -798,7 +794,48 @@ public class Podman
                 processes.add(List.of(line.strip().split("\\s+")));
             }
         }
-        return Optional.of(List.copyOf(processes));
+        // A running container has a first process, so a table without a row says nothing of what
+        // runs inside. That is what podman answers under gVisor, whose processes the host's
+        // process table does not hold.
+        return processes.isEmpty()
+                ? processesInside(container)
+                : Optional.of(List.copyOf(processes));
+    }
+
+    /** Prints the command line of each process, a line break before each and a NUL after a word. */
+    private static final String COMMAND_LINES =
+            "for f in /proc/[0-9]*/cmdline; do echo; cat \"$f\" 2>/dev/null; done";
+
+    /** The processes of a gVisor container as its own kernel names them, asked as its root. */
+    private Optional<List<List<String>>> processesInside(final String container) {
+        final CommandResult result;
+        try {
+            if (GvisorContainer.recorded(settings, target(container)).isEmpty()) {
+                return Optional.empty();
+            }
+            result =
+                    runner.run(
+                            podman(
+                                    exec(
+                                                    ROOT_USER,
+                                                    target(container),
+                                                    "/bin/sh",
+                                                    "-c",
+                                                    COMMAND_LINES)
+                                            .toArray(String[]::new)));
+        } catch (final RuntimeException ex) {
+            return Optional.empty();
+        }
+        if (!result.successful()) {
+            return Optional.empty();
+        }
+        final List<List<String>> processes =
+                result.standardOutput()
+                        .lines()
+                        .map(line -> List.of(line.split("\0")))
+                        .filter(words -> !words.getFirst().isBlank())
+                        .toList();
+        return processes.isEmpty() ? Optional.empty() : Optional.of(processes);
     }
 
     /**

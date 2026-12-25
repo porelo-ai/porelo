@@ -15,6 +15,8 @@ import org.jspecify.annotations.Nullable;
  * @param nickname The name the agent of its own repository goes by ({@code nickname}).
  * @param secrets What a start does about a credential in the workspace: {@code warn} or {@code
  *     refuse} ({@code secrets}).
+ * @param runtime Whose kernel its tasks run on: {@code standard} or {@code gvisor} ({@code
+ *     runtime}).
  */
 public record ProjectInfo(
         @Nullable String name,
@@ -24,10 +26,11 @@ public record ProjectInfo(
         @Nullable String review,
         @Nullable String nickname,
         @Nullable String shortName,
-        @Nullable String secrets) {
+        @Nullable String secrets,
+        @Nullable String runtime) {
 
     /**
-     * Constructor for a file that says nothing about a credential in the workspace.
+     * Constructor for a file that says nothing about a credential in the workspace or the runtime.
      *
      * @param name The project's name.
      * @param description For people.
@@ -45,7 +48,7 @@ public record ProjectInfo(
             @Nullable String review,
             @Nullable String nickname,
             @Nullable String shortName) {
-        this(name, description, securityClass, upstream, review, nickname, shortName, null);
+        this(name, description, securityClass, upstream, review, nickname, shortName, null, null);
     }
 
     /** Constructor for a file without a short spelling. */
@@ -56,6 +59,6 @@ public record ProjectInfo(
             @Nullable String upstream,
             @Nullable String review,
             @Nullable String nickname) {
-        this(name, description, securityClass, upstream, review, nickname, null, null);
+        this(name, description, securityClass, upstream, review, nickname, null, null, null);
     }
 }

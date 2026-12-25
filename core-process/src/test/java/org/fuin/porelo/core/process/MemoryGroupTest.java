@@ -68,6 +68,17 @@ class MemoryGroupTest {
         assertThat(group.folder()).isEqualTo(scope());
     }
 
+    @Test
+    void aContainerBoundedByASliceOfItsOwnIsReadThere() throws IOException {
+        final String slice = "user.slice/porelo.slice/" + MemoryGroup.sliceOf("ab".repeat(32));
+        membership("0::/" + slice + "/porelo-a.scope\n");
+
+        final MemoryGroup group = MemoryGroup.ofContainer(machine, 42);
+
+        assertThat(group).isNotNull();
+        assertThat(group.folder()).isEqualTo(machine.resolve("sys/fs/cgroup").resolve(slice));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"0::/\n", "0::/../../etc\n", "1:memory:/a\n0::/b\n", ""})
     void aProcessWithoutAGroupOfItsOwnNamesNone(final String membership) throws IOException {

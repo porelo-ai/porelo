@@ -37,10 +37,11 @@ import org.jspecify.annotations.Nullable;
  * counts are kept as the agent begins, looked at while it goes on, and read again at its end.
  *
  * <p>A bound is named only when the agent was killed and the task's own count of ended processes
- * rose close to it: a build the kernel ended hours before explains nothing. The count is the task's
- * own, so another task that reached the account's bound never explains this one's end. What cannot
- * be read names nothing. The reason stands in the task's state until its next run or session
- * begins.
+ * rose close to it: a build the kernel ended hours before explains nothing. A task held by a slice
+ * of its own ends whole with any process of it that is ended, and what waited on its agent then
+ * answers with a code of its own. The count is the task's own, so another task that reached the
+ * account's bound never explains this one's end. What cannot be read names nothing. The reason
+ * stands in the task's state until its next run or session begins.
  */
 public final class MemoryEnding {
 
@@ -250,8 +251,11 @@ public final class MemoryEnding {
             final String container, final String run, final int code, final @Nullable Instant at)
             throws IOException {
         final Path state = parts.state().apply(container);
-        final Began began = code == KILLED ? began(state) : null;
-        if (began == null || !run.equals(began.run()) || endedBy(state) != null) {
+        final Began began = code == 0 ? null : began(state);
+        if (began == null
+                || code != KILLED && !new MemoryGroup(began.group()).ownSlice()
+                || !run.equals(began.run())
+                || endedBy(state) != null) {
             return;
         }
         final Instant now = parts.clock().instant();
@@ -325,7 +329,14 @@ public final class MemoryEnding {
         asked.put(container, now);
         final AgentExit exit = parts.sessions().get().agentExit(container);
         if (exit == null) {
-            // It goes on: what the kernel ended was something it had started.
+            if (new MemoryGroup(began.group()).empty()) {
+                // The whole task ended with that rise, and its counts outlived it.
+                final Bound whole = ofRunning(state, began, risen, now);
+                if (whole != null) {
+                    keep(state, began, whole, risen);
+                }
+            }
+            // Otherwise it goes on: what the kernel ended was something it had started.
             return;
         }
         final Instant said = exit.at();

@@ -233,7 +233,8 @@ final class FileBinder {
                 b.text(s.get("review"), "project.review"),
                 b.word(s.get("nickname"), "project.nickname"),
                 b.word(s.get("short"), "project.short"),
-                b.word(s.get("secrets"), "project.secrets"));
+                b.word(s.get("secrets"), "project.secrets"),
+                b.word(s.get("runtime"), "project.runtime"));
     }
 
     private static @Nullable String named(

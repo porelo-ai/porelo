@@ -31,7 +31,7 @@ class FeatureUseTest {
 
     @BeforeEach
     void installed() throws IOException {
-        for (final String feature : List.of("filter", "forge", "matrix")) {
+        for (final String feature : List.of("filter", "forge", "matrix", "gvisor")) {
             Files.createFile(dir.resolve(feature + ".lock"));
             Files.createDirectory(dir.resolve(feature + ".d"));
         }
@@ -45,10 +45,26 @@ class FeatureUseTest {
         return holders.stream().map(holder -> holder.record().why()).findFirst();
     }
 
+    // Harm: gVisor is taken away under a task that runs on it.
+    @Test
+    void gvisorIsHeldForEachTaskThatRunsOnItAndLetGoAfterTheLast() throws Exception {
+        use.keep(
+                Set.of("porelo-p-a", "porelo-p-b"),
+                Set.of("porelo-p-a"),
+                Set.of(),
+                Optional.of(Set.of()),
+                Map.of());
+        assertThat(why("gvisor")).contains("runs 1 task");
+
+        use.keep(Set.of("porelo-p-b"), Set.of(), Set.of(), Optional.of(Set.of()), Map.of());
+        assertThat(why("gvisor")).isEmpty();
+    }
+
     @Test
     void theFilterIsHeldForEachRunningTaskWhoseMessagesThePassScreens() throws Exception {
         use.keep(
                 Set.of("porelo-p-a", "porelo-p-b", "porelo-p-c"),
+                Set.of(),
                 Set.of("porelo-p-a", "porelo-p-b", "porelo-p-stopped"),
                 Optional.of(Set.of()),
                 Map.of());
@@ -57,12 +73,18 @@ class FeatureUseTest {
 
         use.keep(
                 Set.of("porelo-p-b"),
+                Set.of(),
                 Set.of("porelo-p-a", "porelo-p-b"),
                 Optional.of(Set.of()),
                 Map.of());
         assertThat(why("filter")).contains("screens the messages of 1 task");
 
-        use.keep(Set.of(), Set.of("porelo-p-a", "porelo-p-b"), Optional.of(Set.of()), Map.of());
+        use.keep(
+                Set.of(),
+                Set.of(),
+                Set.of("porelo-p-a", "porelo-p-b"),
+                Optional.of(Set.of()),
+                Map.of());
         assertThat(why("filter")).as("no task runs: the filter is let go").isEmpty();
     }
 
@@ -71,16 +93,18 @@ class FeatureUseTest {
         use.keep(
                 Set.of("porelo-p-a", "porelo-p-b"),
                 Set.of(),
+                Set.of(),
                 Optional.of(Set.of("porelo-p-a", "porelo-p-gone")),
                 Map.of());
         assertThat(why("forge")).contains("lends forge tokens to 1 task");
 
-        use.keep(Set.of("porelo-p-a", "porelo-p-b"), Set.of(), Optional.empty(), Map.of());
+        use.keep(
+                Set.of("porelo-p-a", "porelo-p-b"), Set.of(), Set.of(), Optional.empty(), Map.of());
         assertThat(why("forge"))
                 .as("the vault shut: what was held for a task still running stays held")
                 .contains("lends forge tokens to 1 task");
 
-        use.keep(Set.of("porelo-p-b"), Set.of(), Optional.empty(), Map.of());
+        use.keep(Set.of("porelo-p-b"), Set.of(), Set.of(), Optional.empty(), Map.of());
         assertThat(why("forge")).as("its task no longer runs").isEmpty();
     }
 
@@ -89,11 +113,12 @@ class FeatureUseTest {
         use.keep(
                 Set.of(),
                 Set.of(),
+                Set.of(),
                 Optional.of(Set.of()),
                 Map.of("chat\np", "matrix", "chat\nq", "matrix"));
         assertThat(why("matrix")).contains("polls 2 conversations");
 
-        use.keep(Set.of(), Set.of(), Optional.of(Set.of()), Map.of());
+        use.keep(Set.of(), Set.of(), Set.of(), Optional.of(Set.of()), Map.of());
         assertThat(why("matrix")).isEmpty();
     }
 
@@ -101,11 +126,21 @@ class FeatureUseTest {
     void aFeatureBeingTakenOutIsNotHeldAndIsHeldAgainAtThePassAfterTheRemoval() throws Exception {
         final var removal = (FeatureLocks.Taken) locks.take("filter");
         try (AutoCloseable taken = removal.lock()) {
-            use.keep(Set.of("porelo-p-a"), Set.of("porelo-p-a"), Optional.of(Set.of()), Map.of());
+            use.keep(
+                    Set.of("porelo-p-a"),
+                    Set.of(),
+                    Set.of("porelo-p-a"),
+                    Optional.of(Set.of()),
+                    Map.of());
         }
         assertThat(why("filter")).isEmpty();
 
-        use.keep(Set.of("porelo-p-a"), Set.of("porelo-p-a"), Optional.of(Set.of()), Map.of());
+        use.keep(
+                Set.of("porelo-p-a"),
+                Set.of(),
+                Set.of("porelo-p-a"),
+                Optional.of(Set.of()),
+                Map.of());
         assertThat(why("filter")).contains("screens the messages of 1 task");
     }
 }

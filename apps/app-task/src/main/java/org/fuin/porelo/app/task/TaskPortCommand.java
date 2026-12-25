@@ -196,6 +196,10 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
             err.flush();
             return 69;
         }
+        final Integer sandboxed = refusedUnderGvisor(err);
+        if (sandboxed != null) {
+            return sandboxed;
+        }
         final Path socket = state.resolve("port-" + port).resolve("relay.sock");
         final int length =
                 socket.toAbsolutePath()
@@ -243,6 +247,40 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
             err.flush();
             return 73;
         }
+    }
+
+    /**
+     * Refuses a gVisor task before anything of the forward is made: the forward would listen in the
+     * network namespace the machine gave the task, where none of its servers can be reached.
+     */
+    private @Nullable Integer refusedUnderGvisor(final PrintWriter err) {
+        final String runtime;
+        try {
+            runtime =
+                    context.containers().poreloTasks().stream()
+                            .filter(task -> task.name().equals(container))
+                            .findFirst()
+                            .map(org.fuin.porelo.runtime.ContainerSummary::runtime)
+                            .orElse(null);
+        } catch (final org.fuin.porelo.core.process.CommandException ex) {
+            err.println(
+                    "porelo: no forward was opened, since the container runtime could not be asked: "
+                            + ex.getMessage());
+            err.flush();
+            return 69;
+        }
+        if (!org.fuin.porelo.core.project.TaskRuntime.GVISOR.word().equals(runtime)) {
+            return null;
+        }
+        err.println(
+                "porelo: no forward of port "
+                        + port
+                        + " was opened: "
+                        + container
+                        + " runs under gVisor, which keeps the task's loopback to itself, so nothing"
+                        + " on this machine reaches a server in it");
+        err.flush();
+        return 69;
     }
 
     /** Takes the lock, or says that another forward holds it. */

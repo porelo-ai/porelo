@@ -138,8 +138,8 @@ public final class RepositorySettings {
                 for (final NodeTuple inner : section.getValue()) {
                     final String name = text(inner.getKeyNode());
                     // Whether a credential in the workspace ends a start is not for the
-                    // repository the agent pushes to.
-                    if ("name".equals(name) || "secrets".equals(name)) {
+                    // repository the agent pushes to, nor is whose kernel holds that agent.
+                    if ("name".equals(name) || "secrets".equals(name) || "runtime".equals(name)) {
                         faults.add(theProjects(source, inner.getKeyNode(), "project." + name));
                     }
                 }

@@ -61,6 +61,7 @@ final class FileYaml {
             put(project, "nickname", info.nickname());
             put(project, "short", info.shortName());
             put(project, "secrets", info.secrets());
+            put(project, "runtime", info.runtime());
             top.put("project", project);
         }
         final Map<String, Object> repositories = new LinkedHashMap<>();

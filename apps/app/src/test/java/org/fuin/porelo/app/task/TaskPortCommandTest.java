@@ -344,6 +344,28 @@ class TaskPortCommandTest {
                 .containsExactly("taskCandidates");
     }
 
+    // Harm: a person is told a port is open that reaches nothing, for as long as they look.
+    @Test
+    void aGvisorTaskIsRefusedTheForwardBeforeItsLockOrRecordsAreTouched() throws IOException {
+        final var runtime = new org.fuin.porelo.runtime.recording.RecordingRuntime();
+        final var task =
+                new org.fuin.porelo.runtime.recording.RecordingRuntime.Task(
+                        CONTAINER, "a".repeat(64));
+        task.running = true;
+        task.labels.put("org.fuin.porelo.runtime", "gvisor");
+        runtime.state().tasks.put(CONTAINER, task);
+        leftOverSocket();
+        final Map<String, String> before = files(state);
+
+        final Ran ran =
+                run(context.withRuntimes(settings -> runtime), "task", "port", CONTAINER, "8080");
+
+        assertThat(ran.code()).as("said: %s", ran.err()).isEqualTo(69);
+        assertThat(ran.err()).contains("gVisor, which keeps the task's loopback to itself");
+        assertThat(files(state)).as("no lock, record or socket made or cleared").isEqualTo(before);
+        assertThat(context.paths().portJournal()).as("nothing journaled").doesNotExist();
+    }
+
     @Test
     void leavesTheSocketOfARelayThatStillRunsInTheTask() throws IOException {
         final Path socket = leftOverSocket();

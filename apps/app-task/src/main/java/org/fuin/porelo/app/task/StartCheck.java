@@ -562,6 +562,11 @@ public final class StartCheck {
         } catch (org.fuin.porelo.core.project.ProjectException ex) {
             return refused(Outcome.PARAMETER_REFUSED, String.valueOf(ex.getMessage()));
         }
+        final java.util.Optional<StartResult.Refused> runtime =
+                RuntimeCheck.here().refusal(project.runtime());
+        if (runtime.isPresent()) {
+            return refused(Outcome.RUNTIME_UNAVAILABLE, String.join("; ", runtime.get().detail()));
+        }
         final String memoryShort = StartMemory.refusal(context, project.limits());
         return memoryShort == null || taskName != null && isUp(context, taskName, project.name())
                 ? null
@@ -785,6 +790,12 @@ public final class StartCheck {
 
         /** A repository was named and the project has none of that name. */
         UNKNOWN_REPOSITORY,
+
+        /**
+         * The runtime the project names cannot carry a task on this machine now. {@code detail}
+         * says why and what helps.
+         */
+        RUNTIME_UNAVAILABLE,
 
         /** Nothing is installed to run. A task with no agent can still be started as a shell. */
         NO_AGENT,

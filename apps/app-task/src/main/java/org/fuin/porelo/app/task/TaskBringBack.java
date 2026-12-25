@@ -274,6 +274,17 @@ final class TaskBringBack {
                         null,
                         missing.get());
             }
+            final Optional<StartResult.Refused> runtime =
+                    RuntimeCheck.here(parts.features()).refusalOf(summary.get().runtime());
+            if (runtime.isPresent()) {
+                return refused(
+                        reporter,
+                        container,
+                        project.name(),
+                        runtime.get().reason(),
+                        null,
+                        runtime.get().detail().toArray(String[]::new));
+            }
         }
         final BringBackOutcome kept;
         try {
@@ -726,6 +737,7 @@ final class TaskBringBack {
             case HELPERS_INCOMPLETE, NOT_TAKEN_BACK -> StartRefusal.HELPERS_NOT_UP;
             case FILTER_BEING_TAKEN_OUT -> StartRefusal.FILTER_BEING_TAKEN_OUT;
             case FORGE_BEING_TAKEN_OUT -> StartRefusal.FORGE_BEING_TAKEN_OUT;
+            case GVISOR_BEING_TAKEN_OUT -> StartRefusal.GVISOR_BEING_TAKEN_OUT;
             case FEATURES_UNCHECKED -> StartRefusal.START_FAILED;
             case MEMORY_SHORT -> StartRefusal.MEMORY_SHORT;
             case NOT_A_TASK -> StartRefusal.WRONG_USE;

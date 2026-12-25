@@ -22,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -164,6 +165,32 @@ class MemoryEndingTest {
         assertThat(word()).isNull();
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {70, 128, 137, 143})
+    void aRunWhoseWholeTaskEndedIsNamedWhateverItsClientSaid(final int code) throws IOException {
+        // A gVisor task ends whole, and what waited on its agent never learns how the agent ended.
+        counts.bySlice("ab".repeat(32));
+        memory.begins(TASK, "aaaa");
+        counts.task(2, 1);
+
+        memory.runEnded(TASK, "aaaa", code, null);
+
+        assertThat(word()).isEqualTo(TaskEndedBy.MEMORY_LIMIT);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, 1", "128, 0"})
+    void aRunOfAWholeTaskNamesNoMemoryWhereItEndedWellOrNothingWasEnded(
+            final int code, final int ended) throws IOException {
+        counts.bySlice("ab".repeat(32));
+        memory.begins(TASK, "aaaa");
+        counts.task(1, ended);
+
+        memory.runEnded(TASK, "aaaa", code, null);
+
+        assertThat(word()).isNull();
+    }
+
     @Test
     void whatCannotBeReadNamesNothing() throws IOException {
         memory.begins(TASK, "aaaa");
@@ -292,6 +319,36 @@ class MemoryEndingTest {
 
         assertThat(word()).isEqualTo(TaskEndedBy.MEMORY_LIMIT);
         assertThat(MemoryEnding.endedBy(state).at()).isEqualTo(START.plusSeconds(60));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 10})
+    void aSessionWhoseWholeTaskEndedAndLeftItsCountsIsNamed(final int seconds) throws IOException {
+        // A gVisor task ends whole, so nobody is left to say how its agent ended.
+        memory.begins(TASK, null);
+        now = START.plusSeconds(60);
+        counts.task(1, 1);
+        if (seconds > 0) {
+            memory.look(TASK);
+            assertThat(word()).as("its last processes are still ending").isNull();
+            now = now.plusSeconds(seconds);
+        }
+        counts.empty();
+
+        memory.look(TASK);
+
+        assertThat(word()).isEqualTo(TaskEndedBy.MEMORY_LIMIT);
+    }
+
+    @Test
+    void aSessionWhoseWholeTaskWasStoppedNamesNoMemory() throws IOException {
+        memory.begins(TASK, null);
+        counts.empty();
+        now = START.plusSeconds(60);
+
+        memory.look(TASK);
+
+        assertThat(word()).isNull();
     }
 
     @Test

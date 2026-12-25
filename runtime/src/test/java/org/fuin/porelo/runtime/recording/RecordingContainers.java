@@ -296,7 +296,8 @@ public final class RecordingContainers implements TaskContainers {
                 task.labels.get(Sidecar.REPOSITORY_LABEL),
                 task.labels.get(Sidecar.COMMIT_LABEL),
                 task.labels.get(Sidecar.TASK_LABEL),
-                task.id);
+                task.id,
+                task.labels.get("org.fuin.porelo.runtime"));
     }
 
     private static ContainerState stateOf(final RecordingRuntime.Task task) {

@@ -76,6 +76,14 @@ project:
   # on the machine with 'porelo project secret-known'.
   secrets: "warn"
 
+  # Optional. Whose kernel the project's tasks run on: standard, the default, or gvisor.
+  #   standard  the machine's own kernel.
+  #   gvisor    gVisor's kernel, one for each task. Only for class offline; guarded and online are
+  #             refused. An administrator puts gVisor on the machine with
+  #             'porelo-gvisor.sh install'.
+  # Only the project's file says it, never a repository's own.
+  runtime: "standard"
+
 # Optional. The repositories this project's agents change.
 # A task works on exactly one, chosen with 'porelo task start --repository <name>' or by the
 # checkout it is started in; there is no default. Each has its own mirror, gate and review branch.

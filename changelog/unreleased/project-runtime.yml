@@ -1,0 +1,2 @@
+title: "`project.yml` names the runtime of a project's tasks as `project.runtime`, `standard` (the default) or `gvisor`; `gvisor` needs the class `offline`, and a repository's own `porelo.yml` cannot set it"
+type: added

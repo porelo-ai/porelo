@@ -10,6 +10,8 @@ package org.fuin.porelo.runtime;
  * @param securityClass Security class from the container's label, or {@code null}.
  * @param task Logical task label, or {@code null} for a legacy container.
  * @param id Live container id, or {@code null} when the runtime did not report one.
+ * @param runtime The word of the runtime it was made for, from its label, or {@code null} for the
+ *     machine's own.
  */
 public record ContainerSummary(
         String name,
@@ -20,7 +22,22 @@ public record ContainerSummary(
         @org.jspecify.annotations.Nullable String repository,
         @org.jspecify.annotations.Nullable String commit,
         @org.jspecify.annotations.Nullable String task,
-        @org.jspecify.annotations.Nullable String id) {
+        @org.jspecify.annotations.Nullable String id,
+        @org.jspecify.annotations.Nullable String runtime) {
+
+    /** A summary of a container of the machine's own runtime. */
+    public ContainerSummary(
+            String name,
+            String state,
+            String since,
+            @org.jspecify.annotations.Nullable String project,
+            @org.jspecify.annotations.Nullable String securityClass,
+            @org.jspecify.annotations.Nullable String repository,
+            @org.jspecify.annotations.Nullable String commit,
+            @org.jspecify.annotations.Nullable String task,
+            @org.jspecify.annotations.Nullable String id) {
+        this(name, state, since, project, securityClass, repository, commit, task, id, null);
+    }
 
     /** A summary from a runtime that did not yet report the logical task and live id. */
     public ContainerSummary(

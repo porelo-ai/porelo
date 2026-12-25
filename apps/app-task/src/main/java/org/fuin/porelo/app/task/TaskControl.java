@@ -81,6 +81,12 @@ public final class TaskControl {
         FORGE_BEING_TAKEN_OUT,
 
         /**
+         * Not started: gVisor, which the task runs under, is being taken out; the task is as it
+         * was, and comes back once gVisor is installed again.
+         */
+        GVISOR_BEING_TAKEN_OUT,
+
+        /**
          * Not started: whether a part of the installation the task needs is being taken out could
          * not be checked; the task is as it was.
          */

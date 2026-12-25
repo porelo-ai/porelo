@@ -28,6 +28,7 @@ import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.core.project.ServiceInstance;
 import org.fuin.porelo.core.project.SnippetFiles;
+import org.fuin.porelo.core.project.TaskRuntime;
 import org.fuin.porelo.core.project.ToolRelease;
 import org.fuin.porelo.core.project.ToolReleases;
 import org.fuin.porelo.core.project.ToolRepository;
@@ -400,6 +401,7 @@ public final class ProjectReader {
                         info.secrets() == null
                                 ? Project.SECRETS_WARN
                                 : Objects.requireNonNull(info.secrets()))
+                .runtime(runtime(info.runtime()))
                 .git(instance(file.git()))
                 .reviews(instance(file.reviews()))
                 .commits(
@@ -407,6 +409,13 @@ public final class ProjectReader {
                                 ? CommitTrailers.NONE
                                 : new CommitTrailers(file.commits().trailers()))
                 .build();
+    }
+
+    private static TaskRuntime runtime(final @Nullable String word) {
+        return word == null
+                ? TaskRuntime.STANDARD
+                : TaskRuntime.of(word)
+                        .orElseThrow(() -> new IllegalStateException("checked: runtime"));
     }
 
     private static @Nullable ServiceInstance instance(@Nullable ServiceAt at) {
