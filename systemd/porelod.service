@@ -9,6 +9,9 @@ Restart=on-failure
 RestartSec=2
 # A stop somebody asked for ends the daemon with SIGTERM, which it reports as 143. Not a failure.
 SuccessExitStatus=143
+# The daemon ends well within a second. What is left of a program it ran and does not end at SIGTERM, such as a podman
+# waiting for its ended parent, is killed soon, not after the 90 seconds a manager waits by default.
+TimeoutStopSec=20
 # The lowest value an account's own manager may give: a task's process is ended for memory first.
 OOMScoreAdjust=100
 # A program below the daemon that the kernel ends for memory ends alone, never the daemon with it.

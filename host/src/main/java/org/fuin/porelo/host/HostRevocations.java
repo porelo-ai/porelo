@@ -190,14 +190,7 @@ final class HostRevocations {
                         }
                         attempt(errors, () -> local(List.of("loginctl", "disable-linger", user)));
                         final int stopping = errors.size();
-                        attempt(
-                                errors,
-                                () ->
-                                        local(
-                                                List.of(
-                                                        "systemctl",
-                                                        "stop",
-                                                        "user@" + account.uid() + ".service")));
+                        attempt(errors, () -> runtime.stopManager(account.uid()));
                         if (errors.size() == stopping) {
                             // The stop returns while the manager may still be going down, and
                             // logind removes the runtime directory after it: a command of the
@@ -290,14 +283,7 @@ final class HostRevocations {
             // boot.
             attempt(errors, () -> local(List.of("loginctl", "disable-linger", user)));
             attempt(errors, () -> local(List.of("loginctl", "terminate-user", user), 0, 1));
-            attempt(
-                    errors,
-                    () ->
-                            local(
-                                    List.of(
-                                            "systemctl",
-                                            "stop",
-                                            "user@" + account.uid() + ".service")));
+            attempt(errors, () -> runtime.stopManager(account.uid()));
             attempt(errors, () -> local(List.of("usermod", "--lock", "--expiredate", "1", user)));
             if (unheld != null) {
                 // The person's processes are gone now, and with them a lock one of them held.

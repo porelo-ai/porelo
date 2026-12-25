@@ -1,0 +1,2 @@
+title: A host that locks or purges a person, or holds the starts for a down, waits for their user manager's own stop timeout and 60 seconds more, instead of giving up after 60 seconds and leaving the person pending
+type: fixed

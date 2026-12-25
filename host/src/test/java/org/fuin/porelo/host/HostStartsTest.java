@@ -246,9 +246,9 @@ class HostStartsTest {
                                                                     + ".service"))
                             .filter(a -> !a.getFirst().endsWith("/getent"))
                             .toList();
-            // The eighth step is the look after the manager's stop: the hold returns only once it
+            // The last step is the look after the manager's stop: the hold returns only once it
             // answers inactive.
-            assertThat(steps).hasSize(8);
+            assertThat(steps).hasSize(9);
             assertThat(steps.get(0)).contains("hold-starts", "down");
             assertThat(steps.get(1)).containsExactly("loginctl", "enable-linger", login);
             assertThat(steps.get(2))
@@ -258,10 +258,11 @@ class HostStartsTest {
             assertThat(steps.get(3)).containsSequence("runuser", "-u", login);
             assertThat(steps.get(4)).contains("hold-starts", "down");
             assertThat(steps.get(5)).containsExactly("loginctl", "disable-linger", login);
-            assertThat(steps.get(6))
+            assertThat(steps.get(6)).contains("systemctl", "show");
+            assertThat(steps.get(7))
                     .containsExactly(
                             "systemctl", "stop", "user@" + f.accounts.get(login) + ".service");
-            assertThat(steps.get(7))
+            assertThat(steps.get(8))
                     .containsExactly(
                             "systemctl", "is-active", "user@" + f.accounts.get(login) + ".service");
             assertThat(f.holds.get(login)).containsExactly("down");

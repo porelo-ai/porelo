@@ -122,6 +122,9 @@ The unit restarts the daemon when it fails. It deliberately leaves out three thi
 - **No `porelod.socket`, so no socket activation.** The first connection does not start the daemon by
   itself. Start it with `systemctl --user start porelod`, over ssh if need be.
 
+It sets `TimeoutStopSec=20`: the daemon itself ends well within a second of a stop, and a program it ran that does not
+end at SIGTERM is killed after 20 seconds, not after systemd's usual 90.
+
 It sets `OOMScoreAdjust=100`, the lowest value an account's own manager may give. What the daemon starts as a helper is
 put back to the account's 200 with `choom` where that is installed. A task's container, an agent's run, a session and
 what they start have 300, so when memory runs out, the kernel ends one of these first and the daemon last. So does the small

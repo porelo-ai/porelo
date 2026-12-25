@@ -1023,7 +1023,7 @@ final class FollowPeople {
                 if (ended.exitCode() != 0 && ended.exitCode() != 1) {
                     throw new HostRefusal(69, "loginctl failed");
                 }
-                c.command(List.of("systemctl", "stop", "user@" + account.uid() + ".service"));
+                c.runtime.stopManager(account.uid());
                 stopped(login, account.uid());
                 c.command(List.of("userdel", "--remove", login));
                 deleted = true;
@@ -1102,7 +1102,7 @@ final class FollowPeople {
             try {
                 c.command(List.of("loginctl", "disable-linger", login));
             } finally {
-                c.command(List.of("systemctl", "stop", "user@" + uid + ".service"));
+                c.runtime.stopManager(uid);
             }
         }
         c.host.writePerson(login, true, true);
@@ -1111,7 +1111,7 @@ final class FollowPeople {
     /**
      * Waits until the person's manager is inactive, stopping it again while it is not: userdel
      * refuses a person with processes left. Bounded by {@value #MANAGER_STOPS} stops, each as long
-     * as one command may take.
+     * as {@link ProjectRuntime#stopManager} waits.
      */
     private void stopped(String login, long uid) throws IOException {
         final String unit = "user@" + uid + ".service";
@@ -1135,7 +1135,7 @@ final class FollowPeople {
                                 + (state.matches("[a-z-]{1,32}") ? state : "not inactive")
                                 + " after its stop; the purge is tried again later");
             }
-            c.command(List.of("systemctl", "stop", unit));
+            c.runtime.stopManager(uid);
         }
     }
 

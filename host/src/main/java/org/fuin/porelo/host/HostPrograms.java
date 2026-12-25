@@ -243,7 +243,11 @@ final class HostPrograms {
     }
 
     static String failureKind(IOException failure) {
-        return failure.getCause() instanceof TimeoutException ? "TimeoutExpired" : "OSError";
+        return timedOut(failure) ? "TimeoutExpired" : "OSError";
+    }
+
+    static boolean timedOut(IOException failure) {
+        return failure.getCause() instanceof TimeoutException;
     }
 
     private byte[] read(InputStream stream, @Nullable Consumer<String> lines) throws IOException {

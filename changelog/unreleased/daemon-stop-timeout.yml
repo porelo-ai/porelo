@@ -1,0 +1,2 @@
+title: Stopping porelod kills what is left of a program it ran after 20 seconds, instead of waiting 90 seconds for a podman that does not end at SIGTERM
+type: fixed

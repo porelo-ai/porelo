@@ -205,6 +205,10 @@ Commands acting for their caller still use only `SUDO_USER`, checking `SUDO_UID`
 A failed step returns nonzero and keeps retry state. Cleanup that temporarily lifts account expiry attempts
 to expire it again and stop the manager even on failure. Remaining cleanup can finish after the account is absent.
 
+A lock, a purge and `starts hold` wait for the stop of a person's user manager as long as that manager's own stop
+timeout (`TimeoutStopUSec`) and 60 seconds more, both times the host's `machines` factor and never beyond the pass's own
+deadline; a manager with no readable timeout, or an endless one, gets the 60 seconds.
+
 ### Runtime repair
 
 `up` runs `person restore-runtime` as root:

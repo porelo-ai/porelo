@@ -57,6 +57,26 @@ class UnitPropertiesTest {
                 .contains("SuccessExitStatus=143");
     }
 
+    // Harm: whoever stops the daemon's manager gives up while a program the daemon ran still holds
+    // the stop. porelo-host waits 60 seconds beyond the manager's own timeout, and only that where
+    // it cannot read the timeout.
+    @Test
+    void killsWhatIsLeftOfTheDaemonBeforeAHostsStopGivesUp() throws IOException {
+        assertThat(
+                        UnitProperties.service(
+                                Files.readString(Path.of("../../systemd/porelod.service"))))
+                .filteredOn(property -> property.startsWith("TimeoutStopSec="))
+                .singleElement()
+                .satisfies(
+                        property ->
+                                assertThat(
+                                                Integer.parseInt(
+                                                        property.substring(
+                                                                "TimeoutStopSec=".length())))
+                                        .as("seconds, and never 0, which is no limit")
+                                        .isBetween(1, 59));
+    }
+
     @Test
     void quotesEachPropertyWholeForTheOnePodmanCall() {
         assertThat(

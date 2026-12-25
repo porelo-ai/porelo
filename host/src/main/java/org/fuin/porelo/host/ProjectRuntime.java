@@ -34,6 +34,14 @@ final class ProjectRuntime {
     private final HostLimits host;
     private @Nullable ProjectRuntime unbudgeted;
 
+    /** Cuts a command's bound to what the caller's deadlines leave. */
+    private Budget budget = timeout -> timeout;
+
+    @FunctionalInterface
+    private interface Budget {
+        Duration left(Duration timeout) throws IOException;
+    }
+
     @FunctionalInterface
     interface Transfers {
         HostPrograms.Result run(
@@ -265,6 +273,7 @@ final class ProjectRuntime {
                         personFiles,
                         host);
         result.unbudgeted = unbudgeted();
+        result.budget = timeout -> remaining(clock, deadline, budget.left(timeout));
         return result;
     }
 
@@ -296,6 +305,7 @@ final class ProjectRuntime {
                         personFiles,
                         limits);
         result.unbudgeted = unbudgeted == null ? null : unbudgeted.limited(limits);
+        result.budget = budget;
         return result;
     }
 
@@ -519,12 +529,72 @@ final class ProjectRuntime {
             return checkedResult(
                     Path.of(arguments.getFirst()).getFileName().toString(), result, accepted);
         } catch (IOException ex) {
-            throw new HostRefusal(
-                    69,
-                    Path.of(arguments.getFirst()).getFileName()
-                            + " failed to complete ("
-                            + HostPrograms.failureKind(ex)
-                            + ")");
+            throw incomplete(Path.of(arguments.getFirst()).getFileName().toString(), ex);
+        }
+    }
+
+    private static HostRefusal incomplete(String name, IOException failure) {
+        return new HostRefusal(
+                69, name + " failed to complete (" + HostPrograms.failureKind(failure) + ")");
+    }
+
+    /**
+     * Stops a person's user manager, waiting for as long as systemd itself may take: the manager's
+     * own stop timeout and the ordinary bound of a command after it, under the machines factor and
+     * within the caller's deadline.
+     *
+     * @param uid The person's uid.
+     * @throws HostRefusal When the stop fails, or naming the unit and the bound waited when it does
+     *     not end within it.
+     */
+    void stopManager(long uid) {
+        require("systemctl");
+        final String unit = "user@" + uid + ".service";
+        final Duration own = stopTimeout(unit);
+        try {
+            final Duration bound = budget.left(limits().machines(own.plus(COMMAND)));
+            final HostPrograms.Result result;
+            try {
+                result =
+                        commands.run(
+                                List.of("systemctl", "stop", unit), new byte[0], PERSON_ENV, bound);
+            } catch (IOException ex) {
+                if (!HostPrograms.timedOut(ex)) {
+                    throw ex;
+                }
+                throw new HostRefusal(
+                        69,
+                        "systemctl stop "
+                                + unit
+                                + " did not end within "
+                                + bound.toSeconds()
+                                + " seconds");
+            }
+            checkedResult("systemctl", result);
+        } catch (IOException ex) {
+            throw incomplete("systemctl", ex);
+        }
+    }
+
+    /** A unit's own stop timeout, or zero when it has none or it cannot be read. */
+    private Duration stopTimeout(String unit) {
+        try {
+            final HostPrograms.Result shown =
+                    commands.run(
+                            List.of(
+                                    "systemctl",
+                                    "show",
+                                    "--property=TimeoutStopUSec",
+                                    "--value",
+                                    unit),
+                            new byte[0],
+                            PERSON_ENV,
+                            limits().machines(COMMAND));
+            final Duration own = shown.exitCode() == 0 ? SystemdSpan.parse(shown.output()) : null;
+            return own == null ? Duration.ZERO : own;
+        } catch (IOException ex) {
+            // The stop still runs, under the ordinary bound, and says itself what fails.
+            return Duration.ZERO;
         }
     }
 
