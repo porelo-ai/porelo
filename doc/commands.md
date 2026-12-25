@@ -202,6 +202,7 @@ See [the firewall](security.md) for how access is checked.
 | `porelo shield read` | Task helper: reads blocked connections. |
 | `porelo shield watch` | Task helper: asks about blocked connections. |
 | `porelo shield serve` | Task helper: answers name lookups and carries web connections. |
+| `porelo shield hold` | Task helper: holds the task's ports on this host. |
 
 [Options and behavior](commands-details.md#shield).
 

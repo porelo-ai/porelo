@@ -19,6 +19,7 @@ class NativeEgressCommandsTest {
             List.of(
                     ShieldCommand.class,
                     ShieldEgressCommand.class,
+                    ShieldHoldCommand.class,
                     ShieldReadCommand.class,
                     ShieldServeCommand.class,
                     ShieldSetsCommand.class,

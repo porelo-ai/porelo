@@ -16,10 +16,10 @@ import org.junit.jupiter.api.extension.BeforeEachCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
 
 /**
- * Stands in for the {@code porelo} a start runs as its task's resolver and proxy, without which no
- * task starts: it records itself as {@link HelperPid#record} would, and waits. Each one is stopped
- * after its test, by the identity it recorded. Every other helper fails, as it does where no {@code
- * porelo} is found.
+ * Stands in for the {@code porelo} a start runs as its task's resolver and proxy and as what holds
+ * their ports, without which no task starts: it records itself as {@link HelperPid#record} would,
+ * and waits. Each one is stopped after its test, by the identity it recorded. Every other helper
+ * fails, as it does where no {@code porelo} is found.
  *
  * <p>A test that names a program of its own keeps it.
  */
@@ -31,7 +31,7 @@ public final class NetworkServicesStandIn implements BeforeEachCallback, AfterEa
      */
     private static final String SERVES =
             """
-            if [ "$1 $2" = 'shield serve' ]; then
+            if [ "$1 $2" = 'shield serve' ] || [ "$1 $2" = 'shield hold' ]; then
               while [ $# -gt 1 ]; do
                 if [ "$1" = --pid-file ]; then pid_file=$2; fi
                 shift

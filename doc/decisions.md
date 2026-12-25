@@ -46,6 +46,7 @@ would change the answer.
 | An agent in a task appears to every Porelo service as its task | never by a name it gives; only what the signed project file's `mcp` section grants and what is marked for agents; no key or token in its hands; porelod proves it by the task's socket, a service outside porelod by the task's key and certificate (not yet built) | [entry](#an-agent-in-a-task-appears-to-every-porelo-service-as-its-task) |
 | **The machine and the daemon** | | |
 | A task's names and web connections pass a program on this host, reached by a forwarder in the task | measured under crun and gVisor: the task reaches this host's loopback over TCP and UDP and shows as the person's account; no network link of Porelo's own | [entry](#a-tasks-names-and-web-connections-pass-a-program-on-this-host-reached-by-a-forwarder-in-the-task) |
+| A task's ports on this host are held for as long as it runs | a helper of the task and `porelod` bind them without listening, so no other account's program takes one when what serves it ends; accepted: all of them gone at once | [entry](#a-tasks-ports-on-this-host-are-held-for-as-long-as-it-runs) |
 | The proxy knows the server name a task gives, not the host asked for inside | accepted: it never opens TLS, so on a front shared by many names a task can name a declared host outside and another inside | [entry](#the-proxy-knows-the-server-name-a-task-gives-not-the-host-asked-for-inside) |
 | Declaring a host service opens the host's loopback 443 | accepted: every task of a project naming a host service reaches whatever listens there; one port, by signed declaration, including offline | [entry](#declaring-a-host-service-opens-the-hosts-loopback-443) |
 | A weaker machine is reported, not refused | `DEGRADED` exits zero and starts tasks; only `MISSING` fails | [entry](#a-weaker-machine-is-reported-not-refused) |
@@ -676,6 +677,28 @@ holds its ports before the agent starts. On Fedora `runsc` refuses a container w
 
 **What would change the answer:** a runtime whose containers do not reach this host's loopback, or do not show the
 person's account there.
+
+## A task's ports on this host are held for as long as it runs
+
+The task's firewall opens a few ports of this host's loopback: its resolver's, its proxy's and its git gate's. Linux
+gives a port nobody has to any account's program. So a helper of the task binds each of them without listening, and
+`porelod` does the same beside it. The programs that serve them bind them too, which Linux allows to the same account
+alone (`SO_REUSEPORT`).
+
+**Measured** on Ubuntu 26.04 (kernel 7.0) with two accounts: a port nobody held was taken by the other account
+whatever options it set; a held one was refused in all 18 tries, while it was served and after its server had ended. A
+connection to a held port nobody served was refused, and each of 200 datagrams reached the program that served.
+
+**Not chosen:**
+
+- **Sockets in an owner-only directory**, as the vault has: the forwarder, the firewall's rules and the gate's address
+  would all change, and lookups over UDP do not fit them.
+- **Noticing the end and cutting the task off**: the port is free from the end until it is noticed.
+
+**Accepted exposure:** a port is free once the helper, `porelod` and the program that serves it are all gone at once.
+
+**What would change the answer:** a way to tie the task's network to the ports' holder, so that one ends with the
+other.
 
 ## The proxy knows the server name a task gives, not the host asked for inside
 

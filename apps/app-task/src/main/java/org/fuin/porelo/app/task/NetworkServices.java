@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -28,6 +27,7 @@ import org.fuin.porelo.runtime.Containerfile;
 import org.fuin.porelo.runtime.container.TaskCommands;
 import org.fuin.porelo.shield.Destination;
 import org.fuin.porelo.shield.HostEndpoint;
+import org.fuin.porelo.supervisor.HeldPorts;
 import org.fuin.porelo.supervisor.HostName;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.HelperPid;
@@ -49,6 +49,13 @@ public final class NetworkServices {
 
     /** The helper's name, which is also its pid and log file name. */
     static final String HELPER = "egress";
+
+    /** What holds the task's ports, by its name in the task's record. */
+    static final String KEEPER = "ports";
+
+    private static final String TCP = "--tcp";
+
+    private static final String UDP = "--udp";
 
     /** Where the program listens, and the only place it does. */
     private static final String LOOPBACK = "127.0.0.1";
@@ -228,45 +235,145 @@ public final class NetworkServices {
     }
 
     /**
-     * Starts the program before the container is made, on ports it holds from then on.
+     * Has the task's ports held and starts the program on them, before the container is made. The
+     * gate's is held with them, though the gate starts later: from here to the task's end no other
+     * account's program takes one, whatever becomes of the program that serves it.
      *
      * @param container The task.
      * @param names What it reaches.
-     * @param taken A port chosen for the task that nothing listens on yet, its gate's, or zero.
-     * @return Its ports.
+     * @param gate The port chosen for the task's gate, or zero for none.
+     * @return The program's ports.
      * @throws Down When it did not come up; nothing of it runs then.
      */
-    public Ports start(final String container, final Names names, final int taken) {
+    public Ports start(final String container, final Names names, final int gate) {
         final Path state = parts.states().apply(container);
-        final Path log = state.resolve(HELPER + ".log");
         final LimitFactors limits = parts.limits().get();
         try {
             Directories.create(state);
             for (int attempt = 1; ; attempt++) {
-                final Ports chosen = parts.choice().choose(taken);
+                final Ports chosen = parts.choice().choose(gate);
                 final Ports ports =
                         proxied(names.securityClass())
                                 ? chosen
                                 : new Ports(chosen.resolver(), 0, 0);
-                final List<String> command = command(state, names, ports);
-                final ProcessBuilder builder =
-                        new ProcessBuilder(HelperScope.command(container, HELPER, command))
-                                .redirectErrorStream(true)
-                                .redirectOutput(RunLog.into(log));
-                final Process begun = parts.starter().start(HelperStarts.traced(HELPER, builder));
-                if (up(begun, state.resolve(HELPER + ".pid"), limits)) {
-                    parts.recorder().record(HELPER, command, Map.of(), TaskHelpers.BEFORE);
+                final List<String> holding = holding(state, ports, gate);
+                final Process keeper = begin(container, KEEPER, holding, state);
+                if (up(keeper, state.resolve(KEEPER + ".pid"), limits)) {
+                    serve(container, holding, command(state, names, ports), keeper, limits);
                     return ports;
                 }
                 // Asked before it is ended: ended here, its exit code would say nothing.
-                final boolean notBound = !begun.isAlive() && begun.exitValue() == NOT_BOUND;
-                HelperPid.end(begun.toHandle(), limits.machines(GateWiring.HELPER_GRACE), limits);
+                final boolean notBound = !keeper.isAlive() && keeper.exitValue() == NOT_BOUND;
+                end(keeper, limits);
                 if (!notBound || attempt == TRIES) {
-                    throw new Down("the task's resolver and proxy did not come up; see " + log);
+                    throw new Down(
+                            "the task's ports on this host could not be held; see "
+                                    + state.resolve(KEEPER + ".log"));
                 }
             }
         } catch (IOException ex) {
             throw new Down("the task's resolver and proxy could not start: " + ex.getMessage());
+        }
+    }
+
+    /** Starts the program on ports that are held, and records both for a resume. */
+    private void serve(
+            final String container,
+            final List<String> holding,
+            final List<String> command,
+            final Process keeper,
+            final LimitFactors limits)
+            throws IOException {
+        final Path state = parts.states().apply(container);
+        boolean served = false;
+        try {
+            final Process begun = begin(container, HELPER, command, state);
+            served = up(begun, state.resolve(HELPER + ".pid"), limits);
+            if (!served) {
+                end(begun, limits);
+                throw new Down(
+                        "the task's resolver and proxy did not come up; see "
+                                + state.resolve(HELPER + ".log"));
+            }
+        } finally {
+            if (!served) {
+                end(keeper, limits);
+            }
+        }
+        parts.recorder().record(KEEPER, holding, Map.of(), TaskHelpers.BEFORE);
+        parts.recorder().record(HELPER, command, Map.of(), TaskHelpers.BEFORE);
+    }
+
+    private Process begin(
+            final String container,
+            final String helper,
+            final List<String> command,
+            final Path state)
+            throws IOException {
+        final ProcessBuilder builder =
+                new ProcessBuilder(HelperScope.command(container, helper, command))
+                        .redirectErrorStream(true)
+                        .redirectOutput(RunLog.into(state.resolve(helper + ".log")));
+        return parts.starter().start(HelperStarts.traced(helper, builder));
+    }
+
+    private static void end(final Process begun, final LimitFactors limits) {
+        HelperPid.end(begun.toHandle(), limits.machines(GateWiring.HELPER_GRACE), limits);
+    }
+
+    /** The command line of what holds a task's ports, which a resume starts again as it is. */
+    static List<String> holding(final Path state, final Ports ports, final int gate) {
+        final List<Integer> tcp = new ArrayList<>(ports.named().values());
+        if (gate > 0) {
+            tcp.add(gate);
+        }
+        return List.of(
+                PoreloBinary.path(),
+                "shield",
+                "hold",
+                "--pid-file",
+                state.resolve(KEEPER + ".pid").toString(),
+                TCP,
+                String.join(",", tcp.stream().map(String::valueOf).toList()),
+                UDP,
+                String.valueOf(ports.resolver()));
+    }
+
+    /**
+     * What holds a task's ports.
+     *
+     * @param command Its command line.
+     * @param tcp The ports held for connections.
+     * @param udp The ports held for datagrams.
+     */
+    record Keeper(List<String> command, List<Integer> tcp, List<Integer> udp) {}
+
+    /**
+     * Reads what holds a task's ports from what its start recorded.
+     *
+     * @param helpers The recorded helpers.
+     * @return It, or empty when none is recorded that names its ports.
+     */
+    static Optional<Keeper> keeper(final List<TaskHelpers.Helper> helpers) {
+        return helpers.stream()
+                .filter(helper -> KEEPER.equals(helper.name()))
+                .map(TaskHelpers.Helper::command)
+                .map(command -> new Keeper(command, ports(command, TCP), ports(command, UDP)))
+                .filter(keeper -> !keeper.tcp().isEmpty() && !keeper.udp().isEmpty())
+                .findFirst();
+    }
+
+    private static List<Integer> ports(final List<String> command, final String option) {
+        final int at = command.indexOf(option);
+        if (at < 0 || at + 1 >= command.size()) {
+            return List.of();
+        }
+        try {
+            return java.util.Arrays.stream(command.get(at + 1).split(","))
+                    .map(Integer::valueOf)
+                    .toList();
+        } catch (NumberFormatException ex) {
+            return List.of();
         }
     }
 
@@ -604,26 +711,34 @@ public final class NetworkServices {
 
     /**
      * Says which of a stopped task's recorded ports another program took meanwhile: the task's
-     * firewall opens these and no other, so it cannot come back on different ones.
+     * firewall opens these and no other, so it cannot come back on different ones. What of this
+     * account still holds them for the task is no other program.
      *
-     * @param ports The recorded ports.
+     * @param helpers The recorded helpers.
      * @return The refusal, or {@code null} when all are free.
      */
-    static @Nullable String taken(final Ports ports) {
-        for (final Map.Entry<String, Integer> each : ports.named().entrySet()) {
-            try (ServerSocket tcp = bound(each.getValue());
-                    DatagramSocket udp =
-                            "resolver".equals(each.getKey())
-                                    ? new DatagramSocket(address(each.getValue()))
-                                    : null) {
-                Objects.requireNonNull(tcp);
-            } catch (IOException ex) {
-                return "port "
-                        + each.getValue()
-                        + " of this host, which the task's "
-                        + each.getKey()
-                        + " is recorded with, is taken by another program; end that program and"
-                        + " bring the task back again";
+    static @Nullable String taken(final List<TaskHelpers.Helper> helpers) {
+        final Map<String, Integer> named =
+                new LinkedHashMap<>(recorded(helpers).map(Ports::named).orElse(Map.of()));
+        keeper(helpers).stream()
+                .flatMap(keeper -> keeper.tcp().stream())
+                .filter(port -> !named.containsValue(port))
+                .findFirst()
+                .ifPresent(port -> named.put("git gate", port));
+        for (final Map.Entry<String, Integer> each : named.entrySet()) {
+            final List<Integer> port = List.of(each.getValue());
+            try (HeldPorts shared = new HeldPorts()) {
+                if (!shared.take(port, "resolver".equals(each.getKey()) ? port : List.of())
+                        .isEmpty()) {
+                    return "port "
+                            + each.getValue()
+                            + " of this host, which the task's "
+                            + each.getKey()
+                            + " is recorded with, is taken by another program; end that program"
+                            + " and bring the task back again";
+                }
+            } catch (final IOException ex) {
+                throw new java.io.UncheckedIOException(ex);
             }
         }
         return null;

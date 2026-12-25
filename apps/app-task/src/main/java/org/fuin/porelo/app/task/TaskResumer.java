@@ -326,7 +326,7 @@ final class TaskResumer {
                         : TaskHelpers.readFrom(context.paths().tasks().taskRecord(container));
         final java.util.Optional<NetworkServices.Ports> networkPorts =
                 NetworkServices.recorded(known.helpers());
-        final String portTaken = networkPorts.map(NetworkServices::taken).orElse(null);
+        final String portTaken = NetworkServices.taken(known.helpers());
         if (portTaken != null
                 && !TaskLifecycle.alive(state.resolve(NetworkServices.HELPER + ".pid"))) {
             return new Resumed(
@@ -1151,7 +1151,7 @@ final class TaskResumer {
 
         int started = 0;
         final List<java.util.Map.Entry<String, Process>> coming = new ArrayList<>();
-        for (final TaskHelpers.Helper helper : recorded.helpers()) {
+        for (final TaskHelpers.Helper helper : keeperFirst(recorded.helpers())) {
             if (!phase.equals(helper.phase())) {
                 continue;
             }
@@ -1270,49 +1270,87 @@ final class TaskResumer {
                         continue;
                     }
                 }
+                if (NetworkServices.KEEPER.equals(helper.name())) {
+                    // Nothing else starts before the task's ports are held.
+                    if (!came(helper.name(), begun, patience(), state, recorded, problems, own)) {
+                        return started;
+                    }
+                    started++;
+                    continue;
+                }
                 coming.add(java.util.Map.entry(helper.name(), begun));
             } catch (IOException ex) {
                 problems.add("could not start the " + helper.name() + ": " + ex.getMessage());
+                if (NetworkServices.KEEPER.equals(helper.name())) {
+                    return started;
+                }
             }
         }
         // Counted once each recorded its pid: a helper that was started and never came up left the
         // resume answering success for a task with no gate, and nothing that cleans up found it.
         // Before the container too, whose mount takes whatever is at the socket's path then.
-        final long deadline =
-                org.fuin.porelo.wire.HelperPid.deadline(
-                        context.limits().machines(GateWiring.HELPER_PATIENCE));
+        final long deadline = patience();
         for (final java.util.Map.Entry<String, Process> each : coming) {
-            final String name = each.getKey();
-            if (cameUp(each.getValue(), state.resolve(name + ".pid"), deadline)) {
+            if (came(each.getKey(), each.getValue(), deadline, state, recorded, problems, own)) {
                 started++;
-                own.add(each.getValue().toHandle());
-            } else {
-                final String taken =
-                        NetworkServices.HELPER.equals(name) && !each.getValue().isAlive()
-                                ? NetworkServices.recorded(recorded.helpers())
-                                        .map(NetworkServices::taken)
-                                        .orElse(null)
-                                : null;
-                // Signalled is not yet gone: the resume answers once it no longer runs, killed
-                // when it did not go when asked.
-                org.fuin.porelo.wire.HelperPid.end(
-                        each.getValue().toHandle(),
-                        context.limits().machines(GateWiring.HELPER_GRACE),
-                        context.limits());
-                problems.add(
-                        taken == null
-                                ? "the "
-                                        + name
-                                        + " did not come up; see "
-                                        + state.resolve(name + ".log")
-                                : taken);
             }
         }
         return started;
     }
 
+    /** The helpers in their order, with what holds the task's ports before all others. */
+    private static List<TaskHelpers.Helper> keeperFirst(final List<TaskHelpers.Helper> helpers) {
+        return helpers.stream()
+                .sorted(
+                        java.util.Comparator.comparing(
+                                helper -> !NetworkServices.KEEPER.equals(helper.name())))
+                .toList();
+    }
+
+    private long patience() {
+        return org.fuin.porelo.wire.HelperPid.deadline(
+                context.limits().machines(GateWiring.HELPER_PATIENCE));
+    }
+
+    /** Whether a started helper came up; one that did not is ended, and why is said. */
+    private boolean came(
+            final String name,
+            final Process begun,
+            final long deadline,
+            final Path state,
+            final TaskHelpers recorded,
+            final List<String> problems,
+            final List<ProcessHandle> own) {
+        if (cameUp(begun, state.resolve(name + ".pid"), deadline)) {
+            own.add(begun.toHandle());
+            return true;
+        }
+        final String taken =
+                (NetworkServices.HELPER.equals(name) || NetworkServices.KEEPER.equals(name))
+                                && !begun.isAlive()
+                        ? NetworkServices.taken(recorded.helpers())
+                        : null;
+        // Signalled is not yet gone: the resume answers once it no longer runs, killed when it did
+        // not go when asked.
+        org.fuin.porelo.wire.HelperPid.end(
+                begun.toHandle(),
+                context.limits().machines(GateWiring.HELPER_GRACE),
+                context.limits());
+        problems.add(
+                taken == null
+                        ? "the " + name + " did not come up; see " + state.resolve(name + ".log")
+                        : taken);
+        return false;
+    }
+
     /** Waits until a helper recorded its pid, no longer than it runs. */
     private boolean cameUp(final Process begun, final Path pid, final long deadline) {
+        return cameUp(context, begun, pid, deadline);
+    }
+
+    /** As {@link #cameUp(Process, Path, long)}, for whoever else starts a helper again. */
+    static boolean cameUp(
+            final PoreloContext context, final Process begun, final Path pid, final long deadline) {
         while (true) {
             // Asked first: one that ended may have recorded itself right before.
             final boolean runs = begun.isAlive();

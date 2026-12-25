@@ -5093,6 +5093,7 @@ public final class TaskLaunch {
                                         final NetworkServices.Ports made =
                                                 taskServices()
                                                         .start(container, names, wiring.gatePort());
+                                        records.portsRecorded(container, startedHelpers);
                                         networkPorts = made;
                                         return wiring.withServices(
                                                 NetworkServices.endpoints(

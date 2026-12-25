@@ -47,6 +47,9 @@ class NetworkServicesTest {
 
     private final List<Process> begun = new ArrayList<>();
 
+    /** The command line of each program started, in order. */
+    private final List<List<String>> asked = new ArrayList<>();
+
     private final List<NetworkServices.Ports> choices = new ArrayList<>(List.of(FIRST, SECOND));
 
     private final RecordingRuntime runtime = new RecordingRuntime();
@@ -62,17 +65,14 @@ class NetworkServicesTest {
                 services("record; exec sleep 60").start(CONTAINER, guarded("example.com"), 0);
 
         assertThat(ports).isEqualTo(FIRST);
-        assertThat(begun).singleElement().satisfies(each -> assertThat(each.isAlive()).isTrue());
+        assertThat(begun).hasSize(2).allMatch(Process::isAlive);
         assertThat(recorded)
-                .singleElement()
-                .satisfies(
-                        helper -> {
-                            assertThat(helper.name()).isEqualTo("egress");
-                            assertThat(helper.phase()).isEqualTo(TaskHelpers.BEFORE);
-                            assertThat(NetworkServices.recorded(List.of(helper))).contains(FIRST);
-                            assertThat(NetworkServices.names(List.of(helper)))
-                                    .containsExactly("example.com");
-                        });
+                .extracting(TaskHelpers.Helper::name, TaskHelpers.Helper::phase)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("ports", TaskHelpers.BEFORE),
+                        org.assertj.core.groups.Tuple.tuple("egress", TaskHelpers.BEFORE));
+        assertThat(NetworkServices.recorded(recorded)).contains(FIRST);
+        assertThat(NetworkServices.names(recorded)).containsExactly("example.com");
     }
 
     @Test
@@ -80,27 +80,60 @@ class NetworkServicesTest {
         // Harm: a task runs without its resolver, or its failed start leaves a program behind.
         assertThatThrownBy(
                         () ->
-                                services("echo no >&2; exit 2")
+                                services(
+                                                "case \"$*\" in *--resolver-port*) echo no >&2;"
+                                                        + " exit 2 ;; esac; record; exec sleep 60")
                                         .start(CONTAINER, guarded("example.com"), 0))
                 .isInstanceOf(NetworkServices.Down.class)
                 .hasMessageContaining("did not come up")
                 .hasMessageContaining("egress.log");
 
-        assertThat(begun).as("never tried again").hasSize(1);
+        assertThat(begun).as("what holds the ports, and the program once").hasSize(2);
         assertThat(begun).noneMatch(Process::isAlive);
         assertThat(recorded).as("a resume starts nothing that never ran").isEmpty();
         assertThat(state().resolve("egress.pid")).doesNotExist();
     }
 
     @Test
+    void theGatesPortIsHeldWithTheProgramsBeforeAnythingServes() {
+        // Harm: another account's program takes the gate's port and is given the task's token.
+        services("record; exec sleep 60").start(CONTAINER, guarded("example.com"), 44);
+
+        assertThat(NetworkServices.keeper(recorded))
+                .hasValueSatisfying(
+                        keeper -> {
+                            assertThat(keeper.tcp()).containsExactly(41, 42, 43, 44);
+                            assertThat(keeper.udp()).containsExactly(41);
+                        });
+        assertThat(asked).hasSize(2);
+        assertThat(asked.getFirst()).contains("hold");
+        assertThat(asked.getLast()).contains("serve");
+    }
+
+    @Test
+    void portsThatCannotBeHeldRefuseTheStartBeforeAnythingServes() {
+        assertThatThrownBy(
+                        () ->
+                                services("echo no >&2; exit 2")
+                                        .start(CONTAINER, guarded("example.com"), 44))
+                .isInstanceOf(NetworkServices.Down.class)
+                .hasMessageContaining("could not be held")
+                .hasMessageContaining("ports.log");
+
+        assertThat(asked).singleElement().asList().contains("hold");
+        assertThat(recorded).isEmpty();
+    }
+
+    @Test
     void aPortAnotherProgramTookBetweenChoiceAndUseIsLeftForAnother() {
         final NetworkServices.Ports ports =
-                services("case \"$*\" in *' 41 '*) exit 73 ;; esac; record; exec sleep 60")
+                services("case \"$*\" in *--tcp' '41,*) exit 73 ;; esac; record; exec sleep 60")
                         .start(CONTAINER, guarded("example.com"), 0);
 
         assertThat(ports).isEqualTo(SECOND);
-        assertThat(begun).hasSize(2);
-        assertThat(recorded).hasSize(1);
+        assertThat(begun).hasSize(3);
+        assertThat(NetworkServices.keeper(recorded))
+                .hasValueSatisfying(keeper -> assertThat(keeper.tcp()).containsExactly(51, 52, 53));
     }
 
     @Test
@@ -170,8 +203,8 @@ class NetworkServicesTest {
                     .hasValueSatisfying(
                             ports -> {
                                 assertThat(ports.resolver()).isEqualTo(free);
-                                assertThat(NetworkServices.taken(ports)).isNull();
                             });
+            assertThat(NetworkServices.taken(recorded)).isNull();
         }
     }
 
@@ -306,11 +339,36 @@ class NetworkServicesTest {
 
     @Test
     void aRecordedPortAnotherProgramHoldsIsNamed() throws IOException {
+        // Harm: a task comes back with its firewall open to another program's port.
+        final int free;
+        try (ServerSocket resolver = new ServerSocket(0, 1, LOOPBACK)) {
+            free = resolver.getLocalPort();
+        }
         try (ServerSocket other = new ServerSocket(0, 1, LOOPBACK)) {
             final int port = other.getLocalPort();
-            assertThat(NetworkServices.taken(new NetworkServices.Ports(port, port, port)))
+            assertThat(taken(new NetworkServices.Ports(port, 0, 0), 0))
                     .contains("port " + port, "resolver", "another program");
+            assertThat(taken(new NetworkServices.Ports(free, 0, 0), port))
+                    .contains("port " + port, "git gate", "another program");
         }
+    }
+
+    /** What is said of the ports a task was recorded with. */
+    private String taken(final NetworkServices.Ports ports, final int gate) {
+        final NetworkServices.Names names =
+                new NetworkServices.Names(SecurityClass.OFFLINE, List.of(), List.of(), List.of());
+        return NetworkServices.taken(
+                List.of(
+                        new TaskHelpers.Helper(
+                                "ports",
+                                NetworkServices.holding(state(), ports, gate),
+                                Map.of(),
+                                TaskHelpers.BEFORE),
+                        new TaskHelpers.Helper(
+                                "egress",
+                                NetworkServices.command(state(), names, ports),
+                                Map.of(),
+                                TaskHelpers.BEFORE)));
     }
 
     private static NetworkServices.Names guarded(final String... allowed) {
@@ -367,8 +425,9 @@ class NetworkServicesTest {
                         () -> limits));
     }
 
-    private Process begin(final ProcessBuilder asked, final String program) throws IOException {
-        final List<String> words = asked.command();
+    private Process begin(final ProcessBuilder builder, final String program) throws IOException {
+        final List<String> words = List.copyOf(builder.command());
+        asked.add(words);
         final int at = words.indexOf("--pid-file");
         final Path pid = Path.of(words.get(at + 1));
         final boolean records = program.contains("record;");
@@ -376,7 +435,7 @@ class NetworkServicesTest {
         command.add(program.replace("record;", ""));
         command.add("program");
         command.addAll(words.subList(at + 2, words.size()));
-        final Process process = asked.command(command).start();
+        final Process process = builder.command(command).start();
         begun.add(process);
         if (records) {
             try {

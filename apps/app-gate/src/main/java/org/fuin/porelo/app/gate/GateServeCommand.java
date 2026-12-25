@@ -623,19 +623,22 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                     GitHttpServer server =
                             pinned != null
                                     ? GitHttpServer.reviewing(
-                                            new InetSocketAddress(bound, port),
+                                            new InetSocketAddress(bound, 0),
                                             java.util.Objects.requireNonNull(pinnedRepository),
                                             token,
                                             new GitSubprocess(context.limits()),
                                             pinned)
                                     : new GitHttpServer(
-                                            new InetSocketAddress(bound, port),
+                                            new InetSocketAddress(bound, 0),
                                             gate.mirror(),
                                             token,
                                             new GitSubprocess(context.limits()),
                                             ref,
                                             sources,
-                                            GitHttpServer.PACE)) {
+                                            GitHttpServer.PACE);
+                    GateListener listener =
+                            GateListener.open(
+                                    new InetSocketAddress(bound, port), server.port(), err)) {
                 server.limitedBy(context.limits())
                         .within(
                                 org.fuin.porelo.core.process.OwnMemory.ofThisProcess(
@@ -714,6 +717,7 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                     server.refusingPushes(NO_PUSH_SAID);
                 }
                 server.start();
+                listener.start();
                 writePidFile(err);
                 out.println("mirror    " + gate.mirror());
                 out.println(
@@ -724,7 +728,7 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                         "url       http://"
                                 + address
                                 + ":"
-                                + server.port()
+                                + listener.port()
                                 + "/"
                                 + project.name()
                                 + ".git");
@@ -733,10 +737,8 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                 out.println("token     not shown");
                 out.flush();
 
-                if (seconds > 0) {
-                    Thread.sleep(java.time.Duration.ofSeconds(seconds));
-                } else {
-                    Thread.currentThread().join();
+                if (listener.endedWithin(java.time.Duration.ofSeconds(seconds))) {
+                    throw new GateException("the gate's listener failed, so the gate ends");
                 }
             }
             return 0;

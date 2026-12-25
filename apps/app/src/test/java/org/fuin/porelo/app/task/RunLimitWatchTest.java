@@ -102,6 +102,46 @@ class RunLimitWatchTest {
     }
 
     @Test
+    void eachPassHoldsThePortsOfTheTasksThatRunAndLetsTheOthersGo() throws Exception {
+        // Harm: with the task's own helper gone too, any account takes a port the task talks to.
+        final java.net.InetAddress loopback = java.net.InetAddress.ofLiteral("127.0.0.1");
+        final int port;
+        try (java.net.ServerSocket free = new java.net.ServerSocket(0, 1, loopback)) {
+            port = free.getLocalPort();
+        }
+        final RunLimitWatch watch = watch(START, true);
+        java.nio.file.Files.createDirectories(state());
+        new org.fuin.porelo.app.taskstate.TaskHelpers(
+                        java.util.List.of(
+                                new org.fuin.porelo.app.taskstate.TaskHelpers.Helper(
+                                        "ports",
+                                        java.util.List.of(
+                                                "holder",
+                                                "--pid-file",
+                                                state().resolve("ports.pid").toString(),
+                                                "--tcp",
+                                                "" + port,
+                                                "--udp",
+                                                "" + port),
+                                        java.util.Map.of(),
+                                        org.fuin.porelo.app.taskstate.TaskHelpers.BEFORE)))
+                .writeTo(state());
+        // Up: this test's own process stands for it.
+        org.fuin.porelo.wire.HelperPid.record(state().resolve("ports.pid"));
+
+        watch.passOnce();
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> new java.net.ServerSocket(port, 1, loopback).close())
+                .isInstanceOf(java.net.BindException.class);
+
+        runner.answering("podman ps", "");
+        watch.passOnce();
+
+        new java.net.ServerSocket(port, 1, loopback).close();
+    }
+
+    @Test
     void aRunPastItsDeadlineThatNothingWaitsOnIsEndedAtItsLimit() throws Exception {
         // porelod restarted during the run: the agent went on, and nothing remembered its limit.
         RunLimit.started(state(), 1, START, GONE);

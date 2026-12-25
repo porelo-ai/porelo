@@ -86,6 +86,29 @@
       ]
     },
     {
+      "type": "org.fuin.porelo.app.egress.ShieldHoldCommand",
+      "fields": [
+        {
+          "name": "pidFile"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "tcp"
+        },
+        {
+          "name": "udp"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "org.fuin.porelo.app.egress.ShieldServeCommand",
       "fields": [
         {

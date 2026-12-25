@@ -649,6 +649,8 @@ final class NetworkBlockProof {
         static StandIn open() throws IOException {
             final ServerSocket server = new ServerSocket();
             try {
+                // As a task's gate: its port is held beside it.
+                server.setOption(java.net.StandardSocketOptions.SO_REUSEPORT, true);
                 server.bind(new InetSocketAddress(InetAddress.getByName(LOOPBACK), 0));
             } catch (IOException ex) {
                 server.close();

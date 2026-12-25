@@ -146,6 +146,39 @@ class TaskRecordsTest {
     }
 
     @Test
+    void aStartWhosePortsCannotBeRecordedIsRefused(@TempDir final Path dir) {
+        // Harm: porelod has the ports held again from this record alone.
+        final TaskRecords records = new TaskRecords(context(dir));
+
+        assertThatThrownBy(() -> records.portsRecorded(CONTAINER, List.of()))
+                .isInstanceOf(NetworkServices.Down.class)
+                .hasMessageContaining("could not be recorded");
+    }
+
+    @Test
+    void aReaderOfTheResumeRecordNeverReadsHalfOfItsNextWriting(@TempDir final Path dir)
+            throws Exception {
+        // Harm: porelod stops a healthy task whose record it read while it was replaced.
+        final TaskHelpers before =
+                new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "ports", List.of("a"), Map.of(), TaskHelpers.BEFORE)));
+        before.writeTo(dir);
+        final String whole = Files.readString(dir.resolve(TaskHelpers.FILE));
+
+        try (java.io.InputStream reading = Files.newInputStream(dir.resolve(TaskHelpers.FILE))) {
+            new TaskHelpers(List.of()).writeTo(dir);
+
+            assertThat(new String(reading.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8))
+                    .isEqualTo(whole);
+        }
+        try (java.util.stream.Stream<Path> left = Files.list(dir)) {
+            assertThat(left).containsExactly(dir.resolve(TaskHelpers.FILE));
+        }
+    }
+
+    @Test
     void theParametersAreWrittenWithTheirOriginAndNothingWhenThereAreNone(@TempDir final Path dir)
             throws Exception {
         final PoreloContext context = context(dir);

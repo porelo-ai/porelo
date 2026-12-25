@@ -1,0 +1,2 @@
+title: "The ports of a task's resolver, proxy and git gate on this host stay held until the task stops, so that no other account's program can take one"
+type: security

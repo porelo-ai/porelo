@@ -152,6 +152,23 @@ final class TaskRecords {
     }
 
     /**
+     * Writes what was started so far, before the task runs: porelod has the task's ports held again
+     * from this record, so a start that cannot write it is refused.
+     *
+     * @param container Container name.
+     * @param helpers What was started, in order.
+     * @throws NetworkServices.Down When it cannot be written.
+     */
+    void portsRecorded(final String container, final List<TaskHelpers.Helper> helpers) {
+        try {
+            new TaskHelpers(List.copyOf(helpers)).writeTo(state(container));
+        } catch (IOException ex) {
+            throw new NetworkServices.Down(
+                    "the ports held for the task could not be recorded: " + ex.getMessage());
+        }
+    }
+
+    /**
      * Writes how to bring back what a start started, owner-only; nothing when it started no helper.
      *
      * @param container Container name.

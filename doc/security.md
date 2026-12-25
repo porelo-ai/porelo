@@ -515,6 +515,16 @@ A person's Allow of an address is replayed on resume as it was given.
 refused, and what was started for it is ended. Where they end while the task runs, nothing resolves and no
 web connection gets out; the next resume starts them again.
 
+**Their ports, and the git gate's, stay held for the task until it stops**, so no other account's program can answer
+in their place. A small helper of the task holds them from its start on, and `porelod` holds them beside it from its
+next look on, which it takes once a minute. Where it finds the helper ended, it starts it again; where a port cannot
+be had back, it stops the task.
+
+- **What remains:** a port is free once everything that holds it is gone at the same time: the helper, the program
+  that serves the port, and `porelod`, or before its first look at the task. While `porelod` does not run, nothing
+  starts the helper again. Another account's
+  program that takes a port then receives what the task sends there.
+
 ## The container's user and capabilities
 
 A task's container is created with these flags, whatever its image says:

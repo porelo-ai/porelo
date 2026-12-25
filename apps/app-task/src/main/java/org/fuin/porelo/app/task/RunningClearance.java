@@ -442,7 +442,17 @@ public final class RunningClearance {
     private static void putBack(Path file, java.util.Optional<String> content)
             throws java.io.IOException {
         if (content.isPresent()) {
-            Files.writeString(file, content.get(), java.nio.charset.StandardCharsets.UTF_8);
+            // Put in place whole: porelod reads the helpers' record beside this, under no lock.
+            final Path fresh = file.resolveSibling(file.getFileName() + ".back");
+            try {
+                Files.writeString(fresh, content.get(), java.nio.charset.StandardCharsets.UTF_8);
+                Files.setPosixFilePermissions(
+                        fresh,
+                        java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+                Files.move(fresh, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } finally {
+                Files.deleteIfExists(fresh);
+            }
         } else {
             Files.deleteIfExists(file);
         }

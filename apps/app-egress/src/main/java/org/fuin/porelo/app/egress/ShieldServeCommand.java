@@ -6,7 +6,6 @@ import java.io.UncheckedIOException;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.StandardProtocolFamily;
 import java.nio.ByteBuffer;
 import java.nio.channels.DatagramChannel;
 import java.nio.channels.FileChannel;
@@ -30,6 +29,7 @@ import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.core.process.ServedTask;
 import org.fuin.porelo.shield.NamePolicy;
 import org.fuin.porelo.supervisor.EgressProxy;
+import org.fuin.porelo.supervisor.HeldPorts;
 import org.fuin.porelo.supervisor.HostName;
 import org.fuin.porelo.supervisor.NameResolver;
 import org.fuin.porelo.supervisor.PeerOwners;
@@ -211,9 +211,7 @@ public class ShieldServeCommand implements Callable<Integer>, PoreloFactory.Cont
                                 }
                             });
             final TaskNames names = names();
-            final DatagramChannel udp =
-                    opened(DatagramChannel.open(StandardProtocolFamily.INET), opened);
-            udp.bind(loopback(resolverPort));
+            final DatagramChannel udp = opened(HeldPorts.datagrams(resolverPort), opened);
             final NameResolver resolver =
                     opened(
                             new NameResolver(
@@ -423,10 +421,7 @@ public class ShieldServeCommand implements Callable<Integer>, PoreloFactory.Cont
 
     private static ServerSocketChannel listener(int port, List<AutoCloseable> opened)
             throws IOException {
-        final ServerSocketChannel listener =
-                opened(ServerSocketChannel.open(StandardProtocolFamily.INET), opened);
-        listener.bind(loopback(port), WAITING);
-        return listener;
+        return opened(HeldPorts.listener(loopback(port), WAITING), opened);
     }
 
     private static <T extends AutoCloseable> T opened(T each, List<AutoCloseable> opened) {

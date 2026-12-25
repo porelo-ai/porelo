@@ -46,7 +46,9 @@ description: How porelo's parts behave: containers, firewall, credentials, tasks
 - **A name is decided on the host, never in the firewall**: `shield serve`, the task's resolver and proxy, reads the
   grants from the task's state at each question, so a widening needs no signal; the allow sets hold only addresses a
   person allowed.
-- **A start's order is fixed**: program with its ports, rules, container, loaded rules compared, forwarder as the
+- **A task's ports on this host are held until it stops**, by its helper `ports` (`shield hold`) and by porelod
+  (`PortKeeping`): whatever serves one binds it through `HeldPorts`, since a plain bind is refused beside them.
+- **A start's order is fixed**: ports held, program on them, rules, container, loaded rules compared, forwarder as the
   container's root, probe, helpers. Nothing of the agent's user runs before the forwarder listens.
 - **The rules stand on the task's interfaces (family `netdev`, hook `egress`), with no conntrack and no `oif lo`**:
   they see every frame, a runtime's own network stack included, and never the loopback. `NftHook` fills the names in

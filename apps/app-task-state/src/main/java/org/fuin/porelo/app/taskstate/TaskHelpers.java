@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -75,8 +76,20 @@ public record TaskHelpers(List<Helper> helpers) {
         document.put("helpers", entries);
 
         final Path file = stateDirectory.resolve(FILE);
-        Files.writeString(file, Json.write(document), StandardCharsets.UTF_8);
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
+        // Put in place whole: one that could not be written leaves the one before it.
+        final Path fresh =
+                Files.createTempFile(
+                        stateDirectory,
+                        FILE,
+                        ".new",
+                        PosixFilePermissions.asFileAttribute(
+                                PosixFilePermissions.fromString("rw-------")));
+        try {
+            Files.writeString(fresh, Json.write(document), StandardCharsets.UTF_8);
+            Files.move(fresh, file, StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(fresh);
+        }
     }
 
     /**

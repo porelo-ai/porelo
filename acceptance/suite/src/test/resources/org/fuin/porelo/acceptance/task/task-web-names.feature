@@ -223,6 +223,82 @@ Feature: A task reaches the web by the names it declared, through a resolver and
         And its output contains "resumed: 0"
         And its output contains "resumed: open"
 
+    Scenario: no other account takes a port of a task whose helpers ended, and what holds the ports comes back
+        Given a project called "webheld" of class "guarded" whose project file also says:
+            """
+            egress:
+              domains: [salsa.debian.org]
+            """
+        When a task called "held" is started in "webheld" for the "stub" agent and left running
+        And a script runs about the task:
+            """
+            word() { tr '\0' '\n' < "/proc/$(cut -d' ' -f1 {state}/ports.pid)/cmdline" | grep -A1 -x -- "$1" | tail -n 1; }
+            tcp=$(word --tcp); udp=$(word --udp)
+            echo "held ports: $(echo "$tcp" | tr ',' '\n' | wc -l)"
+            cat > "$HOME/take.py" <<'EOF'
+            import itertools, os, socket, sys
+            print("as another account" if os.getuid() == 1000 else "as this account")
+            def bound(kind, address, port, options):
+                with socket.socket(socket.AF_INET, kind) as tried:
+                    for option in options:
+                        tried.setsockopt(socket.SOL_SOCKET, option, 1)
+                    try:
+                        tried.bind((address, port))
+                        if kind == socket.SOCK_STREAM:
+                            tried.listen()
+                        return True
+                    except OSError:
+                        return False
+            both = (socket.SO_REUSEADDR, socket.SO_REUSEPORT)
+            took = []
+            for name, kind, ports in (("tcp", socket.SOCK_STREAM, sys.argv[1]), ("udp", socket.SOCK_DGRAM, sys.argv[2])):
+                print(name + ": a free port is taken" if bound(kind, "127.0.0.1", 0, both) else name + ": nothing could be tried")
+                for port in ports.split(","):
+                    for count in range(3):
+                        for options in itertools.combinations(both, count):
+                            for address in ("127.0.0.1", "0.0.0.0"):
+                                if bound(kind, address, int(port), options):
+                                    took.append(name + " " + port)
+            print("took " + ", ".join(took) if took else "took none")
+            EOF
+            # An account of this host's beside the person's own: one of those podman maps for it.
+            other() { podman unshare setpriv --reuid 1000 --regid 1000 --clear-groups python3 -I - "$tcp" "$udp" < "$HOME/take.py" | sed "s/^/$1: /"; }
+            # The resolver, the holder and, from its next look on, porelod.
+            for i in $(seq 1 90); do [ "$(ss -uanH "sport = :$udp" | wc -l)" -ge 3 ] && break; sleep 1; done
+            echo "sockets on the resolver's port: $(ss -uanH "sport = :$udp" | wc -l)"
+            other "all run"
+            kill "$(cut -d' ' -f1 {state}/egress.pid)" "$(cut -d' ' -f1 {state}/gate.pid)"; sleep 2
+            other "helpers ended"
+            podman exec --user agent {task} curl -sk -o /dev/null --max-time 10 https://salsa.debian.org/ && echo "ended: open" || echo "ended: closed"
+            held=$(cut -d' ' -f1 {state}/ports.pid)
+            kill "$held"; sleep 2
+            other "its holder ended too"
+            for i in $(seq 1 90); do
+                now=$(cut -d' ' -f1 {state}/ports.pid)
+                [ "$now" != "$held" ] && kill -0 "$now" 2>/dev/null && break
+                sleep 1
+            done
+            [ "$now" != "$held" ] && kill -0 "$now" 2>/dev/null && echo "the ports have a holder again"
+            porelo task stop {task} >/dev/null 2>&1
+            porelo task start {task} --detach --json >/dev/null 2>&1; echo "resumed: $?"
+            podman exec --user agent {task} curl -sk -o /dev/null --max-time 20 https://salsa.debian.org/ && echo "resumed: open"
+            podman exec --user agent --workdir /workspace {task} git ls-remote origin >/dev/null 2>&1 && echo "resumed: its gate answers"
+            rm -f "$HOME/take.py"
+            """
+        Then its output contains "held ports: 4"
+        And its output contains "sockets on the resolver's port: 3"
+        And its output contains "all run: as another account"
+        And its output contains "all run: tcp: a free port is taken"
+        And its output contains "all run: udp: a free port is taken"
+        And its output contains "all run: took none"
+        And its output contains "helpers ended: took none"
+        And its output contains "ended: closed"
+        And its output contains "its holder ended too: took none"
+        And its output contains "the ports have a holder again"
+        And its output contains "resumed: 0"
+        And its output contains "resumed: open"
+        And its output contains "resumed: its gate answers"
+
     Scenario Outline: an undeclared name stays closed while clearance is <mode>
         Given a project called "webmodes" of class "guarded" whose project file also says:
             """

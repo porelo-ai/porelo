@@ -184,6 +184,44 @@ class TaskResumerTest {
     }
 
     @Test
+    void nothingElseStartsWhereTheTasksPortsCannotBeHeld() throws Exception {
+        // Harm: the task comes back with ports that are anybody's once their helper ends.
+        final PoreloContext context = task("Exited (0)");
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        final Path program = dir.resolve("holds-nothing");
+        Files.writeString(program, "#!/bin/sh\nexit 1\n");
+        Files.setPosixFilePermissions(
+                program, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        final TaskHelpers.Helper services = services(context);
+        final List<String> on = services.command();
+        final TaskHelpers.Helper holder =
+                new TaskHelpers.Helper(
+                        "ports",
+                        List.of(
+                                program.toString(),
+                                "--pid-file",
+                                state.resolve("ports.pid").toString(),
+                                "--tcp",
+                                String.join(
+                                        ",",
+                                        on.get(on.indexOf("--resolver-port") + 1),
+                                        on.get(on.indexOf("--http-port") + 1),
+                                        on.get(on.indexOf("--https-port") + 1)),
+                                "--udp",
+                                on.get(on.indexOf("--resolver-port") + 1)),
+                        Map.of(),
+                        TaskHelpers.BEFORE);
+        new TaskHelpers(List.of(services, holder)).writeTo(state);
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.HELPERS_INCOMPLETE);
+        assertThat(resumed.problems()).anyMatch(said -> said.contains("ports did not come up"));
+        assertThat(HelperStandIn.started(network())).as("its resolver and proxy").isZero();
+        assertThat(runner.lines()).noneMatch(line -> line.contains("podman start"));
+    }
+
+    @Test
     void aPortTakenWhileTheTaskComesBackIsNamedAsSoonAsItsProgramEnded() throws Exception {
         // Harm: twenty seconds of nothing, and then no word of what is in the way.
         final PoreloContext context = task("Exited (0)");

@@ -11,6 +11,7 @@ import picocli.CommandLine.Command;
             ShieldReadCommand.class,
             ShieldWatchCommand.class,
             ShieldServeCommand.class,
+            ShieldHoldCommand.class,
             ShieldSubscribeCommand.class,
             ShieldSetsCommand.class,
             ShieldEgressCommand.class

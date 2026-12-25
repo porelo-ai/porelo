@@ -71,6 +71,8 @@ public final class RunLimitWatch implements AutoCloseable {
 
     private final HelperWatch helpers;
 
+    private final PortKeeping ports;
+
     private volatile boolean running = true;
 
     /** The tasks whose stop failed, said once until it goes through. */
@@ -111,6 +113,7 @@ public final class RunLimitWatch implements AutoCloseable {
         this.settling = new RunSettling(context, log, clock, alive, boot, agentEnding);
         this.memory = MemoryEnding.of(context);
         this.helpers = new HelperWatch(context, clock);
+        this.ports = new PortKeeping(context, log);
         this.context = context;
         this.every = every;
         this.log = log;
@@ -162,11 +165,15 @@ public final class RunLimitWatch implements AutoCloseable {
         if (tasks == null) {
             return ended;
         }
-        helpers.only(
+        final List<String> up =
                 tasks.stream()
                         .filter(ContainerSummary::running)
                         .map(ContainerSummary::name)
-                        .toList());
+                        .toList();
+        helpers.only(up);
+        ports.only(up);
+        // Before anything that can take long: until then only the task's own helper holds them.
+        ports.look(up);
         for (final ContainerSummary task : tasks) {
             if (task.running()) {
                 lookAtMemory(task.name());
@@ -280,13 +287,15 @@ public final class RunLimitWatch implements AutoCloseable {
         BackgroundPass.start(
                 "porelo-run-limit",
                 () -> {
-                    while (running) {
-                        passOnce();
-                        try {
-                            Thread.sleep(every.toMillis());
-                        } catch (final InterruptedException ex) {
-                            Thread.currentThread().interrupt();
-                            return;
+                    try (ports) {
+                        while (running) {
+                            passOnce();
+                            try {
+                                Thread.sleep(every.toMillis());
+                            } catch (final InterruptedException ex) {
+                                Thread.currentThread().interrupt();
+                                return;
+                            }
                         }
                     }
                 });
