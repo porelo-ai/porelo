@@ -501,7 +501,7 @@ public final class OldForgeEntries {
 
     private void apply(final VaultFile.Opener opener, final Plan plan) throws IOException {
         final List<String> said = new ArrayList<>();
-        declarations.underRegistryLockDoing(
+        declarations.toTheEndUnderRegistryLock(
                 () -> {
                     final Path file = context.paths().vault().credentialRegistry();
                     // Read under the lock: whatever was written meanwhile is what is built upon.

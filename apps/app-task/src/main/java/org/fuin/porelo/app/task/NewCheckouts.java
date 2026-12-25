@@ -209,6 +209,20 @@ final class NewCheckouts {
             final List<ChosenSource> sources,
             final @Nullable String branch,
             final CheckParts lines) {
+        return checks(project, checkout, sources, branch, lines, KeptAnswers.Reading.NONE);
+    }
+
+    /**
+     * As the other, for the question before a start, which may take over what a repository answered
+     * a moment ago.
+     */
+    List<SourceChecks.Check> checks(
+            final Project project,
+            final String checkout,
+            final List<ChosenSource> sources,
+            final @Nullable String branch,
+            final CheckParts lines,
+            final KeptAnswers.Reading kept) {
         final boolean ofProject = !DefaultProject.is(project.name());
         final List<SourceChecks.Chosen> chosen = new ArrayList<>();
         final List<SourceChecks.Check> unasked = new ArrayList<>();
@@ -262,7 +276,8 @@ final class NewCheckouts {
         }
         return new SourceChecks(
                         SourceChecks.Parts.of(context, project.name(), checkout, directory -> null),
-                        lines)
+                        lines,
+                        kept)
                 .chosen(chosen, branch);
     }
 

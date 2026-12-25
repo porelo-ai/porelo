@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
+import org.fuin.porelo.core.process.CalledOff;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
@@ -78,6 +79,7 @@ final class AgentSocket implements UnaryOperator<String> {
                             Command.of("systemctl", "--user", "show-environment")
                                     .withTimeout(limits.get().machines(ASKING)));
         } catch (final CommandException ex) {
+            CalledOff.passOn(ex);
             return null;
         }
         if (!asked.successful()) {

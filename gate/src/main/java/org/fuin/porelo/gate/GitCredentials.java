@@ -110,6 +110,17 @@ public interface GitCredentials {
         List<String> arguments();
 
         /**
+         * Tells whether a change of what is lent here shows on this machine: a credential of the
+         * vault, or none where none is declared. A key of an ssh agent, a file or a variable can
+         * change unseen, so an answer it brought is good for its one use.
+         *
+         * @return Whether it does; {@code false} unless what lends it knows.
+         */
+        default boolean traced() {
+            return false;
+        }
+
+        /**
          * Explains a refused remote command, retaining the default diagnostic when no credential is
          * known.
          */

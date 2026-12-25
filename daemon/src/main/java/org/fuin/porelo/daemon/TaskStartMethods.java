@@ -11,6 +11,7 @@ import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.app.task.CertificateWaits;
+import org.fuin.porelo.app.task.KeptAnswers;
 import org.fuin.porelo.app.task.LaunchRequest;
 import org.fuin.porelo.app.task.ProjectTaking;
 import org.fuin.porelo.app.task.StartAsks;
@@ -29,12 +30,16 @@ import org.fuin.porelo.contracts.http.Answers;
 import org.fuin.porelo.contracts.http.Call;
 import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.contracts.http.InvalidParameter;
+import org.fuin.porelo.core.process.CalledOff;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Answers the calls of the task core that start a task: the check before it and the start itself.
  */
 final class TaskStartMethods {
+
+    /** What the checks before a start heard; a start never sees it. */
+    private static final KeptAnswers KEPT = new KeptAnswers();
 
     private TaskStartMethods() {}
 
@@ -71,6 +76,7 @@ final class TaskStartMethods {
                         .upstream(orNull(StartAsks.address("upstream", asked.upstream())))
                         .sources(asks.chosenSources())
                         .checkout(asks.newCheckout())
+                        .kept(KEPT)
                         .build(),
                 RunPlaces.pullRequests(context));
     }
@@ -131,10 +137,17 @@ final class TaskStartMethods {
         inputs.judge(call.request());
         final CanStartRequest request = call.request();
         try {
-            return canStart(context, request, StartAsks.of(request));
+            final CanStartAnswer answer = canStart(context, request, StartAsks.of(request));
+            // Nothing below may have taken the caller's going for an answer.
+            CalledOff.check();
+            return answer;
         } catch (final BadRequest bad) {
             // A checkout and its repositories that do not go together.
             throw new InvalidParameter(bad.field());
+        } catch (final IOException | RuntimeException ex) {
+            // A refusal of a forge that was cut off is none.
+            CalledOff.passOn(ex);
+            throw ex;
         }
     }
 
@@ -193,7 +206,15 @@ final class TaskStartMethods {
     /** Writes what the check found. */
     private static CanStartAnswer answer(
             final PoreloContext context, final StartCheck.Result checked) {
-        final PublishedHostKeys.Asking asking = PublishedHostKeys.asking(context);
+        try (PublishedHostKeys.Asking asking = PublishedHostKeys.asking(context)) {
+            return answer(context, checked, asking);
+        }
+    }
+
+    private static CanStartAnswer answer(
+            final PoreloContext context,
+            final StartCheck.Result checked,
+            final PublishedHostKeys.Asking asking) {
         return CanStartAnswer.builder()
                 .ready(checked.ready())
                 .missing(checked.missing().stream().map(TaskAnswers::missingCredential).toList())

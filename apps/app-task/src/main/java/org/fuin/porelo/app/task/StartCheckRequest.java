@@ -2,6 +2,7 @@ package org.fuin.porelo.app.task;
 
 import java.nio.file.Path;
 import java.util.Map;
+import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.project.Parameters;
 import org.jspecify.annotations.Nullable;
 
@@ -32,6 +33,8 @@ import org.jspecify.annotations.Nullable;
  * @param checkout Where it would be made, or {@code null}.
  * @param fromLanded The landed work the task would start on, or {@code null}.
  * @param goesOnIn The address of the open pull request the task would go on in, or {@code null}.
+ * @param kept What a check a moment ago heard of the repositories, or {@code null} to ask each
+ *     anew.
  */
 public record StartCheckRequest(
         @Nullable Path projectFile,
@@ -54,7 +57,23 @@ public record StartCheckRequest(
         java.util.List<ChosenSource> sources,
         @Nullable NewCheckout checkout,
         @Nullable LandedBase fromLanded,
-        @Nullable String goesOnIn) {
+        @Nullable String goesOnIn,
+        @Nullable KeptAnswers kept) {
+
+    /**
+     * Returns what the check may take over of a check a moment ago.
+     *
+     * @param context The machine.
+     * @param project The project's name.
+     * @param file The project's file.
+     * @return It.
+     */
+    KeptAnswers.Reading keptFor(
+            final PoreloContext context, final String project, final Path file) {
+        return kept == null
+                ? KeptAnswers.Reading.NONE
+                : kept.reading(() -> AccessStamp.of(AccessStamp.Parts.of(context), project, file));
+    }
 
     /**
      * Returns a builder that demands every component in {@link Builder#REQUIRED} and gives the
@@ -94,6 +113,7 @@ public record StartCheckRequest(
         builder.checkout = checkout;
         builder.fromLanded = fromLanded;
         builder.goesOnIn = goesOnIn;
+        builder.kept = kept;
         builder.supplied.addAll(Builder.REQUIRED);
         return builder;
     }
@@ -136,6 +156,8 @@ public record StartCheckRequest(
         private @Nullable LandedBase fromLanded;
 
         private @Nullable String goesOnIn;
+
+        private @Nullable KeptAnswers kept;
 
         private Builder() {}
 
@@ -393,6 +415,18 @@ public record StartCheckRequest(
         }
 
         /**
+         * Sets {@code kept}. Defaults to {@code null}.
+         *
+         * @param value What a check a moment ago heard of the repositories, or {@code null}.
+         * @return This builder.
+         */
+        public Builder kept(final @Nullable KeptAnswers value) {
+            this.kept = value;
+            supplied.add("kept");
+            return this;
+        }
+
+        /**
          * Builds the StartCheckRequest.
          *
          * @return The StartCheckRequest.
@@ -426,7 +460,8 @@ public record StartCheckRequest(
                     sources,
                     checkout,
                     fromLanded,
-                    goesOnIn);
+                    goesOnIn,
+                    kept);
         }
     }
 }

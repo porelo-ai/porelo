@@ -95,6 +95,11 @@ public final class VaultGitCredentials implements GitCredentials {
             }
 
             @Override
+            public boolean traced() {
+                return lent.traced();
+            }
+
+            @Override
             public org.fuin.porelo.gate.GateException failure(
                     org.fuin.porelo.core.process.CommandException failure) {
                 if (push && GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.KEY) {

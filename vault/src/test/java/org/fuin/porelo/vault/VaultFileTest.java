@@ -694,4 +694,25 @@ class VaultFileTest {
             org.fuin.porelo.core.hardening.ProcessHardening.setDumpable(1);
         }
     }
+
+    // Harm: a renewed sign-in is lost, since the check it was renewed for was called off.
+    @Test
+    void anInterruptDoesNotCutOffAWrite(@TempDir final Path dir) {
+        final char[] passphrase = "correct horse".toCharArray();
+        final VaultFile vault = new VaultFile(dir.resolve("vault.bin"));
+        vault.write(java.util.Map.of("a", VaultEntry.of("one")), passphrase);
+        try {
+            vault.update(
+                    VaultFile.Opener.passphrase(passphrase),
+                    entries -> {
+                        Thread.currentThread().interrupt();
+                        entries.put("a", VaultEntry.of("two"));
+                        return entries;
+                    });
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+        assertThat(vault.read(passphrase).get("a").value()).isEqualTo("two");
+    }
 }

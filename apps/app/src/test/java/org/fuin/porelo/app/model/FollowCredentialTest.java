@@ -2,6 +2,7 @@ package org.fuin.porelo.app.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import org.fuin.porelo.app.SshPolicyFixture;
 import org.fuin.porelo.app.TestCredentials;
@@ -235,6 +236,81 @@ class FollowCredentialTest {
         try (FollowCredential lent =
                 FollowCredential.open(context(dir), "/srv/git/repo.git", "test")) {
             assertThat(lent.environment()).doesNotContainKey("GIT_SSH_COMMAND");
+        }
+    }
+
+    private static boolean traced(
+            final PoreloContext context,
+            final String url,
+            final String kind,
+            final String login,
+            final Credential.Source source,
+            final String location) {
+        final Credential declared = TestCredentials.of(location, kind, url, login, "git", source);
+        try (FollowCredential lent = FollowCredential.open(context, url, "test", "git", declared)) {
+            assertThat(lent.lent()).as("%s %s", source, kind).isTrue();
+            return lent.traced();
+        }
+    }
+
+    // Harm: a check keeps what a key brought that is gone from the agent, the file or the variable.
+    @Test
+    void onlyAnAccessWhoseChangeShowsHereIsTraced(@TempDir Path dir) throws Exception {
+        final String https = "https://forge.example/team/repo.git";
+        final Path file = Files.writeString(dir.resolve("token"), "marker");
+        final PoreloContext context =
+                context(dir).withEnvironment(name -> name.equals("TOKEN") ? "marker" : null);
+
+        assertThat(traced(context, https, "token", "u", Credential.Source.FILE, file.toString()))
+                .isFalse();
+        assertThat(traced(context, https, "token", "u", Credential.Source.ENVIRONMENT, "TOKEN"))
+                .isFalse();
+        assertThat(
+                        traced(
+                                context,
+                                "ssh://git@forge.example/team/repo.git",
+                                "ssh-key",
+                                null,
+                                Credential.Source.AGENT,
+                                ""))
+                .isFalse();
+        try (FollowCredential nothing =
+                        FollowCredential.open(
+                                context, "ssh://git@forge.example/team/repo.git", "test");
+                FollowCredential open = FollowCredential.open(context, https, "test")) {
+            assertThat(nothing.traced()).as("ssh, with the person's own keys").isFalse();
+            assertThat(open.traced()).as("https, with nothing declared").isTrue();
+        }
+    }
+
+    @Test
+    void aKeyOfTheVaultIsTraced(@TempDir Path dir) {
+        final char[] passphrase = "test-passphrase".toCharArray();
+        final PoreloContext context = context(dir).asking(prompt -> passphrase.clone());
+        final Credential declared =
+                TestCredentials.of(
+                        "forge",
+                        "ssh-key",
+                        "ssh://git@forge.example/team/repo.git",
+                        null,
+                        "git",
+                        Credential.Source.VAULT);
+        context.vault()
+                .write(
+                        java.util.Map.of(
+                                declared.vaultName(),
+                                org.fuin.porelo.app.base.CredentialSecrets.bind(
+                                        declared,
+                                        java.util.Base64.getEncoder()
+                                                .encodeToString(new byte[32]))),
+                        passphrase);
+        context.requireOpener();
+
+        try (FollowCredential lent =
+                FollowCredential.open(
+                        context, "ssh://git@forge.example/team/repo.git", "t", "git", declared)) {
+            assertThat(lent.lent()).isTrue();
+            assertThat(lent.traced()).isTrue();
         }
     }
 }

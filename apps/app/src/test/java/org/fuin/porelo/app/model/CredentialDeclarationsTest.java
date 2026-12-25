@@ -946,4 +946,60 @@ class CredentialDeclarationsTest {
         assertThat(Files.readAllBytes(registry)).isEqualTo(before);
         assertThat(lent(context, old)).isEqualTo("changed-marker");
     }
+
+    // Harm: an interrupt while the forge is asked leaves the credential unasked for good.
+    @Test
+    void anAccountAskedInACheckCalledOffIsAskedAgain(@TempDir final Path dir) throws IOException {
+        final PoreloContext context = withVault(dir);
+        final Credential old = stored(context, "old-marker");
+        final VaultEntry value = Objects.requireNonNull(held(context, old));
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    asking(
+                                                    context,
+                                                    (credential, secret) -> {
+                                                        Thread.currentThread().interrupt();
+                                                        return null;
+                                                    })
+                                            .confirm(old, value))
+                    .isInstanceOf(org.fuin.porelo.core.process.CalledOff.class);
+        } finally {
+            Thread.interrupted();
+        }
+
+        assertThat(
+                        asking(
+                                        context,
+                                        (credential, secret) ->
+                                                new Credential.Account("42", "robin"))
+                                .confirm(old, value)
+                                .confirmed())
+                .isTrue();
+    }
+
+    // Harm: the vault holds the secret bound anew and the records still describe the old one.
+    @Test
+    void aConfirmationIsWrittenWholeAlthoughWhoeverAskedIsGone(@TempDir final Path dir)
+            throws IOException {
+        final PoreloContext context = withVault(dir);
+        final Credential old = stored(context, "old-marker");
+        final VaultEntry value = Objects.requireNonNull(held(context, old));
+        final Thread asking = Thread.currentThread();
+        try {
+            final Credential confirmed =
+                    asking(context, (credential, secret) -> new Credential.Account("42", "robin"))
+                            .steppingThrough(
+                                    ProviderCredentialsTest.at(
+                                            CredentialDeclarations.Step.VAULT_HELD,
+                                            asking::interrupt))
+                            .confirm(old, value);
+            assertThat(confirmed.confirmed()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+
+        assertThat(recorded(context, "forge").confirmed()).isTrue();
+        assertThat(lent(context, recorded(context, "forge"))).isEqualTo("old-marker");
+    }
 }

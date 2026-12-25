@@ -18,13 +18,17 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.MissingCredential;
 import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.app.model.RepositoryAddress;
 import org.fuin.porelo.app.model.UpstreamProbe;
+import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialNeed;
 import org.fuin.porelo.core.credential.CredentialRefusal;
+import org.fuin.porelo.core.process.CalledOff;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
@@ -63,6 +67,10 @@ class SourceChecksTest {
     private boolean covered = true;
 
     private boolean credentialMissing;
+
+    private boolean traced = true;
+
+    private KeptAnswers.Reading kept = KeptAnswers.Reading.NONE;
 
     private CheckParts lines = CheckParts.UNWRITTEN;
 
@@ -792,8 +800,10 @@ class SourceChecksTest {
                         (address, said) -> new UpstreamProbe.Answer(cause, "our words", ""),
                         address -> covered,
                         address -> credentialMissing ? missing(address) : null,
-                        RepositoryAddress::sameUpstream),
-                lines);
+                        RepositoryAddress::sameUpstream,
+                        address -> traced),
+                lines,
+                kept);
     }
 
     private static MissingCredential missing(final String address) {
@@ -860,5 +870,89 @@ class SourceChecksTest {
                                                 "GIT_COMMITTER_EMAIL", "t@example.org")))
                 .standardOutput()
                 .strip();
+    }
+
+    /** Checks as a machine does on which nothing changes. */
+    private void keeping() {
+        final AccessStamp stamp =
+                AccessStamp.of(
+                        AccessStamp.Parts.of(
+                                new PoreloContext(
+                                        real,
+                                        new PoreloPaths(
+                                                XdgPaths.of(name -> null, dir), dir.resolve("bin")),
+                                        arguments -> 0)),
+                        "p",
+                        dir.resolve("project.yml"));
+        assertThat(stamp).isNotNull();
+        kept = new KeptAnswers().reading(() -> stamp);
+    }
+
+    @Test
+    void aReadySourceIsNotAskedAgainForTheSameQuestionAndIsAnsweredTheSame() {
+        keeping();
+        final SourceChecks.Check first = chosen(null, TASK);
+        assertThat(first.outcome()).as(first.detail()).isEqualTo(SourceChecks.Outcome.READY);
+        final int questions = asked.size();
+
+        assertThat(chosen(null, TASK)).as("with its default branch named").isEqualTo(first);
+        assertThat(asked).as("nothing was asked").hasSize(questions);
+
+        chosen("main", TASK);
+        assertThat(asked).as("another branch").hasSizeGreaterThan(questions);
+        final int then = asked.size();
+        chosen(null, TASK + "2");
+        assertThat(asked).as("another branch of the task").hasSizeGreaterThan(then);
+    }
+
+    // Harm: the person puts a refusal right and is told of it again.
+    @Test
+    void aRefusedSourceIsAskedAgain() {
+        keeping();
+        refusedPush = "marker-said";
+        assertThat(chosen("main", TASK).outcome()).isNotEqualTo(SourceChecks.Outcome.READY);
+        refusedPush = "";
+
+        assertThat(chosen("main", TASK).outcome()).isEqualTo(SourceChecks.Outcome.READY);
+    }
+
+    // Harm: a key taken out of the ssh agent still counts, since nothing here shows it is gone.
+    @Test
+    void whatAnUntracedAccessAnsweredIsNotKept() {
+        keeping();
+        traced = false;
+        chosen("main", TASK);
+        final int questions = asked.size();
+
+        chosen("main", TASK);
+
+        assertThat(asked).hasSize(2 * questions);
+    }
+
+    // Harm: a check nobody waits for any more is taken for a refusal, or for an answer to keep.
+    @Test
+    void aCheckCalledOffIsNoAnswerAndNothingOfItIsKept() {
+        keeping();
+        final Thread check = Thread.currentThread();
+        running =
+                line -> {
+                    if (line.contains(" ls-remote ")) {
+                        check.interrupt();
+                        real.run(Command.of("sleep", "30"));
+                    }
+                };
+        try {
+            assertThatThrownBy(() -> chosen("main", TASK)).isInstanceOf(CalledOff.class);
+            assertThat(Thread.currentThread().isInterrupted())
+                    .as("whoever asked still sees the interrupt")
+                    .isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+        running = line -> {};
+        final int questions = asked.size();
+
+        assertThat(chosen("main", TASK).outcome()).isEqualTo(SourceChecks.Outcome.READY);
+        assertThat(asked).hasSizeGreaterThan(questions);
     }
 }

@@ -760,6 +760,23 @@
                             <excludedEnvironmentVariable>DISPLAY</excludedEnvironmentVariable>
                             <excludedEnvironmentVariable>WAYLAND_DISPLAY</excludedEnvironmentVariable>
                             <excludedEnvironmentVariable>DBUS_SESSION_BUS_ADDRESS</excludedEnvironmentVariable>
+                            <!-- Each names git or its TLS a file of the machine's. -->
+                            <excludedEnvironmentVariable>GIT_SSL_CERT</excludedEnvironmentVariable>
+                            <excludedEnvironmentVariable>GIT_SSL_KEY</excludedEnvironmentVariable>
+                            <excludedEnvironmentVariable>GIT_SSL_CAINFO</excludedEnvironmentVariable>
+                            <excludedEnvironmentVariable>GIT_SSL_CAPATH</excludedEnvironmentVariable>
+                            <excludedEnvironmentVariable>GIT_SSL_NO_VERIFY</excludedEnvironmentVariable>
+                            <excludedEnvironmentVariable>GIT_CONFIG_SYSTEM</excludedEnvironmentVariable>
+                            <excludedEnvironmentVariable>GIT_CONFIG_COUNT</excludedEnvironmentVariable>
+                            <excludedEnvironmentVariable>GIT_CONFIG_PARAMETERS</excludedEnvironmentVariable>
+                            <excludedEnvironmentVariable>GIT_DIR</excludedEnvironmentVariable>
+                            <excludedEnvironmentVariable>GIT_COMMON_DIR</excludedEnvironmentVariable>
+                            <excludedEnvironmentVariable>GIT_EXEC_PATH</excludedEnvironmentVariable>
+                            <excludedEnvironmentVariable>GIT_PROXY_COMMAND</excludedEnvironmentVariable>
+                            <excludedEnvironmentVariable>SSL_CERT_FILE</excludedEnvironmentVariable>
+                            <excludedEnvironmentVariable>SSL_CERT_DIR</excludedEnvironmentVariable>
+                            <excludedEnvironmentVariable>NETRC</excludedEnvironmentVariable>
+                            <excludedEnvironmentVariable>CURL_HOME</excludedEnvironmentVariable>
                         </excludedEnvironmentVariables>
                         <!-- And with nothing installed, on every machine: an agent, a filter or a
                              transport the porelo packages put under /usr would otherwise be found by

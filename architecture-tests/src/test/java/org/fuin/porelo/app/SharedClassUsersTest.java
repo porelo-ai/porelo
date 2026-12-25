@@ -72,7 +72,7 @@ class SharedClassUsersTest {
                     Module.app("app-test-support", "testsupport"));
 
     /** Today's size of the frozen list, which it may only fall below. */
-    private static final int FROZEN_BOUND = 72;
+    private static final int FROZEN_BOUND = 71;
 
     /** The classes fewer than two areas use today, by module: they only go. */
     private static final Set<String> FROZEN =
@@ -132,7 +132,6 @@ class SharedClassUsersTest {
                                     "HostReviews",
                                     "ImageChoice",
                                     "LoginCredentials",
-                                    "MachineInstallation",
                                     "MirrorFile",
                                     "MirrorTree",
                                     "NeedMaps",

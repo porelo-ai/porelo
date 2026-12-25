@@ -92,7 +92,11 @@ final class TaskControlMethods implements TaskControlServer {
      */
     static void add(final DaemonContracts contracts, final TaskControlMethods server) {
         contracts.<Operation>add(
-                guard -> TaskControlRoutes.of(server, TaskControlMethods::allowed, guard));
+                guard ->
+                        TaskControlRoutes.of(server, TaskControlMethods::allowed, guard)
+                                // A window asks again at every change: the questions of a check
+                                // nobody waits for any more stop, and nothing of it is kept.
+                                .endingWithItsCaller(Operation.CAN_START));
     }
 
     /** Whom each call answers. */

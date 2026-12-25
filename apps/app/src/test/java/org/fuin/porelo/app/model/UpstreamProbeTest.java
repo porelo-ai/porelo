@@ -11,9 +11,12 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.AccountConfig;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.task.AccessStamp;
+import org.fuin.porelo.app.task.KeptAnswers;
 import org.fuin.porelo.app.task.LaunchOptions;
 import org.fuin.porelo.app.task.LaunchRequest;
 import org.fuin.porelo.app.task.TaskLaunch;
+import org.fuin.porelo.app.task.UpstreamCheck;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.file.ProjectReader;
@@ -869,20 +872,79 @@ class UpstreamProbeTest {
                 .isNull();
     }
 
-    @Test
-    void aReadCountsForAWhile(@TempDir final Path dir) throws Exception {
+    private static final String OPEN = "https://forge.example.org/project/open.git";
 
-        // A start dialog asks every few seconds while a person chooses; each ask reached the
-        // network.
+    private UpstreamProbe.Finding asked(
+            final PoreloContext context,
+            final Project project,
+            final String address,
+            final KeptAnswers kept) {
+        final Path file = context.paths().xdg().home().resolve("project/project.yml");
+        return UpstreamCheck.of(
+                context,
+                project,
+                project.repository("backend"),
+                address,
+                kept.reading(
+                        () -> AccessStamp.of(AccessStamp.Parts.of(context), project.name(), file)));
+    }
+
+    // Harm: a start goes on with an access that was taken away since the check read the upstream.
+    @Test
+    void aCheckTakesOverWhatTheOneBeforeReadAndAStartReadsAnew(@TempDir final Path dir)
+            throws Exception {
         final PoreloContext context = context(dir);
         final Project project = project(dir, "guarded");
-        runner.answering(
-                "ls-remote", "0123456789abcdef0123456789abcdef01234567\trefs/heads/main\n");
+        final KeptAnswers kept = new KeptAnswers();
 
-        UpstreamProbe.forStart(context, project, project.repository("backend"), null);
-        UpstreamProbe.forStart(context, project, project.repository("backend"), null);
+        assertThat(asked(context, project, OPEN, kept)).isNull();
+        assertThat(asked(context, project, OPEN, kept)).isNull();
+        assertThat(runner.invocations()).as("the check read once").hasSize(1);
 
-        assertThat(runner.invocations()).as("read once").hasSize(1);
+        forgeSays("remote: Repository not found.");
+        assertThat(asked(context, project, OPEN, kept)).as("the check again").isNull();
+        assertThat(UpstreamProbe.forStart(context, project, project.repository("backend"), OPEN))
+                .as("a start")
+                .isNotNull();
+    }
+
+    // Harm: what the forge says to a key the person took out of their agent counts on.
+    @Test
+    void aReadWithTheKeysOfTheAccountIsNeverKept(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        final Project project = project(dir, "guarded");
+        final KeptAnswers kept = new KeptAnswers();
+
+        asked(context, project, UPSTREAM, kept);
+        asked(context, project, UPSTREAM, kept);
+
+        assertThat(runner.lines()).filteredOn(line -> line.contains("ls-remote")).hasSize(2);
+    }
+
+    // Harm: a check nobody waits for any more says the upstream cannot be read.
+    @Test
+    void aReadCalledOffIsNoAnswer(@TempDir final Path dir) {
+        final PoreloContext plain = context(dir);
+        final PoreloContext waiting =
+                new PoreloContext(
+                        command -> {
+                            Thread.currentThread().interrupt();
+                            return new org.fuin.porelo.core.process.ProcessCommandRunner()
+                                    .run(org.fuin.porelo.core.process.Command.of("sleep", "30"));
+                        },
+                        plain.paths(),
+                        arguments -> 0);
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    UpstreamProbe.probe(
+                                            waiting,
+                                            org.fuin.porelo.gate.GitCredentials.NONE,
+                                            UPSTREAM))
+                    .isInstanceOf(org.fuin.porelo.core.process.CalledOff.class);
+        } finally {
+            Thread.interrupted();
+        }
     }
 
     @Test
@@ -890,11 +952,39 @@ class UpstreamProbeTest {
 
         final PoreloContext context = context(dir);
         final Project project = project(dir, "guarded");
-        forgeSays("git@forge.example.org: Permission denied (publickey).");
+        final KeptAnswers kept = new KeptAnswers();
+        forgeSays("remote: Repository not found.");
 
-        UpstreamProbe.forStart(context, project, project.repository("backend"), null);
-        UpstreamProbe.forStart(context, project, project.repository("backend"), null);
+        assertThat(asked(context, project, OPEN, kept)).isNotNull();
+        assertThat(asked(context, project, OPEN, kept)).isNotNull();
 
         assertThat(runner.invocations()).hasSize(2);
+    }
+
+    // Harm: a check nobody waits for any more says the default branch cannot be read.
+    @Test
+    void aReadOfTheHeadsCalledOffIsNoAnswer(@TempDir final Path dir) {
+        final PoreloContext plain = context(dir);
+        final PoreloContext waiting =
+                new PoreloContext(
+                        command -> {
+                            Thread.currentThread().interrupt();
+                            return new org.fuin.porelo.core.process.ProcessCommandRunner()
+                                    .run(org.fuin.porelo.core.process.Command.of("sleep", "30"));
+                        },
+                        plain.paths(),
+                        arguments -> 0);
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    UpstreamProbe.heads(
+                                            waiting,
+                                            org.fuin.porelo.gate.GitCredentials.NONE,
+                                            OPEN,
+                                            "work"))
+                    .isInstanceOf(org.fuin.porelo.core.process.CalledOff.class);
+        } finally {
+            Thread.interrupted();
+        }
     }
 }

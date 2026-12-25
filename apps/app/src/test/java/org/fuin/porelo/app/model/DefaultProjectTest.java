@@ -146,6 +146,22 @@ class DefaultProjectTest {
                 .hasMessageContaining("not a repository name");
     }
 
+    // Harm: a check before a start takes a new time of the project's file for a change of the
+    // access and asks every repository again.
+    @Test
+    void itsFileKeepsItsTimeUntilARepositoryChanges() throws Exception {
+        final DefaultProject project = new DefaultProject(context());
+        project.add("git@forge.example:you/app.git", null, "");
+        final java.nio.file.attribute.FileTime before =
+                java.nio.file.attribute.FileTime.fromMillis(1_000_000);
+        java.nio.file.Files.setLastModifiedTime(project.file(), before);
+
+        assertThat(java.nio.file.Files.getLastModifiedTime(project.file())).isEqualTo(before);
+
+        project.add("git@forge.example:you/other.git", null, "");
+        assertThat(java.nio.file.Files.getLastModifiedTime(project.file())).isNotEqualTo(before);
+    }
+
     @Test
     void itsFileIsPorelosSettingsWithItsRepositoriesAndAnEditToItDoesNotLast() throws Exception {
         final DefaultProject project = new DefaultProject(context());

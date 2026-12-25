@@ -849,4 +849,59 @@ class OldForgeEntriesTest {
                 .extracting(record -> record.instance().adapter())
                 .containsExactly("otherforge");
     }
+
+    // Harm: a sign-in the person just granted is never stored, and its thread waits for ever.
+    @Test
+    @org.junit.jupiter.api.Timeout(
+            value = 30,
+            threadMode = org.junit.jupiter.api.Timeout.ThreadMode.SEPARATE_THREAD)
+    void aVaultOpenedByWhoeverHoldsTheRecordsLockMovesItsEntriesAndGoesOn() throws IOException {
+        vaultHolds(Map.of("git.token." + HOST, "marker-token"));
+        final boolean[] armed = {false};
+        context =
+                new VaultSession(
+                                (opened, opener) ->
+                                        armed[0] && moving(null, List.of()).moveOn(opener),
+                                Duration.ZERO,
+                                System::nanoTime)
+                        .heldBy(context);
+        context.requireOpener(() -> Optional.of(PASSPHRASE.clone()));
+        armed[0] = true;
+        final CredentialDeclarations records = declarations();
+
+        // As a sign-in stores what it was granted: the opening comes inside the lock.
+        records.underRegistryLock(() -> context.opener().isPresent());
+
+        assertThat(vault().keySet()).containsExactly("credential/alice-forge-example-org");
+        assertThat(records()).hasSize(1);
+    }
+
+    // Harm: the vault is moved and the records are not, since the check that opened it was ended.
+    @Test
+    void aMoveIsWrittenAlthoughWhoeverOpenedTheVaultIsGone() {
+        vaultHolds(Map.of("git.token." + HOST, "marker-token"));
+        try {
+            new OldForgeEntries(
+                            context,
+                            new CredentialDeclarations(
+                                    context,
+                                    (credential, value) -> {
+                                        Thread.currentThread().interrupt();
+                                        return new Credential.Account("7", "alice");
+                                    }),
+                            () -> described,
+                            () -> null,
+                            List::of,
+                            () -> List.of("testforge"),
+                            () -> organization,
+                            logged::add)
+                    .moveOn(VaultFile.Opener.passphrase(PASSPHRASE.clone()));
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+
+        assertThat(vault().keySet()).containsExactly("credential/alice-forge-example-org");
+        assertThat(records()).hasSize(1);
+    }
 }

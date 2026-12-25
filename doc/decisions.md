@@ -48,6 +48,7 @@ would change the answer.
 | A task's names and web connections pass a program on this host, reached by a forwarder in the task | measured under crun and gVisor: the task reaches this host's loopback over TCP and UDP and shows as the person's account; no network link of Porelo's own | [entry](#a-tasks-names-and-web-connections-pass-a-program-on-this-host-reached-by-a-forwarder-in-the-task) |
 | A task's ports on this host are held for as long as it runs | a helper of the task and `porelod` bind them without listening, so no other account's program takes one when what serves it ends; accepted: all of them gone at once | [entry](#a-tasks-ports-on-this-host-are-held-for-as-long-as-it-runs) |
 | A closed resolver is shown by the firewall's count, not by silence | the probe reads from the host how many queries the task's rules refused, since a lost query looks like a refused one; accepted: a query that never reaches the rules refuses the start | [entry](#a-closed-resolver-is-shown-by-the-firewalls-count-not-by-silence) |
+| Only a check before a start takes over a repository's answer, never the start | a window asks the same at almost every choice, so a check keeps a good answer for thirty seconds while nothing here changed that decides the access; accepted: an access taken away at the forge shows only at the start, which asks anew | [entry](#only-a-check-before-a-start-takes-over-a-repositorys-answer-never-the-start) |
 | The proxy knows the server name a task gives, not the host asked for inside | accepted: it never opens TLS, so on a front shared by many names a task can name a declared host outside and another inside | [entry](#the-proxy-knows-the-server-name-a-task-gives-not-the-host-asked-for-inside) |
 | Declaring a host service opens the host's loopback 443 | accepted: every task of a project naming a host service reaches whatever listens there; one port, by signed declaration, including offline | [entry](#declaring-a-host-service-opens-the-hosts-loopback-443) |
 | A weaker machine is reported, not refused | `DEGRADED` exits zero and starts tasks; only `MISSING` fails | [entry](#a-weaker-machine-is-reported-not-refused) |
@@ -2313,3 +2314,17 @@ the firewall's record nor anything inside the task has a part in it, and a reade
 task counts; it shows the same rules closed. **What it costs:** a query that never reaches the rules refuses the start,
 although nothing was open. **The exception:** an address of the task's own network, as the hook recorded it before the
 container's programs ran, needs no count, since a query to it never leaves the task.
+
+## Only a check before a start takes over a repository's answer, never the start
+
+A window asks `CanStart` again at almost every choice, and each time every repository would be asked the same. So a
+check takes over a good answer for thirty seconds from the moment it came, for the same address, branch and branch of
+the task, and while nothing on this machine changed that decides who reaches a repository: the daemon compares the
+size, times and identity of the files it rests on, taken before the question goes out, whether the vault is open, and
+which ssh agent is named. A start asks every repository anew, so an access taken away since the check stops it.
+**The exposure:** an access taken away at the forge changes nothing here, so for up to thirty seconds a check still
+says that a start may go; the start itself then refuses. **What is never taken over:** a refusal, since the person is
+putting it right, and an answer given for a key of the ssh agent, a credential from a file or a variable, or a token
+of the host's own forge, whose change does not show on this machine. Git settings that lead to other files or
+addresses, such as `include`, `http` or `url`, turn it off as a whole. **What it costs:** one more question to each
+repository at the start. **What would change the answer:** a forge that says by itself when an access ends.

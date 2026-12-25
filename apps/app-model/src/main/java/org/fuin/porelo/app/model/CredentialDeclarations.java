@@ -34,6 +34,8 @@ import org.fuin.porelo.core.credential.CredentialException;
 import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.core.credential.CredentialRegistry;
 import org.fuin.porelo.core.credential.CredentialsCollide;
+import org.fuin.porelo.core.process.CalledOff;
+import org.fuin.porelo.core.process.ToTheEnd;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
 import org.fuin.porelo.wire.Directories;
@@ -613,6 +615,27 @@ public final class CredentialDeclarations {
     }
 
     /**
+     * Runs a change that answers nothing, as {@link #underRegistryLock}, to its end although the
+     * thread that asks is interrupted: the vault and the records it writes belong together. A
+     * thread that holds the lock already runs it itself, since any other would wait for it for
+     * ever.
+     */
+    void toTheEndUnderRegistryLock(Doing body) throws IOException {
+        final Path file = context.paths().vault().credentialRegistry().toAbsolutePath();
+        if (LOCKS.computeIfAbsent(file, any -> new ReentrantLock()).isHeldByCurrentThread()) {
+            // Held already, so only this thread gets past it.
+            body.run();
+            return;
+        }
+        ToTheEnd.of(
+                IOException.class,
+                () -> {
+                    underRegistryLockDoing(body);
+                    return Boolean.TRUE;
+                });
+    }
+
+    /**
      * Runs a change of the records and of the vault under the registry's lock, for this process's
      * threads and, through a file beside the registry, for every other process.
      */
@@ -700,6 +723,8 @@ public final class CredentialDeclarations {
         }
         final Credential.Account answer = asked(record, value, user);
         if (answer == null) {
+            // Called off is not unanswered: the next use asks.
+            CalledOff.check();
             UNANSWERED.add(record.id() + "@" + registryFile());
             return record;
         }
@@ -714,7 +739,7 @@ public final class CredentialDeclarations {
             return record;
         }
         final Credential[] result = {record};
-        underRegistryLockDoing(
+        toTheEndUnderRegistryLock(
                 () -> {
                     final List<Credential> now = CredentialRegistry.read(registryFile()).all();
                     // Nothing is done when the record or its secret is no longer what was asked.

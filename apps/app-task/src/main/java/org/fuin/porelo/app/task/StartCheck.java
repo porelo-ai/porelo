@@ -31,6 +31,7 @@ import org.fuin.porelo.app.taskstate.TaskGiven;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.app.vault.AgentLogin;
 import org.fuin.porelo.app.vault.CredentialChoice;
+import org.fuin.porelo.core.process.CalledOff;
 import org.fuin.porelo.core.process.StepLog;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.jspecify.annotations.Nullable;
@@ -84,9 +85,13 @@ public final class StartCheck {
     public static Result check(final PoreloContext context, final StartCheckRequest request) {
         final java.util.function.Supplier<Result> checked = () -> givenRule(context, request);
         final String effort = request.effort();
-        return effort == null
-                ? checked.get()
-                : ScopedValue.where(EFFORT, effort).call(checked::get);
+        final Result found =
+                effort == null
+                        ? checked.get()
+                        : ScopedValue.where(EFFORT, effort).call(checked::get);
+        // Whatever took the interrupt for an answer further down, none is given.
+        CalledOff.check();
+        return found;
     }
 
     /**
@@ -102,7 +107,9 @@ public final class StartCheck {
             final PoreloContext context,
             final StartCheckRequest request,
             final GoesOnIn.Reader pullRequests) {
-        return goingOn(context, check(context, request), request, pullRequests);
+        final Result found = goingOn(context, check(context, request), request, pullRequests);
+        CalledOff.check();
+        return found;
     }
 
     /**
@@ -289,7 +296,16 @@ public final class StartCheck {
         }
         return rest.sources(
                 checkouts.checks(
-                        project, checkout.name(), request.sources(), branch, CheckParts.WRITTEN));
+                        project,
+                        checkout.name(),
+                        request.sources(),
+                        branch,
+                        CheckParts.WRITTEN,
+                        request.keptFor(
+                                context,
+                                project.name(),
+                                java.util.Objects.requireNonNull(
+                                        request.projectFile(), "a start names its project"))));
     }
 
     /**
@@ -412,7 +428,8 @@ public final class StartCheck {
                                                 context,
                                                 withHost(context, chosen, projectFile, repository),
                                                 projectFile,
-                                                repository),
+                                                repository,
+                                                request),
                                 each -> each.outcome() == chosen.outcome())
                         : withoutAGate(context.projectReader(), chosen, projectFile, repository);
         final boolean onHost;
@@ -560,6 +577,7 @@ public final class StartCheck {
         try {
             return context.projectReader().read(projectFile);
         } catch (RuntimeException ex) {
+            CalledOff.passOn(ex);
             return null;
         }
     }
@@ -579,6 +597,7 @@ public final class StartCheck {
                                             task.name().equals(found.identity().container())
                                                     && task.running());
         } catch (org.fuin.porelo.core.process.CommandException ex) {
+            CalledOff.passOn(ex);
             // Not known to be up, so it is weighed as a task that starts.
             return false;
         }
@@ -657,11 +676,13 @@ public final class StartCheck {
                                     chosen,
                                     request.from(),
                                     landed,
-                                    settled.name())
+                                    settled.name(),
+                                    request.keptFor(context, project.name(), projectFile))
                             .checks());
         } catch (final org.fuin.porelo.gate.GateException
                 | org.fuin.porelo.core.process.CommandException
                 | org.fuin.porelo.app.model.SubtreeSources.Unusable ex) {
+            CalledOff.passOn(ex);
             return sourcesUnread(ex);
         }
     }
@@ -678,6 +699,7 @@ public final class StartCheck {
                     : rest;
         } catch (final org.fuin.porelo.gate.GateException
                 | org.fuin.porelo.core.process.CommandException ex) {
+            CalledOff.passOn(ex);
             return sourcesUnread(ex);
         }
     }
@@ -1323,6 +1345,7 @@ public final class StartCheck {
         try {
             return projectReader.read(projectFile).ownRepository().name();
         } catch (RuntimeException ex) {
+            CalledOff.passOn(ex);
             return null;
         }
     }
@@ -1395,6 +1418,7 @@ public final class StartCheck {
                             : project.upstream();
             builds = BuildsWiring.hostBuilds(project, onHost, projects);
         } catch (java.io.IOException | RuntimeException ex) {
+            CalledOff.passOn(ex);
             return refused(Outcome.NO_PROJECT_FILE, String.valueOf(ex.getMessage()));
         }
         if (builds == null) {
@@ -1466,6 +1490,7 @@ public final class StartCheck {
         try {
             project = projectReader.read(projectFile);
         } catch (RuntimeException ex) {
+            CalledOff.passOn(ex);
             return rest;
         }
         final String refused = hostServicesWithoutAGate(project);
@@ -1536,6 +1561,7 @@ public final class StartCheck {
             chosen = GateSupport.repository(project, repository);
             values = project.parameters().resolve(parameters);
         } catch (RuntimeException ex) {
+            CalledOff.passOn(ex);
             // The repository and parameter checks report their own refusals.
             return rest;
         }
@@ -1648,6 +1674,7 @@ public final class StartCheck {
                 named.addAll(project.credentials().keySet());
                 named.addAll(keyedServers(context, project));
             } catch (RuntimeException ex) {
+                CalledOff.passOn(ex);
                 // An unreadable project file is answered elsewhere.
             }
         }
@@ -1788,6 +1815,7 @@ public final class StartCheck {
                 declared = project.credentials();
                 servers = project.mcpServers();
             } catch (RuntimeException ex) {
+                CalledOff.passOn(ex);
                 declared = Map.of();
             }
         }
@@ -1920,13 +1948,15 @@ public final class StartCheck {
      * @param rest What everything else answered.
      * @param projectFile The project file, or {@code null}.
      * @param repository The chosen repository, or {@code null}.
+     * @param request What is asked, with what a check a moment ago heard.
      * @return The answer.
      */
     static Result withUpstream(
             PoreloContext context,
             Result rest,
             @Nullable Path projectFile,
-            @Nullable String repository) {
+            @Nullable String repository,
+            StartCheckRequest request) {
         if (rest.outcome() != Outcome.READY
                 || projectFile == null
                 || repository == null
@@ -1944,8 +1974,14 @@ public final class StartCheck {
             finding =
                     UpstreamProbe.mirrored(context, project, chosen)
                             ? null
-                            : UpstreamProbe.forStart(context, project, chosen, null);
+                            : UpstreamCheck.of(
+                                    context,
+                                    project,
+                                    chosen,
+                                    null,
+                                    request.keptFor(context, project.name(), projectFile));
         } catch (RuntimeException ex) {
+            CalledOff.passOn(ex);
             return rest;
         }
         if (finding == null || !finding.refuses()) {
@@ -1990,6 +2026,7 @@ public final class StartCheck {
         try {
             return GateSupport.repository(projectReader.read(projectFile), repository).upstream();
         } catch (RuntimeException ex) {
+            CalledOff.passOn(ex);
             return null;
         }
     }
@@ -2036,6 +2073,7 @@ public final class StartCheck {
                     context.projectReader().read(projectFile);
             upstream = GateSupport.repository(project, repository).upstream();
         } catch (RuntimeException ex) {
+            CalledOff.passOn(ex);
             return null;
         }
         return upstream == null ? null : unknownHostOf(context, upstream);
@@ -2093,6 +2131,7 @@ public final class StartCheck {
         try {
             project = context.projectReader().read(projectFile);
         } catch (RuntimeException ex) {
+            CalledOff.passOn(ex);
             // A file that is there and cannot be read is Start's to report, as it is for the task
             // name. Not this check's to turn into an outcome.
             return rest;
@@ -2179,6 +2218,7 @@ public final class StartCheck {
             }
             found = RepositoryOwnSettings.of(context, projectFile, chosen);
         } catch (RuntimeException ex) {
+            CalledOff.passOn(ex);
             return rest;
         }
         if (found == null) {
@@ -2232,6 +2272,7 @@ public final class StartCheck {
                     RepositoryOwnSettings.Found.asMaps(ex.toAllow()),
                     ex.hash());
         } catch (RuntimeException ex) {
+            CalledOff.passOn(ex);
             // A source that does not read is Start's to report.
             return rest;
         }
@@ -2271,6 +2312,7 @@ public final class StartCheck {
                     ex.file(),
                     ex.commit());
         } catch (RuntimeException ex) {
+            CalledOff.passOn(ex);
             // A mirror that cannot be read yet is Start's to fetch and report.
             return rest;
         }
@@ -2298,6 +2340,7 @@ public final class StartCheck {
                     GateSupport.repository(project, repository);
             return OwnRepository.refused(project, chosen.name()) ? null : chosen;
         } catch (RuntimeException ex) {
+            CalledOff.passOn(ex);
             return null;
         }
     }
@@ -2328,6 +2371,7 @@ public final class StartCheck {
         try {
             return projectReader.read(projectFile).ownRepository();
         } catch (RuntimeException ex) {
+            CalledOff.passOn(ex);
             return null;
         }
     }
@@ -2346,6 +2390,7 @@ public final class StartCheck {
         try {
             asked = projectReader.read(projectFile).limits().subagents();
         } catch (RuntimeException ex) {
+            CalledOff.passOn(ex);
             // A file that cannot be read is the other checks' to say.
             return null;
         }
@@ -2405,6 +2450,7 @@ public final class StartCheck {
                     .chosen(chosen);
 
         } catch (org.fuin.porelo.agent.api.AgentException ex) {
+            CalledOff.passOn(ex);
             // An agent that cannot be asked what it is. Not one of the outcomes above, because it
             // is not a choice anybody made - and refusing to answer at all would be worse than
             // saying which agent is broken.
@@ -2432,6 +2478,7 @@ public final class StartCheck {
                             ? read
                             : ModelChoice.withRepository(context, projectFile, read, repository);
         } catch (RuntimeException ex) {
+            CalledOff.passOn(ex);
             return null;
         }
         final String unknown = ModelChoice.unknownProvider(project, context.declaredProviders());

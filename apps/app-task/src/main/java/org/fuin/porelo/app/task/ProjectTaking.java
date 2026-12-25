@@ -17,9 +17,11 @@ import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.app.model.StartStep;
 import org.fuin.porelo.app.vault.IdentityChange;
 import org.fuin.porelo.app.vault.IdentityOrganization;
+import org.fuin.porelo.core.process.CalledOff;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.process.ToTheEnd;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.access.CommitSigning;
@@ -159,7 +161,15 @@ public final class ProjectTaking {
      */
     void takenToAsk(final String name) throws Refused {
         if (ProjectSource.resolve(context, name).file() == null) {
-            taken(name);
+            CalledOff.check();
+            // It fills a clone and records it: whoever asked may go, what is begun is ended.
+            ToTheEnd.of(
+                    Refused.class,
+                    () -> {
+                        taken(name);
+                        return Boolean.TRUE;
+                    });
+            CalledOff.check();
         }
     }
 

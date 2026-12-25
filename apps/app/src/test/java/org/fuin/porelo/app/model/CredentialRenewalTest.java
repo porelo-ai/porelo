@@ -56,6 +56,9 @@ class CredentialRenewalTest {
 
     private Credential record;
 
+    /** What happens while the forge has the request and has not answered. */
+    private Runnable interrupting = () -> {};
+
     @BeforeEach
     void forgeAndSignedInCredential() throws Exception {
         tokenAnswer.set(
@@ -98,6 +101,7 @@ class CredentialRenewalTest {
     }
 
     private void answer(final HttpExchange exchange) throws IOException {
+        interrupting.run();
         forms.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
         final byte[] bytes = tokenAnswer.get().getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().set("Content-Type", "application/json");
@@ -364,5 +368,24 @@ class CredentialRenewalTest {
                         refused ->
                                 assertThat(refused.getMessage())
                                         .contains("--id robin-forge --account robin"));
+    }
+
+    // Harm: the forge took the old token back, and the new one is lost with a check nobody waits
+    // for.
+    @Test
+    void aRenewalIsWrittenAlthoughWhoeverAskedIsGone() throws Exception {
+        final VaultFile.Opener opener = stored(Instant.now().minusSeconds(60));
+        final Thread asking = Thread.currentThread();
+        interrupting = asking::interrupt;
+        try {
+            assertThat(new NeedCredentials(context).secretOf(record, opener)).isNotNull();
+            assertThat(Thread.currentThread().isInterrupted()).as("still called off").isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+
+        assertThat(heldParts())
+                .containsEntry(CredentialSecrets.TOKEN, "new-access")
+                .containsEntry(CredentialSecrets.REFRESH_TOKEN, "new-refresh");
     }
 }

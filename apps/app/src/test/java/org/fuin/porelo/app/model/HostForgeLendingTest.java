@@ -251,4 +251,38 @@ class HostForgeLendingTest {
         assertThat(taken).isInstanceOf(org.fuin.porelo.core.feature.FeatureLocks.Taken.class);
         ((org.fuin.porelo.core.feature.FeatureLocks.Taken) taken).lock().close();
     }
+
+    // Harm: a check nobody waits for any more goes on without the token and reads as a refusal.
+    @Test
+    void anInterruptWhileTheHostIsAskedIsNotAnAnswerWithoutAToken() {
+        final GitCredentials waiting =
+                new HostForgeLending(
+                        new PoreloContext(
+                                command -> {
+                                    Thread.currentThread().interrupt();
+                                    return new org.fuin.porelo.core.process.ProcessCommandRunner()
+                                            .run(
+                                                    org.fuin.porelo.core.process.Command.of(
+                                                            "sleep", "30"));
+                                },
+                                context.paths(),
+                                arguments -> 0),
+                        url -> FROM_THE_VAULT,
+                        conf,
+                        () -> true);
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> waiting.forUrl("http://127.0.0.1:3001/demo/first.git"))
+                    .isInstanceOf(org.fuin.porelo.core.process.CalledOff.class);
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
+    void aTokenOfTheHostsForgeIsNeverTraced() {
+        runner.answering("sudo", "a-token\n");
+
+        assertThat(lending.forUrl("http://127.0.0.1:3001/demo/first.git").traced()).isFalse();
+    }
 }

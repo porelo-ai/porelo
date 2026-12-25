@@ -1216,7 +1216,7 @@ class StartCheckTest {
                 known, "[forge.example.org]:7999 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample\n");
 
         final StartCheck.Result result =
-                StartCheck.withUpstream(context, READY, project, "shop-api");
+                StartCheck.withUpstream(context, READY, project, "shop-api", asking(project));
 
         assertThat(result.outcome())
                 .as("the full name reaches the upstream's own answer")
@@ -1351,13 +1351,13 @@ class StartCheckTest {
                 known, "forge.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample\n");
 
         final StartCheck.Result refused =
-                StartCheck.withUpstream(context, READY, project, "backend");
+                StartCheck.withUpstream(context, READY, project, "backend", asking(project));
 
         assertThat(refused.outcome()).isEqualTo(StartCheck.Outcome.UPSTREAM_KEY_REFUSED);
         assertThat(refused.detail())
                 .contains("refused this machine")
                 .contains("Then: 'porelo credentials declare");
-        assertThat(StartCheck.withUpstream(context, READY, project, "web"))
+        assertThat(StartCheck.withUpstream(context, READY, project, "web", asking(project)))
                 .as("https, read the same way")
                 .isEqualTo(READY);
 
@@ -1365,7 +1365,7 @@ class StartCheckTest {
         Files.createDirectories(
                 GateSupport.mirror(context, read, read.repository("backend")).resolve("objects"));
         final int asked = runner.invocations().size();
-        assertThat(StartCheck.withUpstream(context, READY, project, "backend"))
+        assertThat(StartCheck.withUpstream(context, READY, project, "backend", asking(project)))
                 .as("it starts from the mirror")
                 .isEqualTo(READY);
         assertThat(runner.invocations()).as("and the network is not asked").hasSize(asked);
@@ -1398,7 +1398,7 @@ class StartCheckTest {
         Files.setPosixFilePermissions(locked, java.util.Set.of());
         try {
             final StartCheck.Result refused =
-                    StartCheck.withUpstream(context, READY, project, "locked");
+                    StartCheck.withUpstream(context, READY, project, "locked", asking(project));
 
             assertThat(refused.outcome())
                     .as("an upstream that is there but cannot be read")
@@ -1407,7 +1407,10 @@ class StartCheckTest {
                     .as("named as unreadable, with how to give access")
                     .contains("cannot be read by this account")
                     .doesNotContain("does not exist");
-            assertThat(StartCheck.withUpstream(context, READY, project, "gone").outcome())
+            assertThat(
+                            StartCheck.withUpstream(
+                                            context, READY, project, "gone", asking(project))
+                                    .outcome())
                     .as("a local upstream that is not there is named as missing")
                     .isEqualTo(StartCheck.Outcome.UPSTREAM_NOT_FOUND);
             assertThat(context.paths().xdg().data().resolve("mirrors"))
@@ -1589,5 +1592,15 @@ class StartCheckTest {
                     .contains("'search' is refused", "porelo doctor")
                     .doesNotContain("is declared here", "plumtree");
         }
+    }
+
+    /** A check with nothing of an earlier one. */
+    private static StartCheckRequest asking(final Path project) {
+        return StartCheckRequest.builder()
+                .projectFile(project)
+                .agentName(null)
+                .providerName(null)
+                .credentialType(null)
+                .build();
     }
 }

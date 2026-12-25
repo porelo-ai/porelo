@@ -351,9 +351,24 @@ public final class GateSupport {
      */
     public static org.fuin.porelo.gate.SourceRemote sources(
             final PoreloContext context, final String label, final java.time.Duration limit) {
+        return sources(context, lending(context, label), limit);
+    }
+
+    /**
+     * As the other, with what is lent.
+     *
+     * @param context The machine.
+     * @param lending What lends the credential for each address.
+     * @param limit How long one command may take.
+     * @return It.
+     */
+    public static org.fuin.porelo.gate.SourceRemote sources(
+            final PoreloContext context,
+            final org.fuin.porelo.gate.GitCredentials lending,
+            final java.time.Duration limit) {
         return new org.fuin.porelo.gate.SourceRemote(
                 UnattendedGit.runner(context),
-                lending(context, label),
+                lending,
                 lent -> bounded(context, lent),
                 context.limits().services(limit));
     }

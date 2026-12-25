@@ -943,4 +943,30 @@ class ProjectTakingTest {
                 .as("what the organization answered, not the host")
                 .isEqualTo(ADDRESS);
     }
+
+    // Harm: a window closed while a project is placed leaves a clone no record names.
+    @Test
+    void a_question_nobody_waits_for_ends_with_no_answer_once_the_project_is_placed()
+            throws Exception {
+        final Thread asking = Thread.currentThread();
+        final ProjectTaking taking = taking();
+        final ProjectTaking.Recording real = taking.recording;
+        final var reached = new java.util.concurrent.atomic.AtomicBoolean(true);
+        taking.recording =
+                placed -> {
+                    asking.interrupt();
+                    reached.set(Thread.currentThread().isInterrupted());
+                    real.keep(placed);
+                };
+        try {
+            assertThatThrownBy(() -> taking.takenToAsk("demo"))
+                    .isInstanceOf(org.fuin.porelo.core.process.CalledOff.class);
+        } finally {
+            Thread.interrupted();
+        }
+
+        assertThat(reached).as("the interrupt reached what is placed").isFalse();
+        assertThat(ProjectSource.resolve(context, "demo").outcome())
+                .isEqualTo(ProjectSource.Outcome.ORGANIZATION);
+    }
 }

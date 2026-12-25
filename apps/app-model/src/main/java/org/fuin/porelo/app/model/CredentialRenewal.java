@@ -12,6 +12,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialFieldsChanged;
 import org.fuin.porelo.core.credential.CredentialRefusal;
+import org.fuin.porelo.core.process.ToTheEnd;
 import org.fuin.porelo.supervisor.Grants;
 import org.fuin.porelo.supervisor.TokenPurchase;
 import org.fuin.porelo.vault.VaultEntry;
@@ -69,6 +70,16 @@ final class CredentialRenewal {
         if (!renewable(credential, parts) || !due(parts)) {
             return alone(held, parts);
         }
+        // A forge that rotates its tokens has taken the old one back once it answers: what it gave
+        // is written although nobody waits for it any more.
+        return ToTheEnd.of(RuntimeException.class, () -> renewed(credential, held, parts, opener));
+    }
+
+    private VaultEntry renewed(
+            final Credential credential,
+            final VaultEntry held,
+            final Map<String, String> parts,
+            final VaultFile.Opener opener) {
         final AtomicReference<Map<String, String>> now = new AtomicReference<>(parts);
         final RuntimeException[] refused = new RuntimeException[1];
         context.vault()

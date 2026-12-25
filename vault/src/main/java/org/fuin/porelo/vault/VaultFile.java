@@ -1115,7 +1115,17 @@ public class VaultFile {
         }
     }
 
+    /** Replaces the file; an interrupt neither keeps it from being written nor breaks it off. */
     private void atomicWrite(byte[] header, byte[] cipherText) {
+        org.fuin.porelo.core.process.ToTheEnd.of(
+                RuntimeException.class,
+                () -> {
+                    replace(header, cipherText);
+                    return Boolean.TRUE;
+                });
+    }
+
+    private void replace(byte[] header, byte[] cipherText) {
 
         final Path directory = file.toAbsolutePath().getParent();
         try {

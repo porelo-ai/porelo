@@ -30,6 +30,7 @@ import org.fuin.porelo.app.model.TaskSources;
 import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.core.credential.CredentialNeed;
 import org.fuin.porelo.core.credential.CredentialRefusal;
+import org.fuin.porelo.core.process.CalledOff;
 import org.fuin.porelo.core.process.RunningTelemetry;
 import org.fuin.porelo.core.process.StepLog;
 import org.fuin.porelo.gate.GateException;
@@ -115,6 +116,8 @@ public final class SourceChecks {
      *     push that only asks says whether the person may push.
      * @param missing Names the credential an address lacks, or {@code null} when one was offered.
      * @param same Whether two addresses are one repository.
+     * @param traced Whether everything lent for an address was an access whose change shows here,
+     *     so that its answer may be kept a moment.
      */
     public record Parts(
             SourceRemote remote,
@@ -122,7 +125,8 @@ public final class SourceChecks {
             BiFunction<String, String, UpstreamProbe.Answer> said,
             Predicate<String> forge,
             Function<String, @Nullable MissingCredential> missing,
-            java.util.function.BiPredicate<String, String> same) {
+            java.util.function.BiPredicate<String, String> same,
+            Predicate<String> traced) {
 
         /**
          * Returns the real ones.
@@ -138,13 +142,16 @@ public final class SourceChecks {
                 final String project,
                 final String repository,
                 final Function<String, @Nullable Confirmed> confirmed) {
+            final TracedLending lending =
+                    new TracedLending(GateSupport.lending(context, project + "-" + repository));
             return new Parts(
-                    GateSupport.sources(context, project + "-" + repository, LIMIT),
+                    GateSupport.sources(context, lending, LIMIT),
                     confirmed,
                     (address, said) -> UpstreamProbe.answer(context, address, said),
                     address -> ForgeServices.covers(context, address),
                     address -> lacking(context, address),
-                    RepositoryAddress::sameUpstream);
+                    RepositoryAddress::sameUpstream,
+                    lending::traced);
         }
 
         private static @Nullable MissingCredential lacking(
@@ -265,15 +272,19 @@ public final class SourceChecks {
 
     private final CheckParts lines;
 
+    private final KeptAnswers.Reading kept;
+
     /**
      * Creates it.
      *
      * @param parts What it takes from the machine.
      * @param lines Whether each question is written to the step log.
+     * @param kept What the sources answered a moment ago, or none for a start, which asks anew.
      */
-    SourceChecks(final Parts parts, final CheckParts lines) {
+    SourceChecks(final Parts parts, final CheckParts lines, final KeptAnswers.Reading kept) {
         this.parts = parts;
         this.lines = lines;
+        this.kept = kept;
     }
 
     private SourceRemote.Branches branches(final Supplier<SourceRemote.Branches> asked) {
@@ -638,6 +649,8 @@ public final class SourceChecks {
                     (directory, source) ->
                             running.put(directory, threads.submit(() -> answered(asked, source))));
         }
+        // Each question was broken off with this thread: what is left of them is no answer.
+        CalledOff.check();
         final Map<String, Check> checks = new HashMap<>();
         running.forEach(
                 (directory, check) -> {
@@ -647,6 +660,7 @@ public final class SourceChecks {
                         Thread.currentThread().interrupt();
                         throw new GateException("the check of the sources was interrupted", ex);
                     } catch (final ExecutionException ex) {
+                        CalledOff.passOn(ex);
                         final Source refused =
                                 java.util.Objects.requireNonNull(sources.get(directory), "asked");
                         final MissingCredential missing =
@@ -685,7 +699,57 @@ public final class SourceChecks {
         return checks;
     }
 
+    /** The question a source is asked, whatever directory it has in the checkout. */
+    private record Question(
+            String address, @Nullable String from, @Nullable String branch, String split) {
+
+        /** Never the address, which can name a private repository. */
+        @Override
+        public String toString() {
+            return "Question";
+        }
+    }
+
+    /** What a ready source answered, without anything of the checkout it was asked for. */
+    private record Ready(@Nullable String branch, @Nullable Boolean pushChecked, String detail) {}
+
+    /** Asks one source, or takes over that it was ready a moment ago. */
     private Check answered(final Asked asked, final Source source) {
+        final Confirmed confirmed =
+                java.util.Objects.requireNonNull(source.confirmed(), "only confirmed are asked");
+        final String address = confirmed.address();
+        if (SourceInputs.isLocal(address)) {
+            // Asked where it lies at once, and no stamp shows a change of it.
+            return questioned(asked, source);
+        }
+        final Object answer =
+                kept.of(
+                        new Question(
+                                address,
+                                confirmed.branch(),
+                                asked.branch(),
+                                source.found().split()),
+                        Object.class,
+                        () -> {
+                            final Check check = questioned(asked, source);
+                            return check.outcome() == Outcome.READY
+                                    ? new KeptAnswers.Heard<>(
+                                            new Ready(
+                                                    check.branch(),
+                                                    check.pushChecked(),
+                                                    check.detail()),
+                                            parts.traced().test(address))
+                                    : new KeptAnswers.Heard<>(check, false);
+                        });
+        return answer instanceof Ready ready
+                ? new Source(
+                                source.found(),
+                                new Confirmed(address, ready.branch(), confirmed.build()))
+                        .with(Outcome.READY, ready.pushChecked(), ready.detail(), null, null)
+                : (Check) answer;
+    }
+
+    private Check questioned(final Asked asked, final Source source) {
         final Confirmed confirmed =
                 java.util.Objects.requireNonNull(source.confirmed(), "only confirmed are asked");
         final String address = confirmed.address();

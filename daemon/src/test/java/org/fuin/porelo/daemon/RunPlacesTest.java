@@ -1,6 +1,7 @@
 package org.fuin.porelo.daemon;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.io.IOException;
@@ -18,6 +19,7 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartParts;
 import org.fuin.porelo.app.taskstate.TaskRunner;
+import org.fuin.porelo.contracts.daemon.taskcontrol.CanStartRequest;
 import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.file.ProjectReader;
@@ -1308,5 +1310,29 @@ class RunPlacesTest {
         }
         push.put("name", name);
         return Map.of("gatePush", push);
+    }
+
+    // Harm: a check nobody waits for any more answers that a place cannot be read.
+    @Test
+    void aRefusalOfACheckCalledOffIsNone() {
+        final Map<String, Object> asked = new HashMap<>();
+        asked.put("project", "demo");
+        asked.put("task", "fix");
+        asked.put("repository", "demo");
+        asked.put("rights", List.of("reject"));
+        try {
+            Thread.currentThread().interrupt();
+            assertThatThrownBy(
+                            () ->
+                                    TaskStartMethods.canStart(
+                                            context,
+                                            new StartInputs(
+                                                    StartInputs.Parts.of(OfferedFunctions.ALL)),
+                                            ContractCalls.call(
+                                                    Callers.PERSON, CanStartRequest::read, asked)))
+                    .isInstanceOf(org.fuin.porelo.core.process.CalledOff.class);
+        } finally {
+            Thread.interrupted();
+        }
     }
 }

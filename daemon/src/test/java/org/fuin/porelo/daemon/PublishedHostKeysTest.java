@@ -178,4 +178,123 @@ class PublishedHostKeysTest {
                                 .published("a.example", fingerprint("own")))
                 .isTrue();
     }
+
+    /** A forge that answers only when told, and how each question to it ended. */
+    private static final class Held {
+
+        private final CountDownLatch answers = new CountDownLatch(1);
+
+        private final CountDownLatch asked = new CountDownLatch(1);
+
+        private final CountDownLatch interrupted = new CountDownLatch(1);
+
+        private final AtomicInteger questions = new AtomicInteger();
+
+        private List<String> keys(final String host) {
+            questions.incrementAndGet();
+            asked.countDown();
+            try {
+                answers.await();
+            } catch (final InterruptedException ex) {
+                interrupted.countDown();
+                throw new IllegalStateException(ex);
+            }
+            return List.of(key("own"));
+        }
+    }
+
+    private static boolean within(final CountDownLatch latch) throws InterruptedException {
+        return latch.await(10, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    // Harm: each check of a window leaves a thread and an adapter's process behind.
+    @Test
+    void aClosedAnswerEndsTheQuestionItsTimeRanOutFor() throws Exception {
+        final Held forge = new Held();
+        final PublishedHostKeys hanging =
+                new PublishedHostKeys(forge::keys, now::get, Duration.ofMillis(50));
+
+        try (PublishedHostKeys.Asking one = hanging.asking()) {
+            assertThat(one.published("a.example", fingerprint("own"))).isNull();
+        }
+
+        assertThat(within(forge.interrupted)).as("the question was ended").isTrue();
+        forge.answers.countDown();
+        assertThat(hanging.asking().published("a.example", fingerprint("own")))
+                .as("a forge that did not answer is left alone for a minute")
+                .isNull();
+        assertThat(forge.questions).hasValue(1);
+    }
+
+    @Test
+    void aQuestionAnotherAnswerWaitsForGoesOn() throws Exception {
+        final Held forge = new Held();
+        final PublishedHostKeys keyed = new PublishedHostKeys(forge::keys, now::get, PATIENT);
+        final java.util.concurrent.atomic.AtomicReference<Boolean> second =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        final PublishedHostKeys.Asking other = keyed.asking();
+        final Thread waiting =
+                Thread.ofVirtual()
+                        .start(() -> second.set(other.published("a.example", fingerprint("own"))));
+        assertThat(within(forge.asked)).isTrue();
+
+        calledOff(keyed);
+        forge.answers.countDown();
+        waiting.join(Duration.ofSeconds(10));
+
+        assertThat(second).as("the other's answer").hasValue(true);
+        assertThat(forge.questions).hasValue(1);
+    }
+
+    // Harm: a check called off says for a minute that a forge publishes nothing.
+    @Test
+    void aQuestionBrokenOffWithItsCallIsAskedAgain() throws Exception {
+        final Held forge = new Held();
+        final PublishedHostKeys keyed = new PublishedHostKeys(forge::keys, now::get, PATIENT);
+
+        calledOff(keyed);
+
+        assertThat(within(forge.interrupted)).as("the question was ended").isTrue();
+        forge.answers.countDown();
+        assertThat(keyed.asking().published("a.example", fingerprint("own"))).isTrue();
+        assertThat(forge.questions).hasValue(2);
+    }
+
+    /** Asks as a check does whose caller has gone. */
+    private static void calledOff(final PublishedHostKeys keyed) {
+        try (PublishedHostKeys.Asking one = keyed.asking()) {
+            Thread.currentThread().interrupt();
+            assertThat(one.published("a.example", fingerprint("own"))).isNull();
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    // Harm: an answer given long ago keeps a forge's hanging adapter alive past every check.
+    @Test
+    void anAnswerWhoseTimeRanOutKeepsNoQuestionAlive() throws Exception {
+        final Held forge = new Held();
+        final PublishedHostKeys hanging =
+                new PublishedHostKeys(forge::keys, now::get, Duration.ofMillis(50));
+        final PublishedHostKeys.Asking left = hanging.asking();
+        assertThat(left.published("a.example", fingerprint("own"))).isNull();
+
+        try (PublishedHostKeys.Asking one = hanging.asking()) {
+            assertThat(one.published("a.example", fingerprint("own"))).isNull();
+        }
+
+        assertThat(within(forge.interrupted)).as("the question was ended").isTrue();
+    }
+
+    @Test
+    void aClosedAnswerAsksNothingMore() {
+        final Held forge = new Held();
+        forge.answers.countDown();
+        final PublishedHostKeys keyed = new PublishedHostKeys(forge::keys, now::get, PATIENT);
+        final PublishedHostKeys.Asking one = keyed.asking();
+        one.close();
+
+        assertThat(one.published("a.example", fingerprint("own"))).isNull();
+        assertThat(forge.questions).hasValue(0);
+    }
 }

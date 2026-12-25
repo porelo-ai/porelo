@@ -2,7 +2,9 @@ package org.fuin.porelo.daemon;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -13,6 +15,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
 import org.fuin.porelo.app.base.ForgeAdapters;
 import org.fuin.porelo.app.base.PoreloContext;
@@ -27,8 +30,9 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>An answer belongs to the one host it was asked of: an adapter that serves any host may cover a
  * stranger's forge and the person's own. It is kept for an hour, so a key the forge withdraws stops
- * being named, and a failure for a minute. Nobody waits longer than a few seconds for one; what is
- * still under way then is ready for the next question.
+ * being named, and a failure for a minute. Nobody waits longer than a few seconds for one. What is
+ * still under way when an {@link Asking} is closed ends with it, the adapter it started too, unless
+ * another answer waits for the same; left open, it is ready for the next question.
  */
 final class PublishedHostKeys {
 
@@ -61,11 +65,28 @@ final class PublishedHostKeys {
 
     private record Answer(@Nullable Set<String> fingerprints) {}
 
-    private record Asked(CompletableFuture<Answer> answer, long at) {}
+    /** One question to a forge, and who waits for it. */
+    private static final class Asked {
+
+        private final CompletableFuture<Answer> answer = new CompletableFuture<>();
+
+        private final Thread thread;
+
+        private final long at;
+
+        /** The answers that wait for it and are not closed. Guarded by the outer object. */
+        private final Set<Asking> waiting = new HashSet<>();
+
+        private Asked(final Function<CompletableFuture<Answer>, Thread> asks, final long at) {
+            this.thread = asks.apply(answer);
+            this.at = at;
+        }
+    }
 
     private static final Map<Machine, PublishedHostKeys> MACHINES = new ConcurrentHashMap<>();
 
-    private final Map<String, Asked> asked = new ConcurrentHashMap<>();
+    /** Guarded by this. */
+    private final Map<String, Asked> asked = new HashMap<>();
 
     /** One permit for each forge that may be asked at once, one that hangs included. */
     private final Semaphore asking = new Semaphore(AT_ONCE);
@@ -115,11 +136,20 @@ final class PublishedHostKeys {
         return new Asking();
     }
 
-    /** The questions of one answer, which end together. */
-    final class Asking {
+    /**
+     * The questions of one answer, which end together. Whoever closes it ends what still runs for
+     * it; whoever does not leaves that to run on.
+     */
+    final class Asking implements AutoCloseable {
 
         /** What is left of the time, which only waiting for a forge uses up. */
         private long left = wait.toNanos();
+
+        /** Whether it waits for nothing any more, its time used up. Guarded by the outer object. */
+        private boolean spent;
+
+        /** Whether it takes no further question. Guarded by the outer object. */
+        private boolean closed;
 
         private Asking() {}
 
@@ -138,51 +168,108 @@ final class PublishedHostKeys {
                 return null;
             }
             final long begun = System.nanoTime();
-            final Set<String> known = fingerprints(address.host().toLowerCase(Locale.ROOT), left);
+            final Set<String> known =
+                    fingerprints(this, address.host().toLowerCase(Locale.ROOT), left);
             left = Math.max(0, left - (System.nanoTime() - begun));
             return known == null || known.isEmpty() ? null : known.contains(fingerprint);
         }
+
+        /** Ends the questions nobody else waits for, and their adapters with them. */
+        @Override
+        public void close() {
+            ended(this);
+        }
     }
 
-    private @Nullable Set<String> fingerprints(final String host, final long left) {
+    /**
+     * Ends what one answer leaves: a forge that did not answer in time counts as one that could not
+     * be asked, and one whose question was broken off with the call as never asked.
+     */
+    private synchronized void ended(final Asking one) {
+        one.closed = true;
+        final boolean calledOff = Thread.currentThread().isInterrupted();
+        final Iterator<Asked> all = asked.values().iterator();
+        while (all.hasNext()) {
+            final Asked question = all.next();
+            if (!question.waiting.remove(one)
+                    || question.waiting.stream().anyMatch(each -> !each.spent)
+                    || question.answer.isDone()) {
+                continue;
+            }
+            if (calledOff) {
+                all.remove();
+            }
+            question.answer.complete(new Answer(null));
+            question.thread.interrupt();
+        }
+    }
+
+    /** The question to a host, asked now where nobody did; {@code null} where it may not be. */
+    private synchronized @Nullable Asked question(
+            final Asking one, final String host, final long left) {
+        if (one.closed) {
+            return null;
+        }
         asked.values().removeIf(each -> !fresh(each));
-        final Asked question =
-                asked.computeIfAbsent(
-                        host, name -> left > 0 && asking.tryAcquire() ? ask(name) : null);
+        Asked question = asked.get(host);
+        if (question == null) {
+            if (left <= 0 || !asking.tryAcquire()) {
+                return null;
+            }
+            question = ask(host);
+            asked.put(host, question);
+        }
+        question.waiting.add(one);
+        return question;
+    }
+
+    private @Nullable Set<String> fingerprints(
+            final Asking one, final String host, final long left) {
+        final Asked question = question(one, host, left);
         if (question == null) {
             // No time left for this answer, or too many forges are being asked: nothing is known.
             return null;
         }
         try {
-            return question.answer().get(left, TimeUnit.NANOSECONDS).fingerprints();
+            return question.answer.get(left, TimeUnit.NANOSECONDS).fingerprints();
         } catch (final InterruptedException ex) {
             Thread.currentThread().interrupt();
+            spent(one);
             return null;
-        } catch (final TimeoutException | ExecutionException ex) {
+        } catch (final TimeoutException ex) {
+            spent(one);
+            return null;
+        } catch (final ExecutionException ex) {
             return null;
         }
     }
 
+    /** Nobody waits for one answer's questions any more, whether or not it is closed. */
+    private synchronized void spent(final Asking one) {
+        one.spent = true;
+    }
+
     private boolean fresh(final Asked each) {
-        final Answer answer = each.answer().getNow(null);
+        final Answer answer = each.answer.getNow(null);
         final Duration kept = answer != null && answer.fingerprints() == null ? KEPT_FAILURE : KEPT;
-        return nanos.getAsLong() - each.at() < kept.toNanos();
+        return nanos.getAsLong() - each.at < kept.toNanos();
     }
 
     private Asked ask(final String host) {
-        final CompletableFuture<Answer> answer = new CompletableFuture<>();
-        Thread.ofPlatform()
-                .daemon()
-                .name("published-host-keys")
-                .start(
-                        () -> {
-                            try {
-                                answer.complete(answered(host));
-                            } finally {
-                                asking.release();
-                            }
-                        });
-        return new Asked(answer, nanos.getAsLong());
+        return new Asked(
+                answer ->
+                        Thread.ofPlatform()
+                                .daemon()
+                                .name("published-host-keys")
+                                .start(
+                                        () -> {
+                                            try {
+                                                answer.complete(answered(host));
+                                            } finally {
+                                                asking.release();
+                                            }
+                                        }),
+                nanos.getAsLong());
     }
 
     private Answer answered(final String host) {

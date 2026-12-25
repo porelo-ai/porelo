@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.GitCredentialNames;
+import org.fuin.porelo.core.process.CalledOff;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.project.Project;
@@ -28,17 +29,6 @@ import org.jspecify.annotations.Nullable;
  * with what fixes it.
  */
 public final class UpstreamProbe {
-
-    /**
-     * How long a successful read counts. A start dialog asks again every few seconds while a person
-     * chooses, and each ask reached the network. A refusal is never kept: the next ask after a fix
-     * must see it.
-     */
-    static final java.time.Duration REMEMBERED = java.time.Duration.ofSeconds(30);
-
-    /** When each upstream was last read, by mirror and address. */
-    private static final java.util.concurrent.ConcurrentHashMap<String, java.time.Instant> READ =
-            new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * How long ssh may take to connect, so an unreachable host costs a start seconds, not minutes;
@@ -93,7 +83,8 @@ public final class UpstreamProbe {
     public record Finding(Answer answer, boolean refuses) {}
 
     /**
-     * Reads the upstream a gated start of one repository would clone or refresh from.
+     * Reads the upstream a gated start of one repository would clone or refresh from, and asks it
+     * anew.
      *
      * @param context The machine.
      * @param project The project.
@@ -108,39 +99,42 @@ public final class UpstreamProbe {
             final Project project,
             final Repository repository,
             final @Nullable String upstream) {
+        return forStart(
+                context,
+                project,
+                repository,
+                upstream,
+                GateSupport.credentials(context, project.name(), repository.name()),
+                null);
+    }
+
+    /**
+     * As the other, through a lending the caller watches.
+     *
+     * @param context The machine.
+     * @param project The project.
+     * @param repository The repository.
+     * @param upstream The address, as in the other.
+     * @param lending What lends the credential, the gate's own for a start.
+     * @param directory Where git runs, or {@code null} for where this process stands.
+     * @return What is in the way, or {@code null}.
+     */
+    public static @Nullable Finding forStart(
+            final PoreloContext context,
+            final Project project,
+            final Repository repository,
+            final @Nullable String upstream,
+            final GitCredentials lending,
+            final @Nullable Path directory) {
         final String address =
                 upstream != null && !upstream.isBlank() ? upstream : repository.upstream();
         if (address == null || address.isBlank()) {
             return null;
         }
-        if (!remote(address)) {
-            final Answer local = local(address);
-            return local == null
-                    ? null
-                    : new Finding(local, !mirrored(context, project, repository));
-        }
-        // An offline project names no upstream, and takes no --upstream: it never gets here.
-        final boolean mirrored = mirrored(context, project, repository);
-        // By the mirror's path, which names the account, the project and the repository, and by the
-        // address.
-        final String key = GateSupport.mirror(context, project, repository) + " " + address;
-        final java.time.Instant read = READ.get(key);
-        if (read != null
-                && read.plus(context.limits().polling(REMEMBERED))
-                        .isAfter(java.time.Instant.now())) {
-            return null;
-        }
         final Answer answer =
-                probe(
-                        context,
-                        GateSupport.credentials(context, project.name(), repository.name()),
-                        address);
-        if (answer == null) {
-            READ.put(key, java.time.Instant.now());
-        } else {
-            READ.remove(key);
-        }
-        return answer == null ? null : new Finding(answer, !mirrored);
+                remote(address) ? probe(context, lending, address, directory) : local(address);
+        // An offline project names no upstream, and takes no --upstream: it never gets here.
+        return answer == null ? null : new Finding(answer, !mirrored(context, project, repository));
     }
 
     /**
@@ -249,22 +243,29 @@ public final class UpstreamProbe {
      */
     public static @Nullable Answer probe(
             final PoreloContext context, final GitCredentials lending, final String url) {
+        return probe(context, lending, url, null);
+    }
+
+    private static @Nullable Answer probe(
+            final PoreloContext context,
+            final GitCredentials lending,
+            final String url,
+            final @Nullable Path directory) {
         final CommandResult asked;
         try (GitCredentials.Lease lease = lending.forUrl(url)) {
             final List<String> command = new ArrayList<>(List.of("git"));
             command.addAll(lease.arguments());
             command.addAll(List.of("ls-remote", "--heads", "--end-of-options", url));
+            final Command listing =
+                    Command.of(command)
+                            .withEnvironment(bounded(lease.environment(), context.limits()));
             asked =
                     UnattendedGit.runner(context)
-                            .run(
-                                    Command.of(command)
-                                            .withEnvironment(
-                                                    bounded(
-                                                            lease.environment(),
-                                                            context.limits())));
+                            .run(directory == null ? listing : listing.in(directory));
         } catch (final org.fuin.porelo.core.net.GitTrustRefused ex) {
             return trust(context, url, ex.reason());
         } catch (final RuntimeException ex) {
+            CalledOff.passOn(ex);
             return new Answer(
                     Cause.UNREADABLE,
                     "the upstream check for "
@@ -458,6 +459,7 @@ public final class UpstreamProbe {
                     ? java.util.Optional.empty()
                     : java.util.Optional.of(new Heads(main, read.commits().get(beside)));
         } catch (final RuntimeException ex) {
+            CalledOff.passOn(ex);
             return java.util.Optional.empty();
         }
     }

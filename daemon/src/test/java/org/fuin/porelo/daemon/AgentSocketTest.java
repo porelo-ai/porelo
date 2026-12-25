@@ -110,4 +110,26 @@ class AgentSocketTest {
                 .as("no other variable is taken from systemd")
                 .isEqualTo("own PATH");
     }
+
+    // Harm: a check called off goes on with the agent of the daemon's start, and may be believed.
+    @Test
+    void anInterruptWhileSystemdIsAskedNamesNoOtherAgent() {
+        started = "/started/with";
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () ->
+                                    asked(
+                                            command -> {
+                                                Thread.currentThread().interrupt();
+                                                return new org.fuin.porelo.core.process
+                                                                .ProcessCommandRunner()
+                                                        .run(
+                                                                org.fuin.porelo.core.process.Command
+                                                                        .of("sleep", "30"));
+                                            }))
+                    .isInstanceOf(org.fuin.porelo.core.process.CalledOff.class);
+        } finally {
+            Thread.interrupted();
+        }
+    }
 }

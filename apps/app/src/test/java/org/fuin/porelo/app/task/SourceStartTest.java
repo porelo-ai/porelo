@@ -8,9 +8,10 @@ import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.DefaultProject;
@@ -21,6 +22,8 @@ import org.fuin.porelo.app.model.TaskBase;
 import org.fuin.porelo.app.project.DefaultAddition;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.file.ProjectReader;
@@ -38,9 +41,13 @@ class SourceStartTest {
 
     private PoreloContext context;
 
-    private final AtomicLong now = new AtomicLong();
+    /** How often git listed the branches of a source at the forge. */
     private final AtomicInteger asked = new AtomicInteger();
-    private final SourceStart.ReadyAnswers answers = new SourceStart.ReadyAnswers(now::get);
+
+    /** What the forge's address stands for, or {@code null} while it takes nobody. */
+    private Path atTheForge;
+
+    private final KeptAnswers kept = new KeptAnswers();
 
     @BeforeEach
     void machine() {
@@ -56,27 +63,6 @@ class SourceStartTest {
                         new ProcessCommandRunner(),
                         new PoreloPaths(xdg, dir.resolve("bin")),
                         arguments -> 0);
-    }
-
-    @Test
-    void readySourcesAreAskedOnceWithinTheTime() {
-        ask("one", SourceChecks.Outcome.READY);
-        now.addAndGet(SourceStart.REMEMBERED.toNanos() - 1);
-        ask("one", SourceChecks.Outcome.READY);
-        assertThat(asked).hasValue(1);
-
-        now.incrementAndGet();
-        ask("one", SourceChecks.Outcome.READY);
-        assertThat(asked).hasValue(2);
-    }
-
-    @Test
-    void aRefusalAndAnotherQuestionAreAskedAnew() {
-        ask("one", SourceChecks.Outcome.CREDENTIAL_MISSING);
-        ask("one", SourceChecks.Outcome.READY);
-        ask("two", SourceChecks.Outcome.READY);
-
-        assertThat(asked).hasValue(3);
     }
 
     @ParameterizedTest
@@ -142,27 +128,33 @@ class SourceStartTest {
                         GateSupport.repository(project, entry.name()),
                         "main",
                         null,
-                        "porelo/t")
+                        "porelo/t",
+                        KeptAnswers.Reading.NONE)
                 .checks()
                 .stream()
                 .map(SourceChecks.Check::outcome)
                 .toList();
     }
 
+    // Harm: a start goes on with an access that was taken away since the check.
     @Test
-    void aStartAsksAnewWhatTheQuestionBeforeItRemembers() throws IOException {
+    void aStartAsksAnewWhatTheCheckBeforeItHeard() throws IOException {
         final Path checkout = checkoutWithLib();
+        atTheForge = dir.resolve("lib");
+        context = answeringForTheForge();
         new SubtreeSources(context)
-                .keep(
-                        checkout,
-                        new SubtreeSources.Kept(
-                                "lib", dir.resolve("lib").toString(), "main", false, null));
+                .keep(checkout, new SubtreeSources.Kept("lib", FORGE, "main", false, null));
         assertThat(SourceChecks.ready(before(checkout.toString(), "guarded").checks())).isTrue();
-        Files.move(dir.resolve("lib"), dir.resolve("gone"));
+        final int first = asked.get();
+        assertThat(first).isPositive();
 
+        // Nothing here changes: the forge alone says no from now on.
+        atTheForge = null;
         assertThat(SourceChecks.ready(before(checkout.toString(), "guarded").checks()))
-                .as("a window's question, a moment later")
+                .as("the next check, a moment later")
                 .isTrue();
+        assertThat(asked).as("which asked nobody").hasValue(first);
+
         final Project project = project(checkout.toString(), "guarded");
         assertThat(
                         SourceStart.of(
@@ -175,7 +167,63 @@ class SourceStartTest {
                                         "porelo/t")
                                 .checks())
                 .extracting(SourceChecks.Check::outcome)
-                .containsExactly(SourceChecks.Outcome.UNREADABLE);
+                .hasSize(1)
+                .doesNotContain(SourceChecks.Outcome.READY);
+        assertThat(asked.get()).as("the start asked").isGreaterThan(first);
+    }
+
+    // Harm: an address the person took back a moment ago is still taken for ready.
+    @Test
+    void aChangeOfTheAddressesKeptEndsWhatACheckHeard() throws IOException {
+        final Path checkout = checkoutWithLib();
+        atTheForge = dir.resolve("lib");
+        context = answeringForTheForge();
+        final SubtreeSources sources = new SubtreeSources(context);
+        sources.keep(checkout, new SubtreeSources.Kept("lib", FORGE, "main", false, null));
+        before(checkout.toString(), "guarded");
+        final int first = asked.get();
+
+        sources.keep(
+                checkout,
+                new SubtreeSources.Kept(
+                        "other", "https://forge.example/x.git", "main", false, null));
+
+        assertThat(SourceChecks.ready(before(checkout.toString(), "guarded").checks())).isTrue();
+        assertThat(asked.get()).isGreaterThan(first);
+    }
+
+    private static final String FORGE = "https://forge.example/acme/lib.git";
+
+    /** The real git, for which the forge's address is a repository on this machine. */
+    private PoreloContext answeringForTheForge() {
+        final CommandRunner real = context.runner();
+        return new PoreloContext(
+                command -> {
+                    if (!command.arguments().contains(FORGE)) {
+                        return real.run(command);
+                    }
+                    if (command.arguments().contains("ls-remote")) {
+                        asked.incrementAndGet();
+                    }
+                    final Path at = atTheForge;
+                    if (at == null) {
+                        return new CommandResult(
+                                command, 128, "", "fatal: the requested URL returned error: 403");
+                    }
+                    final Map<String, String> variables = new HashMap<>(command.environment());
+                    variables.put("GIT_ALLOW_PROTOCOL", "file");
+                    return real.run(
+                            new Command(
+                                    command.arguments().stream()
+                                            .map(each -> each.equals(FORGE) ? at.toString() : each)
+                                            .toList(),
+                                    command.workingDirectory(),
+                                    variables,
+                                    command.input(),
+                                    command.inheritsEnvironment()));
+                },
+                context.paths(),
+                arguments -> 0);
     }
 
     // Harm: a start shows its repositories' questions beside the step that holds them already.
@@ -316,7 +364,18 @@ class SourceStartTest {
     private SourceStart.Found before(final String upstream, final String securityClass) {
         final Project project = project(upstream, securityClass);
         return SourceStart.before(
-                context, project, GateSupport.repository(project, "app"), "main", null, "porelo/t");
+                context,
+                project,
+                GateSupport.repository(project, "app"),
+                "main",
+                null,
+                "porelo/t",
+                kept.reading(
+                        () ->
+                                AccessStamp.of(
+                                        AccessStamp.Parts.of(context),
+                                        project.name(),
+                                        dir.resolve("project.yml"))));
     }
 
     private static Project project(final String upstream, final String securityClass) {
@@ -366,27 +425,5 @@ class SourceStartTest {
         final List<String> line = new ArrayList<>(List.of("git", "-C", in.toString()));
         line.addAll(List.of(arguments));
         context.runner().runOrFail(Command.of(line));
-    }
-
-    private void ask(final String question, final SourceChecks.Outcome outcome) {
-        final List<SourceChecks.Check> checks =
-                answers.of(
-                        question,
-                        () -> {
-                            asked.incrementAndGet();
-                            return List.of(
-                                    new SourceChecks.Check(
-                                            "lib",
-                                            "/srv/lib.git",
-                                            null,
-                                            outcome,
-                                            true,
-                                            "",
-                                            null,
-                                            null,
-                                            "",
-                                            ""));
-                        });
-        assertThat(checks).hasSize(1);
     }
 }

@@ -87,6 +87,9 @@ public final class FollowCredential implements AutoCloseable {
     /** The id of the credential lent, or {@code null} when nothing was lent. */
     private final @Nullable String entry;
 
+    /** Whether a change of the access shows on this machine; see {@link #traced()}. */
+    private final boolean traced;
+
     private FollowCredential(
             final Map<String, String> environment,
             final @Nullable SshAgentServer agent,
@@ -122,6 +125,18 @@ public final class FollowCredential implements AutoCloseable {
             final boolean lending,
             final java.util.Set<String> secrets,
             final @Nullable String entry) {
+        this(environment, agent, socket, vaultShut, lending, secrets, entry, false);
+    }
+
+    private FollowCredential(
+            final Map<String, String> environment,
+            final @Nullable SshAgentServer agent,
+            final @Nullable Path socket,
+            final boolean vaultShut,
+            final boolean lending,
+            final java.util.Set<String> secrets,
+            final @Nullable String entry,
+            final boolean traced) {
         this.environment = environment;
         this.agent = agent;
         this.socket = socket;
@@ -129,6 +144,7 @@ public final class FollowCredential implements AutoCloseable {
         this.lending = lending;
         this.secrets = java.util.Set.copyOf(secrets);
         this.entry = entry;
+        this.traced = traced;
     }
 
     /**
@@ -140,8 +156,35 @@ public final class FollowCredential implements AutoCloseable {
     private FollowCredential naming(final Credential credential) {
         return lending
                 ? new FollowCredential(
-                        environment, agent, socket, vaultShut, true, secrets, credential.id())
+                        environment,
+                        agent,
+                        socket,
+                        vaultShut,
+                        true,
+                        secrets,
+                        credential.id(),
+                        fromTheVaultAlone(credential))
                 : this;
+    }
+
+    /** Whether nothing but the vault says what is lent, the user's name among it. */
+    private static boolean fromTheVaultAlone(final Credential credential) {
+        final String login = credential.login();
+        return credential.source() == Credential.Source.VAULT
+                && (login == null || !login.startsWith("$"));
+    }
+
+    /** Lends nothing to an address nothing is declared for: over ssh the person's keys act then. */
+    private static FollowCredential undeclared(final String url) {
+        return new FollowCredential(
+                Map.of(),
+                null,
+                null,
+                false,
+                false,
+                java.util.Set.of(),
+                null,
+                GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.TOKEN);
     }
 
     /**
@@ -315,7 +358,8 @@ public final class FollowCredential implements AutoCloseable {
                 credential.vaultShut,
                 credential.lending,
                 credential.secrets,
-                credential.entry);
+                credential.entry,
+                credential.traced);
     }
 
     private static FollowCredential credentialFor(
@@ -338,8 +382,8 @@ public final class FollowCredential implements AutoCloseable {
                     lend(context, found.credential(), url, label).naming(found.credential());
             // A shut vault without a record for this address says nothing about the address: a
             // public destination goes on without a token, as before the move was retried here.
-            case Token.Shut shut -> nothingLent(false);
-            case Token.None none -> nothingLent(false);
+            case Token.Shut shut -> undeclared(url);
+            case Token.None none -> undeclared(url);
         };
     }
 
@@ -840,6 +884,16 @@ public final class FollowCredential implements AutoCloseable {
      */
     boolean lent() {
         return lending;
+    }
+
+    /**
+     * Tells whether a change of this access shows on this machine, in its vault or its
+     * declarations: a credential of the vault, or none for an https address none is declared for.
+     *
+     * @return Whether it does.
+     */
+    boolean traced() {
+        return traced;
     }
 
     /**

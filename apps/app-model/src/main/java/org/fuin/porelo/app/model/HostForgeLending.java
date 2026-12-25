@@ -9,6 +9,7 @@ import org.fuin.porelo.build.api.Lending;
 import org.fuin.porelo.build.api.LendingRefused;
 import org.fuin.porelo.build.api.ReviewAddress;
 import org.fuin.porelo.core.credential.CredentialRefusal;
+import org.fuin.porelo.core.process.CalledOff;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
@@ -408,6 +409,7 @@ public final class HostForgeLending implements GitCredentials {
                                     onHost(context.paths().hostProgram(), "forge", "lend-token")
                                             .withInput(""));
         } catch (final CommandException ex) {
+            CalledOff.passOn(ex);
             return null;
         }
         final String out = asked.standardOutput();

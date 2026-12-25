@@ -346,6 +346,65 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
         And its output contains "with the right: source lib: READY push checked: True"
         And its output contains "branches the checks left: 0"
 
+    @pr-review
+    Scenario: an access the forge takes back after the check before a start refuses the start
+        # The forge alone changes, nothing on this machine. The check a moment later still goes by what the one before
+        # heard and asks nobody, which shows that the start asked by itself.
+        Given the stub git forge serves pull requests to the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
+        And at the stub forge the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is the token of "porelo-reviewer"
+        And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "stub-forge-review" for the instance "stub-forge@{forge}/" of kind "token"
+        And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "stub-forge-git" for the instance "git@{forge}/" of kind "token"
+        When a script runs:
+            """
+            . ~/.porelo-acceptance-subtrees.sh
+            set -e
+            source_repository one LIBRARY.md
+            checkout
+            forge=~/porelo-stub-git-forge
+            mkdir -p "$forge/served/shop"
+            ln -s "$base/one.git" "$forge/served/shop/one"
+            address="$(cat "$forge/origin")/shop/one"
+            python3 -I - "$(cat "$forge/origin")/" <<'EOF'
+            import json, os, pathlib, sys
+            data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+            answers = pathlib.Path(data, "porelo/adapters/stub-forge/answers.json")
+            said = json.loads(answers.read_text())
+            said["gitAddresses"] = [sys.argv[1]]
+            answers.write_text(json.dumps(said))
+            (answers.parent / "adapter").touch()
+            EOF
+            subtree lib one --squash "$address"
+            git --git-dir="$base/one.git" config http.receivepack false
+            set +e
+            # A start enters the repository in the project, which a check asks about by name. This one is refused, so
+            # nothing of it is left but that entry.
+            start | sed 's/^/without the right: /'
+            git --git-dir="$base/one.git" config http.receivepack true
+            # The first check may still settle the credential's account, which is a change on this machine.
+            can_start probe > /dev/null
+            can_start probe | sed 's/^/before: /'
+            : > "$forge/credential.sha256"
+            asked=$(wc -l < "$forge/forge.log")
+            can_start probe | sed 's/^/a moment later: /'
+            echo "asked by the check a moment later: $(($(wc -l < "$forge/forge.log") - asked))"
+            start | sed 's/^/without the access: /'
+            named lib "$address"
+            grep -o "nothing was created" "$base/start.log"
+            nothing_made
+            true
+            """
+        Then it exits zero
+        And its output contains "before: source lib: READY push checked: True"
+        And its output contains "a moment later: source lib: READY push checked: True"
+        And its output contains "asked by the check a moment later: 0"
+        And its output contains "without the right: start exit 65"
+        And its output contains "without the access: start exit 65"
+        And its output contains "the start names lib with its address"
+        And its output contains "nothing was created"
+        And its output contains "no container was made"
+        And its output contains "tasks listed: 0"
+        And its output contains "the name is free"
+
     Scenario: a source at a local path starts, with the warning that its right to push was not checked
         When a script runs:
             """

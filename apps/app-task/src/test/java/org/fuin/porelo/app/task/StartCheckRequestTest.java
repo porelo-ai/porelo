@@ -21,6 +21,8 @@ class StartCheckRequestTest {
             StartCheckRequest.class.getRecordComponents();
 
     /** A record with every component set to a value its default is not. */
+    private static final KeptAnswers KEPT = new KeptAnswers();
+
     private static StartCheckRequest full() {
         return StartCheckRequest.builder()
                 .projectFile(Path.of("p.yml"))
@@ -44,6 +46,7 @@ class StartCheckRequestTest {
                 .checkout(new NewCheckout("/f", "c"))
                 .fromLanded(new LandedBase("a", "main", null))
                 .goesOnIn("https://forge.example/a/b/pull/7")
+                .kept(KEPT)
                 .build();
     }
 
@@ -112,6 +115,7 @@ class StartCheckRequestTest {
                                 List.of(),
                                 null,
                                 null,
+                                null,
                                 null));
     }
 
@@ -174,6 +178,7 @@ class StartCheckRequestTest {
         assertThat(full.upstream()).as("upstream").isEqualTo("u");
         assertThat(full.fromLanded()).as("fromLanded").isEqualTo(new LandedBase("a", "main", null));
         assertThat(full.goesOnIn()).as("goesOnIn").isEqualTo("https://forge.example/a/b/pull/7");
+        assertThat(full.kept()).as("kept").isSameAs(KEPT);
     }
 
     @Test
@@ -198,6 +203,7 @@ class StartCheckRequestTest {
     @Test
     void theSetterOrderDoesNotMatter() {
         final StartCheckRequest.Builder reversed = StartCheckRequest.builder();
+        reversed.kept(KEPT);
         reversed.goesOnIn("https://forge.example/a/b/pull/7");
         reversed.fromLanded(new LandedBase("a", "main", null));
         reversed.checkout(new NewCheckout("/f", "c"));

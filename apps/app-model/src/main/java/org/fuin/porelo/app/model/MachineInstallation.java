@@ -48,7 +48,7 @@ import org.yaml.snakeyaml.error.YAMLException;
 public final class MachineInstallation {
 
     /** The installation's record of its kind, under the host's configuration directory. */
-    static final String HOST_FILE = "host.yml";
+    public static final String HOST_FILE = "host.yml";
 
     /** The directory of the features' records, under the host's configuration directory. */
     static final String FEATURES = "features";

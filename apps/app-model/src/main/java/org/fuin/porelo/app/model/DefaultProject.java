@@ -3,6 +3,7 @@ package org.fuin.porelo.app.model;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
@@ -443,7 +444,9 @@ public final class DefaultProject {
 
     /**
      * Writes the project file the rest of Porelo reads, from Porelo's settings and the repositories
-     * in it, and returns where it is. Written anew each time, so an edit to it never lasts.
+     * in it, and returns where it is. Whatever else stands in it is written over each time, so an
+     * edit to it never lasts; a file that says just this is left as it is, so that its time tells
+     * when the project changed.
      *
      * @return The file.
      */
@@ -486,8 +489,8 @@ public final class DefaultProject {
 
     /**
      * Writes the project's file from Porelo's own settings and the repositories added here. It is
-     * not to be edited: it is written anew whenever it is read, and a project with settings of its
-     * own is a project repository that this machine follows.
+     * not to be edited: an edit is written over whenever it is read, and a project with settings of
+     * its own is a project repository that this machine follows.
      */
     private Path fileHeld() {
         final java.util.Map<String, org.fuin.porelo.core.project.file.RepositoryEntry>
@@ -528,6 +531,11 @@ public final class DefaultProject {
                                 repositories));
         final Path file = record().resolveSibling("project.yml");
         try {
+            if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
+                    && java.util.Arrays.equals(
+                            Files.readAllBytes(file), text.getBytes(StandardCharsets.UTF_8))) {
+                return file;
+            }
             Directories.create(file.getParent());
             final Path staged = Files.createTempFile(file.getParent(), ".project.yml.", ".new");
             Files.writeString(staged, text, StandardCharsets.UTF_8);

@@ -1,13 +1,9 @@
 package org.fuin.porelo.app.task;
 
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
-import java.util.function.LongSupplier;
-import java.util.function.Supplier;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.LocalGit;
@@ -30,11 +26,6 @@ import org.jspecify.annotations.Nullable;
  * <p>An offline project releases nothing, so none of its sources is asked or recorded.
  */
 public final class SourceStart {
-
-    /** How long the question before a start remembers that every source was ready. */
-    static final Duration REMEMBERED = Duration.ofSeconds(30);
-
-    private static final ReadyAnswers READY = new ReadyAnswers(System::nanoTime);
 
     private SourceStart() {
         throw new UnsupportedOperationException("Utility class");
@@ -96,7 +87,7 @@ public final class SourceStart {
                 checkout,
                 branch,
                 CheckParts.UNWRITTEN,
-                (asked, confirmed, ask) -> ask.get());
+                KeptAnswers.Reading.NONE);
     }
 
     /**
@@ -109,6 +100,7 @@ public final class SourceStart {
      * @param from The branch asked to start from, or {@code null}.
      * @param landed The landed commit to start on, which the mirror holds, or {@code null}.
      * @param branch The task's branch, or {@code null} while the task has no name.
+     * @param kept What the sources answered a moment ago.
      * @return What was found; nothing where neither is there yet, which the start then finds.
      */
     public static Found before(
@@ -117,7 +109,8 @@ public final class SourceStart {
             final Repository repository,
             final @Nullable String from,
             final @Nullable String landed,
-            final @Nullable String branch) {
+            final @Nullable String branch,
+            final KeptAnswers.Reading kept) {
         final SubtreeHistory.Reading reading = here(context, project, repository, from, landed);
         if (reading == null) {
             return Found.NOTHING;
@@ -131,18 +124,7 @@ public final class SourceStart {
                 null,
                 branch,
                 CheckParts.WRITTEN,
-                (asked, confirmed, ask) ->
-                        READY.of(
-                                List.of(
-                                        context.paths().xdg().home().toString(),
-                                        project.name(),
-                                        repository.name(),
-                                        asked,
-                                        asked.base().subtrees().stream()
-                                                .map(each -> confirmed.apply(each.directory()))
-                                                .map(java.util.Optional::ofNullable)
-                                                .toList()),
-                                ask));
+                kept);
     }
 
     /**
@@ -216,51 +198,6 @@ public final class SourceStart {
                 landed != null ? landed : base == null ? "HEAD" : SourceInputs.branch(base));
     }
 
-    /** How the sources of one checkout are asked: anew, or from what was heard just before. */
-    private interface Asking {
-
-        List<SourceChecks.Check> of(
-                SourceChecks.Asked asked,
-                Function<String, SourceChecks.@Nullable Confirmed> confirmed,
-                Supplier<List<SourceChecks.Check>> ask);
-    }
-
-    /**
-     * Keeps for a moment that every source was ready, so a window that asks every few seconds
-     * whether a start could go on does not ask each forge as often. A refusal is never kept: the
-     * person is putting it right.
-     */
-    static final class ReadyAnswers {
-
-        private record Heard(List<SourceChecks.Check> checks, long at) {}
-
-        private final ConcurrentHashMap<Object, Heard> heard = new ConcurrentHashMap<>();
-        private final LongSupplier clock;
-
-        ReadyAnswers(final LongSupplier clock) {
-            this.clock = clock;
-        }
-
-        List<SourceChecks.Check> of(
-                final Object question, final Supplier<List<SourceChecks.Check>> ask) {
-            heard.values().removeIf(each -> old(each.at()));
-            final Heard kept = heard.get(question);
-            if (kept != null) {
-                return kept.checks();
-            }
-            final long at = clock.getAsLong();
-            final List<SourceChecks.Check> checks = ask.get();
-            if (!checks.isEmpty() && SourceChecks.ready(checks)) {
-                heard.put(question, new Heard(checks, at));
-            }
-            return checks;
-        }
-
-        private boolean old(final long at) {
-            return clock.getAsLong() - at >= REMEMBERED.toNanos();
-        }
-    }
-
     private static SubtreeHistory.Reading read(
             final PoreloContext context, final Path place, final String revision) {
         return new SubtreeHistory(context.runner(), place).read(revision);
@@ -275,7 +212,7 @@ public final class SourceStart {
             final @Nullable Path at,
             final @Nullable String branch,
             final CheckParts lines,
-            final Asking asking) {
+            final KeptAnswers.Reading kept) {
         final List<String> warnings = new ArrayList<>();
         for (final String directory : base.unproven()) {
             warnings.add(
@@ -315,18 +252,12 @@ public final class SourceStart {
         final SourceChecks.Asked asked = new SourceChecks.Asked(base, checkout, own, branch);
         return new Found(
                 base.commit(),
-                asking.of(
-                        asked,
-                        confirmed,
-                        () ->
-                                new SourceChecks(
-                                                SourceChecks.Parts.of(
-                                                        context,
-                                                        project.name(),
-                                                        repository.name(),
-                                                        confirmed),
-                                                lines)
-                                        .of(asked)),
+                new SourceChecks(
+                                SourceChecks.Parts.of(
+                                        context, project.name(), repository.name(), confirmed),
+                                lines,
+                                kept)
+                        .of(asked),
                 warnings);
     }
 

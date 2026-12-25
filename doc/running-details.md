@@ -326,8 +326,16 @@ journalctl --user -t porelo-steps -o cat -b
 - **The check before a start**, the daemon's `CanStart`, writes lines for its parts, with the task `-`: `check-machine`,
   `check-credentials`, `check-upstream`, and for each repository `check-source-branches`, `check-source-history` and
   `check-source-push`. Repositories are asked at the same time, so their lines overlap and only the number tells them
-  apart; none names a repository. A push asked beside the branches shows only what was still waited for. An answer heard
-  moments ago is used again without a line. A start makes these checks inside its own steps and writes none of them.
+  apart; none names a repository. A push asked beside the branches shows only what was still waited for. A start makes
+  these checks inside its own steps and writes none of them.
+- **A check takes over a repository's good answer** from a check before it for thirty seconds from the moment it came,
+  without a line, when the question is the same: the address, the branch and the task's branch. A refusal is never taken
+  over. Every answer ends at once when something on this machine changes that decides who reaches a repository, such as
+  the vault, whether it is open, the credentials, a confirmed host key, a kept address, the project's file or a forge
+  adapter. Nothing is taken over where such a change does not show: with a key of your ssh agent, a credential from a
+  file or an environment variable, or a token the host's own forge lends. The answers are only in the daemon's memory.
+- **A start asks every repository anew**, whatever a check heard a moment before.
+- **A check whose caller has gone ends**, with the questions it asked, and nothing of it is taken over.
 - **A wait for a person's answer** is a step of its own, begun before the question is shown: `wait-question` for a
   question at a terminal, `wait-passphrase` for a passphrase, `wait-secret` for a token or a key typed in,
   `wait-clearance` for a blocked connection, `wait-sign-in` for a sign-in at a service or with an agent, and

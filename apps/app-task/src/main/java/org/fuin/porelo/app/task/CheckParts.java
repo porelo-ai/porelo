@@ -2,6 +2,7 @@ package org.fuin.porelo.app.task;
 
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import org.fuin.porelo.core.process.CalledOff;
 import org.fuin.porelo.core.process.StepLog;
 import org.jspecify.annotations.Nullable;
 
@@ -35,17 +36,8 @@ enum CheckParts {
             step.ended(well.test(answer) ? StepLog.Result.OK : StepLog.Result.FAILED);
             return answer;
         } catch (final RuntimeException | Error ex) {
-            step.ended(calledOff(ex) ? StepLog.Result.CANCELED : StepLog.Result.FAILED);
+            step.ended(CalledOff.is(ex) ? StepLog.Result.CANCELED : StepLog.Result.FAILED);
             throw ex;
         }
-    }
-
-    private static boolean calledOff(final Throwable failure) {
-        for (Throwable each = failure; each != null; each = each.getCause()) {
-            if (each instanceof InterruptedException) {
-                return true;
-            }
-        }
-        return Thread.currentThread().isInterrupted();
     }
 }
