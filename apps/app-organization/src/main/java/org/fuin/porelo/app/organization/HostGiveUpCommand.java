@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
+import java.util.function.Supplier;
 import org.fuin.porelo.app.base.ForgeFactsView;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
@@ -19,6 +20,8 @@ import org.fuin.porelo.app.model.ForgeServices;
 import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.core.process.PersonWait;
+import org.fuin.porelo.core.process.StepLog;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.ForgeReadKeys;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
@@ -381,8 +384,8 @@ public class HostGiveUpCommand implements Callable<Integer>, PoreloFactory.Conte
             return held.toCharArray();
         }
         if (machine.input().terminal() && System.console() != null) {
-            final char[] typed = System.console().readPassword("Central forge token: ");
-            return typed == null || typed.length == 0 ? null : checked(typed);
+            final java.io.Console console = System.console();
+            return typed(() -> console.readPassword("Central forge token: "));
         }
         final InputStream in = machine.input().stream();
         final byte[] read = in.readNBytes(MOST_TOKEN_BYTES + 1);
@@ -395,6 +398,12 @@ public class HostGiveUpCommand implements Callable<Integer>, PoreloFactory.Conte
         } finally {
             Arrays.fill(read, (byte) 0);
         }
+    }
+
+    /** The token a person types, as one wait of the step log; {@code null} when none was. */
+    static char @Nullable [] typed(final Supplier<char @Nullable []> reading) {
+        final char[] typed = PersonWait.asked(StepLog.Name.WAIT_SECRET, reading::get);
+        return typed == null || typed.length == 0 ? null : checked(typed);
     }
 
     private static char[] checked(final char[] token) {

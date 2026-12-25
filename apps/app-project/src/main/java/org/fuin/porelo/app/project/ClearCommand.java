@@ -4,6 +4,7 @@ import java.io.PrintWriter;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TerminalQuestions;
 import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.task.TaskControl;
@@ -38,7 +39,7 @@ public class ClearCommand implements Callable<Integer>, PoreloFactory.ContextAwa
     private boolean noInput;
 
     /** Who is asked to clear what is listed: this process's terminal, or nobody without one. */
-    Offer.Asker asker = Offer.atTerminal() ? Offer.Asker.terminal() : Offer.Asker.NOBODY;
+    Offer.Asker asker = Offer.atTerminal() ? TerminalQuestions.asker() : Offer.Asker.NOBODY;
 
     @Option(names = "--dry-run", description = "Lists what would go, and removes nothing.")
     private boolean dryRun;

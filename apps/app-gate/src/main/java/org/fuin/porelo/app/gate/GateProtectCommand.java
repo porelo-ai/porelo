@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TerminalQuestions;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.wire.Directories;
@@ -155,7 +156,7 @@ public class GateProtectCommand implements Callable<Integer>, PoreloFactory.Cont
                 if (appendOffer(
                         hookFile,
                         Offer.atTerminal()
-                                ? new Offer(Offer.Asker.terminal(), false, false, err)
+                                ? new Offer(TerminalQuestions.asker(), false, false, err)
                                 : Offer.NOBODY)) {
                     Files.writeString(
                             hookFile,

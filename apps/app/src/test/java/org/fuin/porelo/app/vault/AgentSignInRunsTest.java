@@ -366,4 +366,120 @@ class AgentSignInRunsTest {
                                 .isInstanceOf(AgentSignInRuns.Refused.class));
         assertThat(signIns.running("example")).as("nothing is left running").isEmpty();
     }
+
+    @Test
+    void aSignInThatRunsIsOneWaitForThePersonAndSaysHowItEnded() throws Exception {
+        try (org.fuin.porelo.testing.StepLines steps = new org.fuin.porelo.testing.StepLines()) {
+            for (final AgentLogin.Outcome outcome :
+                    java.util.List.of(AgentLogin.Outcome.STORED, AgentLogin.Outcome.FAILED)) {
+                final Stand stand = new Stand();
+                stand.outcome.set(outcome);
+                final AgentSignInRuns signIns =
+                        new AgentSignInRuns(stand, LONG, Duration.ofMillis(10));
+                signIns.start("example", false, false);
+                final int before = steps.lines().size();
+                final var waited = later(() -> signIns.await("example"));
+                until(() -> steps.lines().size() > before);
+                stand.end.countDown();
+                waited.get(30, TimeUnit.SECONDS);
+            }
+
+            assertThat(steps.lines())
+                    .containsExactly(
+                            "task=- wait-sign-in start",
+                            "task=- wait-sign-in end result=ok",
+                            "task=- wait-sign-in start",
+                            "task=- wait-sign-in end result=failed");
+        }
+    }
+
+    @Test
+    void aSignInNobodyFinishesInTimeIsCanceledHereAndAtATerminal() {
+        final Stand stand = new Stand();
+        final AgentSignInRuns signIns =
+                new AgentSignInRuns(stand, Duration.ofMillis(300), Duration.ofMillis(10));
+        final Stand elsewhere = new Stand();
+        elsewhere.fromTerminal.set(Optional.of("porelo-login-1000000000009"));
+        try (org.fuin.porelo.testing.StepLines steps = new org.fuin.porelo.testing.StepLines()) {
+            signIns.start("example", false, false);
+            signIns.await("example");
+            new AgentSignInRuns(elsewhere, Duration.ofMillis(100), Duration.ofMillis(10))
+                    .await("example");
+
+            assertThat(steps.lines())
+                    .containsExactly(
+                            "task=- wait-sign-in start",
+                            "task=- wait-sign-in end result=canceled",
+                            "task=- wait-sign-in start",
+                            "task=- wait-sign-in end result=canceled");
+        } finally {
+            stand.end.countDown();
+        }
+    }
+
+    @Test
+    void aSignInThatNeverRanIsNoWaitForAPerson() throws Exception {
+        // Begun with the preparation, a sign-in refused before it ran read as one a person left.
+        final Stand stand = new Stand();
+        stand.outcome.set(AgentLogin.Outcome.RUNNING);
+        final AgentSignInRuns signIns = new AgentSignInRuns(stand, LONG, Duration.ofMillis(10));
+        try (org.fuin.porelo.testing.StepLines steps = new org.fuin.porelo.testing.StepLines()) {
+            final var start = later(() -> signIns.start("example", false, false));
+            until(() -> stand.signIns.get() == 1);
+            final Thread waiting =
+                    Thread.ofPlatform().daemon().start(() -> signIns.await("example"));
+            until(() -> waiting.getState() == Thread.State.TIMED_WAITING);
+            stand.end.countDown();
+            waiting.join(30_000);
+            start.get(30, TimeUnit.SECONDS);
+
+            assertThat(waiting.isAlive()).as("still waiting").isFalse();
+            assertThat(steps.lines()).as("nobody was asked to sign in").isEmpty();
+        }
+    }
+
+    @Test
+    void withNoTimeLeftNobodyIsWaitedFor() {
+        final Stand elsewhere = new Stand();
+        elsewhere.fromTerminal.set(Optional.of("porelo-login-1000000000009"));
+        final AgentSignInRuns.Run running = run();
+        running.started().complete("porelo-login-1000000000001");
+        try (org.fuin.porelo.testing.StepLines steps = new org.fuin.porelo.testing.StepLines()) {
+            assertThat(
+                            new AgentSignInRuns(elsewhere, Duration.ZERO, Duration.ofMillis(10))
+                                    .await("example"))
+                    .isEqualTo(new AgentSignInRuns.Ended(false, "TIMED_OUT"));
+            assertThat(AgentSignInRuns.result(running, System.nanoTime() - 1)).isNull();
+
+            assertThat(steps.lines()).isEmpty();
+        }
+    }
+
+    @Test
+    void aSignInThatFailedIsAFailureOnAnInterruptedThreadToo() {
+        final AgentSignInRuns.Run failed = run();
+        failed.ended().complete(new AgentLogin.Result(AgentLogin.Outcome.FAILED, "", "", 0, ""));
+        final AgentSignInRuns.Run broken = run();
+        broken.ended().completeExceptionally(new IllegalStateException("marker"));
+        final long deadline = System.nanoTime() + LONG.toNanos();
+        try (org.fuin.porelo.testing.StepLines steps = new org.fuin.porelo.testing.StepLines()) {
+            Thread.currentThread().interrupt();
+            AgentSignInRuns.result(failed, deadline);
+            AgentSignInRuns.result(broken, deadline);
+
+            assertThat(steps.lines())
+                    .filteredOn(line -> line.contains(" end "))
+                    .containsExactly(
+                            "task=- wait-sign-in end result=failed",
+                            "task=- wait-sign-in end result=failed");
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    private static AgentSignInRuns.Run run() {
+        return new AgentSignInRuns.Run(
+                new java.util.concurrent.CompletableFuture<>(),
+                new java.util.concurrent.CompletableFuture<>());
+    }
 }

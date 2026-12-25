@@ -28,12 +28,6 @@ public interface VaultPrompt {
      * @return A prompt that asks only when standard input and output are a terminal.
      */
     static VaultPrompt terminal() {
-        return prompt -> {
-            final java.io.Console console = System.console();
-            // A console object alone is no terminal: since Java 22 one exists for a pipe too.
-            return console == null || !console.isTerminal()
-                    ? null
-                    : console.readPassword("%s", prompt);
-        };
+        return TerminalQuestions.passphrase();
     }
 }

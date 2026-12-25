@@ -15,6 +15,8 @@ import org.fuin.porelo.app.taskstate.AgentBinary;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.app.taskstate.TaskRepositories;
 import org.fuin.porelo.app.taskstate.TaskRunner;
+import org.fuin.porelo.core.process.PersonWait;
+import org.fuin.porelo.core.process.StepLog;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.runtime.ContainerSummary;
 import picocli.CommandLine.Command;
@@ -106,9 +108,28 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
         if (tty == null || !tty.isTerminal()) {
             return false;
         }
-        out.print(container + " is not running. Start it and attach? [Y/n] ");
-        out.flush();
-        return consented(tty.readLine());
+        return consented(askedToStart(out, tty::readLine));
+    }
+
+    /**
+     * Shows the question above and reads its answer, as one wait of the step log for this task.
+     *
+     * @param out Where the question is asked.
+     * @param reading Reads a line; {@code null} at end of input.
+     * @return The answer, or {@code null}.
+     */
+    @org.jspecify.annotations.Nullable
+    String askedToStart(
+            final PrintWriter out,
+            final java.util.function.Supplier<@org.jspecify.annotations.Nullable String> reading) {
+        return PersonWait.asked(
+                StepLog.Name.WAIT_QUESTION,
+                () -> container,
+                () -> {
+                    out.print(container + " is not running. Start it and attach? [Y/n] ");
+                    out.flush();
+                    return reading.get();
+                });
     }
 
     /**

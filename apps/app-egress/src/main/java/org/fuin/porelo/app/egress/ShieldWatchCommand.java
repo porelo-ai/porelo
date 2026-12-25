@@ -22,6 +22,8 @@ import org.fuin.porelo.clearance.ClearanceService;
 import org.fuin.porelo.clearance.Decision;
 import org.fuin.porelo.clearance.DesktopPrompt;
 import org.fuin.porelo.clearance.Verdict;
+import org.fuin.porelo.core.process.PersonWait;
+import org.fuin.porelo.core.process.StepLog;
 import org.fuin.porelo.shield.BlockedConnection;
 import org.fuin.porelo.shield.NftRuleset;
 import org.jspecify.annotations.Nullable;
@@ -336,6 +338,7 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
             final org.fuin.porelo.wire.Waiting waiting =
                     new org.fuin.porelo.wire.Waiting(socketDirectory());
             hub.onAsking(waiting::asking, waiting::answered);
+            logWaits(hub);
             if (prompt instanceof DesktopPrompt) {
                 // A click at the account's desktop is its owner's own answer; a fixed answer, or
                 // no desktop at all, names nobody.
@@ -492,7 +495,6 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
                 return hub.handle(blocked);
             }
 
-            hub.prepare(blocked);
             final java.util.Map<String, Object> prompt = new java.util.LinkedHashMap<>();
             prompt.put("key", blocked.key());
             prompt.put("destination", destination);
@@ -525,19 +527,25 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
             // Keyed by the same key the hub deduplicates on, so the two cannot disagree about what
             // one question is. It grows with distinct destinations, exactly as the hub's own map
             // does, and a watcher lives as long as its task.
-            prompt.put(
-                    "deadline",
-                    timeoutSeconds <= 0
-                            ? ""
-                            : deadlines.computeIfAbsent(
-                                    blocked.key(),
-                                    ignored ->
-                                            java.time.Instant.now()
-                                                    .plusSeconds(timeoutSeconds)
-                                                    .toString()));
-            service.publish(prompt);
-
-            return hub.handle(blocked);
+            return hub.handle(
+                    blocked,
+                    question -> {
+                        if (!question) {
+                            // Taken up since it was looked at above.
+                            return;
+                        }
+                        prompt.put(
+                                "deadline",
+                                timeoutSeconds <= 0
+                                        ? ""
+                                        : deadlines.computeIfAbsent(
+                                                blocked.key(),
+                                                ignored ->
+                                                        java.time.Instant.now()
+                                                                .plusSeconds(timeoutSeconds)
+                                                                .toString()));
+                        service.publish(prompt);
+                    });
         } catch (RuntimeException ex) {
             // A line the reader could not have produced is not worth stopping for; a partially
             // written last line is normal when following a file that is still being appended to.
@@ -880,6 +888,30 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
         } catch (final IOException ex) {
             // The reader ended; its end is the watcher's to see.
         }
+    }
+
+    /**
+     * Has each question a person can answer written to the step log as one wait; a fixed answer or
+     * no time to answer waits for nobody.
+     *
+     * @param hub What puts the questions.
+     */
+    void logWaits(final ClearanceHub hub) {
+        if (allowAll || denyAll || timeoutSeconds <= 0) {
+            return;
+        }
+        hub.onQuestion(
+                () -> {
+                    final PersonWait wait =
+                            PersonWait.begun(StepLog.Name.WAIT_CLEARANCE, () -> container);
+                    return ending -> {
+                        switch (ending) {
+                            case ANSWERED -> wait.answered();
+                            case UNANSWERED -> wait.unanswered();
+                            case FAILED -> wait.failed();
+                        }
+                    };
+                });
     }
 
     private AutoCloseable prompt() {

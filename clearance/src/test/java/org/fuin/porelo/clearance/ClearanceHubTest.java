@@ -512,4 +512,298 @@ class ClearanceHubTest {
 
         assertThat(took).as("ms from the question to its end").isBetween(550L, 950L);
     }
+
+    /** What the hub told of its questions, each with the number it began with. */
+    private final List<String> told = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    private ClearanceHub telling(final ClearanceHub hub) {
+        final AtomicInteger number = new AtomicInteger();
+        hub.onQuestion(
+                () -> {
+                    final int one = number.incrementAndGet();
+                    told.add(one + " begins");
+                    return ending -> told.add(one + " " + ending + " allowed=" + allowed);
+                });
+        return hub;
+    }
+
+    @Test
+    void anAnswerAtTheDesktopIsToldOnceItsDecisionTookEffectAndNoRepeatIsTold() {
+        final ClearanceHub hub = telling(hub(Verdict.ALLOW));
+
+        hub.handle(ONE_ONE_ONE_ONE, question -> told.add("published"));
+        hub.handle(ONE_ONE_ONE_ONE);
+
+        assertThat(told).containsExactly("1 begins", "published", "1 ANSWERED allowed=[1.1.1.1]");
+    }
+
+    @Test
+    void aClientsAnswerEndsTheQuestionWhileItsPromptIsStillShown() {
+        final ClearanceHub[] holder = new ClearanceHub[1];
+        final List<String> whileShown = new ArrayList<>();
+        holder[0] =
+                telling(
+                        new ClearanceHub(
+                                "uc",
+                                "shell",
+                                request -> {
+                                    holder[0].decide(
+                                            "tcp/1.1.1.1/443", "1.1.1.1", Verdict.ALLOW, null);
+                                    whileShown.addAll(told);
+                                    return Verdict.TIMEOUT;
+                                },
+                                address -> {
+                                    allowed.add(address);
+                                }));
+
+        holder[0].handle(ONE_ONE_ONE_ONE);
+
+        assertThat(whileShown)
+                .as("the person answered; what still runs is the notification")
+                .containsExactly("1 begins", "1 ANSWERED allowed=[1.1.1.1]");
+        assertThat(told).as("told once").hasSize(2);
+    }
+
+    @Test
+    void aClientsAnswerToWhatWasJustPublishedEndsTheQuestionBeforeAnyPrompt() {
+        final ClearanceHub hub = telling(hub(Verdict.ALLOW));
+
+        hub.handle(
+                ONE_ONE_ONE_ONE,
+                question -> hub.decide("tcp/1.1.1.1/443", "1.1.1.1", Verdict.DENY, null));
+
+        assertThat(asked).as("prompts shown").hasValue(0);
+        assertThat(told).containsExactly("1 begins", "1 ANSWERED allowed=[]");
+    }
+
+    @Test
+    void aQuestionThatRanOutIsUnansweredAndOneThatBrokeFailed() {
+        telling(hub(Verdict.TIMEOUT)).handle(ONE_ONE_ONE_ONE);
+        final Error broken = new Error("marker");
+        final ClearanceHub breaking =
+                telling(
+                        new ClearanceHub(
+                                "uc",
+                                "shell",
+                                request -> {
+                                    throw broken;
+                                },
+                                address -> {}));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> breaking.handle(ONE_ONE_ONE_ONE))
+                .isSameAs(broken);
+
+        assertThat(told)
+                .containsExactly(
+                        "1 begins", "1 UNANSWERED allowed=[]", "1 begins", "1 FAILED allowed=[]");
+    }
+
+    @Test
+    void whatIsSettledWithoutAPersonIsNoQuestion() {
+        final ClearanceHub hub = telling(hub(Verdict.ALLOW));
+        hub.decide("tcp/1.1.1.1/443", "1.1.1.1", Verdict.DENY, null);
+        hub.unasked("9.9.9.9"::equals);
+
+        hub.handle(ONE_ONE_ONE_ONE);
+        hub.handle(QUAD_NINE);
+        assertThat(told).as("decided already, or never asked about").isEmpty();
+        for (int i = 0; i < ClearanceHub.MAX_QUESTIONS; i++) {
+            hub.handle(new Blocked("10.0.0." + i, 443, "tcp", "10.0.0." + i + ":443"));
+        }
+        told.clear();
+        hub.handle(new Blocked("10.0.1.1", 443, "tcp", "10.0.1.1:443"));
+
+        assertThat(asked).as("prompts shown").hasValue(ClearanceHub.MAX_QUESTIONS);
+        assertThat(told).as("past the limit nobody is asked").isEmpty();
+    }
+
+    @Test
+    void twoQuestionsAtOnceEachHaveTheirOwnEnd() throws Exception {
+        final java.util.concurrent.CountDownLatch bothOpen =
+                new java.util.concurrent.CountDownLatch(2);
+        final java.util.concurrent.CountDownLatch firstOver =
+                new java.util.concurrent.CountDownLatch(1);
+        final ClearanceHub hub =
+                telling(
+                        new ClearanceHub(
+                                "uc",
+                                "shell",
+                                request -> {
+                                    bothOpen.countDown();
+                                    await(bothOpen);
+                                    if (request.address().equals("1.1.1.1")) {
+                                        await(firstOver);
+                                        return Verdict.TIMEOUT;
+                                    }
+                                    return Verdict.DENY;
+                                },
+                                address -> {}));
+        final Thread one = Thread.ofPlatform().start(() -> hub.handle(ONE_ONE_ONE_ONE));
+        while (told.isEmpty()) {
+            Thread.onSpinWait();
+        }
+        hub.handle(QUAD_NINE);
+        firstOver.countDown();
+        one.join(5_000);
+
+        assertThat(told)
+                .containsExactly(
+                        "1 begins", "2 begins", "2 ANSWERED allowed=[]", "1 UNANSWERED allowed=[]");
+    }
+
+    private static void await(final java.util.concurrent.CountDownLatch latch) {
+        try {
+            latch.await(5, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    @Test
+    void anotherAnswerNeverWaitsWhileAQuestionIsTold() {
+        // The journal may take a second for a line: under the hub's lock, a person's allow would
+        // wait for it, and with it the task.
+        final ClearanceHub hub = hub(Verdict.ALLOW);
+        final List<Boolean> free = new ArrayList<>();
+        final Runnable another =
+                () -> {
+                    final Thread answering =
+                            Thread.ofPlatform()
+                                    .daemon()
+                                    .start(
+                                            () ->
+                                                    hub.decide(
+                                                            "tcp/9.9.9.9/443",
+                                                            "9.9.9.9",
+                                                            Verdict.DENY,
+                                                            null));
+                    try {
+                        free.add(answering.join(java.time.Duration.ofSeconds(2)));
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                    }
+                };
+        hub.onQuestion(
+                () -> {
+                    another.run();
+                    return ending -> another.run();
+                });
+
+        hub.handle(ONE_ONE_ONE_ONE);
+        hub.handle(
+                new Blocked("8.8.8.8", 443, "tcp", "8.8.8.8:443"),
+                question -> hub.decide("tcp/8.8.8.8/443", "8.8.8.8", Verdict.DENY, null));
+
+        assertThat(free)
+                .as("another answer goes through while a beginning or an end is told")
+                .containsExactly(true, true, true, true);
+    }
+
+    /** A hub whose log holds the first question it is told of until the latch opens. */
+    private ClearanceHub holdingItsFirstLine(
+            final java.util.concurrent.CountDownLatch reached,
+            final java.util.concurrent.CountDownLatch goOn) {
+        final ClearanceHub hub = hub(Verdict.DENY);
+        hub.onQuestion(
+                () -> {
+                    told.add("begins");
+                    if (reached.getCount() > 0) {
+                        reached.countDown();
+                        await(goOn);
+                    }
+                    return ending -> told.add(ending.name());
+                });
+        return hub;
+    }
+
+    @Test
+    void aRetryWhileTheFirstOnesLineIsWrittenPutsNoQuestionOfItsOwn() throws Exception {
+        // The retry was shown to the person instead, and the wait in the log ended at once.
+        final var reached = new java.util.concurrent.CountDownLatch(1);
+        final var goOn = new java.util.concurrent.CountDownLatch(1);
+        final ClearanceHub hub = holdingItsFirstLine(reached, goOn);
+        final Thread first =
+                Thread.ofPlatform()
+                        .start(
+                                () ->
+                                        hub.handle(
+                                                ONE_ONE_ONE_ONE,
+                                                question -> told.add("first " + question)));
+        await(reached);
+
+        final Verdict retried =
+                hub.handle(ONE_ONE_ONE_ONE, question -> told.add("retry " + question));
+        final int askedByTheRetry = asked.get();
+        goOn.countDown();
+        first.join(5_000);
+
+        assertThat(retried).as("blocked while the person is asked").isEqualTo(Verdict.DENY);
+        assertThat(askedByTheRetry).as("prompts the retry put").isZero();
+        assertThat(asked).as("prompts in all").hasValue(1);
+        assertThat(told).containsExactly("begins", "retry false", "first true", "ANSWERED");
+    }
+
+    @Test
+    void theLastPlaceIsTakenBeforeItsLineIsWritten() throws Exception {
+        // Counted only afterwards, every connection of a burst began a line of its own.
+        final var reached = new java.util.concurrent.CountDownLatch(1);
+        final var goOn = new java.util.concurrent.CountDownLatch(1);
+        final ClearanceHub hub = hub(Verdict.DENY);
+        for (int i = 1; i < ClearanceHub.MAX_QUESTIONS; i++) {
+            hub.handle(new Blocked("10.0.0." + i, 443, "tcp", "10.0.0." + i + ":443"));
+        }
+        hub.onQuestion(
+                () -> {
+                    told.add("begins");
+                    reached.countDown();
+                    await(goOn);
+                    return ending -> told.add(ending.name());
+                });
+        final Thread last = Thread.ofPlatform().start(() -> hub.handle(ONE_ONE_ONE_ONE));
+        await(reached);
+
+        final Thread past =
+                Thread.ofPlatform()
+                        .start(
+                                () ->
+                                        hub.handle(
+                                                QUAD_NINE,
+                                                question -> told.add("past " + question)));
+        final boolean over = past.join(java.time.Duration.ofSeconds(2));
+        goOn.countDown();
+        last.join(5_000);
+        past.join(5_000);
+
+        assertThat(over).as("one past the limit waits for no line").isTrue();
+        assertThat(told).containsExactly("begins", "past true", "ANSWERED");
+        assertThat(announced)
+                .filteredOn(decision -> decision.source().equals(Decision.LIMIT))
+                .as("refused for the limit, once")
+                .hasSize(1);
+        assertThat(asked).hasValue(ClearanceHub.MAX_QUESTIONS);
+    }
+
+    @Test
+    void aQuestionThatCouldNotBePublishedIsAskedAtTheNextPacket() {
+        // Its place kept, a destination nobody was ever asked about stayed denied for the run.
+        final ClearanceHub hub = telling(hub(Verdict.ALLOW));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                hub.handle(
+                                        ONE_ONE_ONE_ONE,
+                                        question -> {
+                                            throw new IllegalStateException("marker");
+                                        }))
+                .isInstanceOf(IllegalStateException.class);
+        final Verdict next = hub.handle(ONE_ONE_ONE_ONE);
+
+        assertThat(next).isEqualTo(Verdict.ALLOW);
+        assertThat(told)
+                .containsExactly(
+                        "1 begins",
+                        "1 FAILED allowed=[]",
+                        "2 begins",
+                        "2 ANSWERED allowed=[1.1.1.1]");
+    }
 }

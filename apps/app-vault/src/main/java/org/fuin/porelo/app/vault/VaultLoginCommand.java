@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TerminalQuestions;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.jspecify.annotations.Nullable;
@@ -135,14 +136,7 @@ public class VaultLoginCommand implements Callable<Integer>, PoreloFactory.Conte
                             agent == null
                                     ? root.execute("vault", "import")
                                     : root.execute("vault", "import", agent),
-                    question -> {
-                        final java.io.Console console = System.console();
-                        // A console object alone is no terminal: since Java 22 one exists for a
-                        // pipe too.
-                        return console == null || !console.isTerminal()
-                                ? null
-                                : console.readLine("%s ", question);
-                    },
+                    TerminalQuestions.asker()::ask,
                     signIn.vault(),
                     signIn.opening());
         }
@@ -262,7 +256,7 @@ public class VaultLoginCommand implements Callable<Integer>, PoreloFactory.Conte
                 && Offer.atTerminal()) {
             final String entry = keyEntry(agentName);
             err.println("porelo: " + result.detail());
-            if (new Offer(Offer.Asker.terminal(), false, false, err)
+            if (new Offer(TerminalQuestions.asker(), false, false, err)
                     .confirm(
                             "'" + agentName + "' signs in with a key",
                             "Store its key as '"

@@ -6,6 +6,8 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.process.PersonWait;
+import org.fuin.porelo.core.process.StepLog;
 import org.fuin.porelo.gate.LocalRepository;
 import org.fuin.porelo.runtime.ContainerSummary;
 import org.jspecify.annotations.Nullable;
@@ -350,10 +352,26 @@ public final class TaskTarget {
         if (console == null || !console.isTerminal()) {
             return null;
         }
-        return question -> {
-            out.print(question + " ");
-            out.flush();
-            return console.readLine();
-        };
+        return asking(out, console::readLine);
+    }
+
+    /**
+     * Returns an asker that shows a question and reads its answer, as one wait of the step log.
+     *
+     * @param out Where the question is shown.
+     * @param reading Reads a line; {@code null} at end of input.
+     * @return The asker.
+     */
+    static Asker asking(
+            final java.io.PrintWriter out,
+            final java.util.function.Supplier<@Nullable String> reading) {
+        return question ->
+                PersonWait.asked(
+                        StepLog.Name.WAIT_QUESTION,
+                        () -> {
+                            out.print(question + " ");
+                            out.flush();
+                            return reading.get();
+                        });
     }
 }

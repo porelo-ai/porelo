@@ -31,21 +31,6 @@ public final class Offer {
          * @return What was typed, or {@code null} when nobody can be asked.
          */
         @Nullable String ask(String question);
-
-        /**
-         * Returns the asker of this process's terminal.
-         *
-         * @return One that asks only when standard input and output are a terminal.
-         */
-        static Asker terminal() {
-            return question -> {
-                final java.io.Console console = System.console();
-                // A console object alone is no terminal: since Java 22 one exists for a pipe too.
-                return console == null || !console.isTerminal()
-                        ? null
-                        : console.readLine("%s ", question);
-            };
-        }
     }
 
     /**

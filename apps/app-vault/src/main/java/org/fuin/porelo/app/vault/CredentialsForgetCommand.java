@@ -4,6 +4,7 @@ import java.io.PrintWriter;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TerminalQuestions;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import picocli.CommandLine.Command;
@@ -63,7 +64,7 @@ public class CredentialsForgetCommand implements Callable<Integer>, PoreloFactor
                 && removeToo(
                         inVault,
                         Offer.atTerminal()
-                                ? new Offer(Offer.Asker.terminal(), false, false, err)
+                                ? new Offer(TerminalQuestions.asker(), false, false, err)
                                 : Offer.NOBODY)) {
             return removeSecret(out, err, inVault);
         }

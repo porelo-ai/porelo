@@ -328,6 +328,18 @@ journalctl --user -t porelo-steps -o cat -b
   `check-source-push`. Repositories are asked at the same time, so their lines overlap and only the number tells them
   apart; none names a repository. A push asked beside the branches shows only what was still waited for. An answer heard
   moments ago is used again without a line. A start makes these checks inside its own steps and writes none of them.
+- **A wait for a person's answer** is a step of its own, begun before the question is shown: `wait-question` for a
+  question at a terminal, `wait-passphrase` for a passphrase, `wait-secret` for a token or a key typed in,
+  `wait-clearance` for a blocked connection, `wait-sign-in` for a sign-in at a service or with an agent, and
+  `wait-certificate` for a certificate from the person's own computer. It is `ok` when an answer came, a refusal too,
+  `canceled` when the time ran out, the input ended, or whoever was asked went away, and `failed` when the question could
+  not be put or its answer not be read. A pasted key of many lines is one wait. The task is named for a clearance question,
+  for attaching to a stopped task and for what a start or a task's return asks once its container's name is known, and is
+  `-` everywhere else. A wait within a step of a start counts in that step's milliseconds too.
+- **No wait is written** where nobody is asked: without a terminal, for an answer given beforehand such as `--yes`, and for
+  clearance that allows or denies everything by itself. `porelo-host` writes none, nor do questions of the programs Porelo
+  only starts, such as `ssh-keygen`, `keepassxc-cli` or an agent's own login screen. A start over ssh, whose certificate
+  the person's computer signs by itself, writes none for it either.
 - **The result is** `ok`, `failed`, or `canceled` when it was called off or a start begins again with other options. `check-machine`,
   `check-credentials` and `check-upstream` failed when they refuse the start, the lines for a repository when it gave no
   answer, `check-source-history` also when the repository lacks the commit. A branch that is missing or taken refuses the

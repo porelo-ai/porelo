@@ -5,6 +5,7 @@ import java.io.PrintWriter;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TerminalQuestions;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.model.GateSupport;
@@ -88,7 +89,7 @@ public class TalkHoldCommand implements Callable<Integer>, PoreloFactory.Context
                         : ProjectSource.chosen(
                                 context,
                                 Offer.atTerminal()
-                                        ? new Offer(Offer.Asker.terminal(), false, false, err)
+                                        ? new Offer(TerminalQuestions.asker(), false, false, err)
                                         : Offer.NOBODY,
                                 "porelo talk hold --project <name>");
         if (name == null) {

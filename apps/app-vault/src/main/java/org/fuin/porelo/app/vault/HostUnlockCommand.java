@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TerminalQuestions;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.signing.PinnedHostSsh;
 import org.fuin.porelo.core.process.Command;
@@ -77,7 +78,7 @@ public class HostUnlockCommand implements Callable<Integer>, PoreloFactory.Conte
             description = "Remote porelo executable, for example ~/.local/bin/porelo.")
     private String remotePorelo;
 
-    Offer.Asker asker = Offer.Asker.terminal();
+    Offer.Asker asker = TerminalQuestions.asker();
 
     @Spec private CommandSpec spec;
 

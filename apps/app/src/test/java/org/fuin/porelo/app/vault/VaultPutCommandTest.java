@@ -1208,4 +1208,66 @@ class VaultPutCommandTest {
         assertThat(err.toString()).contains("nothing on standard input");
         assertThat(context.vault().read(context.requireOpener())).doesNotContainKey("search-key");
     }
+
+    @Test
+    void aPastedKeyOfManyLinesIsOneWaitWrittenOutsideTheHeldEcho(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws Exception {
+        // One pair for each line would read as so many answers, and a line written while the echo
+        // is
+        // off keeps the terminal so for as long as the journal takes.
+        final java.util.List<String> events = new java.util.ArrayList<>();
+        try (org.fuin.porelo.core.process.StepLog.Installed installed =
+                org.fuin.porelo.core.process.StepLog.install(
+                        org.fuin.porelo.core.process.StepLog.of(
+                                "porelo",
+                                line ->
+                                        events.add(
+                                                line.replaceAll("^.* (task=)", "$1")
+                                                        .replaceAll(" ms=\\d+$", ""))))) {
+            VaultPutCommand.valueFrom(
+                    "forge-work",
+                    pasting(linesOf(keygen(dir, "ed25519")), events),
+                    new java.io.ByteArrayInputStream(new byte[0]),
+                    null,
+                    stty(events));
+        }
+
+        assertThat(events).startsWith("task=- wait-secret start", "save", "echo off", "prompt");
+        assertThat(events).endsWith("restore", "task=- wait-secret end result=ok");
+        assertThat(events)
+                .filteredOn(event -> event.startsWith("task="))
+                .as("one pair for the whole paste")
+                .hasSize(2);
+    }
+
+    @Test
+    void aSecretThatNeverCameIsCanceledAndOneFromAPipeIsNoWait() throws Exception {
+        try (org.fuin.porelo.testing.StepLines steps = new org.fuin.porelo.testing.StepLines()) {
+            VaultPutCommand.valueFrom(
+                    "forge-work",
+                    null,
+                    new java.io.ByteArrayInputStream(
+                            "sk-piped".getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                    null,
+                    noTerminal());
+            assertThat(steps.lines()).as("nobody typed it").isEmpty();
+
+            assertThatThrownBy(
+                            () ->
+                                    VaultPutCommand.valueFrom(
+                                            "forge-work",
+                                            pasting(
+                                                    java.util.List.of(
+                                                            "-----BEGIN OPENSSH PRIVATE KEY-----"
+                                                                    .toCharArray()),
+                                                    new java.util.ArrayList<>()),
+                                            new java.io.ByteArrayInputStream(new byte[0]),
+                                            null,
+                                            stty(new java.util.ArrayList<>())))
+                    .isInstanceOf(org.fuin.porelo.vault.VaultException.class);
+            assertThat(steps.lines())
+                    .isEqualTo(
+                            org.fuin.porelo.testing.StepLines.pair("-", "wait-secret", "canceled"));
+        }
+    }
 }

@@ -983,16 +983,22 @@ class IdentityKeePassXcTest {
             throws Exception {
         final KeePassXcStandIn keepass = standIn(KeePassXcStandIn.Mode.SERVES_AFTER_UNLOCK);
 
-        assertThat(
-                        create(
-                                keepass.store(Duration.ofSeconds(20)),
-                                "--keepassxc",
-                                keepass.database.toString(),
-                                "--entry",
-                                "alice",
-                                "--json"))
-                .as(registry.err.toString())
-                .isZero();
+        try (org.fuin.porelo.testing.StepLines steps = new org.fuin.porelo.testing.StepLines()) {
+            assertThat(
+                            create(
+                                    keepass.store(Duration.ofSeconds(20)),
+                                    "--keepassxc",
+                                    keepass.database.toString(),
+                                    "--entry",
+                                    "alice",
+                                    "--json"))
+                    .as(registry.err.toString())
+                    .isZero();
+            assertThat(steps.lines())
+                    .as("the wait for the person to unlock the database")
+                    .isEqualTo(
+                            org.fuin.porelo.testing.StepLines.pair("-", "wait-passphrase", "ok"));
+        }
         assertThat(served()).containsExactly((String) registry.answer().get("key"));
         assertThat(cardFile()).exists();
         assertThat(keepass.guiCalls()).containsExactly("--lock", keepass.database.toString());

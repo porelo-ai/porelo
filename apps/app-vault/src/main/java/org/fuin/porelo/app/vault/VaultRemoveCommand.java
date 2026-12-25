@@ -6,6 +6,7 @@ import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.ForgeFactsView;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TerminalQuestions;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.kernel.VaultNames;
 import org.fuin.porelo.app.model.CredentialLifetime;
@@ -209,7 +210,7 @@ public class VaultRemoveCommand implements Callable<Integer>, PoreloFactory.Cont
                         name,
                         where,
                         Offer.atTerminal()
-                                ? new Offer(Offer.Asker.terminal(), false, false, err)
+                                ? new Offer(TerminalQuestions.asker(), false, false, err)
                                 : Offer.NOBODY)) {
             withoutRevoking = true;
         }

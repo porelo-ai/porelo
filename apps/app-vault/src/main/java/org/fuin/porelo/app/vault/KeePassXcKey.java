@@ -13,12 +13,15 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.cli.StandardInput;
 import org.fuin.porelo.app.kernel.ShellSeconds;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.process.PersonWait;
+import org.fuin.porelo.core.process.StepLog;
 import org.fuin.porelo.vault.AgentKey;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.SigningKey;
@@ -253,21 +256,44 @@ record KeePassXcKey(
             // No KeePassXC runs to load the entry, and nobody can unlock it there: said at once.
             throw notServed(path, file.toString(), fingerprint, false, change);
         }
-        show(context, file.toString());
-        say(
-                "KeePassXC loads the new key only when "
-                        + AnswerText.printable(file.toString())
-                        + " is unlocked again, so Porelo has locked KeePassXC's databases:"
-                        + " unlock "
-                        + AnswerText.printable(file.toString())
-                        + " in KeePassXC's window; Porelo waits up to "
-                        + waited.toSeconds()
-                        + " s.\n");
-        if (served(socket, fingerprint, waited, poll)) {
+        if (unlocked(
+                context,
+                file.toString(),
+                waited,
+                () -> served(socket, fingerprint, waited, poll))) {
             forget(context, change);
             return new Made(path, fingerprint);
         }
         throw notServed(path, file.toString(), fingerprint, true, change);
+    }
+
+    /**
+     * Shows a database to unlock and waits until the key it holds is served, as one wait of the
+     * step log for the passphrase the person types in KeePassXC.
+     */
+    private boolean unlocked(
+            final PoreloContext context,
+            final String file,
+            final Duration waited,
+            final BooleanSupplier served) {
+        try (PersonWait wait = PersonWait.begun(StepLog.Name.WAIT_PASSPHRASE)) {
+            show(context, file);
+            say(
+                    "KeePassXC loads the new key only when "
+                            + AnswerText.printable(file)
+                            + " is unlocked again, so Porelo has locked KeePassXC's databases:"
+                            + " unlock "
+                            + AnswerText.printable(file)
+                            + " in KeePassXC's window; Porelo waits up to "
+                            + waited.toSeconds()
+                            + " s.\n");
+            if (served.getAsBoolean()) {
+                wait.answered();
+                return true;
+            }
+            wait.unanswered();
+            return false;
+        }
     }
 
     /**

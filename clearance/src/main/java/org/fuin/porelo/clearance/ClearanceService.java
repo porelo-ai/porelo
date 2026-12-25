@@ -112,19 +112,21 @@ public class ClearanceService implements AutoCloseable {
             event.put("destination", destination);
             event.put("port", port);
             event.put("protocol", protocol);
-            // A question is kept for a later subscriber by its key; what the hub settles without
-            // asking is no question and is not kept, since nothing would end it.
-            final String key = key(protocol, destination, port);
-            if (!hub.settled(key) && !hub.neverAsked(destination)) {
-                event.put("key", key);
-            }
             final String shown = port == 0 ? destination : destination + ":" + port;
             final Blocked blocked = new Blocked(destination, port, protocol, shown);
-            if (!hub.settled(key) && !hub.neverAsked(destination)) {
-                hub.prepare(blocked);
-            }
-            broadcast(event);
-            return new ReportAnswer(hub.handle(blocked).name().toLowerCase(java.util.Locale.ROOT));
+            final Verdict verdict =
+                    hub.handle(
+                            blocked,
+                            question -> {
+                                // A question is kept for a later subscriber by its key; what the
+                                // hub settles without asking is no question and is not kept, since
+                                // nothing would end it.
+                                if (question) {
+                                    event.put("key", key(protocol, destination, port));
+                                }
+                                broadcast(event);
+                            });
+            return new ReportAnswer(verdict.name().toLowerCase(java.util.Locale.ROOT));
         }
 
         @Override

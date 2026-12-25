@@ -16,7 +16,9 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProviderViews;
 import org.fuin.porelo.app.kernel.CredentialHeaders;
 import org.fuin.porelo.app.kernel.SelectedProvider;
+import org.fuin.porelo.core.process.PersonWait;
 import org.fuin.porelo.core.process.RunningTelemetry;
+import org.fuin.porelo.core.process.StepLog;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -144,8 +146,7 @@ public final class AgentSignInRuns {
      * @param started Its container's name, once it runs.
      * @param ended Its result, once it ended.
      */
-    private record Run(
-            CompletableFuture<String> started, CompletableFuture<AgentLogin.Result> ended) {}
+    record Run(CompletableFuture<String> started, CompletableFuture<AgentLogin.Result> ended) {}
 
     /** The sign-ins this daemon runs, by agent. */
     private final Map<String, Run> here = new ConcurrentHashMap<>();
@@ -415,41 +416,88 @@ public final class AgentSignInRuns {
         final long deadline = System.nanoTime() + limit.toNanos();
         final Run mine = here.get(agent);
         if (mine != null) {
-            final AgentLogin.Result result;
-            try {
-                result =
-                        mine.ended()
-                                .get(
-                                        Math.max(0, deadline - System.nanoTime()),
-                                        TimeUnit.NANOSECONDS);
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                return new Ended(false, "TIMED_OUT");
-            } catch (ExecutionException | TimeoutException ex) {
+            // The person signs in once it runs; until then its container is made.
+            if (!settled(mine, deadline)) {
                 return new Ended(false, "TIMED_OUT");
             }
             if (mine.started().isDone()) {
-                return ended(agent, result);
+                final AgentLogin.Result result = result(mine, deadline);
+                return result == null ? new Ended(false, "TIMED_OUT") : ended(agent, result);
             }
             // It never ran: a terminal's sign-in holds the lock, or it was refused.
         }
         if (machine.running(agent).isPresent()) {
-            // Started at a terminal, by another process: its lock is all that says it ends.
-            while (machine.running(agent).isPresent()) {
-                if (System.nanoTime() - deadline > 0) {
-                    return new Ended(false, "TIMED_OUT");
-                }
-                try {
-                    Thread.sleep(poll);
-                } catch (InterruptedException ex) {
-                    Thread.currentThread().interrupt();
-                    return new Ended(false, "TIMED_OUT");
-                }
+            if (!terminalEnded(agent, deadline)) {
+                return new Ended(false, "TIMED_OUT");
             }
             final State after = machine.state(agent, null);
             return after == State.SIGNED_IN ? new Ended(true, "") : new Ended(false, after.name());
         }
         return ended(agent, last.get(agent));
+    }
+
+    /** Waits for the end of a sign-in that runs, or answers {@code null} past the deadline. */
+    static AgentLogin.@Nullable Result result(final Run run, final long deadline) {
+        if (deadline - System.nanoTime() <= 0) {
+            // Nobody is waited for any more: what it ended with, if it did.
+            return run.ended().isCompletedExceptionally() ? null : run.ended().getNow(null);
+        }
+        try (PersonWait wait = PersonWait.begun(StepLog.Name.WAIT_SIGN_IN)) {
+            final AgentLogin.Result result;
+            try {
+                result =
+                        run.ended()
+                                .get(
+                                        Math.max(0, deadline - System.nanoTime()),
+                                        TimeUnit.NANOSECONDS);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                wait.unanswered();
+                return null;
+            } catch (TimeoutException ex) {
+                wait.unanswered();
+                return null;
+            } catch (ExecutionException ex) {
+                wait.failed();
+                return null;
+            }
+            if (result.outcome() == AgentLogin.Outcome.FAILED) {
+                wait.failed();
+            } else {
+                // However the person left it.
+                wait.answered();
+            }
+            return result;
+        }
+    }
+
+    /**
+     * Waits for the end of a sign-in started at a terminal, by another process: its lock is all
+     * that says it ends.
+     *
+     * @return {@code false} past the deadline, or once interrupted.
+     */
+    private boolean terminalEnded(final String agent, final long deadline) {
+        if (deadline - System.nanoTime() <= 0) {
+            return machine.running(agent).isEmpty();
+        }
+        try (PersonWait wait = PersonWait.begun(StepLog.Name.WAIT_SIGN_IN)) {
+            while (machine.running(agent).isPresent()) {
+                if (System.nanoTime() - deadline > 0) {
+                    wait.unanswered();
+                    return false;
+                }
+                try {
+                    Thread.sleep(poll);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    wait.unanswered();
+                    return false;
+                }
+            }
+            wait.answered();
+            return true;
+        }
     }
 
     private Ended ended(final String agent, final AgentLogin.@Nullable Result result) {

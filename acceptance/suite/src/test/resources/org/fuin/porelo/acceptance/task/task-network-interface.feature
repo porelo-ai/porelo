@@ -32,6 +32,7 @@ Feature: What leaves a task's network interface is stopped, whatever program run
                 case $rc in 0) echo "$1: open" ;; 1|124) echo "$1: closed" ;; *) echo "$1: could not be tried ($rc)" ;; esac; }
             timeout 30 porelo shield subscribe --socket {state}/clearance.sock > "$HOME/asked.txt" 2>&1 & asking=$!
             sleep 2
+            since=$(date +%s)
             reach "the first attempt"
             reach "the second attempt"
             sleep 2
@@ -49,6 +50,9 @@ Feature: What leaves a task's network interface is stopped, whatever program run
             python3 -I "$HOME/answer.py" {state}/clearance.sock "$HOME/asked.txt"
             sleep 2
             reach "after Allow"
+            journalctl --user -t porelo-steps --since "@$since" -o cat --no-pager | grep -F " task="{task}" wait-clearance " > "$HOME/waits.txt"
+            echo "lines of the wait for the answer: $(grep -c . "$HOME/waits.txt"), answered: $(grep -c "end result=ok" "$HOME/waits.txt")"
+            rm -f "$HOME/waits.txt"
             kill "$asking" 2>/dev/null; rm -f "$HOME/asked.txt" "$HOME/answer.py"
             in_task() { podman exec --user agent {task} "$@"; }
             # Open once TLS with the host stands: how long its page takes is the host's own matter.
@@ -72,6 +76,7 @@ Feature: What leaves a task's network interface is stopped, whatever program run
         And its output contains "questions about it: 1"
         And its output contains "the answer was taken"
         And its output contains "after Allow: open"
+        And its output contains "lines of the wait for the answer: 2, answered: 1"
         And its output contains "a declared name: open"
         And its output contains "an undeclared name does not resolve"
         And its output contains "an undeclared name: closed"

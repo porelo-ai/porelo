@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TerminalQuestions;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.vault.CommandPassphrase;
@@ -359,5 +360,5 @@ public class VaultUnlockCommand implements Callable<Integer>, PoreloFactory.Cont
      * Who is asked, where a refusal would name the command: this process's terminal, or nobody
      * without one.
      */
-    Offer.Asker asker = Offer.atTerminal() ? Offer.Asker.terminal() : Offer.Asker.NOBODY;
+    Offer.Asker asker = Offer.atTerminal() ? TerminalQuestions.asker() : Offer.Asker.NOBODY;
 }

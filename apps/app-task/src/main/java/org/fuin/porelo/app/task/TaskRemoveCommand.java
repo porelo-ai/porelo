@@ -4,6 +4,7 @@ import java.io.PrintWriter;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TerminalQuestions;
 import org.fuin.porelo.app.cli.Suggests;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.kernel.PoreloBinary;
@@ -172,7 +173,7 @@ public class TaskRemoveCommand implements Callable<Integer>, PoreloFactory.Conte
             // What a refusal would name is offered instead, and the removal tried again after it:
             // at most once per kind of refusal, so a remedy that did not help ends in that refusal
             // rather than in a loop.
-            final Offer offer = new Offer(Offer.Asker.terminal(), noInput, yes, err);
+            final Offer offer = new Offer(TerminalQuestions.asker(), noInput, yes, err);
             final java.util.Set<TaskControl.Outcome> offered =
                     java.util.EnumSet.noneOf(TaskControl.Outcome.class);
             String next;

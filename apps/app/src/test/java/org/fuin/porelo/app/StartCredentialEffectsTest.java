@@ -32,6 +32,7 @@ import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.testing.StepLines;
 import org.fuin.porelo.wire.TaskMode;
 import org.fuin.porelo.wire.TaskProfile;
 import org.junit.jupiter.api.Test;
@@ -110,6 +111,10 @@ class StartCredentialEffectsTest {
     }
 
     private TaskLaunch launch(PoreloContext context) throws Exception {
+        return new TaskLaunch(context, request());
+    }
+
+    private LaunchRequest request() throws Exception {
         final Path project = dir.resolve("project.yml");
         Files.writeString(
                 project,
@@ -117,24 +122,22 @@ class StartCredentialEffectsTest {
                 project: {name: p, security_class: guarded}
                 image: {from: 'ubuntu:24.04'}
                 """);
-        return new TaskLaunch(
-                context,
-                LaunchRequest.builder()
-                        .task("work")
-                        .projectFile(project)
-                        .agentName(AGENT)
-                        .providerName("provider-a")
-                        .credentialType(null)
-                        .tokenHours(8)
-                        .upstream(null)
-                        .noGate(false)
-                        .dryRun(false)
-                        .clearance("deny")
-                        .keep(true)
-                        .mode(TaskMode.AGENT)
-                        .minutes(1)
-                        .repository("p")
-                        .build());
+        return LaunchRequest.builder()
+                .task("work")
+                .projectFile(project)
+                .agentName(AGENT)
+                .providerName("provider-a")
+                .credentialType(null)
+                .tokenHours(8)
+                .upstream(null)
+                .noGate(false)
+                .dryRun(false)
+                .clearance("deny")
+                .keep(true)
+                .mode(TaskMode.AGENT)
+                .minutes(1)
+                .repository("p")
+                .build();
     }
 
     private void requireStub(PoreloContext context) {
@@ -720,5 +723,101 @@ class StartCredentialEffectsTest {
         assertThat(context.paths().hooksDirectory())
                 .as("nothing is changed for another missing credential")
                 .doesNotExist();
+    }
+
+    /** A sign-in at a terminal that is under way for its first looks and stores nothing. */
+    private static AgentSignInRuns signingIn() {
+        final java.util.concurrent.atomic.AtomicInteger looks =
+                new java.util.concurrent.atomic.AtomicInteger();
+        return new AgentSignInRuns(
+                new AgentSignInRuns.Machine() {
+                    @Override
+                    public org.fuin.porelo.app.vault.AgentLogin.Result signIn(
+                            final String agent,
+                            final boolean force,
+                            final boolean remote,
+                            final java.util.function.Consumer<String> started) {
+                        throw new AssertionError("no sign-in is started here");
+                    }
+
+                    @Override
+                    public java.util.Optional<String> running(final String agent) {
+                        return looks.incrementAndGet() > 4
+                                ? java.util.Optional.empty()
+                                : java.util.Optional.of("porelo-login-1000000000009");
+                    }
+
+                    @Override
+                    public AgentSignInRuns.State state(final String agent, final String provider) {
+                        return AgentSignInRuns.State.NOT_SIGNED_IN;
+                    }
+                },
+                java.time.Duration.ofMinutes(1),
+                java.time.Duration.ofMillis(10));
+    }
+
+    private TaskLaunch waitingLaunch(final PoreloContext context) throws Exception {
+        final LaunchRequest request = request();
+        return new TaskLaunch(
+                context,
+                request,
+                new org.fuin.porelo.app.model.StartSteps(step -> {}),
+                LaunchOptions.builder(request).waitingForSignIn(signingIn(), true).build());
+    }
+
+    @Test
+    void aSignInAStoppedTasksReturnWaitsForNamesThatTask() throws Exception {
+        // Said of no task, nobody can tell whose return a person keeps waiting.
+        final PoreloContext context = context();
+        requireStub(context);
+        final TaskLaunch launch = waitingLaunch(context);
+        stoppedTask(context);
+        new TaskProfile(
+                        TaskProfile.VERSION,
+                        AGENT,
+                        TaskMode.AGENT,
+                        null,
+                        null,
+                        "",
+                        "deny",
+                        null,
+                        "provider-a",
+                        null,
+                        null,
+                        0)
+                .writeTo(
+                        Files.createDirectories(
+                                context.paths().tasks().taskRecord("porelo-p-work")));
+        try (StepLines steps = new StepLines()) {
+            launch.startExisting(new PrintingNotices(sink, sink), false);
+
+            assertThat(steps.lines())
+                    .as("%s", text)
+                    .containsSubsequence(StepLines.pair("porelo-p-work", "wait-sign-in", "ok"));
+        }
+    }
+
+    @Test
+    void aSignInANewStartWaitsForNamesItsTaskOnceThatIsKnown() throws Exception {
+        final PoreloContext context = context();
+        requireStub(context);
+        machine.answering("ps", "");
+        try (StepLines steps = new StepLines()) {
+            waitingLaunch(context).credentialsReady(new PrintingNotices(sink, sink));
+            assertThat(steps.lines())
+                    .as("nothing is worked out for the name alone")
+                    .containsSubsequence(StepLines.pair("-", "wait-sign-in", "ok"));
+        }
+        final TaskLaunch looked = waitingLaunch(context);
+        try (StepLines steps = new StepLines()) {
+            assertThat(looked.startExisting(new PrintingNotices(sink, sink), false))
+                    .as("no such task yet")
+                    .isNull();
+            looked.credentialsReady(new PrintingNotices(sink, sink));
+
+            assertThat(steps.lines())
+                    .as("%s", text)
+                    .containsSubsequence(StepLines.pair("porelo-p_work", "wait-sign-in", "ok"));
+        }
     }
 }

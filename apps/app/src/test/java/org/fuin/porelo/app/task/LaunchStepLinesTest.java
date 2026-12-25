@@ -18,6 +18,7 @@ import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.process.PersonWait;
 import org.fuin.porelo.core.process.StepLog;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.TaskMode;
@@ -275,5 +276,28 @@ class LaunchStepLinesTest {
             assertThat(ended[0]).isEqualTo(begun[0]);
             assertThat(ended[2]).isEqualTo(begun[2]);
         }
+    }
+
+    @Test
+    void whatAStartAsksAPersonNamesItsTaskAndNothingAfterItDoes() throws Exception {
+        // The daemon starts many tasks at once: a name kept past its start lands on another's wait.
+        final PoreloContext original = StartRunPinTest.context(runner, dir);
+        final CommandRunner asking =
+                command -> {
+                    if (command.describe().contains(" build ")) {
+                        PersonWait.asked(StepLog.Name.WAIT_QUESTION, () -> "y");
+                        throw new IllegalStateException("marker");
+                    }
+                    return runner.run(command);
+                };
+
+        catchThrowable(() -> launch(running(asking, original), TaskMode.SHELL));
+        PersonWait.asked(StepLog.Name.WAIT_SECRET, () -> "y");
+
+        assertThat(lines)
+                .filteredOn(line -> line.contains(" wait-") && line.endsWith(" start"))
+                .extracting(line -> line.replaceAll("^step=\\d+ ", ""))
+                .containsExactly(
+                        "task=" + CONTAINER + " wait-question start", "task=- wait-secret start");
     }
 }

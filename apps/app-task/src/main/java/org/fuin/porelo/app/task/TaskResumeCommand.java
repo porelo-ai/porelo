@@ -4,6 +4,7 @@ import java.io.PrintWriter;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TerminalQuestions;
 import org.fuin.porelo.app.cli.Suggests;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.messaging.TaskConversations;
@@ -139,7 +140,7 @@ public class TaskResumeCommand implements Callable<Integer>, PoreloFactory.Conte
                 && recover(
                         container,
                         Offer.atTerminal()
-                                ? new Offer(Offer.Asker.terminal(), false, false, err)
+                                ? new Offer(TerminalQuestions.asker(), false, false, err)
                                 : Offer.NOBODY,
                         context,
                         java.nio.file.Path.of(""),

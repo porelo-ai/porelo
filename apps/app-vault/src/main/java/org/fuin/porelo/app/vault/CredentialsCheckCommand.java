@@ -4,6 +4,7 @@ import java.io.PrintWriter;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TerminalQuestions;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.model.CredentialDeclarations;
@@ -69,7 +70,7 @@ public class CredentialsCheckCommand implements Callable<Integer>, PoreloFactory
                 store(
                         check,
                         Offer.atTerminal()
-                                ? new Offer(Offer.Asker.terminal(), false, false, err)
+                                ? new Offer(TerminalQuestions.asker(), false, false, err)
                                 : Offer.NOBODY);
         if (store != null) {
             // The command's own code, on this terminal; then the declaration is checked again,

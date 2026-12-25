@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TerminalQuestions;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.model.ProviderCredentials;
@@ -117,7 +118,7 @@ public class VaultImportCommand implements Callable<Integer>, PoreloFactory.Cont
             err.flush();
             return loginInstead(
                             agentName,
-                            new Offer(Offer.Asker.terminal(), false, false, err),
+                            new Offer(TerminalQuestions.asker(), false, false, err),
                             context)
                     ? 0
                     : 69;

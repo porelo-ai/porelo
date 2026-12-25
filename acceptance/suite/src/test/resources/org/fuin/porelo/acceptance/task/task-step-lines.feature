@@ -66,3 +66,34 @@ Feature: The steps of a start stand in the account's journal
         Then its output does not contain "the start exits 0"
         And its output has a line matching ".* porelo\[[0-9]+\] step=[0-9]+ task=porelo-steplines_refused start-[a-z]+ end result=failed ms=[0-9]+"
         And its output has a line matching ".* porelo\[[0-9]+\] step=[0-9]+ task=porelo-steplines_refused start-task end result=failed ms=[0-9]+"
+
+    # Guards a journal that holds what a person typed, and a wait for them that reads as a command that hangs.
+    Scenario: a passphrase typed and a question answered at a terminal each leave one wait without their words
+        Given a terminal on the machine
+        When I run "date +%s > ~/step-waits.since; porelo vault lock"
+        And I run "porelo task start asked --project steplines --repository steplines --agent stub --attach shell --detach --clearance deny; echo start-ended-$?"
+        Then within 60 seconds the terminal shows "Vault passphrase"
+        When I type "acceptance"
+        Then within 600 seconds the terminal shows "start-ended-0"
+        When I run "porelo task stop porelo-steplines_asked; echo stop-ended-$?"
+        Then within 120 seconds the terminal shows "stop-ended-0"
+        When I run "porelo task attach porelo-steplines_asked"
+        Then within 60 seconds the terminal shows "Start it and attach? [Y/n]"
+        When I type "n"
+        And a script runs:
+            """
+            said() { journalctl --user -t porelo-steps --since "@$(cat ~/step-waits.since)" -o cat --no-pager; }
+            # The journal takes a line a moment after it was handed over.
+            for i in $(seq 20); do said | grep -q "wait-question end" && break; sleep 0.5; done
+            said | grep " wait-"
+            said | grep -c " wait-passphrase " | sed 's/^/passphrase lines: /'
+            said | grep -c " wait-question " | sed 's/^/question lines: /'
+            said | grep -E "acceptance|Start it|Vault passphrase" && echo "a line says too much"
+            porelo task remove porelo-steplines_asked --force >/dev/null 2>&1
+            rm -f ~/step-waits.since
+            """
+        Then its output has a line matching ".* porelo\[[0-9]+\] step=[0-9]+ task=porelo-steplines_asked wait-passphrase end result=ok ms=[0-9]+"
+        And its output has a line matching ".* porelo\[[0-9]+\] step=[0-9]+ task=porelo-steplines_asked wait-question end result=ok ms=[0-9]+"
+        And its output contains "passphrase lines: 2"
+        And its output contains "question lines: 2"
+        And its output does not contain "a line says too much"

@@ -108,7 +108,7 @@ class VaultAuthorizeCommandTest {
                                                             + state))
                                     .build(),
                             java.net.http.HttpResponse.BodyHandlers.discarding());
-            flow.await();
+            flow.await(() -> {});
         }
     }
 

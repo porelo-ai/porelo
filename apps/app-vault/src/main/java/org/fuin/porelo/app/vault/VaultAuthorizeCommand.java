@@ -4,6 +4,7 @@ import java.io.PrintWriter;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TerminalQuestions;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.supervisor.CodeGrant;
@@ -102,8 +103,8 @@ public class VaultAuthorizeCommand implements Callable<Integer>, PoreloFactory.C
         }
         try {
             final VaultAuthorizing.Shown started = grant.start();
-            VaultAuthorizing.show(started, out);
-            final DeviceGrant.Outcome outcome = grant.await();
+            final DeviceGrant.Outcome outcome =
+                    grant.await(() -> VaultAuthorizing.show(started, out));
             switch (outcome.state()) {
                 case "granted" -> {
                     final VaultAuthorizing.Kept kept =
@@ -184,13 +185,13 @@ public class VaultAuthorizeCommand implements Callable<Integer>, PoreloFactory.C
                         agents,
                         agentName,
                         Offer.atTerminal()
-                                ? new Offer(Offer.Asker.terminal(), false, false, err)
+                                ? new Offer(TerminalQuestions.asker(), false, false, err)
                                 : Offer.NOBODY);
         if (choice.refusal() != null && provider.grant().isEmpty() && Offer.atTerminal()) {
             // A provider reached with a key has nothing to authorize: the key is asked by 'porelo
             // vault put' itself.
             err.println("porelo: " + choice.refusal());
-            if (new Offer(Offer.Asker.terminal(), false, false, err)
+            if (new Offer(TerminalQuestions.asker(), false, false, err)
                     .confirm(
                             "'" + provider.name() + "' is reached with a key",
                             "Store it now, as 'porelo vault put " + provider.name() + "' does?",

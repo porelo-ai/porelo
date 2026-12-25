@@ -25,6 +25,8 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.model.TaskSecrets;
+import org.fuin.porelo.core.process.PersonWait;
+import org.fuin.porelo.core.process.StepLog;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.fuin.porelo.vault.StdinPassphrase;
 import org.fuin.porelo.vault.VaultEntry;
@@ -494,27 +496,34 @@ public class HostStopSecretsCommand implements Callable<Integer>, PoreloFactory.
     }
 
     private boolean retryOrCancel(final PrintWriter err) {
-        err.print("Try again? [Y/n] ");
-        err.flush();
         final String answer;
-        if (retryReader != null) {
-            answer = retryReader.get();
-        } else {
-            try {
-                final BufferedReader reader =
-                        new BufferedReader(
-                                new InputStreamReader(
-                                        context.input().stream(), StandardCharsets.UTF_8));
-                answer = reader.readLine();
-            } catch (final IOException ex) {
-                return false;
-            }
+        try {
+            answer =
+                    PersonWait.asked(
+                            StepLog.Name.WAIT_QUESTION,
+                            () -> {
+                                err.print("Try again? [Y/n] ");
+                                err.flush();
+                                return retryAnswer();
+                            });
+        } catch (final IOException ex) {
+            return false;
         }
         if (answer == null) {
             return false;
         }
         final String trimmed = answer.strip();
         return !"n".equals(trimmed) && !"N".equals(trimmed);
+    }
+
+    private @Nullable String retryAnswer() throws IOException {
+        final Supplier<@Nullable String> given = retryReader;
+        if (given != null) {
+            return given.get();
+        }
+        return new BufferedReader(
+                        new InputStreamReader(context.input().stream(), StandardCharsets.UTF_8))
+                .readLine();
     }
 
     private @Nullable List<String> readLines() {

@@ -752,7 +752,7 @@ final class VaultMethods implements VaultServer {
         } catch (IllegalArgumentException | VaultException | TokenPurchase.Refused ex) {
             throw new Failed(String.valueOf(ex.getMessage()));
         }
-        answers.more(
+        final AuthorizeAnswer needed =
                 AuthorizeAnswer.builder()
                         .state("needed")
                         .link(started.link())
@@ -760,9 +760,9 @@ final class VaultMethods implements VaultServer {
                         .port(started.port())
                         .expiresIn(started.expiresIn().toSeconds())
                         .detail("")
-                        .build());
+                        .build();
         try {
-            final DeviceGrant.Outcome outcome = grant.await();
+            final DeviceGrant.Outcome outcome = grant.await(() -> answers.more(needed));
             final boolean granted = "granted".equals(outcome.state());
             // The same decision the terminal makes: a token that never expires is kept
             // as it is.

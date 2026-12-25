@@ -7,7 +7,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.fuin.porelo.contracts.http.Caller;
 import org.jspecify.annotations.Nullable;
 
@@ -76,6 +78,38 @@ public class ClearanceHub {
 
     private Runnable answeredAll = () -> {};
 
+    /** Told that a question is about to be put, or {@code null} when nobody asks for it. */
+    private @Nullable Supplier<OpenQuestion> questionLog;
+
+    /** The questions put to a person and not over yet, each with its own end. */
+    private final Map<String, Question> open = new ConcurrentHashMap<>();
+
+    /** One question put to a person, whose end is told once, by whoever sees it first. */
+    private static final class Question {
+
+        private final AtomicBoolean over = new AtomicBoolean();
+
+        /** Told the end; {@code null} until its beginning was told. */
+        private volatile @Nullable OpenQuestion told;
+
+        /** What a question that ends without another word ended with. */
+        private volatile OpenQuestion.Ending ending = OpenQuestion.Ending.FAILED;
+
+        /** Says how it ended, and tells it unless its beginning is not told yet. */
+        void ended(final OpenQuestion.Ending how) {
+            ending = how;
+            end();
+        }
+
+        /** Tells the end that was said last, once. */
+        void end() {
+            final OpenQuestion to = told;
+            if (to != null && over.compareAndSet(false, true)) {
+                to.over(ending);
+            }
+        }
+    }
+
     /**
      * The hub's lock: what is decided, the firewall and the journal change together under it. A
      * held question waits on it, woken when a client answers.
@@ -141,6 +175,19 @@ public class ClearanceHub {
     }
 
     /**
+     * Registers what is told of each question put to a person, before it is published or shown, and
+     * of its end, once its decision has taken effect.
+     *
+     * <p>Told outside the hub's lock, so another question's answer never waits for it. A question
+     * settled without a person is never told.
+     *
+     * @param questions Called as a question begins; its answer is told how that one ended.
+     */
+    public void onQuestion(Supplier<OpenQuestion> questions) {
+        this.questionLog = questions;
+    }
+
+    /**
      * Registers something to be told about each decision, once, when it is first reached.
      *
      * <p>Once and not per event: the journal and any interface hang off this, and a destination an
@@ -179,32 +226,131 @@ public class ClearanceHub {
     }
 
     /**
-     * Records a question before publishing it to clients, which can answer before {@link #handle}
-     * starts waiting for a prompt.
-     *
-     * @param blocked The connection about to be published.
-     */
-    public void prepare(Blocked blocked) {
-        synchronized (answers) {
-            seen.putIfAbsent(blocked.key(), blocked);
-        }
-    }
-
-    /**
      * Handles one blocked connection.
      *
      * @param blocked What the firewall stopped.
      * @return The verdict in force for this destination.
      */
     public Verdict handle(Blocked blocked) {
+        return handle(blocked, question -> {});
+    }
 
+    /** Shows a blocked connection to clients. */
+    @FunctionalInterface
+    public interface Publishing {
+
+        /**
+         * Publishes it.
+         *
+         * @param question Whether it goes out as a question; not when its destination is settled or
+         *     being asked about already, or is never asked about.
+         */
+        void publish(boolean question);
+    }
+
+    /**
+     * Handles one blocked connection that clients are shown too.
+     *
+     * @param blocked What the firewall stopped.
+     * @param publishing Publishes it to clients, which can answer from then on, before this hub
+     *     waits for its prompt.
+     * @return The verdict in force for this destination.
+     */
+    public Verdict handle(Blocked blocked, Publishing publishing) {
         final String key = blocked.key();
-        // The check and the write are one step under the hub's lock, with the firewall and the
-        // journal: apart, a client's deny landed between them.
+        final Question question = new Question();
+        final Place place = placed(blocked, question);
+        boolean published = false;
+        try {
+            final Supplier<OpenQuestion> log = questionLog;
+            if (place == Place.ASKED && log != null) {
+                question.told = log.get();
+            }
+            publishing.publish(place == Place.ASKED || place == Place.LIMIT);
+            published = true;
+            return switch (place) {
+                case SETTLED -> decided.getOrDefault(key, Verdict.DENY);
+                case HOST, LIMIT -> unasked(blocked, place);
+                case ASKED -> asked(blocked, question);
+            };
+        } finally {
+            if (!published) {
+                givenBack(key, place);
+            }
+            question.end();
+            open.remove(key, question);
+        }
+    }
+
+    /** What a blocked connection is to the hub. */
+    private enum Place {
+        /** Its destination is decided, or a person is being asked about it. */
+        SETTLED,
+        /** Nobody is ever asked about its destination. */
+        HOST,
+        /** The run has asked all its questions. */
+        LIMIT,
+        /** A person is to be asked, and it has its place among the run's questions. */
+        ASKED
+    }
+
+    /**
+     * Says what a connection is and takes its place, in one step under the hub's lock: apart, a
+     * retry was put as a question of its own, and more were begun than a run may ask.
+     */
+    private Place placed(final Blocked blocked, final Question question) {
+        final String key = blocked.key();
         synchronized (answers) {
-            final Verdict without = withoutAsking(blocked);
-            if (without != null) {
-                return without;
+            if (decided.containsKey(key)) {
+                return Place.SETTLED;
+            }
+            // Recorded before asking, so a burst of retries arriving while the notification is on
+            // screen does not produce a second notification.
+            decided.put(key, Verdict.DENY);
+            seen.put(key, blocked);
+            if (neverAsked(blocked.destination())) {
+                return Place.HOST;
+            }
+            asking.add(key);
+            if (questions.incrementAndGet() > MAX_QUESTIONS) {
+                return Place.LIMIT;
+            }
+            open.put(key, question);
+            return Place.ASKED;
+        }
+    }
+
+    /** Frees the place of a connection that could not be published, unless a client answered. */
+    private void givenBack(final String key, final Place place) {
+        synchronized (answers) {
+            if (place == Place.HOST) {
+                decided.remove(key);
+            } else if (place != Place.SETTLED && asking.remove(key)) {
+                decided.remove(key);
+                questions.decrementAndGet();
+            }
+        }
+    }
+
+    /** Announces a connection denied without a question, unless a client decided it meanwhile. */
+    private Verdict unasked(final Blocked blocked, final Place place) {
+        final String key = blocked.key();
+        synchronized (answers) {
+            if (place == Place.HOST) {
+                announce(blocked, Verdict.DENY, Decision.HOST);
+            } else if (asking.remove(key)) {
+                announce(blocked, Verdict.DENY, Decision.LIMIT);
+            }
+            return decided.getOrDefault(key, Verdict.DENY);
+        }
+    }
+
+    private Verdict asked(final Blocked blocked, final Question question) {
+        final String key = blocked.key();
+        synchronized (answers) {
+            if (!asking.contains(key)) {
+                // A client answered what was just published: nothing is left to ask.
+                return decided.getOrDefault(key, Verdict.DENY);
             }
         }
 
@@ -236,8 +382,13 @@ public class ClearanceHub {
             // A client's answer while it waited stands against the notification's too: a person's
             // answer is final, the first one.
             if (!asking.remove(key) && (verdict == Verdict.TIMEOUT || answered.contains(key))) {
+                question.ending = OpenQuestion.Ending.ANSWERED;
                 return decided.getOrDefault(key, Verdict.DENY);
             }
+            question.ending =
+                    verdict == Verdict.TIMEOUT
+                            ? OpenQuestion.Ending.UNANSWERED
+                            : OpenQuestion.Ending.ANSWERED;
             if (verdict.allows()) {
                 allow.accept(blocked.destination());
             }
@@ -253,40 +404,6 @@ public class ClearanceHub {
                     verdict == Verdict.TIMEOUT ? null : promptAnswerer);
             return verdict;
         }
-    }
-
-    /**
-     * Settles a blocked connection that needs no question, under the hub's lock.
-     *
-     * @param blocked What the firewall stopped.
-     * @return The verdict in force, or {@code null} when a person is to be asked; it is then on the
-     *     list of questions asked.
-     */
-    private @Nullable Verdict withoutAsking(Blocked blocked) {
-        final String key = blocked.key();
-        final Verdict already = decided.get(key);
-        if (already != null) {
-            return already;
-        }
-
-        if (neverAsked(blocked.destination())) {
-            decided.put(key, Verdict.DENY);
-            seen.put(key, blocked);
-            announce(blocked, Verdict.DENY, Decision.HOST);
-            return Verdict.DENY;
-        }
-
-        // Recorded before asking, so a burst of retries arriving while the notification is on
-        // screen does not produce a second notification.
-        prepare(blocked);
-        decided.put(key, Verdict.DENY);
-        seen.put(key, blocked);
-        if (questions.incrementAndGet() > MAX_QUESTIONS) {
-            announce(blocked, Verdict.DENY, Decision.LIMIT);
-            return Verdict.DENY;
-        }
-        asking.add(key);
-        return null;
     }
 
     /** Waits until a client answers the question or the hold runs out. */
@@ -323,6 +440,22 @@ public class ClearanceHub {
      * @return The verdict in force.
      */
     public Verdict decide(String key, String address, Verdict verdict, @Nullable Caller by) {
+        final Question question = open.get(key);
+        try {
+            return decideUnderLock(key, address, verdict, by);
+        } finally {
+            if (question != null) {
+                // A prompt that still shows it waits on, and the person does not.
+                question.ended(OpenQuestion.Ending.ANSWERED);
+            }
+        }
+    }
+
+    private Verdict decideUnderLock(
+            final String key,
+            final String address,
+            final Verdict verdict,
+            final @Nullable Caller by) {
         // Whole under the lock a held question waits on: woken before the verdict was in, it read
         // the stand-in deny and wrote that over the person's allow.
         synchronized (answers) {

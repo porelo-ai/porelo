@@ -54,6 +54,18 @@ public final class StepLog {
         START_HELPERS,
         /** Runs the agent. */
         START_AGENT,
+        /** Waits for a person's answer to a question. */
+        WAIT_QUESTION,
+        /** Waits for a person to type a passphrase. */
+        WAIT_PASSPHRASE,
+        /** Waits for a person to type a token, a key or another secret. */
+        WAIT_SECRET,
+        /** Waits for a person to allow or deny a blocked connection. */
+        WAIT_CLEARANCE,
+        /** Waits for a person to sign in at a service or with an agent. */
+        WAIT_SIGN_IN,
+        /** Waits for a certificate from a person's own computer. */
+        WAIT_CERTIFICATE,
         /** Reads the project and weighs the machine's memory and host, before a start. */
         CHECK_MACHINE,
         /** Settles the agent, its provider and the credentials, before a start. */

@@ -10,6 +10,8 @@ import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.AccountOwner;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.core.process.PersonWait;
+import org.fuin.porelo.core.process.StepLog;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
@@ -69,19 +71,24 @@ public class ApproveCommand implements Callable<Integer>, PoreloFactory.ContextA
                         new InputStreamReader(context.input().stream(), StandardCharsets.UTF_8));
         return new CheckoutApproval(
                         context, out, spec.commandLine().getErr(), AccountOwner.current())
-                .run(
-                        Path.of("."),
-                        task,
-                        commit,
-                        yes,
-                        question -> {
-                            out.print(question + " ");
-                            out.flush();
-                            try {
-                                return in.readLine();
-                            } catch (IOException ex) {
-                                return null;
-                            }
-                        });
+                .run(Path.of("."), task, commit, yes, question -> asked(question, out, in));
+    }
+
+    /**
+     * Asks at the terminal, the only place this question is asked at; a failed read is no answer.
+     */
+    static @Nullable String asked(
+            final String question, final PrintWriter out, final BufferedReader in) {
+        try {
+            return PersonWait.asked(
+                    StepLog.Name.WAIT_QUESTION,
+                    () -> {
+                        out.print(question + " ");
+                        out.flush();
+                        return in.readLine();
+                    });
+        } catch (IOException ex) {
+            return null;
+        }
     }
 }

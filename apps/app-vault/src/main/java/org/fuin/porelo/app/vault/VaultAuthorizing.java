@@ -8,6 +8,8 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.CredentialLifetime;
 import org.fuin.porelo.app.model.ProviderCredentials;
 import org.fuin.porelo.app.model.TaskSecrets;
+import org.fuin.porelo.core.process.PersonWait;
+import org.fuin.porelo.core.process.StepLog;
 import org.fuin.porelo.supervisor.CodeGrant;
 import org.fuin.porelo.supervisor.DeviceGrant;
 import org.fuin.porelo.supervisor.TokenPurchase;
@@ -119,14 +121,86 @@ public final class VaultAuthorizing {
         Shown start() throws TokenPurchase.Refused;
 
         /**
-         * Waits until the person decided or the time ran out.
+         * Shows the person what the flow started with and waits until they decided or the time ran
+         * out, as one wait of the step log.
          *
+         * @param <E> What showing it can end in.
+         * @param showing Shows it.
          * @return What was decided.
          * @throws TokenPurchase.Refused If the service answers something the flow does not know, or
          *     cannot be reached.
          * @throws InterruptedException If interrupted while waiting.
+         * @throws E If it cannot be shown; nothing is waited for then.
          */
+        <E extends Exception> DeviceGrant.Outcome await(Showing<E> showing)
+                throws TokenPurchase.Refused, InterruptedException, E;
+    }
+
+    /**
+     * Shows a person what a flow started with.
+     *
+     * @param <E> What it can end in.
+     */
+    @FunctionalInterface
+    public interface Showing<E extends Exception> {
+
+        /**
+         * Shows it.
+         *
+         * @throws E If it cannot be shown.
+         */
+        void show() throws E;
+    }
+
+    /** A service's own wait for the person's decision. */
+    @FunctionalInterface
+    interface Deciding {
+
+        /** Waits, and answers what was decided. */
         DeviceGrant.Outcome await() throws TokenPurchase.Refused, InterruptedException;
+    }
+
+    /**
+     * Shows and waits, with a line of the step log before it is shown and one once it is decided.
+     *
+     * @param expiresIn How long the decision is waited for; without any time nobody is waited for.
+     * @param showing Shows it.
+     * @param deciding Waits.
+     * @return What was decided.
+     */
+    static <E extends Exception> DeviceGrant.Outcome decided(
+            final java.time.Duration expiresIn, final Showing<E> showing, final Deciding deciding)
+            throws TokenPurchase.Refused, InterruptedException, E {
+        if (!expiresIn.isPositive()) {
+            showing.show();
+            return deciding.await();
+        }
+        try (PersonWait wait = PersonWait.begun(StepLog.Name.WAIT_SIGN_IN)) {
+            try {
+                showing.show();
+            } catch (final Throwable ex) {
+                if (ex instanceof java.io.IOException) {
+                    // Whoever asked is gone, and nobody else was told where to decide.
+                    wait.unanswered();
+                } else {
+                    wait.failed();
+                }
+                throw ex;
+            }
+            final DeviceGrant.Outcome outcome;
+            try {
+                outcome = deciding.await();
+            } catch (final InterruptedException ex) {
+                wait.unanswered();
+                throw ex;
+            }
+            if ("expired".equals(outcome.state())) {
+                wait.unanswered();
+            } else {
+                wait.answered();
+            }
+            return outcome;
+        }
     }
 
     /**
@@ -231,10 +305,13 @@ public final class VaultAuthorizing {
             }
 
             @Override
-            public DeviceGrant.Outcome await() throws TokenPurchase.Refused, InterruptedException {
-                return grant.await(
-                        java.util.Objects.requireNonNull(started),
-                        duration -> Thread.sleep(duration));
+            public <E extends Exception> DeviceGrant.Outcome await(final Showing<E> showing)
+                    throws TokenPurchase.Refused, InterruptedException, E {
+                final DeviceGrant.Started now = java.util.Objects.requireNonNull(started);
+                return decided(
+                        now.expiresIn(),
+                        showing,
+                        () -> grant.await(now, duration -> Thread.sleep(duration)));
             }
         };
     }
@@ -264,8 +341,10 @@ public final class VaultAuthorizing {
             }
 
             @Override
-            public DeviceGrant.Outcome await() throws TokenPurchase.Refused, InterruptedException {
-                return grant.await(java.util.Objects.requireNonNull(started));
+            public <E extends Exception> DeviceGrant.Outcome await(final Showing<E> showing)
+                    throws TokenPurchase.Refused, InterruptedException, E {
+                final CodeGrant.Started now = java.util.Objects.requireNonNull(started);
+                return decided(now.expiresIn(), showing, () -> grant.await(now));
             }
         };
     }

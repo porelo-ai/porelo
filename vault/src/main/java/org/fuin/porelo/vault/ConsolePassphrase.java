@@ -2,6 +2,10 @@ package org.fuin.porelo.vault;
 
 import java.io.Console;
 import java.util.Optional;
+import java.util.function.Supplier;
+import org.fuin.porelo.core.process.PersonWait;
+import org.fuin.porelo.core.process.StepLog;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Asks the operator to type the passphrase.
@@ -32,14 +36,30 @@ public class ConsolePassphrase implements PassphraseSource {
         if (console == null || !console.isTerminal()) {
             return Optional.empty();
         }
-        final Optional<char[]> shown = Asterisks.read(promptText);
-        if (shown.isPresent()) {
-            return shown;
-        }
-        // Raw mode was not available - no stty, or a terminal that will not have it. Reading
-        // without any feedback is worse than nothing to look at, but it is better than refusing to
-        // read at all.
-        final char[] typed = console.readPassword("%s", promptText);
+        return asked(
+                () -> Asterisks.read(promptText), () -> console.readPassword("%s", promptText));
+    }
+
+    /**
+     * Asks with stars, and without any feedback where that gave nothing: one wait of the step log
+     * around both, whose lines are written while the terminal is not in raw mode.
+     *
+     * @param stars Reads showing a star per character.
+     * @param silent Reads without feedback; {@code null} at end of input.
+     * @return What was typed, or empty when nothing was.
+     */
+    static Optional<char[]> asked(
+            final Supplier<Optional<char[]>> stars, final Supplier<char @Nullable []> silent) {
+        final char[] typed =
+                PersonWait.asked(
+                        StepLog.Name.WAIT_PASSPHRASE,
+                        () -> {
+                            final Optional<char[]> shown = stars.get();
+                            // Raw mode was not available - no stty, or a terminal that will not
+                            // have it. Reading without any feedback is worse than nothing to look
+                            // at, but it is better than refusing to read at all.
+                            return shown.isPresent() ? shown.get() : silent.get();
+                        });
         return typed == null || typed.length == 0 ? Optional.empty() : Optional.of(typed);
     }
 

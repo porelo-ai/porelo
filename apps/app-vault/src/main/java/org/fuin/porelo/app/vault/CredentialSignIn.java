@@ -514,8 +514,9 @@ final class CredentialSignIn {
             throw new Stop(REFUSED, "the instance's sign-in cannot be used: " + ex.getMessage());
         }
         try {
-            VaultAuthorizing.show(flow.start(), out);
-            final DeviceGrant.Outcome outcome = flow.await();
+            final VaultAuthorizing.Shown started = flow.start();
+            final DeviceGrant.Outcome outcome =
+                    flow.await(() -> VaultAuthorizing.show(started, out));
             return switch (outcome.state()) {
                 case "granted" -> {
                     if (outcome.accessToken() == null) {

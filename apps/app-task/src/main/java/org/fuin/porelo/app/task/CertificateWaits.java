@@ -13,6 +13,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.app.model.StartStep;
 import org.fuin.porelo.contracts.daemon.taskcontrol.CertificateAsk;
+import org.fuin.porelo.core.process.PersonWait;
+import org.fuin.porelo.core.process.StepLog;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -179,7 +181,8 @@ public final class CertificateWaits {
         final String start = UUID.randomUUID().toString();
         final CompletableFuture<Answer> wait = new CompletableFuture<>();
         waiting.put(start, wait);
-        try {
+        // Of the start this thread runs, begun before the request goes out.
+        try (PersonWait logged = PersonWait.begun(StepLog.Name.WAIT_CERTIFICATE)) {
             asker.ask(
                     CertificateAsk.builder()
                             .start(start)
@@ -189,7 +192,7 @@ public final class CertificateWaits {
                             .valid_before(validBefore.toString())
                             .certifiers(certifiers)
                             .build());
-            final Answer answer = answered(wait, asker, principal);
+            final Answer answer = answered(wait, asker, principal, logged);
             if (answer.refused() != null) {
                 throw new TaskCertification.Refused(
                         "the person's computer did not certify "
@@ -205,19 +208,27 @@ public final class CertificateWaits {
     }
 
     private Answer answered(
-            final CompletableFuture<Answer> wait, final Asker asker, final String principal) {
+            final CompletableFuture<Answer> wait,
+            final Asker asker,
+            final String principal,
+            final PersonWait logged) {
         final Instant end = clock.instant().plus(limit);
         try {
             while (true) {
                 try {
-                    return wait.get(poll.toMillis(), TimeUnit.MILLISECONDS);
+                    final Answer answer = wait.get(poll.toMillis(), TimeUnit.MILLISECONDS);
+                    // A refusal is an answer too.
+                    logged.answered();
+                    return answer;
                 } catch (TimeoutException ex) {
                     if (!asker.open()) {
+                        logged.unanswered();
                         throw new TaskCertification.Refused(
                                 "whoever asked for this start went away before certifying "
                                         + principal);
                     }
                     if (!clock.instant().isBefore(end)) {
+                        logged.unanswered();
                         throw new TaskCertification.Refused(
                                 "no certificate came for "
                                         + principal

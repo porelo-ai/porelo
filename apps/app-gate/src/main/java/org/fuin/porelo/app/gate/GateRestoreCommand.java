@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TerminalQuestions;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.core.project.Project;
@@ -74,7 +75,7 @@ public class GateRestoreCommand implements Callable<Integer>, PoreloFactory.Cont
                     && moveAside(
                             mirror,
                             Offer.atTerminal()
-                                    ? new Offer(Offer.Asker.terminal(), false, false, err)
+                                    ? new Offer(TerminalQuestions.asker(), false, false, err)
                                     : Offer.NOBODY)) {
                 final java.nio.file.Path aside = aside(mirror, java.time.LocalDate.now());
                 try {

@@ -6,10 +6,13 @@ import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.model.CredentialLifetime;
 import org.fuin.porelo.app.model.ProviderCredentials;
+import org.fuin.porelo.core.process.PersonWait;
+import org.fuin.porelo.core.process.StepLog;
 import org.fuin.porelo.vault.VaultException;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
@@ -161,17 +164,52 @@ public class VaultPutCommand implements Callable<Integer>, PoreloFactory.Context
             return VaultPutting.grantValue(
                     readValue(false, () -> new char[0], () -> null, piped), kind);
         }
-        try (EchoOff held = EchoOff.hold(terminal)) {
-            return VaultPutting.grantValue(
-                    readValue(
-                            true,
-                            () -> tty.withPrompt(prompt(name, kind)),
-                            // A pasted key's further lines: asked again, the prompt would land
-                            // between them.
-                            tty::next,
-                            piped),
-                    kind);
+        return VaultPutting.grantValue(typed(name, tty, kind, terminal, piped), kind);
+    }
+
+    /**
+     * Reads what a person types, a pasted key's many reads as one wait of the step log, whose lines
+     * are written while the terminal has its echo.
+     */
+    private static String typed(
+            final String name,
+            final Typing tty,
+            final @Nullable String kind,
+            final org.fuin.porelo.core.process.CommandRunner terminal,
+            final BufferedReader piped)
+            throws IOException {
+        final AtomicBoolean over = new AtomicBoolean();
+        try (PersonWait wait = PersonWait.begun(StepLog.Name.WAIT_SECRET)) {
+            final String value;
+            try (EchoOff held = EchoOff.hold(terminal)) {
+                value =
+                        readValue(
+                                true,
+                                () -> noting(tty.withPrompt(prompt(name, kind)), over),
+                                // A pasted key's further lines: asked again, the prompt would land
+                                // between them.
+                                () -> noting(tty.next(), over),
+                                piped);
+            } catch (final VaultException ex) {
+                if (over.get()) {
+                    // The input ended within a key: the rest of the answer never came.
+                    wait.unanswered();
+                }
+                throw ex;
+            }
+            if (over.get()) {
+                wait.unanswered();
+            } else {
+                wait.answered();
+            }
+            return value;
         }
+    }
+
+    /** Hands a line read on, and notes whether it was the end of the input. */
+    private static char[] noting(final char[] line, final AtomicBoolean over) {
+        over.set(line == null);
+        return line;
     }
 
     /**

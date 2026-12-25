@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TerminalQuestions;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.model.CredentialDeclarations;
@@ -64,7 +65,7 @@ public class ProjectInitCommand extends OrgReading {
     EcosystemDetector detector = EcosystemDetector.INSTALLED;
 
     /** Asks a person at a terminal whether to store a credential the draft names; tests answer. */
-    Offer.Asker asker = Offer.atTerminal() ? Offer.Asker.terminal() : Offer.Asker.NOBODY;
+    Offer.Asker asker = Offer.atTerminal() ? TerminalQuestions.asker() : Offer.Asker.NOBODY;
 
     /** The machine the answer was made on, for the offers that follow a person's reading. */
     private @Nullable PoreloContext proposedOn;

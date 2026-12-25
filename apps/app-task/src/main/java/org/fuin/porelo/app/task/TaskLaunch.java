@@ -68,6 +68,7 @@ import org.fuin.porelo.app.vault.AuthorizationsNeeded;
 import org.fuin.porelo.app.vault.CredentialChoice;
 import org.fuin.porelo.app.vault.HostFollow;
 import org.fuin.porelo.core.process.CommandException;
+import org.fuin.porelo.core.process.PersonWait;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.file.ProjectReader;
@@ -1393,7 +1394,10 @@ public final class TaskLaunch {
             /** {@inheritDoc} */
             @Override
             public String startContainer(final Project project) {
-                return TaskLaunch.this.startContainer(project);
+                final String name = TaskLaunch.this.startContainer(project);
+                namedContainer = name;
+                namedFor = namedFor(project);
+                return name;
             }
 
             /** {@inheritDoc} */
@@ -2162,12 +2166,21 @@ public final class TaskLaunch {
         if (project == null) {
             return null;
         }
-        final NamedFor now = new NamedFor(project.name(), request.task(), request.shortName());
+        final NamedFor now = namedFor(project);
         if (!now.equals(namedFor)) {
             namedContainer = startContainer(project);
             namedFor = now;
         }
         return namedContainer;
+    }
+
+    /** The task's name where it was worked out already, or {@code null}. */
+    private @Nullable String alreadyNamed(final Project project) {
+        return namedFor(project).equals(namedFor) ? namedContainer : null;
+    }
+
+    private NamedFor namedFor(final Project project) {
+        return new NamedFor(project.name(), request.task(), request.shortName());
     }
 
     /** What a task's container name is worked out from. */
@@ -2477,6 +2490,13 @@ public final class TaskLaunch {
      * @return How it ended.
      */
     public StartResult launch(StartNotices notices, AfterStart after) {
+        // What this start asks a person names its task in the step log.
+        try (PersonWait.Within _ = PersonWait.start(this::taskNamed)) {
+            return launched(notices, after);
+        }
+    }
+
+    private StartResult launched(final StartNotices notices, final AfterStart after) {
         undo = new LaunchUndo();
         credentialRefusal = null;
         callerKeyUsed = null;
@@ -6739,7 +6759,7 @@ public final class TaskLaunch {
         workedOn = repository;
         final NoticeWriter out = NoticeWriter.of(notices, Notice.Stream.OUT);
         final NoticeWriter err = NoticeWriter.of(notices, Notice.Stream.ERR);
-        try {
+        try (PersonWait.Within _ = PersonWait.start(() -> alreadyNamed(project))) {
             final StartRefusal refusal =
                     credentialRefusal(
                             project,

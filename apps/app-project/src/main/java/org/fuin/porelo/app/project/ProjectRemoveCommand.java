@@ -4,6 +4,7 @@ import java.io.PrintWriter;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TerminalQuestions;
 import org.fuin.porelo.app.cli.Suggests;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.model.DefaultProject;
@@ -64,7 +65,7 @@ public class ProjectRemoveCommand
      * Who is asked to stop running tasks or destroy unreviewed work: this process's terminal, or
      * nobody without one.
      */
-    Offer.Asker asker = Offer.atTerminal() ? Offer.Asker.terminal() : Offer.Asker.NOBODY;
+    Offer.Asker asker = Offer.atTerminal() ? TerminalQuestions.asker() : Offer.Asker.NOBODY;
 
     @Option(
             names = "--force",

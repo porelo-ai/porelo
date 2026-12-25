@@ -13,6 +13,7 @@ import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.core.process.CommandException;
+import org.fuin.porelo.core.process.PersonWait;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
@@ -175,9 +176,6 @@ final class TaskBringBack {
 
     private BringBackOutcome steps(final LaunchReporter reporter, final boolean goingIn)
             throws java.io.IOException {
-        final PrintWriter out = reporter.out();
-        final PrintWriter err = reporter.err();
-
         if (request.dryRun()
                 || request.landedRefusal() != null
                 || request.allRepositoriesRefusal() != null
@@ -210,6 +208,20 @@ final class TaskBringBack {
         } catch (CommandException ex) {
             return runtimeNotAsked(reporter, request.task(), project.name(), ex.getMessage());
         }
+        // What a person is asked from here on names the task in the step log.
+        try (PersonWait.Within _ = PersonWait.start(() -> container)) {
+            return broughtBack(reporter, goingIn, project, container);
+        }
+    }
+
+    private BringBackOutcome broughtBack(
+            final LaunchReporter reporter,
+            final boolean goingIn,
+            final Project project,
+            final String container)
+            throws java.io.IOException {
+        final PrintWriter out = reporter.out();
+        final PrintWriter err = reporter.err();
         final Optional<org.fuin.porelo.runtime.ContainerSummary> summary;
         try {
             summary =

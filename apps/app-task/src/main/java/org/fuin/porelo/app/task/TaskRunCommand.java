@@ -6,6 +6,7 @@ import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.Teardown;
+import org.fuin.porelo.app.base.TerminalQuestions;
 import org.fuin.porelo.app.cli.CliErrors;
 import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.kernel.ConversationName;
@@ -546,12 +547,12 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
     EcosystemDetector detector = EcosystemDetector.INSTALLED;
 
     /** Who answers a first start's question. */
-    Offer.Asker firstStartAsker = Offer.Asker.terminal();
+    Offer.Asker firstStartAsker = TerminalQuestions.asker();
 
     /**
      * Asks whether to start a task without a certificate on a host in test mode; a test answers it.
      */
-    Offer.Asker uncertifiedAsker = Offer.Asker.terminal();
+    Offer.Asker uncertifiedAsker = TerminalQuestions.asker();
 
     /** The host's helper for this machine; a test names one whose files read as root's. */
     java.util.function.Function<PoreloContext, HostPerson> hosts = HostPerson::new;
@@ -559,7 +560,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
     /**
      * Asks whether to propose an UNASKED repository's tools in {@code default}; a test answers it.
      */
-    Offer.Asker proposalAsker = Offer.Asker.terminal();
+    Offer.Asker proposalAsker = TerminalQuestions.asker();
 
     /**
      * Whether this start's first look already put the adapters' findings, or none, to the person.
@@ -567,13 +568,13 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
     private boolean adaptersSpoken;
 
     /** Asks whether to go into the task this checkout already has; a test answers it. */
-    Offer.Asker taskAsker = Offer.Asker.terminal();
+    Offer.Asker taskAsker = TerminalQuestions.asker();
 
     /**
      * Asks whether to take the repository out of {@code default} once a project of the organization
      * names it; a test answers it.
      */
-    Offer.Asker leaveDefaultAsker = Offer.Asker.terminal();
+    Offer.Asker leaveDefaultAsker = TerminalQuestions.asker();
 
     /** The person's answer about leaving {@code default}, kept so a start tried again asks once. */
     private @Nullable String leftDefault;
@@ -1821,7 +1822,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     repository =
                             repositoryChosen(
                                     chosenFrom,
-                                    new Offer(Offer.Asker.terminal(), noInput, yes, err));
+                                    new Offer(TerminalQuestions.asker(), noInput, yes, err));
                     if (repository == null) {
                         // The person's answer to a question the start never asks: nothing chosen,
                         // ended as the checkout-task question ends when nothing is picked. What the
@@ -2232,7 +2233,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                             pulls,
                             noInput || !terminal.getAsBoolean()
                                     ? Offer.Asker.NOBODY
-                                    : Offer.Asker.terminal(),
+                                    : TerminalQuestions.asker(),
                             err)
                     .goesOn(context, read, GateSupport.repository(read, repository), base)) {
                 return refused(
@@ -2762,7 +2763,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             final PrintWriter err) {
         return noInput || !atTerminal
                 ? Offer.NOBODY
-                : new Offer(Offer.Asker.terminal(), false, yes, err);
+                : new Offer(TerminalQuestions.asker(), false, yes, err);
     }
 
     /** The entries of a list a {@code --set-file} gives, each a string; another kind is refused. */

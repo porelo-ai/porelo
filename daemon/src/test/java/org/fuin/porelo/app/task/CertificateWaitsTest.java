@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.contracts.daemon.taskcontrol.CertificateAsk;
+import org.fuin.porelo.core.process.PersonWait;
+import org.fuin.porelo.testing.StepLines;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
 
@@ -192,5 +194,79 @@ class CertificateWaitsTest {
                 .rootCause()
                 .hasMessageContaining("went away");
         assertThat(waits.size()).isZero();
+    }
+
+    @Test
+    void aWaitNamesItsStartsTaskBeginsBeforeItAsksAndACertificateOrARefusalAnswersIt()
+            throws Exception {
+        try (StepLines steps = new StepLines()) {
+            for (final boolean certified : List.of(true, false)) {
+                final CertificateWaits waits = new CertificateWaits(LimitFactors.DEFAULT);
+                final Asked asked = new Asked();
+                final CompletableFuture<String> line =
+                        CompletableFuture.supplyAsync(
+                                () -> {
+                                    try (PersonWait.Within start =
+                                            PersonWait.start(() -> "porelo-foo_first")) {
+                                        return certifying(waits, asked);
+                                    }
+                                });
+                final String start = asked.start();
+                assertThat(steps.lines())
+                        .as("the wait stands once its request is out")
+                        .last()
+                        .isEqualTo("task=porelo-foo_first wait-certificate start");
+                if (certified) {
+                    waits.certificate(start, "the line\n");
+                } else {
+                    waits.refused(start, "not now");
+                }
+                line.handle((given, refused) -> "over").get(5, TimeUnit.SECONDS);
+            }
+
+            assertThat(steps.lines())
+                    .filteredOn(line -> line.contains(" end "))
+                    .containsExactly(
+                            "task=porelo-foo_first wait-certificate end result=ok",
+                            "task=porelo-foo_first wait-certificate end result=ok");
+        }
+    }
+
+    @Test
+    void aLimitAClientThatWentAndARequestThatFailedEachEndTheirWait() {
+        final CertificateWaits waits =
+                new CertificateWaits(Duration.ZERO, Duration.ofMillis(200), Clock.systemUTC());
+        final Asked gone = new Asked();
+        gone.open = false;
+        final CertificateWaits.Asker failing =
+                new CertificateWaits.Asker() {
+                    @Override
+                    public void ask(final CertificateAsk asked) {
+                        throw new IllegalStateException("marker");
+                    }
+
+                    @Override
+                    public boolean open() {
+                        return true;
+                    }
+                };
+        try (StepLines steps = new StepLines()) {
+            assertThatThrownBy(() -> certifying(waits, new Asked()))
+                    .isInstanceOf(TaskCertification.Refused.class);
+            assertThatThrownBy(() -> certifying(new CertificateWaits(LimitFactors.DEFAULT), gone))
+                    .isInstanceOf(TaskCertification.Refused.class);
+            assertThatThrownBy(
+                            () ->
+                                    waits.certifier(failing, List.of())
+                                            .certify(KEY, "task:foo:first", "marker", END))
+                    .isInstanceOf(IllegalStateException.class);
+
+            assertThat(steps.lines())
+                    .filteredOn(line -> line.contains(" end "))
+                    .containsExactly(
+                            "task=- wait-certificate end result=canceled",
+                            "task=- wait-certificate end result=canceled",
+                            "task=- wait-certificate end result=failed");
+        }
     }
 }

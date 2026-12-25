@@ -9,6 +9,7 @@ import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.ForgeFactsView;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TerminalQuestions;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.ProjectSource;
@@ -433,7 +434,7 @@ public class ShieldEgressCommand implements Callable<Integer>, PoreloFactory.Con
     }
 
     /** Who is asked which project: this process's terminal, or nobody without one. */
-    Offer.Asker asker = Offer.atTerminal() ? Offer.Asker.terminal() : Offer.Asker.NOBODY;
+    Offer.Asker asker = Offer.atTerminal() ? TerminalQuestions.asker() : Offer.Asker.NOBODY;
 
     private Offer offer(final PrintWriter err) {
         return asker == Offer.Asker.NOBODY ? Offer.NOBODY : new Offer(asker, false, false, err);

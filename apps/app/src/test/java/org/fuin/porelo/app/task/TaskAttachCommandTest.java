@@ -561,4 +561,21 @@ class TaskAttachCommandTest {
                         "task-stopped",
                         "run-numbers");
     }
+
+    @Test
+    void theOfferToStartIsOneWaitOfThatTask() {
+        // Named after no task, the wait could not be told from another command's.
+        final TaskAttachCommand attach = new TaskAttachCommand();
+        new CommandLine(attach).parseArgs("porelo-uc-shell-1");
+        final StringWriter shown = new StringWriter();
+        try (org.fuin.porelo.testing.StepLines steps = new org.fuin.porelo.testing.StepLines()) {
+            assertThat(attach.askedToStart(new PrintWriter(shown), () -> "n")).isEqualTo("n");
+
+            assertThat(shown).asString().contains("porelo-uc-shell-1 is not running.");
+            assertThat(steps.lines())
+                    .isEqualTo(
+                            org.fuin.porelo.testing.StepLines.pair(
+                                    "porelo-uc-shell-1", "wait-question", "ok"));
+        }
+    }
 }

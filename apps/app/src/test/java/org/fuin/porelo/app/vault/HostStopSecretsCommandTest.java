@@ -550,4 +550,26 @@ class HostStopSecretsCommandTest {
                 .contains(
                         "Cancelled; the host waits at this stop. Running up again comes back here.");
     }
+
+    @Test
+    void theQuestionToTryAgainIsOneWaitAnsweredOrNot() {
+        // Without its lines, a stop that waited for a person overnight reads as a slow one.
+        assertThat(
+                        cli("", false, true, List.of("one", "other"), List.of("n"))
+                                .execute("host", "stop-secrets", "vault-new"))
+                .isEqualTo(75);
+        try (org.fuin.porelo.testing.StepLines steps = new org.fuin.porelo.testing.StepLines()) {
+            cli("", false, true, List.of("one", "other"), List.of("n"))
+                    .execute("host", "stop-secrets", "vault-new");
+            cli("", false, true, List.of("one", "other"), List.of())
+                    .execute("host", "stop-secrets", "vault-new");
+
+            assertThat(steps.lines())
+                    .containsExactly(
+                            "task=- wait-question start",
+                            "task=- wait-question end result=ok",
+                            "task=- wait-question start",
+                            "task=- wait-question end result=canceled");
+        }
+    }
 }
