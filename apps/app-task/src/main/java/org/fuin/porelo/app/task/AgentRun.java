@@ -122,6 +122,7 @@ final class AgentRun {
             ports.steps().finish(result.exitCode());
             return result;
         } catch (RuntimeException ex) {
+            ports.steps().canceledBy(ex);
             ports.steps().reasoned(java.util.List.of(String.valueOf(ex.getMessage())));
             ports.steps().finish(StartRefusal.START_FAILED.exitCode());
             throw ex;
@@ -393,6 +394,7 @@ final class AgentRun {
                 settled = false;
                 AgentRunSettling.endAtLimit(context, container, ports.request().minutes(), notices);
             } catch (org.fuin.porelo.runtime.ContainerException ex) {
+                ports.steps().canceledBy(ex);
                 killed = ex;
                 code = TaskLaunch.TIMED_OUT;
                 // The agent goes on: what follows a run follows when it is settled.

@@ -130,6 +130,15 @@ class FailedScenarioLogsTest {
     }
 
     @Test
+    void theStepsAreAskedForApartFromTheDaemonsUnits() {
+        // Harm: both in one question show neither the steps of a command nor the daemon's lines.
+        assertThat(FailedScenarioLogs.stepsCommand(1_700_000_000L))
+                .contains("journalctl --user -t porelo-steps --since @1700000000")
+                .doesNotContain(" -u ");
+        assertThat(FailedScenarioLogs.journalCommand(1_700_000_000L)).doesNotContain(" -t ");
+    }
+
+    @Test
     void aMachineWithoutJournalctlSaysSoAndKeepsTheRest() throws Exception {
         // Harm: a machine without a journal ends the hook's output before the logs are read.
         final Path bin = Files.createDirectories(runtime.resolve("bin"));

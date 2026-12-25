@@ -292,6 +292,47 @@ journalctl --user -u porelod
 The dump goes to the daemon's journal, names its background work (`porelo-upstream`,
 `porelo-messages`, `porelo-room-sweep`), and the daemon keeps running under the same pid. Keep that dump with the report of the hang.
 
+### Where a start spends its time
+
+`porelo` and `porelod` write a line to the account's journal when a step of a task's start begins and another when it
+ends, always and with the level `debug`. Read them, follow them, or ask only for those since the machine started:
+
+```
+journalctl --user -t porelo-steps -o cat
+journalctl --user -t porelo-steps -o cat -f
+journalctl --user -t porelo-steps -o cat -b
+```
+
+```
+2026-01-02T03:04:05.060Z porelo[4711] step=2 task=porelo-shop_fix-login start-image start
+2026-01-02T03:04:17.295Z porelo[4711] step=2 task=porelo-shop_fix-login start-image end result=ok ms=12234
+```
+
+- **A line holds** the time in UTC, the program with its process ID, the step's number in that process, the task's
+  container name, the step's name, and `start` or `end`. An end adds its result and the milliseconds the step took,
+  measured apart from the clock. The task is `-` until the start has read its project.
+- **A start as a whole is the step `start-task`**, from the moment the command or the daemon takes the start up until
+  its task is up or the start has failed. Its end line says the result and the whole time, a person's answers in it
+  included, and it comes before the agent's first run. It stands around all other steps of the start. `canceled` can be
+  followed by a further `start-task` of the same command, when the person chose another way to start. A preview with
+  `--dry-run` ends `ok` and makes no task.
+- **The steps within it are** `start-request`, all a start does before the next one begins, `start-checkout`,
+  `start-source`, `start-checks`, `start-credentials`, `start-workspace`, `start-conversation`, `start-image`,
+  `start-container`, `start-files`, `start-helpers` and, after its end, `start-agent`. A start writes only those it
+  takes, `start-checkout` once for each repository.
+- **A start of a task that exists already**, running or stopped, writes `start-task` and `start-request` alone, and
+  `--restarted` does so for each task it brings back. They end once the task is up; what the start then does in it, such
+  as a run with a prompt, can still be refused.
+- **The result is** `ok`, `failed`, or `canceled` when the start was called off or begins again with other options.
+- **Two lines are one step** when program, process ID and number are the same within one start of the machine: an end
+  belongs to the latest open start before it. `step=1` of a process ID begins a new process.
+- **A start line without an end** is a step still running while its process lives. When the process is gone, the step was
+  cut off: Ctrl-C and a kill leave no end.
+- **No line holds** a directory, a repository, a prompt, a cause or anything else a step says of itself. Whoever may read
+  the account's journal can read the lines, and the journal's own settings say how long it keeps them.
+- **Without a journal there are no lines**, and the start goes on. A line that takes longer than a second is given up, and
+  that process tries none for a minute.
+
 ### Reaching it from another computer
 
 Nothing listens on the network. You reach the daemon through ssh as the account it runs for, in one of two

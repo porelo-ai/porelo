@@ -720,6 +720,7 @@ A start names each step as it takes it. The CLI adds `step`, `waiting` and `fail
 usual output; a failure includes the dependency's last error line when available. With `more` and
 `steps: true`, the daemon streams the same steps; streamed calls without `steps` receive lines only.
 A nonstreamed final reply returns every step as `steps`.
+The account's journal keeps [how long each step took](running-details.md#where-a-start-spends-its-time).
 
 For a new task, `phase` appears from its container on; the conversation's wait comes before it and
 is in `Start`'s stream only.

@@ -3,8 +3,10 @@ package org.fuin.porelo.app.model;
 import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.process.ProgramLog;
+import org.fuin.porelo.core.process.StepLog;
 import org.jspecify.annotations.Nullable;
 
 /** The words and transitions of a task's start, shared by every surface. */
@@ -19,6 +21,12 @@ public final class StartSteps implements TaskRunner.StartProgress {
 
     /** The task's container once it exists; every later step names it. */
     private String container = "";
+
+    /** What writes the steps of a start to the step log, while one runs. */
+    private @Nullable Lines lines;
+
+    /** The start these are the steps of, where it is followed as a whole. */
+    private @Nullable Whole whole;
 
     /**
      * Creates a listener.
@@ -48,6 +56,103 @@ public final class StartSteps implements TaskRunner.StartProgress {
      */
     public void at(String name) {
         this.container = name;
+    }
+
+    /**
+     * Writes every step from here on to the step log, until {@link #unlogged}. A start asks for it;
+     * a task brought back uses the same steps and writes none.
+     *
+     * @param task Names the task, asked for each line; {@code null} while no name is known.
+     */
+    public void logged(final Supplier<@Nullable String> task) {
+        lines = new Lines(task);
+        final Whole of = whole;
+        if (of != null) {
+            of.of(task);
+        }
+    }
+
+    /**
+     * Says which start these are the steps of: they say its task's name, when its first step begins
+     * and how it ends.
+     *
+     * @param whole The start.
+     * @return This.
+     */
+    public StartSteps within(final Whole whole) {
+        this.whole = whole;
+        return this;
+    }
+
+    /** Says that the start is done: its task is up, whatever runs in it from here on. */
+    public void taskUp() {
+        final Whole of = whole;
+        if (of != null) {
+            of.done();
+        }
+    }
+
+    /** Begins, in the step log alone, the time the container's files are placed in. */
+    public void placingFiles() {
+        final Lines to = lines;
+        if (to != null) {
+            to.placingFiles();
+            entered();
+        }
+    }
+
+    private void entered() {
+        final Whole of = whole;
+        if (of != null) {
+            of.entered();
+        }
+    }
+
+    /**
+     * Ends what is still open in the step log as failed, or as canceled where that was said: for a
+     * start that ended, before what it made is cleaned up.
+     */
+    public void logEnded() {
+        final Lines to = lines;
+        if (to != null) {
+            to.close();
+        }
+        final Whole of = whole;
+        if (to != null && of != null) {
+            of.close();
+        }
+    }
+
+    /** Ends what is still open in the step log and writes no step to it from here on. */
+    public void unlogged() {
+        logEnded();
+        lines = null;
+    }
+
+    /** Says that the step that ends next is called off: the step log says so and not failed. */
+    public void canceled() {
+        final Lines to = lines;
+        if (to != null) {
+            to.canceled();
+        }
+        final Whole of = whole;
+        if (of != null) {
+            of.canceled();
+        }
+    }
+
+    /**
+     * As {@link #canceled()} where the failure comes of an interrupted wait or command.
+     *
+     * @param failure What ends the step.
+     */
+    public void canceledBy(final Throwable failure) {
+        for (Throwable each = failure; each != null; each = each.getCause()) {
+            if (each instanceof InterruptedException) {
+                canceled();
+                return;
+            }
+        }
     }
 
     /**
@@ -87,6 +192,7 @@ public final class StartSteps implements TaskRunner.StartProgress {
         refusal = "";
         // A source that is added or failed ended its own step: nothing is left for the next stage.
         current = state == StartStep.State.STARTED ? event : null;
+        log(StartStep.Step.CHECKOUT, state);
         consumer.accept(event);
     }
 
@@ -302,6 +408,195 @@ public final class StartSteps implements TaskRunner.StartProgress {
         if (path != null) {
             recording.write(path, event);
         }
+        // A stage that is only named, as a start without a conversation does, is no step taken.
+        if (step != StartStep.Step.CONVERSATION || without.isEmpty()) {
+            log(step, state);
+        }
         consumer.accept(event);
+    }
+
+    private void log(final StartStep.Step step, final StartStep.State state) {
+        final Lines to = lines;
+        if (to == null) {
+            return;
+        }
+        switch (state) {
+            case STARTED -> {
+                to.begun(step);
+                entered();
+            }
+            case DONE -> to.ended(step, true);
+            case FAILED -> to.ended(step, false);
+            case WAITING -> {}
+        }
+    }
+
+    /**
+     * Writes the steps of one start to the step log, each with one line when it begins and one when
+     * it ends. It is told the step and how it ended, never what a step says of itself.
+     */
+    private static final class Lines {
+
+        private final Supplier<@Nullable String> task;
+
+        private StepLog.@Nullable Step open;
+
+        private StartStep.@Nullable Step step;
+
+        private boolean canceled;
+
+        /**
+         * Creates it.
+         *
+         * @param task Names the task, or answers {@code null} while no name is known.
+         */
+        Lines(final Supplier<@Nullable String> task) {
+            this.task = task;
+        }
+
+        /** Begins a step; one still open went well, since the start went on. */
+        void begun(final StartStep.Step now) {
+            end(StepLog.Result.OK);
+            step = now;
+            open = StepLog.current().started(name(now), task);
+        }
+
+        /** Begins the placing of files, which is a step of the log and none a person is shown. */
+        void placingFiles() {
+            end(StepLog.Result.OK);
+            open = StepLog.current().started(StepLog.Name.START_FILES, task);
+        }
+
+        /**
+         * Ends a step that is open. A step that never began has no line, and another one still open
+         * went well, since the start went on to this one.
+         */
+        void ended(final StartStep.Step which, final boolean well) {
+            end(well || which != step ? StepLog.Result.OK : failed());
+        }
+
+        /** Says that what ends the open step is that it was called off, not that it failed. */
+        void canceled() {
+            canceled = true;
+        }
+
+        /** Ends what is still open: the start ended without saying so. */
+        void close() {
+            end(failed());
+        }
+
+        /** A thread called off can end a wait in an error that does not say so. */
+        private StepLog.Result failed() {
+            return canceled || Thread.currentThread().isInterrupted()
+                    ? StepLog.Result.CANCELED
+                    : StepLog.Result.FAILED;
+        }
+
+        private void end(final StepLog.Result result) {
+            final StepLog.Step ending = open;
+            open = null;
+            step = null;
+            canceled = false;
+            if (ending != null) {
+                ending.ended(result);
+            }
+        }
+
+        private static StepLog.Name name(final StartStep.Step step) {
+            return switch (step) {
+                case CHECKOUT -> StepLog.Name.START_CHECKOUT;
+                case SOURCE -> StepLog.Name.START_SOURCE;
+                case CHECKS -> StepLog.Name.START_CHECKS;
+                case CREDENTIALS -> StepLog.Name.START_CREDENTIALS;
+                case WORKSPACE -> StepLog.Name.START_WORKSPACE;
+                case CONVERSATION -> StepLog.Name.START_CONVERSATION;
+                case IMAGE -> StepLog.Name.START_IMAGE;
+                case CONTAINER -> StepLog.Name.START_CONTAINER;
+                case HELPERS -> StepLog.Name.START_HELPERS;
+                case AGENT -> StepLog.Name.START_AGENT;
+            };
+        }
+    }
+
+    /**
+     * One start in the step log, from the moment it is asked for until its task is up or it has
+     * failed: the step around all its others, whose end says that the start is done. Within it
+     * stands the time before the first of them. Used by one thread at a time.
+     */
+    public static final class Whole implements AutoCloseable {
+
+        private final StepLog.Step whole;
+
+        private final StepLog.Step request;
+
+        private @Nullable Supplier<@Nullable String> task;
+
+        private boolean canceled;
+
+        private Whole() {
+            whole = StepLog.current().started(StepLog.Name.START_TASK, this::named);
+            request = StepLog.current().started(StepLog.Name.START_REQUEST, this::named);
+        }
+
+        /**
+         * Begins it.
+         *
+         * @return The start, whose end the caller owes.
+         */
+        public static Whole begin() {
+            return new Whole();
+        }
+
+        private @Nullable String named() {
+            final Supplier<@Nullable String> from = task;
+            return from == null ? null : from.get();
+        }
+
+        /**
+         * Says how its task is called from here on.
+         *
+         * @param task Names the task, or answers {@code null} while no name is known.
+         */
+        void of(final Supplier<@Nullable String> task) {
+            this.task = task;
+        }
+
+        /**
+         * Says that a task that exists already is meant.
+         *
+         * @param container The task's container.
+         */
+        public void found(final String container) {
+            of(() -> container);
+        }
+
+        /** Says that the first of its steps begins. */
+        void entered() {
+            request.ended(StepLog.Result.OK);
+        }
+
+        /** Says that what ends it next is that it was called off, not that it failed. */
+        void canceled() {
+            canceled = true;
+        }
+
+        /** Ends it well: its task is up. */
+        public void done() {
+            end(StepLog.Result.OK);
+        }
+
+        /** Ends it where nothing said that it went well; writes nothing for one that has ended. */
+        @Override
+        public void close() {
+            end(
+                    canceled || Thread.currentThread().isInterrupted()
+                            ? StepLog.Result.CANCELED
+                            : StepLog.Result.FAILED);
+        }
+
+        private void end(final StepLog.Result result) {
+            request.ended(result);
+            whole.ended(result);
+        }
     }
 }

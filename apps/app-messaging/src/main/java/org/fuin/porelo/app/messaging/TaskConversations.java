@@ -207,6 +207,7 @@ public final class TaskConversations {
                     steps.done(StartStep.Step.CONVERSATION);
                 }
             } catch (org.fuin.porelo.core.process.CommandException ex) {
+                steps.canceledBy(ex);
                 steps.failed(StartStep.Step.CONVERSATION, ex.standardError());
                 throw ex;
             } catch (TransportLifecycle.Refused ex) {

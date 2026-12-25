@@ -294,6 +294,10 @@ public class PoreloCli implements Callable<Integer> {
             System.exit(64);
             return;
         }
+        // Only here, as the telemetry: a test calling the command line writes to no journal.
+        org.fuin.porelo.core.process.StepLog.install(
+                org.fuin.porelo.core.process.StepLog.of(
+                        "porelo", new org.fuin.porelo.core.process.StepJournal()));
         try {
             System.exit(executed(started, CommandTelemetry::opened));
         } catch (final Error ex) {

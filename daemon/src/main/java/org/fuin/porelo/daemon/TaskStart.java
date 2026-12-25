@@ -231,6 +231,13 @@ final class TaskStart {
         if (refusedAsWrongUse()) {
             return;
         }
+        try (org.fuin.porelo.app.model.StartSteps.Whole whole =
+                org.fuin.porelo.app.model.StartSteps.Whole.begin()) {
+            run(whole);
+        }
+    }
+
+    private void run(final org.fuin.porelo.app.model.StartSteps.Whole whole) throws IOException {
         // Before an organization's project is taken, a host key probed or the vault asked: a
         // start that cannot enter its task is refused as the launch refuses it.
         final java.util.Optional<StartResult.Refused> noProcesses =
@@ -250,11 +257,17 @@ final class TaskStart {
         // Chosen once: the name the task runs under and the note about it are one value.
         final org.fuin.porelo.app.task.TaskNames.Chosen unnamed = unnamed(start.asks(), context);
         final LaunchRequest asked = request(request, context, unnamed, caller, told);
-        final TaskLaunch launch = launchOf(asked, unnamed, callerKey);
+        final TaskLaunch launch = launchOf(asked, unnamed, callerKey, whole);
         launching.set(launch);
         // A task that already exists is brought back, not created again - the same call the CLI
         // makes first, so a stopped task answers the same over the socket as at a terminal.
         final LaunchExisting existing = launch.startExisting(answer, false);
+        if (existing != null) {
+            whole.found(existing.container());
+            if (existing.code() == 0) {
+                whole.done();
+            }
+        }
         startsHeld(launch);
         // A new task's hold before the host keys, the vault and the credentials are asked.
         if (existing == null && launch.heldBeforeAnything()) {
@@ -343,7 +356,8 @@ final class TaskStart {
     private TaskLaunch launchOf(
             final LaunchRequest asked,
             final org.fuin.porelo.app.task.TaskNames.@Nullable Chosen unnamed,
-            final @Nullable String callerKey) {
+            final @Nullable String callerKey,
+            final org.fuin.porelo.app.model.StartSteps.Whole whole) {
         // Checked before anything is made, whether the task runs or not.
         final org.fuin.porelo.app.model.StartParts runPlace =
                 RunPlaces.taken(
@@ -378,7 +392,7 @@ final class TaskStart {
         return new TaskLaunch(
                 context,
                 asked,
-                new org.fuin.porelo.app.model.StartSteps(progress, answer.writer()),
+                new org.fuin.porelo.app.model.StartSteps(progress, answer.writer()).within(whole),
                 options.build());
     }
 

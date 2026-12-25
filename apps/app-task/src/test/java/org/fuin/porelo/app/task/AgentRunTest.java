@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.task;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -18,6 +19,9 @@ import org.fuin.porelo.app.messaging.AgentWake;
 import org.fuin.porelo.app.model.RunLimit;
 import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandException;
+import org.fuin.porelo.core.process.StepLog;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.TaskMode;
 import org.fuin.porelo.wire.TaskProfile;
@@ -184,6 +188,48 @@ class AgentRunTest {
         assertThat(err.toString())
                 .as("said as a refusal is, once")
                 .isEqualTo("porelo: a prompt needs an agent, and none is installed\n");
+    }
+
+    @Test
+    void aRunThatIsCalledOffIsCanceledInTheStepLog(@TempDir final Path dir) {
+        // Harm: a run a person called off is searched for a fault.
+        final CommandException calledOff =
+                CommandException.cancelled(Command.of("echo", "marker"), "");
+        final Ports ports = new Ports(request(dir).prompt("echo marker").build());
+        ports.steps().logged(() -> CONTAINER);
+        final List<String> lines = new ArrayList<>();
+
+        try (StepLog.Installed _ = StepLog.install(StepLog.of("porelo", lines::add))) {
+            assertThatThrownBy(
+                            () ->
+                                    run(context(dir), dir, ports)
+                                            .runAgent(
+                                                    new org.fuin.porelo.app.taskstate.TaskRunner(
+                                                            runner,
+                                                            context(dir).paths(),
+                                                            new org.fuin.porelo.runtime.Podman(
+                                                                    runner)),
+                                                    null,
+                                                    CONTAINER,
+                                                    Map.of(),
+                                                    new StartNotices() {
+                                                        @Override
+                                                        public void notice(final Notice notice) {
+                                                            throw calledOff;
+                                                        }
+
+                                                        @Override
+                                                        public void ended(
+                                                                final StartResult result) {
+                                                            throw calledOff;
+                                                        }
+                                                    }))
+                    .isSameAs(calledOff);
+        }
+
+        assertThat(lines).hasSize(2);
+        assertThat(lines.get(1))
+                .contains(" task=" + CONTAINER + " start-agent end result=canceled ");
     }
 
     @Test

@@ -1079,8 +1079,17 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     spec.commandLine().getErr(),
                     StartRefusal.RUN_PLACE_NOT_REACHED,
                     refusal.getMessage());
+        } finally {
+            final StartSteps.Whole begun = whole;
+            whole = null;
+            if (begun != null) {
+                begun.close();
+            }
         }
     }
+
+    /** The start under way, from its request on; {@code null} outside a try. */
+    private StartSteps.@Nullable Whole whole;
 
     /** How often a start begins again after the person chose another way, at factor 1.0. */
     static final int REPEATS = 3;
@@ -1624,6 +1633,8 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         if (restarted) {
             return restarted(out, err);
         }
+        final StartSteps.Whole start = StartSteps.Whole.begin();
+        whole = start;
 
         // Taking an organization's project can write state before the common launch runs.
         if (!dryRun) {
@@ -2104,7 +2115,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                 new TaskLaunch(
                         context,
                         request,
-                        new StartSteps(step -> StartSteps.render(out, step), err),
+                        new StartSteps(step -> StartSteps.render(out, step), err).within(start),
                         hosts.apply(context),
                         TaskLaunch.agentSocket(context),
                         OrganizationProjects.of(context),
@@ -2131,6 +2142,10 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             notices.flush();
         }
         if (existing != null) {
+            start.found(existing.container());
+            if (existing.code() == 0) {
+                start.done();
+            }
             if ("RUNNING".equals(existing.action()) && existing.code() == 0) {
                 return intoRunning(existing.container(), existing.project(), out, err);
             }

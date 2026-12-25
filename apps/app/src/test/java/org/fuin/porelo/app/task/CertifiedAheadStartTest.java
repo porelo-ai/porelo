@@ -228,6 +228,25 @@ class CertifiedAheadStartTest {
     }
 
     @Test
+    void aStartThatDrawsAKeyIsLoggedUnderTheNameItTookWithTheKey() throws Exception {
+        // Harm: the lines name a task that never existed, and the real one has none.
+        machine(1);
+        final String name = stock.left("p", PURPOSE).get(0).name();
+        final List<String> lines = new ArrayList<>();
+
+        try (org.fuin.porelo.core.process.StepLog.Installed _ =
+                org.fuin.porelo.core.process.StepLog.install(
+                        org.fuin.porelo.core.process.StepLog.of("porelo", lines::add))) {
+            launch(launchWith(PURPOSE));
+        }
+
+        assertThat(lines.getFirst()).contains(" task=- start-source start");
+        assertThat(lines.subList(1, lines.size()))
+                .as("every line once the key was drawn")
+                .allMatch(line -> line.contains(" task=porelo-p_" + name + " "));
+    }
+
+    @Test
     void aKeyThatCannotBeUsedDoesNotStopTheNextOneFromBeingDrawn() throws Exception {
         machine(2);
         final String broken = stock.left("p", PURPOSE).get(0).name();

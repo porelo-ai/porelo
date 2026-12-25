@@ -56,9 +56,76 @@ class StartStepsTest {
     @Test
     void aConversationNamesItsWaitBeforeCallingTheTransportAndKeepsItsLastError() throws Exception {
         // A start that waits minutes and fails must say what it waited on and why it failed.
+        final Path called = dir.resolve("called");
+        final List<StartStep> events = new ArrayList<>();
+        final StartSteps steps =
+                new StartSteps(
+                        event -> {
+                            // What the transport says while it runs comes after it was called.
+                            if (event.state() == StartStep.State.WAITING
+                                    && !event.waitingOn().startsWith("room: ")) {
+                                assertThat(called)
+                                        .as("the wait must be reported before setup can block")
+                                        .doesNotExist();
+                            }
+                            events.add(event);
+                        });
+        final int code = launchedInAConversation(new ProcessCommandRunner(), called, steps);
+        assertThat(events)
+                .as("a blocked conversation must expose its wait and the dependency's last error")
+                .extracting(
+                        event ->
+                                List.of(
+                                        event.step().name(),
+                                        event.state().name(),
+                                        event.waitingOn(),
+                                        event.cause()))
+                .containsSubsequence(
+                        List.of("CONVERSATION", "WAITING", "the room homeserver", ""),
+                        List.of("CONVERSATION", "FAILED", "", "homeserver refused"));
+        assertThat(code)
+                .as("a conversation refusal must stop before building or creating a task")
+                .isEqualTo(69);
+    }
+
+    @Test
+    void aConversationWhoseSetupIsCalledOffIsCanceledInTheStepLog() throws Exception {
+        // Harm: a start a person called off is searched for a fault of the transport.
+        final ProcessCommandRunner transport = new ProcessCommandRunner();
+        final List<StartStep> events = new ArrayList<>();
+        final List<String> lines = new ArrayList<>();
+        try (org.fuin.porelo.core.process.StepLog.Installed _ =
+                org.fuin.porelo.core.process.StepLog.install(
+                        org.fuin.porelo.core.process.StepLog.of("porelo", lines::add))) {
+            catchThrowable(
+                    () ->
+                            launchedInAConversation(
+                                    command -> {
+                                        if (command.arguments().contains("setup")) {
+                                            throw CommandException.cancelled(
+                                                    Command.of("echo", "marker"), "");
+                                        }
+                                        return transport.run(command);
+                                    },
+                                    dir.resolve("called"),
+                                    new StartSteps(events::add)));
+        }
+        assertThat(lines).last().asString().contains(" start-conversation end result=canceled ");
+        assertThat(events)
+                .as("a client sees it end as before")
+                .last()
+                .extracting(StartStep::state)
+                .isEqualTo(StartStep.State.FAILED);
+    }
+
+    /** The exit code of a start in a conversation, whose adapter runs with the runner given. */
+    private int launchedInAConversation(
+            final org.fuin.porelo.core.process.CommandRunner transport,
+            final Path called,
+            final StartSteps steps)
+            throws Exception {
         final FakeCommandRunner machine =
                 new TransportTestRunner().answering("podman version", "5.8.1");
-        final ProcessCommandRunner transport = new ProcessCommandRunner();
         final var runner =
                 TransportTestRunner.processes(
                         command ->
@@ -77,7 +144,6 @@ class StartStepsTest {
                 org.fuin.porelo.testing.Adapters.file(
                         context.paths().xdg().data().resolve("adapters"), "room");
         Files.createDirectories(adapter.getParent());
-        final Path called = dir.resolve("called");
         Files.writeString(
                 adapter,
                 """
@@ -100,19 +166,6 @@ class StartStepsTest {
                   transports: {room: {}}
                   peers: {reviewer: {address: 'room:', trust: vouched}}
                 """);
-        final List<StartStep> events = new ArrayList<>();
-        final StartSteps steps =
-                new StartSteps(
-                        event -> {
-                            // What the transport says while it runs comes after it was called.
-                            if (event.state() == StartStep.State.WAITING
-                                    && !event.waitingOn().startsWith("room: ")) {
-                                assertThat(called)
-                                        .as("the wait must be reported before setup can block")
-                                        .doesNotExist();
-                            }
-                            events.add(event);
-                        });
         final LaunchRequest request =
                 LaunchRequest.builder()
                         .task("work")
@@ -130,29 +183,13 @@ class StartStepsTest {
                         .repository("p")
                         .conversation("plan-1")
                         .build();
-        final int code =
-                new TaskLaunch(context, request, steps)
-                        .launch(
-                                new PrintingNotices(
-                                        new PrintWriter(new StringWriter()),
-                                        new PrintWriter(new StringWriter())),
-                                running -> 0)
-                        .exitCode();
-        assertThat(events)
-                .as("a blocked conversation must expose its wait and the dependency's last error")
-                .extracting(
-                        event ->
-                                List.of(
-                                        event.step().name(),
-                                        event.state().name(),
-                                        event.waitingOn(),
-                                        event.cause()))
-                .containsSubsequence(
-                        List.of("CONVERSATION", "WAITING", "the room homeserver", ""),
-                        List.of("CONVERSATION", "FAILED", "", "homeserver refused"));
-        assertThat(code)
-                .as("a conversation refusal must stop before building or creating a task")
-                .isEqualTo(69);
+        return new TaskLaunch(context, request, steps)
+                .launch(
+                        new PrintingNotices(
+                                new PrintWriter(new StringWriter()),
+                                new PrintWriter(new StringWriter())),
+                        running -> 0)
+                .exitCode();
     }
 
     private void installHooks(PoreloContext context) throws Exception {

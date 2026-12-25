@@ -1,0 +1,68 @@
+@slow
+Feature: The steps of a start stand in the account's journal
+
+    Whoever looks for where a start's time goes reads its steps from the journal: one line when a step begins and one
+    when it ends, by the command and by the daemon alike, with nothing in them but the task's name.
+
+    Background:
+        Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
+        And a vault of this scenario's own, unlocked with the passphrase "acceptance"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
+        And a project called "steplines" of class "guarded" with a file in it
+
+    Scenario: a start by the command and one by the daemon each leave every step's beginning and end
+        Given a daemon of this scenario's own
+        When a script runs:
+            """
+            since=$(date +%s)
+            # The journal takes a line a moment after it was handed over.
+            lines() { for i in $(seq 20); do said=$(journalctl --user -t porelo-steps --since "@$since" -o cat --no-pager | grep -F " task=$1 ");
+                printf '%s\n' "$said" | grep -q "$2" && break; sleep 0.5; done; printf '%s\n' "$said"; }
+            porelo task start cli --project steplines --repository steplines --agent stub --clearance deny \
+                --prompt "marker-prompt" >/dev/null 2>&1
+            lines porelo-steplines_cli "start-agent end" | sed 's/^/command: /'
+            ask_daemon 600 TaskControl/Start '{"task":"window","project":"steplines","agent":"stub","repository":"steplines","clearance":"deny","keep":true}' >/dev/null 2>&1
+            lines porelo-steplines_window "start-task end" | sed 's/^/daemon: /'
+            # Written before the start has read its project, so it names no task.
+            journalctl --user -t porelo-steps --since "@$since" -o cat --no-pager | grep -F " porelod[" | grep -F " task=- start-request " | sed 's/^/daemon, unnamed: /'
+            porelo task stop porelo-steplines_window >/dev/null 2>&1
+            again=$(date +%s); sleep 1
+            ask_daemon 600 TaskControl/Start '{"task":"window","project":"steplines","agent":"stub","repository":"steplines","clearance":"deny","keep":true}' >/dev/null 2>&1
+            for i in $(seq 20); do back=$(journalctl --user -t porelo-steps --since "@$again" -o cat --no-pager | grep -F " task=porelo-steplines_window start-"); [ -n "$back" ] && break; sleep 0.5; done
+            printf '%s\n' "$back" | sed 's/^/brought back: /'
+            journalctl --user -t porelo-steps --since "@$since" -o cat --no-pager | grep -E "marker-prompt|$HOME|\.git" && echo "a line says too much"
+            porelo task remove porelo-steplines_cli --force >/dev/null 2>&1
+            porelo task remove porelo-steplines_window --force >/dev/null 2>&1
+            lines porelo-steplines_window "start-helpers end" | grep -c "start-helpers end" | sed 's/^/after the removal: /'
+            """
+        Then its output has a line matching "command: [0-9-]+T[0-9:]+[.][0-9]{3}Z porelo\[[0-9]+\] step=[0-9]+ task=porelo-steplines_cli start-source end result=ok ms=[0-9]+"
+        And its output has a line matching "command: .* porelo\[[0-9]+\] step=[0-9]+ task=porelo-steplines_cli start-image start"
+        And its output has a line matching "command: .* porelo\[[0-9]+\] step=[0-9]+ task=porelo-steplines_cli start-image end result=ok ms=[0-9]+"
+        And its output has a line matching "command: .* porelo\[[0-9]+\] step=[0-9]+ task=porelo-steplines_cli start-container end result=ok ms=[0-9]+"
+        And its output has a line matching "command: .* porelo\[[0-9]+\] step=[0-9]+ task=porelo-steplines_cli start-agent end result=ok ms=[0-9]+"
+        And its output has a line matching "daemon: .* porelod\[[0-9]+\] step=[0-9]+ task=porelo-steplines_window start-checks end result=ok ms=[0-9]+"
+        And its output has a line matching "daemon: .* porelod\[[0-9]+\] step=[0-9]+ task=porelo-steplines_window start-helpers end result=ok ms=[0-9]+"
+        And its output has a line matching "command: .* porelo\[[0-9]+\] step=1 task=porelo-steplines_cli start-task end result=ok ms=[0-9]+"
+        And its output has a line matching "daemon, unnamed: .* porelod\[[0-9]+\] step=[0-9]+ task=- start-request end result=ok ms=[0-9]+"
+        And its output has a line matching "daemon: .* porelod\[[0-9]+\] step=[0-9]+ task=porelo-steplines_window start-files end result=ok ms=[0-9]+"
+        And its output has a line matching "daemon: .* porelod\[[0-9]+\] step=[0-9]+ task=porelo-steplines_window start-task end result=ok ms=[0-9]+"
+        And its output has a line matching "brought back: .* porelod\[[0-9]+\] step=[0-9]+ task=porelo-steplines_window start-task end result=ok ms=[0-9]+"
+        And its output does not contain "a line says too much"
+        And its output contains "after the removal: 1"
+
+    Scenario: a start that is refused ends its step as failed
+        When a script runs:
+            """
+            since=$(date +%s)
+            porelo task start refused --project steplines --repository steplines --agent no-such-agent --clearance deny \
+                --prompt "marker-prompt" >/dev/null 2>&1
+            echo "the start exits $?"
+            for i in $(seq 20); do
+                said=$(journalctl --user -t porelo-steps --since "@$since" -o cat --no-pager)
+                printf '%s\n' "$said" | grep -q "start-task end" && break; sleep 0.5
+            done
+            printf '%s\n' "$said"
+            """
+        Then its output does not contain "the start exits 0"
+        And its output has a line matching ".* porelo\[[0-9]+\] step=[0-9]+ task=porelo-steplines_refused start-[a-z]+ end result=failed ms=[0-9]+"
+        And its output has a line matching ".* porelo\[[0-9]+\] step=[0-9]+ task=porelo-steplines_refused start-task end result=failed ms=[0-9]+"

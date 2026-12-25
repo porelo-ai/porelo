@@ -83,6 +83,15 @@ final class Underway {
     }
 
     /**
+     * The project the start reads, for what may ask before it is read.
+     *
+     * @return It, or {@code null} until its step settled it.
+     */
+    @Nullable Project projectRead() {
+        return project.set ? project.get() : null;
+    }
+
+    /**
      * Settles project.
      *
      * @param value The project the start reads, its image applied once the image is settled.

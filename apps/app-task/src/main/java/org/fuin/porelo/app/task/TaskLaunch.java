@@ -422,6 +422,12 @@ public final class TaskLaunch {
     /** The container the drawn key was drawn for. */
     private String drawnContainer = "";
 
+    /** What {@link #namedContainer} was worked out from, or {@code null} before the first time. */
+    private @Nullable NamedFor namedFor;
+
+    /** The task's name as the step log's last line said it. */
+    private @Nullable String namedContainer;
+
     /** What the start the key was drawn for needs its release to name. */
     private KeyStock.Need drawnNeed = KeyStock.Need.WHOLE_PROJECT;
 
@@ -2145,6 +2151,28 @@ public final class TaskLaunch {
         return nameTaken;
     }
 
+    /**
+     * The task's name as {@code task status --json} says it, or {@code null} until the project is
+     * read. Kept for what it was worked out from: that asks podman, which every line of the step
+     * log would pay for, and which a start called off can no longer ask. A start on a key certified
+     * ahead takes that key's name, so another task is worked out anew.
+     */
+    private @Nullable String taskNamed() {
+        final Project project = underway.projectRead();
+        if (project == null) {
+            return null;
+        }
+        final NamedFor now = new NamedFor(project.name(), request.task(), request.shortName());
+        if (!now.equals(namedFor)) {
+            namedContainer = startContainer(project);
+            namedFor = now;
+        }
+        return namedContainer;
+    }
+
+    /** What a task's container name is worked out from. */
+    private record NamedFor(String project, String task, @Nullable String shortName) {}
+
     private String startContainer(Project project) {
         final TaskIdentities.Result result =
                 new TaskIdentities(context).lookup(request.task(), project.name());
@@ -2457,6 +2485,8 @@ public final class TaskLaunch {
         checkoutMade = null;
         checkoutRefused = null;
         taskMade = false;
+        namedFor = null;
+        steps.logged(this::taskNamed);
         if (request.checkout() == null) {
             steps.started(StartStep.Step.SOURCE);
         }
@@ -2470,7 +2500,15 @@ public final class TaskLaunch {
             if (!reporter.endSaid()) {
                 fed.ended(result);
             }
+            if (result.exitCode() == RETRY) {
+                // Nothing failed: the start begins again.
+                steps.canceled();
+            }
             steps.finish(result.exitCode());
+            if (result.exitCode() == 0) {
+                // A preview, which makes no task; every other start said so when its task was up.
+                steps.taskUp();
+            }
             // The start went on in 'default' whatever was answered; only now does the repository
             // go, and only when no task of 'default' is left on it.
             if (result.exitCode() != RETRY) {
@@ -2533,12 +2571,17 @@ public final class TaskLaunch {
                             java.util.List.of(String.valueOf(ex.getMessage())),
                             true));
         } catch (java.io.IOException ex) {
+            steps.canceledBy(ex);
             throw new java.io.UncheckedIOException(ex);
         } catch (RuntimeException ex) {
+            steps.canceledBy(ex);
             steps.reasoned(java.util.List.of(String.valueOf(ex.getMessage())));
             steps.finish(70);
             throw ex;
         } finally {
+            // An error no catch above takes, or one that ended no stage; before the clean-up,
+            // whose time is not the step's.
+            steps.unlogged();
             // However it ended: the helpers of a task not handed on are nobody's.
             cleanup.endUnhanded();
             undo.run();
@@ -3766,6 +3809,7 @@ public final class TaskLaunch {
             // rollback armed for the probe.
             settleNetworkBlock();
             releaseReservation();
+            steps.taskUp();
             final StartNotices cleaningUp = reporter.notices();
             return new StartResult.Started(
                     after.started(
@@ -3854,6 +3898,7 @@ public final class TaskLaunch {
                     StartRefusal.PROFILE_NOT_KEPT,
                     String.valueOf(ex.getMessage()));
         } catch (CommandException ex) {
+            steps.canceledBy(ex);
             steps.dependencyFailed(ex.standardError());
             return failed(
                     runner,
@@ -3874,6 +3919,7 @@ public final class TaskLaunch {
             // Cleaned up where it refused; its caller answers with the refusal as it was.
             throw ex.refusal();
         } catch (Exception ex) {
+            steps.canceledBy(ex);
             return failed(
                     runner, container, reporter, StartRefusal.START_FAILED, String.valueOf(ex));
         } finally {
@@ -3994,6 +4040,8 @@ public final class TaskLaunch {
             final StartResult result,
             final boolean keep) {
         reporter.endNow(result);
+        // Before the clean-up, whose time is not the step's.
+        steps.logEnded();
         cleanup.cleanUp(container, result.exitCode(), keep, reporter.notices());
         return result;
     }
@@ -5354,6 +5402,7 @@ public final class TaskLaunch {
     private java.util.Optional<StartResult> finishStart(
             final TaskRunner runner, final String container, final LaunchReporter reporter) {
         runner.finishStart(container, reporter.out(), steps);
+        steps.placingFiles();
         return CARRY_ON;
     }
 

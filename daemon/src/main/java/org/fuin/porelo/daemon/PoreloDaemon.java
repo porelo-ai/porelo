@@ -956,6 +956,10 @@ public final class PoreloDaemon {
                         "porelod",
                         org.fuin.porelo.app.cli.PoreloVersion.version(),
                         System.getenv()));
+        // For its whole life, so nothing puts an earlier one back.
+        org.fuin.porelo.core.process.StepLog.install(
+                org.fuin.porelo.core.process.StepLog.of(
+                        "porelod", new org.fuin.porelo.core.process.StepJournal()));
         // Started here and not in serving(): this is the one thing the daemon does that reaches the
         // network on its own, and nothing in a test should do that by existing.
         final java.time.Duration every =

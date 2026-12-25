@@ -165,6 +165,13 @@ You want to capture a daemon that accepts a connection but does not answer.
 
 See [thread dumps](running-details.md#a-daemon-that-answers-nothing).
 
+### Where a start spends its time
+
+You want to know which step of a task's start takes long. Run `journalctl --user -t porelo-steps -o cat`: each step
+has a line at its beginning and one at its end, which names the milliseconds it took.
+
+See [the lines and how to pair them](running-details.md#where-a-start-spends-its-time).
+
 ### Reaching it from another computer
 
 You want a client on another computer to use this daemon.

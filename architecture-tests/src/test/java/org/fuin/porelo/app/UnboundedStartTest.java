@@ -163,6 +163,10 @@ class UnboundedStartTest {
                             file("core-process", "core/process/ProcessCommandRunner"),
                             "the runner itself; the one that sets the bounds extends it"),
                     Map.entry(
+                            file("core-process", "core/process/StepJournal"),
+                            "logger, which is handed one short line of Porelo's own and is ended"
+                                    + " after a second"),
+                    Map.entry(
                             file("gate", "gate/HeldGit"),
                             "a runner that is not used: the git it is handed to reads in bytes,"
                                     + " behind its own limit"),

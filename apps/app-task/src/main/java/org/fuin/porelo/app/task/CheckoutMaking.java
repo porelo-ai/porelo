@@ -86,6 +86,7 @@ final class CheckoutMaking implements LaunchStep<ProjectRead, ProjectRead> {
             try {
                 made = ports.make(input.project(), place, checks, adding);
             } catch (final RuntimeException ex) {
+                steps.canceledBy(ex);
                 adding.failed(String.valueOf(ex.getMessage()));
                 throw ex;
             }

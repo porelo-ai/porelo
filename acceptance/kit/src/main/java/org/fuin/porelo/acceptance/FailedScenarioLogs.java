@@ -59,8 +59,9 @@ public final class FailedScenarioLogs {
 
     /**
      * Prints, for a failed scenario, the last lines of each log in the account's run directories
-     * that changed recently, each task's porelo-mcp as it stands and the daemons' journal since the
-     * scenario began. Best effort: a machine that cannot be asked leaves the reason as it was.
+     * that changed recently, each task's porelo-mcp as it stands, and the daemons' journal and the
+     * steps Porelo's programs wrote since the scenario began. Best effort: a machine that cannot be
+     * asked leaves the reason as it was.
      *
      * @param scenario The scenario that ended.
      */
@@ -76,6 +77,9 @@ public final class FailedScenarioLogs {
                                     command()
                                             + "; "
                                             + journalCommand(
+                                                    began.getEpochSecond() - CLOCK_MARGIN_SECONDS)
+                                            + "; "
+                                            + stepsCommand(
                                                     began.getEpochSecond() - CLOCK_MARGIN_SECONDS));
             System.out.println(shown(world, scenario.getName(), logs.all()));
         } catch (final IOException | RuntimeException ex) {
@@ -145,5 +149,21 @@ public final class FailedScenarioLogs {
                         + " 2>&1; else echo \"no journalctl on this machine\"; fi")
                 .formatted(
                         units.toString().replace(" -u ", " "), since, units, since, JOURNAL_LINES);
+    }
+
+    /**
+     * The command that prints the steps every {@code porelo} and {@code porelod} of the account
+     * wrote since a time. Asked for on its own: beside the units, the journal would show only what
+     * is of both, and a command's lines are of no unit.
+     *
+     * @param since The first second, since the epoch.
+     * @return The command.
+     */
+    static String stepsCommand(final long since) {
+        return ("echo \"-- steps since @%d\"; "
+                        + "if command -v journalctl >/dev/null 2>&1; then"
+                        + " journalctl --user -t porelo-steps --since @%d -n %d --no-pager -o cat"
+                        + " 2>&1; else echo \"no journalctl on this machine\"; fi")
+                .formatted(since, since, JOURNAL_LINES);
     }
 }

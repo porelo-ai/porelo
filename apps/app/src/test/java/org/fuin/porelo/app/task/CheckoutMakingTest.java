@@ -46,6 +46,8 @@ class CheckoutMakingTest {
 
     private SubtreeCheckout.NotAdded notAdded;
 
+    private RuntimeException calledOff;
+
     @Test
     void aStartThatNamesNoneGoesOnUntouched() {
         final ProjectRead read = read(null, false);
@@ -108,13 +110,45 @@ class CheckoutMakingTest {
     }
 
     @Test
+    void aSourceWhoseAddingIsCalledOffIsCanceledInTheStepLog() {
+        // Harm: a start a person called off is searched for a fault.
+        calledOff =
+                new IllegalStateException(
+                        "stopped",
+                        org.fuin.porelo.core.process.CommandException.cancelled(
+                                org.fuin.porelo.core.process.Command.of("echo", "marker"), ""));
+        final List<String> lines = new ArrayList<>();
+        final StartSteps logged = new StartSteps(steps::add);
+        logged.logged(() -> "porelo-shop_t");
+
+        try (org.fuin.porelo.core.process.StepLog.Installed _ =
+                org.fuin.porelo.core.process.StepLog.install(
+                        org.fuin.porelo.core.process.StepLog.of("porelo", lines::add))) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> run(read(asked(), false), logged))
+                    .isSameAs(calledOff);
+        }
+
+        assertThat(lines).hasSize(4);
+        assertThat(lines.get(1)).contains(" step=1 ").contains(" start-checkout end result=ok ");
+        assertThat(lines.get(3))
+                .contains(" step=2 ")
+                .contains(" start-checkout end result=canceled ");
+        assertThat(steps).last().extracting(StartStep::state).isEqualTo(StartStep.State.FAILED);
+    }
+
+    @Test
     void aDryRunChecksAndMakesNothing() {
         refused(run(read(asked(), true)), StartRefusal.WRONG_USE, "--dry-run");
         assertThat(did).containsExactly("place", "checks");
     }
 
     private StepOutcome<ProjectRead> run(final ProjectRead read) {
-        return new CheckoutMaking(new Ports(), new StartSteps(steps::add))
+        return run(read, new StartSteps(steps::add));
+    }
+
+    private StepOutcome<ProjectRead> run(final ProjectRead read, final StartSteps to) {
+        return new CheckoutMaking(new Ports(), to)
                 .run(
                         read,
                         new StartNotices() {
@@ -230,6 +264,9 @@ class CheckoutMakingTest {
             progress.started("lib");
             if (notAdded != null) {
                 throw notAdded;
+            }
+            if (calledOff != null) {
+                throw calledOff;
             }
             progress.done("lib");
             return new MadeCheckouts.Made(place.toString(), project.name(), "both");
