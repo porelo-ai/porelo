@@ -25,11 +25,13 @@ Feature: A task's records reach a collector the person named
                 porelo task start "$2" --project "$1" --repository "$1" --agent stub --clearance deny \
                     --prompt "stub sleeps 5
             marker-planted-prompt" >/dev/null 2>&1 &
-                for i in $(seq 60); do
+                start=$!
+                # As long as the start runs: it builds the project's image before there is a container.
+                while kill -0 "$start" 2>/dev/null; do
                     podman exec --user agent "porelo-$1_$2" sh -c 'echo marker-planted-output' 2>/dev/null && break
                     sleep 0.5
                 done
-                wait $!
+                wait "$start"; echo "started $1 $2: $?"
                 porelo task remove "porelo-$1_$2" --force >/dev/null 2>&1; echo "removed $1 $2: $?"
             }
             run kept other
