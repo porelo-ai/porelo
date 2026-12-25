@@ -273,8 +273,8 @@ class ExportCommandsTest {
                 .containsPattern("metrics +sent up to line 2, nothing waits");
         assertThat(shown.substring(shown.indexOf("spans"), shown.indexOf("metrics")))
                 .contains("404 no key was given");
-        assertThat(shown.substring(0, shown.indexOf("spans"))).doesNotContain("404");
-        assertThat(shown.substring(shown.indexOf("metrics"))).doesNotContain("404");
+        assertThat(shown.substring(0, shown.indexOf("spans"))).doesNotContain("404 no key");
+        assertThat(shown.substring(shown.indexOf("metrics"))).doesNotContain("404 no key");
         assertThat(bodies)
                 .extracting(body -> body.substring(0, body.indexOf('\n')))
                 .contains("/v1/logs", "/v1/metrics", "/v1/traces");

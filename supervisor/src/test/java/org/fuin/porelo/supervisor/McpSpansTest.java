@@ -376,7 +376,7 @@ class McpSpansTest {
     @ParameterizedTest
     @CsvSource({
         "200, error -32602, -32602",
-        "200, error 4111, unknown",
+        "200, error -4111, unknown",
         "200, tool, tool_error",
         "200, none, 502",
         "200, cut, 502",
@@ -411,7 +411,8 @@ class McpSpansTest {
                                     .containsEntry("error.type", error)
                                     .containsEntry("http.response.status_code", (long) answered);
                         });
-        holdsNothingOf("planted", "4111");
+        // With its sign, which no time and no id holds before digits like these.
+        holdsNothingOf("planted", "-4111");
     }
 
     @Test
