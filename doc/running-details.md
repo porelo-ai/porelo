@@ -323,7 +323,16 @@ journalctl --user -t porelo-steps -o cat -b
 - **A start of a task that exists already**, running or stopped, writes `start-task` and `start-request` alone, and
   `--restarted` does so for each task it brings back. They end once the task is up; what the start then does in it, such
   as a run with a prompt, can still be refused.
-- **The result is** `ok`, `failed`, or `canceled` when the start was called off or begins again with other options.
+- **The check before a start**, the daemon's `CanStart`, writes lines for its parts, with the task `-`: `check-machine`,
+  `check-credentials`, `check-upstream`, and for each repository `check-source-branches`, `check-source-history` and
+  `check-source-push`. Repositories are asked at the same time, so their lines overlap and only the number tells them
+  apart; none names a repository. A push asked beside the branches shows only what was still waited for. An answer heard
+  moments ago is used again without a line. A start makes these checks inside its own steps and writes none of them.
+- **The result is** `ok`, `failed`, or `canceled` when it was called off or a start begins again with other options. `check-machine`,
+  `check-credentials` and `check-upstream` failed when they refuse the start, the lines for a repository when it gave no
+  answer, `check-source-history` also when the repository lacks the commit. A branch that is missing or taken refuses the
+  start after an answer, so its line says `ok`. A check for a new checkout looks at the machine twice and writes
+  `check-machine` twice.
 - **Two lines are one step** when program, process ID and number are the same within one start of the machine: an end
   belongs to the latest open start before it. `step=1` of a process ID begins a new process.
 - **A start line without an end** is a step still running while its process lives. When the process is gone, the step was

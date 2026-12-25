@@ -129,7 +129,8 @@ class NewCheckoutsTest {
                         List.of(
                                 new ChosenSource(one.toString(), null, "lib"),
                                 new ChosenSource(two.toString(), null, "LIB")),
-                        "porelo/t");
+                        "porelo/t",
+                        CheckParts.UNWRITTEN);
 
         assertThat(checks)
                 .extracting(SourceChecks.Check::outcome)
@@ -180,7 +181,8 @@ class NewCheckoutsTest {
                         defaults(),
                         "both",
                         List.of(chosen(two, "zoo"), chosen(one, "app")),
-                        "porelo/t"),
+                        "porelo/t",
+                        CheckParts.UNWRITTEN),
                 noting(told));
 
         assertThat(told).containsExactly("zoo", "zoo.", "app", "app.");
@@ -250,7 +252,9 @@ class NewCheckoutsTest {
     }
 
     private List<String> checked(final Project project, final ChosenSource... sources) {
-        return checkouts.checks(project, "both", List.of(sources), "porelo/t").stream()
+        return checkouts
+                .checks(project, "both", List.of(sources), "porelo/t", CheckParts.UNWRITTEN)
+                .stream()
                 .map(check -> check.directory() + " " + check.outcome())
                 .toList();
     }
@@ -273,7 +277,8 @@ class NewCheckoutsTest {
                         shop(),
                         "both",
                         List.of(new ChosenSource(one.toString(), null, "one")),
-                        "porelo/t");
+                        "porelo/t",
+                        CheckParts.UNWRITTEN);
 
         assertThat(checks).hasSize(1);
         assertThat(checks.getFirst().outcome()).isEqualTo(SourceChecks.Outcome.NOT_ALLOWED);
@@ -547,7 +552,8 @@ class NewCheckoutsTest {
                         List.of(
                                 new ChosenSource(one.toString(), null, null),
                                 new ChosenSource(two.toString(), null, null)),
-                        "porelo/t");
+                        "porelo/t",
+                        CheckParts.UNWRITTEN);
         assertThat(checks)
                 .extracting(SourceChecks.Check::outcome)
                 .containsOnly(SourceChecks.Outcome.READY);

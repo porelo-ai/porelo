@@ -178,6 +178,46 @@ class SourceStartTest {
                 .containsExactly(SourceChecks.Outcome.UNREADABLE);
     }
 
+    // Harm: a start shows its repositories' questions beside the step that holds them already.
+    @Test
+    void theCheckBeforeAStartWritesItsQuestionsAndTheStartItselfNone() throws IOException {
+        final Path checkout = checkoutWithLib();
+        new SubtreeSources(context)
+                .keep(
+                        checkout,
+                        new SubtreeSources.Kept(
+                                "lib", dir.resolve("lib").toString(), "main", false, null));
+        final Project project = project(checkout.toString(), "guarded");
+        final java.util.List<String> lines = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        try (org.fuin.porelo.core.process.StepLog.Installed _ =
+                org.fuin.porelo.core.process.StepLog.install(
+                        org.fuin.porelo.core.process.StepLog.of("porelod", lines::add))) {
+            before(checkout.toString(), "guarded");
+            assertThat(lines)
+                    .extracting(line -> line.split(" ")[4] + " " + line.split(" ")[5])
+                    .containsExactly(
+                            "check-source-branches start",
+                            "check-source-branches end",
+                            "check-source-history start",
+                            "check-source-history end");
+
+            lines.clear();
+            assertThat(
+                            SourceStart.of(
+                                            context,
+                                            project,
+                                            GateSupport.repository(project, "app"),
+                                            checkout,
+                                            new TaskBase("main", "FROM"),
+                                            "refs/heads/main",
+                                            "porelo/t")
+                                    .checks())
+                    .hasSize(1);
+            assertThat(lines).isEmpty();
+        }
+    }
+
     @Test
     void anOfflineProjectAsksNoSource() throws IOException {
         assertThat(before(checkoutWithLib().toString(), "offline").checks()).isEmpty();

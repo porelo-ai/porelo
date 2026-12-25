@@ -2947,7 +2947,8 @@ public final class TaskLaunch {
                                                                                                 request
                                                                                                         .parameters()),
                                                                                 request.branch())
-                                                                        .name());
+                                                                        .name(),
+                                                                CheckParts.UNWRITTEN);
                                         chosenDirectories =
                                                 found.stream()
                                                         .map(

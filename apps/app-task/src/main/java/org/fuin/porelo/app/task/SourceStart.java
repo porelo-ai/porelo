@@ -95,6 +95,7 @@ public final class SourceStart {
                         : read(context, checkout, SourceInputs.branch(base.branch())),
                 checkout,
                 branch,
+                CheckParts.UNWRITTEN,
                 (asked, confirmed, ask) -> ask.get());
     }
 
@@ -129,6 +130,7 @@ public final class SourceStart {
                 null,
                 null,
                 branch,
+                CheckParts.WRITTEN,
                 (asked, confirmed, ask) ->
                         READY.of(
                                 List.of(
@@ -272,6 +274,7 @@ public final class SourceStart {
             final SubtreeHistory.@Nullable Reading checkout,
             final @Nullable Path at,
             final @Nullable String branch,
+            final CheckParts lines,
             final Asking asking) {
         final List<String> warnings = new ArrayList<>();
         for (final String directory : base.unproven()) {
@@ -321,7 +324,8 @@ public final class SourceStart {
                                                         context,
                                                         project.name(),
                                                         repository.name(),
-                                                        confirmed))
+                                                        confirmed),
+                                                lines)
                                         .of(asked)),
                 warnings);
     }

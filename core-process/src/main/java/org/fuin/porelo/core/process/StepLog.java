@@ -53,7 +53,19 @@ public final class StepLog {
         /** Starts the task's gate, credential proxy and helpers. */
         START_HELPERS,
         /** Runs the agent. */
-        START_AGENT;
+        START_AGENT,
+        /** Reads the project and weighs the machine's memory and host, before a start. */
+        CHECK_MACHINE,
+        /** Settles the agent, its provider and the credentials, before a start. */
+        CHECK_CREDENTIALS,
+        /** Asks the repository's host and upstream, before a start. */
+        CHECK_UPSTREAM,
+        /** Asks one repository for its branches, before a start. */
+        CHECK_SOURCE_BRANCHES,
+        /** Asks one repository whether it holds the commit kept for it, before a start. */
+        CHECK_SOURCE_HISTORY,
+        /** Asks one repository whether it takes a push, before a start. */
+        CHECK_SOURCE_PUSH;
 
         private final String word = name().toLowerCase(Locale.ROOT).replace('_', '-');
 

@@ -169,6 +169,61 @@ class StartCheckTest {
         assertThat(result.detail()).contains("[feature, bugfix]");
     }
 
+    // Harm: a check that takes long does not say which of its parts waited.
+    @Test
+    void eachPartOfTheCheckHasItsLinesAndSaysWhichOneRefused(@TempDir Path dir) throws Exception {
+        final Path project =
+                Files.writeString(
+                        dir.resolve("project.yml"),
+                        "project:\n  name: \"uc\"\n  security_class: \"guarded\"\n"
+                                + "image:\n  from: \"ubuntu:24.04\"\n"
+                                + "repositories:\n  backend:\n"
+                                + "parameters:\n  type:\n    values: [feature, bugfix]\n");
+
+        assertThat(written(context(dir), project, "feature"))
+                .containsExactly(
+                        "step=1 task=- check-machine start",
+                        "step=1 task=- check-machine end result=ok",
+                        "step=2 task=- check-credentials start",
+                        "step=2 task=- check-credentials end result=failed",
+                        "step=3 task=- check-upstream start",
+                        "step=3 task=- check-upstream end result=ok");
+        assertThat(written(context(dir), project, "marker-value"))
+                .containsExactly(
+                        "step=1 task=- check-machine start",
+                        "step=1 task=- check-machine end result=failed");
+    }
+
+    private static java.util.List<String> written(
+            final PoreloContext context, final Path project, final String type) {
+        final java.util.List<String> lines = new java.util.concurrent.CopyOnWriteArrayList<>();
+        try (org.fuin.porelo.core.process.StepLog.Installed _ =
+                org.fuin.porelo.core.process.StepLog.install(
+                        org.fuin.porelo.core.process.StepLog.of(
+                                "porelod",
+                                line ->
+                                        lines.add(
+                                                line.replaceAll("^\\S+ \\S+ ", "")
+                                                        .replaceAll(" ms=\\d+$", ""))))) {
+            StartCheck.check(
+                    context,
+                    StartCheckRequest.builder()
+                            .projectFile(project)
+                            .agentName(null)
+                            .providerName(null)
+                            .credentialType(null)
+                            .repository("backend")
+                            .needsRepository(true)
+                            .parameters(
+                                    java.util.Map.of(
+                                            "type",
+                                            new org.fuin.porelo.core.project.Parameters.Given(
+                                                    type, "command line")))
+                            .build());
+        }
+        return lines;
+    }
+
     private static StartCheck.Result reading(
             PoreloContext context, Path project, String repository, boolean noGate, String branch) {
         return StartCheck.check(

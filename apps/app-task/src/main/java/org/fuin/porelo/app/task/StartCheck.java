@@ -31,6 +31,7 @@ import org.fuin.porelo.app.taskstate.TaskGiven;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.app.vault.AgentLogin;
 import org.fuin.porelo.app.vault.CredentialChoice;
+import org.fuin.porelo.core.process.StepLog;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.jspecify.annotations.Nullable;
 
@@ -241,7 +242,7 @@ public final class StartCheck {
         }
         final NewCheckout checkout =
                 java.util.Objects.requireNonNull(request.checkout(), "sources come with one");
-        final Result first = firstRules(context, request);
+        final Result first = machine(context, request);
         if (first != null) {
             return first;
         }
@@ -286,7 +287,9 @@ public final class StartCheck {
         } catch (final org.fuin.porelo.core.project.ProjectException ex) {
             return refused(Outcome.BRANCH_REFUSED, String.valueOf(ex.getMessage()));
         }
-        return rest.sources(checkouts.checks(project, checkout.name(), request.sources(), branch));
+        return rest.sources(
+                checkouts.checks(
+                        project, checkout.name(), request.sources(), branch, CheckParts.WRITTEN));
     }
 
     /**
@@ -383,18 +386,10 @@ public final class StartCheck {
     private static Result shortNameRule(
             final PoreloContext context, final StartCheckRequest request) {
         final @Nullable Path projectFile = request.projectFile();
-        final @Nullable String taskName = request.taskName();
-        final @Nullable String agentName = request.agentName();
-        final @Nullable String providerName = request.providerName();
-        final @Nullable String credentialType = request.credentialType();
         final @Nullable String repository = request.repository();
         final boolean needsRepository = request.needsRepository();
-        final Map<String, String> credentials = request.credentials();
-        final Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters =
-                request.parameters();
-        final @Nullable String branch = request.branch();
 
-        final Result first = firstRules(context, request);
+        final Result first = machine(context, request);
         if (first != null) {
             return first;
         }
@@ -403,39 +398,22 @@ public final class StartCheck {
         final org.fuin.porelo.core.project.Repository settled =
                 settledRepository(
                         context.projectReader(), projectFile, repository, needsRepository);
-        final Result checked =
-                checkEverythingElse(
-                        context, projectFile, agentName, providerName, credentialType, settled);
-        final Result rest =
-                needsRepository
-                        ? withBranch(
-                                context,
-                                checked,
-                                projectFile,
-                                repository,
-                                taskName,
-                                parameters,
-                                branch,
-                                request.goesOnIn() != null)
-                        : checked;
         final Result chosen =
-                withSettings(
-                        context,
-                        withRepository(
-                                context,
-                                withCredentials(context, rest, projectFile, credentials),
-                                projectFile,
-                                repository,
-                                needsRepository),
-                        projectFile,
-                        repository);
+                CheckParts.WRITTEN.part(
+                        StepLog.Name.CHECK_CREDENTIALS,
+                        () -> agentAndCredentials(context, request, settled),
+                        each -> each.outcome() == Outcome.READY);
         final Result answer =
                 needsRepository
-                        ? withUpstream(
-                                context,
-                                withHost(context, chosen, projectFile, repository),
-                                projectFile,
-                                repository)
+                        ? CheckParts.WRITTEN.part(
+                                StepLog.Name.CHECK_UPSTREAM,
+                                () ->
+                                        withUpstream(
+                                                context,
+                                                withHost(context, chosen, projectFile, repository),
+                                                projectFile,
+                                                repository),
+                                each -> each.outcome() == chosen.outcome())
                         : withoutAGate(context.projectReader(), chosen, projectFile, repository);
         final boolean onHost;
         try {
@@ -454,6 +432,57 @@ public final class StartCheck {
                         OrganizationProjects.of(context),
                         settled);
         return needsRepository ? withSources(context, built, request) : built;
+    }
+
+    private static @Nullable Result machine(
+            final PoreloContext context, final StartCheckRequest request) {
+        return CheckParts.WRITTEN.<@Nullable Result>part(
+                StepLog.Name.CHECK_MACHINE,
+                () -> firstRules(context, request),
+                refusal -> refusal == null);
+    }
+
+    /**
+     * Settles the agent, its provider and its credential, the branch, the repository and its
+     * settings.
+     */
+    private static Result agentAndCredentials(
+            final PoreloContext context,
+            final StartCheckRequest request,
+            final org.fuin.porelo.core.project.@Nullable Repository settled) {
+        final @Nullable Path projectFile = request.projectFile();
+        final @Nullable String repository = request.repository();
+        final boolean needsRepository = request.needsRepository();
+        final Result checked =
+                checkEverythingElse(
+                        context,
+                        projectFile,
+                        request.agentName(),
+                        request.providerName(),
+                        request.credentialType(),
+                        settled);
+        final Result rest =
+                needsRepository
+                        ? withBranch(
+                                context,
+                                checked,
+                                projectFile,
+                                repository,
+                                request.taskName(),
+                                request.parameters(),
+                                request.branch(),
+                                request.goesOnIn() != null)
+                        : checked;
+        return withSettings(
+                context,
+                withRepository(
+                        context,
+                        withCredentials(context, rest, projectFile, request.credentials()),
+                        projectFile,
+                        repository,
+                        needsRepository),
+                projectFile,
+                repository);
     }
 
     /**

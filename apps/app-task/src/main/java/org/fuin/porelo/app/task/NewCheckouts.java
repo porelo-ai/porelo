@@ -200,13 +200,15 @@ final class NewCheckouts {
      * @param checkout What the checkout will be called.
      * @param sources Them.
      * @param branch The task's branch, or {@code null} while it has no name.
+     * @param lines Whether each question is written to the step log.
      * @return One check for each, in their order.
      */
     List<SourceChecks.Check> checks(
             final Project project,
             final String checkout,
             final List<ChosenSource> sources,
-            final @Nullable String branch) {
+            final @Nullable String branch,
+            final CheckParts lines) {
         final boolean ofProject = !DefaultProject.is(project.name());
         final List<SourceChecks.Chosen> chosen = new ArrayList<>();
         final List<SourceChecks.Check> unasked = new ArrayList<>();
@@ -259,7 +261,8 @@ final class NewCheckouts {
             return List.copyOf(unasked);
         }
         return new SourceChecks(
-                        SourceChecks.Parts.of(context, project.name(), checkout, directory -> null))
+                        SourceChecks.Parts.of(context, project.name(), checkout, directory -> null),
+                        lines)
                 .chosen(chosen, branch);
     }
 

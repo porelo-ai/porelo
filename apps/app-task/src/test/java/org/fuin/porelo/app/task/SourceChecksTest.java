@@ -30,6 +30,7 @@ import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
+import org.fuin.porelo.core.process.StepLog;
 import org.fuin.porelo.gate.GitCredentials;
 import org.fuin.porelo.gate.SourceRemote;
 import org.fuin.porelo.gate.SubtreeHistory;
@@ -62,6 +63,8 @@ class SourceChecksTest {
     private boolean covered = true;
 
     private boolean credentialMissing;
+
+    private CheckParts lines = CheckParts.UNWRITTEN;
 
     /** What happens before a command runs, by its line. */
     private Consumer<String> running = line -> {};
@@ -675,6 +678,82 @@ class SourceChecksTest {
         assertThat(loans.events).doesNotContain("push lent");
     }
 
+    // Harm: a check that waits for one repository does not say for which question, or names it.
+    @Test
+    void eachQuestionOfACheckHasItsLinesAndNoneNamesARepository() {
+        lines = CheckParts.WRITTEN;
+        confirmed.put("lib", new SourceChecks.Confirmed(FORGE, "main"));
+        confirmed.put("two", at(two));
+        final String other = git(two, "rev-parse", "HEAD");
+
+        final List<String> written =
+                written(() -> check(reading(found("lib", split), found("two", other))));
+
+        assertThat(written)
+                .extracting(line -> line.split(" ")[4])
+                .containsExactlyInAnyOrder(
+                        "check-source-branches",
+                        "check-source-branches",
+                        "check-source-branches",
+                        "check-source-branches",
+                        "check-source-history",
+                        "check-source-history",
+                        "check-source-history",
+                        "check-source-history",
+                        "check-source-push",
+                        "check-source-push");
+        assertThat(written).filteredOn(line -> line.contains(" end result=ok ")).hasSize(5);
+        assertThat(written)
+                .allMatch(line -> line.contains(" task=- "))
+                .noneMatch(line -> line.contains("lib") || line.contains("two"));
+        assertThat(written)
+                .extracting(line -> line.split(" ")[2])
+                .as("each question's own number")
+                .containsOnly("step=1", "step=2", "step=3", "step=4", "step=5");
+    }
+
+    @Test
+    void aHistoryThatLacksTheCommitHasFailed() {
+        lines = CheckParts.WRITTEN;
+        confirmed.put("lib", at(two));
+
+        assertThat(written(() -> check(reading(found("lib", split)))))
+                .filteredOn(line -> line.contains(" check-source-history end "))
+                .singleElement()
+                .asString()
+                .contains(" result=failed ");
+    }
+
+    @Test
+    void aQuestionThatGotNoAnswerHasFailed() {
+        lines = CheckParts.WRITTEN;
+        confirmed.put("lib", new SourceChecks.Confirmed(FORGE, "main"));
+        refusedPush = "marker-said";
+
+        assertThat(written(() -> check(reading(found("lib", split)))))
+                .last()
+                .asString()
+                .contains(" check-source-push end result=failed ")
+                .doesNotContain("marker-said");
+    }
+
+    // Harm: a start shows its repositories' questions beside the step that holds them already.
+    @Test
+    void theSameQuestionsOfAStartHaveNoLines() {
+        confirmed.put("lib", new SourceChecks.Confirmed(FORGE, "main"));
+
+        assertThat(written(() -> check(reading(found("lib", split))))).isEmpty();
+        assertThat(asked).as("they were asked").isNotEmpty();
+    }
+
+    private static List<String> written(final Runnable check) {
+        final List<String> written = new CopyOnWriteArrayList<>();
+        try (StepLog.Installed _ = StepLog.install(StepLog.of("porelod", written::add))) {
+            check.run();
+        }
+        return written;
+    }
+
     private List<SourceChecks.Check> check(final SubtreeHistory.Reading reading) {
         return checks().of(new SourceChecks.Asked(reading, null, List.of(), TASK));
     }
@@ -713,7 +792,8 @@ class SourceChecksTest {
                         (address, said) -> new UpstreamProbe.Answer(cause, "our words", ""),
                         address -> covered,
                         address -> credentialMissing ? missing(address) : null,
-                        RepositoryAddress::sameUpstream));
+                        RepositoryAddress::sameUpstream),
+                lines);
     }
 
     private static MissingCredential missing(final String address) {

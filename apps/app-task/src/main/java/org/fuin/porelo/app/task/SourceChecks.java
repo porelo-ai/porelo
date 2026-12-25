@@ -31,6 +31,7 @@ import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.core.credential.CredentialNeed;
 import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.core.process.RunningTelemetry;
+import org.fuin.porelo.core.process.StepLog;
 import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.SourceInputs;
 import org.fuin.porelo.gate.SourceRemote;
@@ -262,13 +263,22 @@ public final class SourceChecks {
 
     private final Parts parts;
 
+    private final CheckParts lines;
+
     /**
      * Creates it.
      *
      * @param parts What it takes from the machine.
+     * @param lines Whether each question is written to the step log.
      */
-    public SourceChecks(final Parts parts) {
+    SourceChecks(final Parts parts, final CheckParts lines) {
         this.parts = parts;
+        this.lines = lines;
+    }
+
+    private SourceRemote.Branches branches(final Supplier<SourceRemote.Branches> asked) {
+        return lines.part(
+                StepLog.Name.CHECK_SOURCE_BRANCHES, asked, each -> each.reply().answered());
     }
 
     /**
@@ -695,12 +705,21 @@ public final class SourceChecks {
                     asked,
                     source,
                     confirmed,
-                    parts.remote().branches(address, named),
+                    branches(() -> parts.remote().branches(address, named)),
                     () -> parts.remote().pushOffered(address, pushed));
         }
         try (SourceRemote.Opening opening = parts.remote().opening(address, named, pushed)) {
-            return answered(asked, source, confirmed, opening.branches(), opening::pushOffered);
+            return answered(
+                    asked, source, confirmed, branches(opening::branches), opening::pushOffered);
         }
+    }
+
+    private SourceRemote.Holding holding(
+            final String address, final @Nullable String branch, final String commit) {
+        return lines.part(
+                StepLog.Name.CHECK_SOURCE_HISTORY,
+                () -> parts.remote().holds(address, branch, commit),
+                each -> each == SourceRemote.Holding.HOLDS);
     }
 
     /** Whether it was chosen for this start, so no commit says where it was taken. */
@@ -726,12 +745,12 @@ public final class SourceChecks {
                 return source.answer(
                         Outcome.UNKNOWN_BRANCH, "its address names no default branch: choose one");
             }
-            confirmed = new Confirmed(address, branches.defaultBranch(), confirmed.build());
+            final String unlisted = branches.defaultBranch();
+            confirmed = new Confirmed(address, unlisted, confirmed.build());
             source = new Source(source.found(), confirmed);
             if (!branches.commits().containsKey(confirmed.branch())
                     && branches.head() == null
-                    && parts.remote()
-                            .branches(address, List.of(branches.defaultBranch()))
+                    && branches(() -> parts.remote().branches(address, List.of(unlisted)))
                             .commits()
                             .isEmpty()) {
                 return source.answer(
@@ -754,7 +773,7 @@ public final class SourceChecks {
         final SourceRemote.Holding holding =
                 fresh
                         ? SourceRemote.Holding.HOLDS
-                        : parts.remote().holds(address, confirmed.branch(), source.found().split());
+                        : holding(address, confirmed.branch(), source.found().split());
         if (holding == SourceRemote.Holding.UNASKED) {
             return source.answer(
                     Outcome.UNREADABLE, "its address answered, but its history could not be read");
@@ -770,7 +789,9 @@ public final class SourceChecks {
         if (SourceInputs.isLocal(address)) {
             return unchecked(source);
         }
-        final SourceRemote.Reply push = pushOffered.get();
+        final SourceRemote.Reply push =
+                lines.part(
+                        StepLog.Name.CHECK_SOURCE_PUSH, pushOffered, SourceRemote.Reply::answered);
         if (!push.answered()) {
             final Check refused = unread(source, address, push);
             return refused.outcome() == Outcome.CREDENTIAL_MISSING
