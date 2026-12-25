@@ -38,7 +38,7 @@ public final class NetworkServicesStandIn implements BeforeEachCallback, AfterEa
               done
               read -r stat < /proc/$$/stat
               set -- ${stat##*) }
-              started=$(( $(sed -n 's/^btime //p' /proc/stat) * 1000 + ${20} * 1000 / $(getconf CLK_TCK) ))
+              started=${20}
               printf '%s %s' $$ "$started" > 'STARTED'/$$
               printf '%s %s' $$ "$started" > "$pid_file.new"
               mv "$pid_file.new" "$pid_file"

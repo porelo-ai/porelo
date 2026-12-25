@@ -447,7 +447,7 @@ class StartExistingReasonTest {
                 state,
                 30,
                 java.time.Instant.now().minusSeconds(60),
-                new RunLimit.Waiter(Integer.MAX_VALUE, "2026-11-14T08:59:00Z"),
+                new RunLimit.Waiter(Integer.MAX_VALUE, 1L),
                 new RunLimit.Run("aaaa", MachineBoot.current(), true));
 
         final LaunchExisting existing =
@@ -684,7 +684,7 @@ class StartExistingReasonTest {
                 state,
                 30,
                 java.time.Instant.now().minusSeconds(60),
-                new RunLimit.Waiter(Integer.MAX_VALUE, "2026-11-14T08:59:00Z"),
+                new RunLimit.Waiter(Integer.MAX_VALUE, 1L),
                 new RunLimit.Run("aaaa", MachineBoot.current(), true));
         // Its client wrote the code it ended with; what keeps it then completes the task's work
         // record, which does not read.

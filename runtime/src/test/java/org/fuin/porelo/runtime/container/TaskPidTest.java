@@ -3,22 +3,20 @@ package org.fuin.porelo.runtime.container;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.time.Instant;
-import java.time.format.DateTimeParseException;
 import org.junit.jupiter.api.Test;
 
 class TaskPidTest {
 
     @Test
-    void theOptionKeepsTheWholeStartInstant() {
-        final TaskPid process = new TaskPid(42, Instant.EPOCH.plusNanos(123456789));
+    void theOptionKeepsTheStart() {
+        final TaskPid process = new TaskPid(42, 123456789L);
 
         assertThat(TaskPid.parse(process.pid(), process.format())).isEqualTo(process);
     }
 
     @Test
-    void anInvalidStartInstantIsRefused() {
+    void anInvalidStartIsRefused() {
         assertThatThrownBy(() -> TaskPid.parse(42, "unknown"))
-                .isInstanceOf(DateTimeParseException.class);
+                .isInstanceOf(NumberFormatException.class);
     }
 }

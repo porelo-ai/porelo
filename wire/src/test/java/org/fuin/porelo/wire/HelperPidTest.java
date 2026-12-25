@@ -23,6 +23,31 @@ class HelperPidTest {
     }
 
     @Test
+    void aHelpersStartIsToldByTheKernelsTicksWhichSettingTheClockLeavesAlone(@TempDir Path dir)
+            throws Exception {
+
+        // Told by the clock, a program that ran before the clock was set read another start for the
+        // helper than the helper had written, and gave up on one that was up.
+        final Process helper = new ProcessBuilder("sleep", "60").start();
+        try {
+            final String stat =
+                    Files.readString(Path.of("/proc", String.valueOf(helper.pid()), "stat"));
+            final String ticks = stat.substring(stat.lastIndexOf(')') + 2).split(" ")[19];
+            final Path file = dir.resolve("helper.pid");
+
+            HelperPid.record(file, helper.toHandle());
+
+            assertThat(file).hasContent(helper.pid() + " " + ticks);
+            assertThat(HelperPid.verified(file)).contains(helper.toHandle());
+
+            Files.writeString(file, helper.pid() + " " + (Long.parseLong(ticks) + 1));
+            assertThat(HelperPid.verified(file)).as("another start").isEmpty();
+        } finally {
+            helper.destroyForcibly();
+        }
+    }
+
+    @Test
     void anIdThatNowBelongsToSomethingElseIsNotSignalled(@TempDir Path dir) throws Exception {
 
         // The defect this exists for: process ids are reused. A helper that exited leaves its file
@@ -33,7 +58,7 @@ class HelperPidTest {
         Files.writeString(file, ProcessHandle.current().pid() + " 1", StandardCharsets.UTF_8);
 
         assertThat(HelperPid.verified(file))
-                .as("same id, a start time from 1970: not the same process")
+                .as("same id, a start right after the boot: not the same process")
                 .isEmpty();
     }
 

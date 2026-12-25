@@ -28,9 +28,7 @@ final class StartStepFile {
                 final Map<String, Object> record = new java.util.LinkedHashMap<>(step.asMap());
                 final ProcessHandle launcher = ProcessHandle.current();
                 record.put("pid", launcher.pid());
-                record.put(
-                        "startedAt",
-                        launcher.info().startInstant().map(java.time.Instant::toString).orElse(""));
+                record.put("startedAt", new org.fuin.porelo.core.process.ProcessStarts().own());
                 Files.writeString(staged, Json.write(record));
                 Files.move(
                         staged,
@@ -85,12 +83,7 @@ final class StartStepFile {
                 || !(record.get("startedAt") instanceof String startedAt)) {
             return false;
         }
-        return ProcessHandle.of(pid.longValue())
-                .filter(ProcessHandle::isAlive)
-                .flatMap(handle -> handle.info().startInstant())
-                .map(java.time.Instant::toString)
-                .filter(startedAt::equals)
-                .isPresent();
+        return new org.fuin.porelo.core.process.ProcessStarts().holds(pid.longValue(), startedAt);
     }
 
     private void warn(Exception failure) {

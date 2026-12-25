@@ -451,9 +451,7 @@ public final class RunLimit {
 
     /** A process read after it ended says no start: another of its pid would be taken for it. */
     private static @Nullable Waiter known(@Nullable Waiter client) {
-        return client == null || (client.started() == null && client.ticks() == null)
-                ? null
-                : client;
+        return client == null || client.ticks() == null ? null : client;
     }
 
     /**
@@ -605,17 +603,10 @@ public final class RunLimit {
      * used again is not taken for it.
      *
      * @param pid The process id.
-     * @param started When it started, ISO 8601, or {@code null} when the system does not say.
      * @param ticks When it started, in clock ticks since the machine's boot, or {@code null} when
-     *     the system does not say. It goes before {@code started}, which another process reads
-     *     otherwise once the clock was set.
+     *     the system does not say; never by the clock, which may be set while it runs.
      */
-    public record Waiter(long pid, @Nullable String started, @Nullable Long ticks) {
-
-        /** A process whose start is known by the clock alone. */
-        public Waiter(long pid, @Nullable String started) {
-            this(pid, started, null);
-        }
+    public record Waiter(long pid, @Nullable Long ticks) {
 
         /**
          * Returns this process.
@@ -635,8 +626,7 @@ public final class RunLimit {
         public static Waiter of(ProcessHandle process) {
             return new Waiter(
                     process.pid(),
-                    process.info().startInstant().map(Instant::toString).orElse(null),
-                    ticksOf(process.pid()));
+                    org.fuin.porelo.wire.ProcessStart.ticks(process.pid()).orElse(null));
         }
 
         private static @Nullable Waiter from(Map<?, ?> record, String name) {
@@ -645,7 +635,6 @@ public final class RunLimit {
             }
             return new Waiter(
                     pid.longValue(),
-                    record.get(name + "Started") instanceof String started ? started : null,
                     record.get(name + "Ticks") instanceof String ticks
                                     && ticks.matches("[0-9]{1,18}")
                             ? Long.valueOf(ticks)
@@ -654,28 +643,9 @@ public final class RunLimit {
 
         private void putInto(Map<String, Object> record, String name) {
             record.put(name + "Pid", pid);
-            if (started != null) {
-                record.put(name + "Started", started);
-            }
             if (ticks != null) {
                 record.put(name + "Ticks", ticks.toString());
             }
-        }
-
-        /** Field 22 of the process's stat file; a stream, since it reports no size. */
-        private static @Nullable Long ticksOf(long pid) {
-            final String stat;
-            try (java.io.InputStream in = Files.newInputStream(Path.of("/proc/" + pid + "/stat"))) {
-                stat = new String(in.readNBytes(4096), StandardCharsets.UTF_8);
-            } catch (IOException ex) {
-                return null;
-            }
-            final int name = stat.lastIndexOf(')');
-            final String[] fields =
-                    name < 0 ? new String[0] : stat.substring(name + 1).strip().split("\\s+");
-            return fields.length > 19 && fields[19].matches("[0-9]{1,18}")
-                    ? Long.valueOf(fields[19])
-                    : null;
         }
 
         /**
@@ -697,10 +667,7 @@ public final class RunLimit {
         }
 
         private boolean startedAs(Waiter found) {
-            if (ticks != null && found.ticks() != null) {
-                return ticks.equals(found.ticks());
-            }
-            return started == null || found.started() == null || started.equals(found.started());
+            return ticks == null || found.ticks() == null || ticks.equals(found.ticks());
         }
     }
 

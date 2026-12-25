@@ -2,7 +2,6 @@ package org.fuin.porelo.runtime;
 
 import java.nio.file.Path;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -42,13 +41,13 @@ record PodmanSettings(
         @Nullable Function<String, @Nullable String> recorded,
         @Nullable String taskProfile,
         Supplier<LimitFactors> limits,
-        LongFunction<Optional<Instant>> starts) {
+        LongFunction<Optional<Long>> starts) {
 
     /** The host's own process table. */
-    static final LongFunction<Optional<Instant>> PROCESS_TABLE =
-            pid -> ProcessHandle.of(pid).flatMap(handle -> handle.info().startInstant());
+    static final LongFunction<Optional<Long>> PROCESS_TABLE =
+            org.fuin.porelo.wire.ProcessStart::ticks;
 
-    PodmanSettings withStarts(final LongFunction<Optional<Instant>> table) {
+    PodmanSettings withStarts(final LongFunction<Optional<Long>> table) {
         return new PodmanSettings(
                 runner,
                 executable,

@@ -373,9 +373,7 @@ class StartProgressReviewTest {
                                 "cause",
                                 ""));
         record.put("pid", ProcessHandle.current().pid());
-        record.put(
-                "startedAt",
-                ProcessHandle.current().info().startInstant().orElseThrow().toString());
+        record.put("startedAt", ownStart());
         return record;
     }
 
@@ -398,7 +396,7 @@ class StartProgressReviewTest {
             record.put("pid", Integer.MAX_VALUE);
         }
         if (owner.equals("reused")) {
-            record.put("startedAt", java.time.Instant.EPOCH.toString());
+            record.put("startedAt", "00000000-0000-0000-0000-000000000000/1");
         }
         Files.writeString(state.resolve("start-step.json"), Json.write(record));
         assertThat(new TaskInventory(TaskInventory.Parts.of(context)).tasks().getFirst().phase())
@@ -426,12 +424,7 @@ class StartProgressReviewTest {
                                     .isEqualTo(ProcessHandle.current().pid());
                             assertThat(record.get("startedAt"))
                                     .as("the record must distinguish later reuse of the same pid")
-                                    .isEqualTo(
-                                            ProcessHandle.current()
-                                                    .info()
-                                                    .startInstant()
-                                                    .orElseThrow()
-                                                    .toString());
+                                    .isEqualTo(ownStart());
                         });
     }
 
@@ -637,5 +630,13 @@ class StartProgressReviewTest {
         assertThat(result)
                 .as("reporting a container cause must preserve the existing failure result")
                 .isEqualTo(70);
+    }
+
+    private static String ownStart() {
+        try {
+            return new org.fuin.porelo.core.process.ProcessStarts().own();
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
     }
 }

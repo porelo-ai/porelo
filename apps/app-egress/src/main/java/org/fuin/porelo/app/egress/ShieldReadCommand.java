@@ -67,7 +67,8 @@ public class ShieldReadCommand implements Callable<Integer> {
             names = org.fuin.porelo.shield.TaskEntry.PID_STARTED,
             paramLabel = "<instant>",
             hidden = true,
-            description = "Start instant of that process, required with --pid.")
+            description =
+                    "Start of that process, in clock ticks since the machine's boot, required with --pid.")
     private @Nullable String pidStarted;
 
     @Spec private CommandSpec spec;

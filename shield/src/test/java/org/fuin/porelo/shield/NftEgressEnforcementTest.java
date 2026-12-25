@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Instant;
 import java.util.List;
 import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.runtime.container.ProbeResult;
@@ -222,7 +221,7 @@ class NftEgressEnforcementTest {
         final Enforced handle = handle();
         // The same container, started again: its process has another start instant, and may well
         // have another process's id.
-        runtime.state().tasks.get(CONTAINER).started = Instant.parse("2026-06-01T00:00:00Z");
+        runtime.state().tasks.get(CONTAINER).started = 200;
 
         assertThatThrownBy(() -> handle.allow(Destination.host("1.1.1.1")))
                 .isInstanceOf(EnforcementException.class)
@@ -250,7 +249,7 @@ class NftEgressEnforcementTest {
         // Stopped and started again under the same name: another run, with another process.
         runtime.containers().stop(CONTAINER);
         runtime.state().tasks.get(CONTAINER).pid = 4712;
-        runtime.state().tasks.get(CONTAINER).started = Instant.parse("2026-06-01T00:00:00Z");
+        runtime.state().tasks.get(CONTAINER).started = 200;
         runtime.containers().start(CONTAINER);
 
         assertThat(enforcement.enforced(CONTAINER, earlier))
@@ -342,7 +341,7 @@ class NftEgressEnforcementTest {
                             final org.fuin.porelo.core.process.Command command) {
                         final org.fuin.porelo.core.process.CommandResult result =
                                 super.run(command);
-                        task.started = Instant.parse("2026-06-01T00:00:00Z");
+                        task.started = 200;
                         return result;
                     }
                 };
@@ -469,7 +468,7 @@ class NftEgressEnforcementTest {
                         .prepare(Files.createDirectories(states.resolve(CONTAINER)), RULES)
                         .rules();
         final Enforced handle = handle();
-        runtime.state().tasks.get(CONTAINER).started = Instant.parse("2026-06-01T00:00:00Z");
+        runtime.state().tasks.get(CONTAINER).started = 200;
 
         assertThatThrownBy(() -> handle.verify(recorded))
                 .isInstanceOf(EnforcementException.class)

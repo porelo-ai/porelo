@@ -7,7 +7,6 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Path;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -24,7 +23,7 @@ import picocli.CommandLine;
 
 class ShieldWatchReaderTest {
 
-    private static final TaskPid PROCESS = new TaskPid(42, Instant.EPOCH.plusNanos(123456789));
+    private static final TaskPid PROCESS = new TaskPid(42, 123456789L);
 
     @TempDir Path dir;
 

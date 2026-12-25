@@ -93,7 +93,9 @@ public class VaultRelayCommand implements Callable<Integer>, PoreloFactory.Conte
             names = org.fuin.porelo.shield.TaskEntry.PID_STARTED,
             paramLabel = "<instant>",
             hidden = true,
-            description = "Start instant of the task's process, required with --pid or --bind-in.")
+            description =
+                    "Start of the task's process, in clock ticks since the machine's boot,"
+                            + " required with --pid or --bind-in.")
     private @Nullable String pidStarted;
 
     @Option(
@@ -132,7 +134,7 @@ public class VaultRelayCommand implements Callable<Integer>, PoreloFactory.Conte
                     .getErr()
                     .println(
                             "porelo: --bind-in and --pid require --pid-started; give the task"
-                                    + " process's start instant");
+                                    + " process's start");
             spec.commandLine().getErr().flush();
             return 64;
         }

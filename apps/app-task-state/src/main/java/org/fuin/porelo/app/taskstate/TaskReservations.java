@@ -8,7 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -1024,7 +1023,7 @@ public final class TaskReservations {
                 });
     }
 
-    private static String processStart() {
-        return ProcessHandle.current().info().startInstant().orElse(Instant.EPOCH).toString();
+    private static String processStart() throws IOException {
+        return new org.fuin.porelo.core.process.ProcessStarts().own();
     }
 }

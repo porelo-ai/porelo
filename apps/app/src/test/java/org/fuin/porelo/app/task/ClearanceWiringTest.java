@@ -7,7 +7,6 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.app.HelperStandIn;
@@ -151,7 +150,7 @@ class ClearanceWiringTest {
     }
 
     private void watcherStarts(final boolean holding) throws Exception {
-        final TaskPid process = new TaskPid(4242, Instant.EPOCH.plusNanos(123456789));
+        final TaskPid process = new TaskPid(4242, 123456789L);
         final var processes = new TaskProcessFixture(process, () -> holding);
         final String container = "porelo-uc-example";
         final RecordingRuntime runtime = new RecordingRuntime();

@@ -35,7 +35,7 @@ class PodmanRestartsTest extends TaskRestartsContract {
         // The stand-in's process is no process of this host: its start is read as one instant.
         return new Podman(podman)
                 .recognizing(Map.of(TASK, ID)::get)
-                .startedBy(pid -> java.util.Optional.of(java.time.Instant.EPOCH));
+                .startedBy(pid -> java.util.Optional.of(1L));
     }
 
     @Override

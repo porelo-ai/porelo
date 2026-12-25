@@ -80,8 +80,7 @@ public final class TestRuntimes {
      * When each process a test's runner names started: the host has none of them, so one instant
      * stands for each, and a run's mark is read the same each time it is asked.
      */
-    private static final java.time.Instant STARTED =
-            java.time.Instant.parse("2026-01-01T00:00:00Z");
+    private static final long STARTED = 100;
 
     /** Podman over the context's own runner, reading process starts as {@link #STARTED} says. */
     private static ContainerRuntime started(

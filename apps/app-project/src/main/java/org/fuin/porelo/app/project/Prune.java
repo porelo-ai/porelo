@@ -415,9 +415,9 @@ public final class Prune {
 
     /**
      * Lists, and removes when asked, every socket an agent lookup left in the runtime directory
-     * whose lookup has ended: untouched for {@link #SETTLED}, and its pid held by no process or by
-     * one that started after the socket was made. A lookup lasts seconds, so a younger socket may
-     * be one still starting; a process whose start cannot be read is taken for its lookup.
+     * whose lookup has ended: untouched for {@link #SETTLED}, and its pid held by no process. A
+     * lookup lasts seconds, so a younger socket may be one still starting; a socket whose pid
+     * another process has by now stays until that one ends.
      */
     private void lookupSockets(
             final boolean apply, final List<Item> removes, final List<Item> keeps) {
@@ -439,7 +439,7 @@ public final class Prune {
             } catch (IOException ex) {
                 continue;
             }
-            if (made.isAfter(before) || madeBy(pid.getAsLong(), made)) {
+            if (made.isAfter(before) || ProcessHandle.of(pid.getAsLong()).isPresent()) {
                 continue;
             }
             final Item item =
@@ -460,18 +460,6 @@ public final class Prune {
             }
             removes.add(item);
         }
-    }
-
-    /** Returns whether the process holding a pid may be the lookup that made a socket then. */
-    private static boolean madeBy(final long pid, final java.time.Instant made) {
-        return ProcessHandle.of(pid)
-                .map(
-                        process ->
-                                process.info()
-                                        .startInstant()
-                                        .map(start -> !start.isAfter(made))
-                                        .orElse(true))
-                .orElse(false);
     }
 
     /**

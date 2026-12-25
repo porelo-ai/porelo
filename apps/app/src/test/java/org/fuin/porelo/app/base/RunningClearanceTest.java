@@ -126,9 +126,7 @@ class RunningClearanceTest {
 
     /** The machine with a task process that stays the task's, so a watcher may enter it. */
     private PoreloContext running(Path dir) {
-        return new TaskProcessFixture(
-                        new TaskPid(123, java.time.Instant.EPOCH.plusNanos(123456789)), () -> true)
-                .on(context(dir));
+        return new TaskProcessFixture(new TaskPid(123, 123456789L), () -> true).on(context(dir));
     }
 
     /** A resume and an event already present, so a failed change must preserve their contents. */
@@ -142,10 +140,7 @@ class RunningClearanceTest {
                                                 "demo",
                                                 "shell-1",
                                                 new TaskProcessFixture(
-                                                                new TaskPid(
-                                                                        123,
-                                                                        java.time.Instant.EPOCH),
-                                                                () -> true)
+                                                                new TaskPid(123, 1L), () -> true)
                                                         .entry(),
                                                 CONTAINER,
                                                 "prompt"),
@@ -504,7 +499,7 @@ class RunningClearanceTest {
     @Test
     void aWatcherNeverStartsForAReusedPid(@TempDir Path dir) throws Exception {
         final Path state = task(dir, "allow");
-        final TaskPid process = new TaskPid(123, java.time.Instant.EPOCH.plusNanos(123456789));
+        final TaskPid process = new TaskPid(123, 123456789L);
         final var processes = new TaskProcessFixture(process, () -> false);
         final var context = processes.on(context(dir));
         runner.answering("{{.State.Pid}}", "123 a1b2c3d4e5f6");
@@ -735,10 +730,7 @@ class RunningClearanceTest {
                                 context(dir),
                                 "demo",
                                 "shell",
-                                new TaskProcessFixture(
-                                                new TaskPid(42, java.time.Instant.EPOCH),
-                                                () -> true)
-                                        .entry(),
+                                new TaskProcessFixture(new TaskPid(42, 1L), () -> true).entry(),
                                 CONTAINER,
                                 "deny"))
                 .as("the watcher is started knowing the host")
@@ -748,7 +740,7 @@ class RunningClearanceTest {
     @Test
     void aWatcherKeepsTheWholeVerifiedTaskName(@TempDir Path dir) throws Exception {
         // Numeric suffixes belong to the task; dropping one directs its prompts elsewhere.
-        final TaskPid process = new TaskPid(123, java.time.Instant.EPOCH.plusNanos(123456789));
+        final TaskPid process = new TaskPid(123, 123456789L);
         final var processes = new TaskProcessFixture(process, () -> true);
         final var context = processes.on(context(dir));
         runner.answering("{{.State.Pid}}", "123 a1b2c3d4e5f6");

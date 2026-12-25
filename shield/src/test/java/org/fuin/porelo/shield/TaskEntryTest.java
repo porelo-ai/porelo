@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.runtime.container.RunAnswer;
@@ -22,7 +21,7 @@ class TaskEntryTest {
 
     private static final String CONTAINER = "porelo-uc-shell";
 
-    private static final Instant FIRST = Instant.parse("2026-01-01T00:00:00Z");
+    private static final long FIRST = 100;
 
     private final RecordingRuntime runtime = new RecordingRuntime();
 
@@ -46,7 +45,7 @@ class TaskEntryTest {
     private void startedAgain() {
         runtime.containers().stop(CONTAINER);
         runtime.state().tasks.get(CONTAINER).pid = 4712;
-        runtime.state().tasks.get(CONTAINER).started = FIRST.plusSeconds(90);
+        runtime.state().tasks.get(CONTAINER).started = FIRST + 90;
         runtime.containers().start(CONTAINER);
     }
 
@@ -99,7 +98,7 @@ class TaskEntryTest {
                         runtime.processes().orElseThrow(),
                         CONTAINER,
                         4711,
-                        FIRST.toString());
+                        Long.toString(FIRST));
 
         assertThat(given.mark()).as("bound to the run that goes on").isPresent();
         startedAgain();
@@ -117,7 +116,7 @@ class TaskEntryTest {
                         runtime.processes().orElseThrow(),
                         CONTAINER,
                         4711,
-                        FIRST.toString());
+                        Long.toString(FIRST));
 
         assertThat(given.mark()).isEmpty();
         assertThat(given.enter(entered::add)).isEmpty();
@@ -131,7 +130,7 @@ class TaskEntryTest {
         assertThat(entry.option(TaskEntry.PID)).containsExactly("--pid", "4711");
         assertThat(entry.option(TaskEntry.BIND_IN)).containsExactly("--bind-in", "4711");
         assertThat(entry.option(TaskEntry.PID_STARTED))
-                .containsExactly("--pid-started", FIRST.toString());
+                .containsExactly("--pid-started", Long.toString(FIRST));
         assertThatThrownBy(() -> entry.option("--at")).isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -149,7 +148,7 @@ class TaskEntryTest {
                         "vault",
                         "relay",
                         "--pid-started",
-                        "2025-12-01T00:00:00Z",
+                        "11",
                         "--bind-in",
                         "11",
                         "--at",
@@ -167,7 +166,7 @@ class TaskEntryTest {
                         "vault",
                         "relay",
                         "--pid-started",
-                        FIRST.toString(),
+                        Long.toString(FIRST),
                         "--bind-in",
                         "4711",
                         "--at",

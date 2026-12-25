@@ -48,9 +48,9 @@ class RunSettlingTest {
 
     private static final String EARLIER = "87654321-1234-1234-1234-123456789abc";
 
-    private static final RunLimit.Waiter GONE = new RunLimit.Waiter(4242, "2026-11-14T08:59:00Z");
+    private static final RunLimit.Waiter GONE = new RunLimit.Waiter(4242, 1L);
 
-    private static final RunLimit.Waiter CLIENT = new RunLimit.Waiter(4343, null, 17L);
+    private static final RunLimit.Waiter CLIENT = new RunLimit.Waiter(4343, 17L);
 
     private static final RunLimit.Run RUN = new RunLimit.Run("aaaa", BOOT, true);
 

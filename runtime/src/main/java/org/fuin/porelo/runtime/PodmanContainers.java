@@ -1,6 +1,5 @@
 package org.fuin.porelo.runtime;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -213,7 +212,7 @@ final class PodmanContainers implements TaskContainers {
         if (first.isEmpty() || first.get().pid() <= 0) {
             return Optional.empty();
         }
-        final Optional<Instant> started = settings.starts().apply(first.get().pid());
+        final Optional<Long> started = settings.starts().apply(first.get().pid());
         if (!runOf(target).equals(first)) {
             throw new RuntimeUnreachable("The run of " + container + " changed while it was read");
         }
@@ -256,11 +255,7 @@ final class PodmanContainers implements TaskContainers {
         }
         return settings.starts()
                 .apply(process.get().pid())
-                .map(
-                        start ->
-                                start.equals(process.get().started())
-                                        ? RunAnswer.RUNS
-                                        : RunAnswer.ENDED)
+                .map(start -> start == process.get().started() ? RunAnswer.RUNS : RunAnswer.ENDED)
                 .orElse(RunAnswer.UNANSWERED);
     }
 
@@ -276,13 +271,13 @@ final class PodmanContainers implements TaskContainers {
             return Optional.empty();
         }
         try {
-            return Optional.of(new TaskPid(Long.parseLong(parts[1]), Instant.parse(parts[2])));
-        } catch (final NumberFormatException | java.time.format.DateTimeParseException ex) {
+            return Optional.of(new TaskPid(Long.parseLong(parts[1]), Long.parseLong(parts[2])));
+        } catch (final NumberFormatException ex) {
             return Optional.empty();
         }
     }
 
-    /** Separates the parts of a mark; no container name, id, number or instant holds it. */
+    /** Separates the parts of a mark; no container name, id or number holds it. */
     private static final String MARK_SEPARATOR = "/";
 
     /**

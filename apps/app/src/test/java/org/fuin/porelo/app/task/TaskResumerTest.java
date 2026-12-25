@@ -1060,10 +1060,7 @@ class TaskResumerTest {
         final Path state = base.paths().tasks().containerState(CONTAINER);
         org.fuin.porelo.wire.GrantedNames.add(state, "example.test");
         final PoreloContext narrowing =
-                new TaskProcessFixture(
-                                new TaskPid(4242, java.time.Instant.parse("2026-02-02T00:00:00Z")),
-                                () -> true)
-                        .on(base);
+                new TaskProcessFixture(new TaskPid(4242, 4711L), () -> true).on(base);
         comesUp();
         final java.util.concurrent.CountDownLatch startedAgain =
                 new java.util.concurrent.CountDownLatch(1);
@@ -1367,7 +1364,8 @@ class TaskResumerTest {
     /** The test's own process, which runs: a container's process as the runtime names it. */
     private static TaskPid ownProcess() {
         final ProcessHandle own = ProcessHandle.current();
-        return new TaskPid(own.pid(), own.info().startInstant().orElseThrow());
+        return new TaskPid(
+                own.pid(), org.fuin.porelo.wire.ProcessStart.ticks(own.pid()).orElseThrow());
     }
 
     @Test
@@ -1579,7 +1577,7 @@ class TaskResumerTest {
     @Test
     void aSavedWatcherAndRelaysOfTodaysFormResumeWithEveryValueReplaced() throws Exception {
         final PoreloContext base = task("Exited (0)");
-        final TaskPid now = new TaskPid(4242, java.time.Instant.parse("2026-02-02T00:00:00.123Z"));
+        final TaskPid now = new TaskPid(4242, 4711L);
         final var processes = new TaskProcessFixture(now, () -> true);
         final PoreloContext context = processes.on(base);
         final Path state = context.paths().tasks().containerState(CONTAINER);
@@ -1719,7 +1717,7 @@ class TaskResumerTest {
     void aSavedRelayInTheNetworkThatNamesNoProcessIsNotStarted() throws Exception {
         // Saved before relays were held at their gate: it would listen before any confirmation.
         final PoreloContext base = task("Exited (0)");
-        final TaskPid now = new TaskPid(4242, java.time.Instant.parse("2026-02-02T00:00:00.123Z"));
+        final TaskPid now = new TaskPid(4242, 4711L);
         final var processes = new TaskProcessFixture(now, () -> true);
         final PoreloContext context = processes.on(base);
         final Path state = context.paths().tasks().containerState(CONTAINER);
@@ -1737,7 +1735,7 @@ class TaskResumerTest {
                         "vault",
                         "relay",
                         "--pid-started",
-                        "2026-01-01T00:00:00Z",
+                        "11",
                         "--listen",
                         "8",
                         "--socket",
@@ -1769,7 +1767,7 @@ class TaskResumerTest {
     @Test
     void aRewrittenRelayIsReleasedOnlyWhenTheNewRunIsConfirmedAfterItJoined() throws Exception {
         final PoreloContext base = task("Exited (0)");
-        final TaskPid now = new TaskPid(4242, java.time.Instant.parse("2026-02-02T00:00:00.123Z"));
+        final TaskPid now = new TaskPid(4242, 4711L);
         final Path state = base.paths().tasks().containerState(CONTAINER);
         final Path log = state.resolve("relay.log");
         // The new run goes on until the relay joined it, and is over when it is asked again.
@@ -1800,7 +1798,7 @@ class TaskResumerTest {
                         "vault",
                         "relay",
                         "--pid-started",
-                        "2026-01-01T00:00:00Z",
+                        "11",
                         "--bind-in",
                         "11",
                         "--at",
@@ -1837,7 +1835,7 @@ class TaskResumerTest {
     @Test
     void aSavedBuildWatchResumesFollowingTheNewRunAndNotTheEarlierOne() throws Exception {
         final PoreloContext base = task("Exited (0)");
-        final TaskPid now = new TaskPid(4242, java.time.Instant.parse("2026-02-02T00:00:00.123Z"));
+        final TaskPid now = new TaskPid(4242, 4711L);
         final var processes = new TaskProcessFixture(now, () -> true);
         final PoreloContext context = processes.on(base);
         final Path state = context.paths().tasks().containerState(CONTAINER);
@@ -1958,8 +1956,7 @@ class TaskResumerTest {
 
     private void resumedHelpers(final boolean holding) throws Exception {
         final PoreloContext base = task("Exited (0)");
-        final var processes =
-                new TaskProcessFixture(new TaskPid(4242, java.time.Instant.EPOCH), () -> holding);
+        final var processes = new TaskProcessFixture(new TaskPid(4242, 1L), () -> holding);
         final PoreloContext context = processes.on(base);
         final Path state = context.paths().tasks().containerState(CONTAINER);
         final Path helpers = dir.resolve("helpers");

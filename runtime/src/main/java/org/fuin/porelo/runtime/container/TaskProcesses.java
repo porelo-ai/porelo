@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import org.fuin.porelo.core.process.MemoryGroup;
+import org.fuin.porelo.wire.ProcessStart;
 
 /** A task container's processes, as the host sees them. */
 public interface TaskProcesses {
@@ -20,8 +21,7 @@ public interface TaskProcesses {
 
     /**
      * Tells whether a process a starter named to a helper is still the one it was: alive, with the
-     * start instant it had. A container that ended and a process id reused since both answer {@code
-     * false}.
+     * start it had. A container that ended and a process id reused since both answer {@code false}.
      *
      * @param process The process as it was found.
      * @return Whether it is still that process.
@@ -29,8 +29,8 @@ public interface TaskProcesses {
     default boolean holds(final TaskPid process) {
         return ProcessHandle.of(process.pid())
                 .filter(ProcessHandle::isAlive)
-                .flatMap(handle -> handle.info().startInstant())
-                .map(process.started()::equals)
+                .flatMap(handle -> ProcessStart.ticks(handle.pid()))
+                .map(ticks -> ticks == process.started())
                 .orElse(false);
     }
 

@@ -9,7 +9,6 @@ import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -130,7 +129,7 @@ class ServedTaskEndTest {
                         "--pid",
                         String.valueOf(ProcessHandle.current().pid()),
                         "--pid-started",
-                        Instant.EPOCH.toString(),
+                        "1",
                         "--deny-all",
                         "--events",
                         dir.resolve("events.jsonl").toString(),
@@ -175,7 +174,7 @@ class ServedTaskEndTest {
                         StubReader.FORGE,
                         "--address",
                         "https://forge.example/",
-                        "--run=c0ffee/1/" + Instant.EPOCH,
+                        "--run=c0ffee/1/1",
                         "--pid-file",
                         dir.resolve("p").toString());
 

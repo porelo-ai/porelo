@@ -163,7 +163,7 @@ class TaskPortRelayCommandTest {
                                 "--pid",
                                 "42",
                                 "--pid-started",
-                                java.time.Instant.EPOCH.toString());
+                                "1");
 
         assertThat(code).isEqualTo(org.fuin.porelo.shield.JoinGate.REFUSED);
         assertThat(err.toString())

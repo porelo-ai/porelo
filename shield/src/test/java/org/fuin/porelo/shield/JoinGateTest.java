@@ -10,7 +10,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -31,7 +30,7 @@ class JoinGateTest {
 
     private static final String CONTAINER = "porelo-uc-shell";
 
-    private static final Instant FIRST = Instant.parse("2026-01-01T00:00:00Z");
+    private static final long FIRST = 100;
 
     private static final Duration PATIENCE = Duration.ofSeconds(10);
 
@@ -56,7 +55,7 @@ class JoinGateTest {
     private void startedAgain() {
         runtime.containers().stop(CONTAINER);
         runtime.state().tasks.get(CONTAINER).pid = 4712;
-        runtime.state().tasks.get(CONTAINER).started = FIRST.plusSeconds(90);
+        runtime.state().tasks.get(CONTAINER).started = FIRST + 90;
         runtime.containers().start(CONTAINER);
     }
 

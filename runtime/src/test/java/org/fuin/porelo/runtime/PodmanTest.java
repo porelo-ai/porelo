@@ -336,7 +336,7 @@ class PodmanTest {
     void theProcessOfAMarkIsTheOneTheMarkWasReadWith() {
 
         runner.answering("State.Pid", "48213 a1b2c3");
-        final java.time.Instant started = java.time.Instant.parse("2026-01-01T00:00:00.5Z");
+        final long started = 100;
         final Podman marking =
                 new Podman(runner)
                         .recognizing(name -> "a1b2c3")

@@ -24,9 +24,8 @@ final class RecordingProcesses implements TaskProcesses {
             return Optional.empty();
         }
         try {
-            return Optional.of(
-                    new TaskPid(Long.parseLong(parts[2]), java.time.Instant.parse(parts[3])));
-        } catch (final NumberFormatException | java.time.format.DateTimeParseException ex) {
+            return Optional.of(new TaskPid(Long.parseLong(parts[2]), Long.parseLong(parts[3])));
+        } catch (final NumberFormatException ex) {
             return Optional.empty();
         }
     }
@@ -39,7 +38,7 @@ final class RecordingProcesses implements TaskProcesses {
                         task ->
                                 task.running
                                         && task.pid == process.pid()
-                                        && task.started.equals(process.started()));
+                                        && task.started == process.started());
     }
 
     @Override

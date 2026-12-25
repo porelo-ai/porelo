@@ -121,7 +121,7 @@ public final class TaskEntry {
      * @param pid The value of {@value #PID} or {@value #BIND_IN}.
      * @param started The value of {@value #PID_STARTED}.
      * @return The entry.
-     * @throws java.time.DateTimeException If {@code started} is no instant.
+     * @throws NumberFormatException If {@code started} is no count of clock ticks.
      */
     public static TaskEntry given(
             final TaskContainers containers,
@@ -141,7 +141,7 @@ public final class TaskEntry {
      * @param pid The value of {@value #PID} or {@value #BIND_IN}.
      * @param started The value of {@value #PID_STARTED}.
      * @return The entry.
-     * @throws java.time.DateTimeException If {@code started} is no instant.
+     * @throws NumberFormatException If {@code started} is no count of clock ticks.
      */
     public static TaskEntry given(
             final TaskProcesses processes, final long pid, final String started) {

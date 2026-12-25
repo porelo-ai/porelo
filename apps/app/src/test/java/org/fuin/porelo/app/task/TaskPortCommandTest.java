@@ -43,8 +43,7 @@ class TaskPortCommandTest {
 
     @Test
     void aPortRelayNeverEntersAReusedPid() {
-        final var process =
-                new org.fuin.porelo.runtime.container.TaskPid(42, java.time.Instant.EPOCH);
+        final var process = new org.fuin.porelo.runtime.container.TaskPid(42, 1L);
         final var processes = new TaskProcessFixture(process, () -> false);
         final var command = new TaskPortCommand();
         final var fixed = processes.on(context);
@@ -72,8 +71,7 @@ class TaskPortCommandTest {
 
     @Test
     void aPortRelayEntersTheHeldProcess() throws Exception {
-        final var process =
-                new org.fuin.porelo.runtime.container.TaskPid(42, java.time.Instant.EPOCH);
+        final var process = new org.fuin.porelo.runtime.container.TaskPid(42, 1L);
         final var processes = new TaskProcessFixture(process, () -> true);
         final var command = new TaskPortCommand();
         final var fixed = processes.on(context);
@@ -103,8 +101,7 @@ class TaskPortCommandTest {
 
     @Test
     void aPortRelayWhoseRunEndedOnceItJoinedIsEndedBeforeItBindsAnything() throws Exception {
-        final var process =
-                new org.fuin.porelo.runtime.container.TaskPid(42, java.time.Instant.EPOCH);
+        final var process = new org.fuin.porelo.runtime.container.TaskPid(42, 1L);
         final java.util.concurrent.atomic.AtomicInteger asked =
                 new java.util.concurrent.atomic.AtomicInteger();
         final var processes = new TaskProcessFixture(process, () -> asked.getAndIncrement() == 0);
@@ -253,9 +250,9 @@ class TaskPortCommandTest {
 
     @Test
     void journalsTheCloseOfAForwardThatWasKilledAndClearsWhatItLeft() throws IOException {
-        // A host's half that was killed: its pid names this process, its start time does not.
+        // A host's half that was killed: its pid names this process, its start another boot.
         final long pid = ProcessHandle.current().pid();
-        final String killed = "pid=" + pid + " started=1";
+        final String killed = "pid=" + pid + " started=00000000-0000-0000-0000-000000000000/1";
         final Path journal = context.paths().portJournal();
         PortForward.journal(
                 journal,

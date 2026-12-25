@@ -6,7 +6,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -83,7 +82,7 @@ class ShieldWatchEndsWithItsContainerTest {
     void aProcessThatTookTheIdLaterIsNotTheContainer() throws Exception {
         final Process other = new ProcessBuilder("sleep", "60").start();
         try {
-            assertThat(gone(new TaskPid(other.pid(), Instant.EPOCH)).getAsBoolean()).isTrue();
+            assertThat(gone(new TaskPid(other.pid(), 1L)).getAsBoolean()).isTrue();
             assertThat(gone(identity(other)).getAsBoolean()).isFalse();
         } finally {
             other.destroyForcibly();
@@ -92,11 +91,13 @@ class ShieldWatchEndsWithItsContainerTest {
 
     @Test
     void anIdNoProcessHasIsGone() {
-        assertThat(gone(new TaskPid(Long.MAX_VALUE, Instant.EPOCH)).getAsBoolean()).isTrue();
+        assertThat(gone(new TaskPid(Long.MAX_VALUE, 1L)).getAsBoolean()).isTrue();
     }
 
     private static TaskPid identity(final Process process) {
-        return new TaskPid(process.pid(), process.toHandle().info().startInstant().orElseThrow());
+        return new TaskPid(
+                process.pid(),
+                org.fuin.porelo.wire.ProcessStart.ticks(process.pid()).orElseThrow());
     }
 
     /** Whether a watcher told only the process, without its container, sees it ended. */
@@ -118,7 +119,7 @@ class ShieldWatchEndsWithItsContainerTest {
         // Stopped and started again under the same name: another run, another process.
         runtime.containers().stop(CONTAINER);
         runtime.state().tasks.get(CONTAINER).pid = 4343;
-        runtime.state().tasks.get(CONTAINER).started = Instant.parse("2026-06-01T00:00:00Z");
+        runtime.state().tasks.get(CONTAINER).started = 200;
         runtime.containers().start(CONTAINER);
 
         assertThat(ended.getAsBoolean()).as("once the task runs another run").isTrue();
@@ -129,7 +130,7 @@ class ShieldWatchEndsWithItsContainerTest {
         final RecordingRuntime runtime = running();
         final TaskEntry earlier = watcherOf(runtime);
         runtime.containers().stop(CONTAINER);
-        runtime.state().tasks.get(CONTAINER).started = Instant.parse("2026-06-01T00:00:00Z");
+        runtime.state().tasks.get(CONTAINER).started = 200;
         runtime.containers().start(CONTAINER);
 
         assertThat(ShieldWatchCommand.ended(earlier).getAsBoolean()).isTrue();
@@ -160,7 +161,7 @@ class ShieldWatchEndsWithItsContainerTest {
         final RecordingRuntime.Task task = new RecordingRuntime.Task(CONTAINER, "c0ffee");
         task.running = true;
         task.pid = 4242;
-        task.started = Instant.parse("2026-01-01T00:00:00Z");
+        task.started = 100;
         runtime.state().tasks.put(CONTAINER, task);
         return runtime;
     }
@@ -168,10 +169,6 @@ class ShieldWatchEndsWithItsContainerTest {
     /** The run a watcher reads from its options, as its starter wrote them for the first run. */
     private static TaskEntry watcherOf(final RecordingRuntime runtime) {
         return TaskEntry.given(
-                runtime.containers(),
-                runtime.processes().orElseThrow(),
-                CONTAINER,
-                4242,
-                "2026-01-01T00:00:00Z");
+                runtime.containers(), runtime.processes().orElseThrow(), CONTAINER, 4242, "100");
     }
 }

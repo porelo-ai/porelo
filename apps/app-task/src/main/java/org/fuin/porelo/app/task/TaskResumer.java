@@ -45,7 +45,7 @@ import org.jspecify.annotations.Nullable;
 final class TaskResumer {
 
     private static final String NO_PROCESS_START =
-            "The recorded namespace helper has no process start instant; make a fresh start with"
+            "The recorded namespace helper does not say when its process started; make a fresh start with"
                     + " 'porelo task run'.";
 
     private final PoreloContext context;

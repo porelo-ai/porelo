@@ -820,9 +820,9 @@ class PruneTest {
     }
 
     @Test
-    void aSocketWhosePidANewerProcessHoldsIsLeftOverAndAFreshOneIsNot() throws IOException {
-        // A pid comes back: the process holding it now started after the socket was made, so it
-        // is not the lookup that made it. A socket made just now may be a lookup still starting.
+    void aSocketWhosePidIsInUseStaysAndSoDoesAFreshOne() throws IOException {
+        // Whether the process holding the pid is the lookup that made the socket cannot be told by
+        // the socket's time once the clock was set. One made just now may be a lookup starting.
         final PoreloContext context = context();
         final Path reused = lookupSocket(context, ProcessHandle.current().pid());
         Files.setLastModifiedTime(
@@ -833,7 +833,7 @@ class PruneTest {
 
         new Prune(context).run(true, false);
 
-        assertThat(reused).as("the pid's holder started after the socket").doesNotExist();
+        assertThat(reused).as("a socket whose pid is in use stays").exists();
         assertThat(fresh).as("a socket younger than the grace stays").exists();
     }
 

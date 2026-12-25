@@ -89,9 +89,10 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
 
     @Option(
             names = org.fuin.porelo.shield.TaskEntry.PID_STARTED,
-            paramLabel = "<instant>",
+            paramLabel = "<ticks>",
             required = true,
-            description = "Start instant of the container's process, in ISO-8601 form.")
+            description =
+                    "Start of the container's process, in clock ticks since the machine's boot.")
     private String pidStarted;
 
     /** The run --pid and --pid-started name, read once, or as a test hands it. */
@@ -278,14 +279,14 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
             err.flush();
             return 69;
         }
-        // Before any socket or pid file is made: a value that is no instant is a usage error.
+        // Before any socket or pid file is made: a value that is no start is a usage error.
         try {
             process();
-        } catch (java.time.DateTimeException ex) {
+        } catch (NumberFormatException ex) {
             err.println(
                     "porelo: --pid-started '"
                             + pidStarted
-                            + "' is not an ISO-8601 instant: "
+                            + "' is not a start in clock ticks: "
                             + ex.getMessage());
             err.flush();
             return 64;
@@ -763,7 +764,7 @@ public class ShieldWatchCommand implements Callable<Integer>, PoreloFactory.Cont
      * --container whose process it is, or without --container that process alone.
      *
      * @return The run the starter found.
-     * @throws java.time.DateTimeException If --pid-started is no instant.
+     * @throws NumberFormatException If --pid-started is no number of ticks.
      */
     private org.fuin.porelo.shield.TaskEntry process() {
         org.fuin.porelo.shield.TaskEntry found = given;

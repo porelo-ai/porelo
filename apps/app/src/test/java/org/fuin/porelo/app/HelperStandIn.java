@@ -58,7 +58,7 @@ public final class HelperStandIn {
                fi
                read -r stat < /proc/$$/stat
                set -- ${stat##*) }
-               started=$(( $(sed -n 's/^btime //p' /proc/stat) * 1000 + ${20} * 1000 / $(getconf CLK_TCK) ))
+               started=${20}
                mkdir -p '%1$s'
                printf '%%s %%s' $$ "$started" > '%1$s'/$$
                %2$s

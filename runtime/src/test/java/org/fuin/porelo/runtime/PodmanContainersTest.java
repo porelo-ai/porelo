@@ -3,7 +3,6 @@ package org.fuin.porelo.runtime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,7 +20,7 @@ import org.junit.jupiter.api.Test;
 class PodmanContainersTest extends TaskContainersContract {
 
     /** When the first run's process started, as the host's process table says. */
-    private static final Instant FIRST = Instant.parse("2026-01-01T00:00:00.123456Z");
+    private static final long FIRST = 100;
 
     /** The runner of the machine given last, which the run questions' answers change on. */
     private FakeCommandRunner last = new FakeCommandRunner();
@@ -33,7 +32,7 @@ class PodmanContainersTest extends TaskContainersContract {
     private static final String PID = "{{.State.Pid}} {{.ID}} ";
 
     /** The host's process table of the machine given last: each process id's start. */
-    private final Map<Long, Instant> table = new HashMap<>();
+    private final Map<Long, Long> table = new HashMap<>();
 
     @Override
     protected void stopped(final Row row) {
@@ -44,7 +43,7 @@ class PodmanContainersTest extends TaskContainersContract {
     protected void startedAgain(final Row row) {
         // The same process id again, as the host may give it: only its start tells the runs apart.
         last.answering(PID + row.id(), "4242 " + row.id());
-        table.put(4242L, FIRST.plusSeconds(90));
+        table.put(4242L, FIRST + 90);
     }
 
     @Override

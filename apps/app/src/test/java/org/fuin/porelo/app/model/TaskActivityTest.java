@@ -195,11 +195,7 @@ class TaskActivityTest {
                                 "pid",
                                 ProcessHandle.current().pid(),
                                 "startedAt",
-                                ProcessHandle.current()
-                                        .info()
-                                        .startInstant()
-                                        .orElseThrow()
-                                        .toString())));
+                                new org.fuin.porelo.core.process.ProcessStarts().own())));
         assertThat(only(context).asMap())
                 .as("a listed task must show the start step another window is waiting on")
                 .containsEntry("phase", text);

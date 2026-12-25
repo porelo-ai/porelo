@@ -10,6 +10,7 @@ import java.nio.channels.ServerSocketChannel;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import org.fuin.porelo.core.process.ProcessStarts;
 
 /**
  * The host's half of a task's forwarded port: where it listens, what it says first, and the line it
@@ -495,16 +496,17 @@ final class PortForward {
      * Returns how the journal names a process: its id and its start time.
      *
      * @param process The process.
-     * @return {@code pid=<id> started=<epoch millis>}, the start time empty where it is unknown.
+     * @return {@code pid=<id> started=<boot id>/<clock ticks since that boot>}, the start empty
+     *     where it is unknown.
      */
     static String identity(final ProcessHandle process) {
-        return "pid="
-                + process.pid()
-                + " started="
-                + process.info()
-                        .startInstant()
-                        .map(instant -> String.valueOf(instant.toEpochMilli()))
-                        .orElse("");
+        String started;
+        try {
+            started = new ProcessStarts().of(process.pid());
+        } catch (IOException ex) {
+            started = "";
+        }
+        return "pid=" + process.pid() + " started=" + started;
     }
 
     /**
@@ -512,9 +514,9 @@ final class PortForward {
      *
      * @param local The host's ends, as the journal wrote them.
      * @param pid The host's half's process id.
-     * @param started Its start time, in epoch milliseconds.
+     * @param started Its start, as {@link #identity} writes it.
      */
-    record Unclosed(String local, long pid, long started) {
+    record Unclosed(String local, long pid, String started) {
 
         /**
          * Returns whether the host's half still runs: the id is held by a process that started when
@@ -523,20 +525,13 @@ final class PortForward {
          * @return {@code true} while it runs.
          */
         boolean alive() {
-            return ProcessHandle.of(pid)
-                    .filter(
-                            handle ->
-                                    handle.info()
-                                            .startInstant()
-                                            .map(instant -> instant.toEpochMilli() == started)
-                                            .orElse(false))
-                    .isPresent();
+            return new ProcessStarts().holds(pid, started);
         }
 
         /**
          * Returns how the journal names its host's half.
          *
-         * @return {@code pid=<id> started=<epoch millis>}.
+         * @return {@code pid=<id> started=<boot id>/<ticks>}.
          */
         String host() {
             return "pid=" + pid + " started=" + started;
@@ -591,9 +586,12 @@ final class PortForward {
                         new Unclosed(
                                 fields.getOrDefault("local", ""),
                                 Long.parseLong(fields.getOrDefault("pid", "")),
-                                Long.parseLong(fields.getOrDefault("started", "")));
+                                fields.getOrDefault("started", ""));
             } catch (NumberFormatException ex) {
                 // No identity to tell it by: nothing to say about it.
+                continue;
+            }
+            if (named.started().isEmpty()) {
                 continue;
             }
             if ("opened".equals(words[1])) {

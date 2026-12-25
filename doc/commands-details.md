@@ -765,7 +765,7 @@ A task's MCP start cannot request the wait.
 HELPERS ends DONE even when a helper printed a warning; the warning remains in the lines.
 A helper that has not come up within 20 seconds fails HELPERS: the start exits 70 and leaves nothing of the task
 running. A resume whose helpers do not all come up stops the task again, says how many came up and exits 70; when it
-cannot stop it, it names what may still run. A task started before its helpers carried its process's start instant
+cannot stop it, it names what may still run. A task started before its helpers carried its process's start
 resumes only after a fresh start.
 
 | State | What it says |
@@ -1225,7 +1225,7 @@ What a task may resolve and reach. See [the firewall](security.md) and [DNS](sec
 | `porelo shield sets` | Lists the egress sets a project can name in `project.yml`. |
 | `porelo shield subscribe` | Follows the blocked connections a running watcher reports. |
 | `porelo shield read` | Reads blocked connections from the firewall log. Started per task. |
-| `porelo shield watch` | Prompts for each blocked connection. Started per task. A watcher following its task's events ends on its own once the container process it was given (`--pid`, with its start instant `--pid-started`) is gone, or a later process took that id; its reader enters that process's network namespace and waits there until the watcher confirmed the run again, and a reader that is not confirmed ends before it reads anything; the task's stop or poststop hook ends it before that. An allow changes the block of the container it was given (`--container`), whose process it asks the container runtime for anew, and changes nothing once that process is not the one that started. |
+| `porelo shield watch` | Prompts for each blocked connection. Started per task. A watcher following its task's events ends on its own once the container process it was given (`--pid`, with its start in clock ticks since boot, `--pid-started`) is gone, or a later process took that id; its reader enters that process's network namespace and waits there until the watcher confirmed the run again, and a reader that is not confirmed ends before it reads anything; the task's stop or poststop hook ends it before that. An allow changes the block of the container it was given (`--container`), whose process it asks the container runtime for anew, and changes nothing once that process is not the one that started. |
 
 ## host
 
@@ -1330,7 +1330,7 @@ Credentials, and the broker that lets a task use one without holding it. See
 | `porelo vault revoke ID` | Removes a device's way in. The last way in is never removed. |
 | `porelo vault clear [--yes] [--dry-run] [--force] [--json]` | Removes the vault, its backup and lock, the daemon-owned share and what the keyring caches of it, with what the transports keep in it. Lists it first; `--yes` clears it. |
 | `porelo vault serve` | The credential proxy a task's requests go through. Started per task. |
-| `porelo vault relay` | Forwards a port in a task's namespace, or a socket it binds in the task's root, to the proxy's socket. Started per task through the task's network namespace, it waits there until its starter confirmed the task's run, and one that is not confirmed ends before it listens, binds or records anything. A socket in the task's root is bound only while the task's process still has its start instant, and is unlinked again when the process no longer has it once it is bound. |
+| `porelo vault relay` | Forwards a port in a task's namespace, or a socket it binds in the task's root, to the proxy's socket. Started per task through the task's network namespace, it waits there until its starter confirmed the task's run, and one that is not confirmed ends before it listens, binds or records anything. A socket in the task's root is bound only while the task's process still has the start it was given, and is unlinked again when the process no longer has it once it is bound. |
 | `porelo vault repositories` | The broker a task reads its project's package repositories with a credential through: `GET` and `HEAD` under each declared prefix, the vault's credential added. Started per task. |
 | `porelo vault agent --for URL` | An ssh-agent that signs with the one key git needs for that repository (the instance, `git`, the person), for the command it serves. No task is given one. |
 | `porelo vault credential` | git's credential helper. Run by git. `--for <url>` states git's need at an https address, or at an http address on the loopback, and answers it with the credential declared for it ([A program reading a private repository](credentials.md#a-program-reading-a-private-repository)); `--entry <name>` reads a plain vault entry that is no forge credential and refuses a credential's or an old forge name, naming `--for`. The user name is the one the credential states, else `--username`, else the one the adapter of the forge at that address declares; without any the helper names that adapter, answers nothing and exits 1. |

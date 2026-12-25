@@ -24,6 +24,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.core.process.ProcessStarts;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
@@ -523,7 +524,7 @@ public final class RestartReturns {
                             entry.put("state", BRINGING);
                             entry.put("why", "");
                             entry.put("pid", Long.toString(ProcessHandle.current().pid()));
-                            entry.put("processStart", processStart(ProcessHandle.current()));
+                            entry.put("processStart", new ProcessStarts().own());
                             claimed.add(task);
                             entries.put(name, entry);
                             break;
@@ -628,17 +629,7 @@ public final class RestartReturns {
         } catch (NumberFormatException unreadable) {
             return false;
         }
-        return ProcessHandle.of(pid)
-                .filter(ProcessHandle::isAlive)
-                .map(
-                        process ->
-                                String.valueOf(entry.get("processStart"))
-                                        .equals(processStart(process)))
-                .orElse(false);
-    }
-
-    private static String processStart(final ProcessHandle process) {
-        return process.info().startInstant().map(Instant::toString).orElse("");
+        return new ProcessStarts().holds(pid, String.valueOf(entry.get("processStart")));
     }
 
     /** The list's tasks as a map of its own, which a caller puts back before it writes. */

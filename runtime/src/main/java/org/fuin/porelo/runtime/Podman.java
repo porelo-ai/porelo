@@ -394,10 +394,11 @@ public class Podman
      * Returns this runtime reading when a process started from the table given instead of the
      * host's: for a test, whose runner names processes the host does not have.
      *
-     * @param table When the process of an id started, or empty where there is none.
+     * @param table When the process of an id started, in clock ticks since the boot, or empty where
+     *     there is none.
      * @return The runtime that reads it.
      */
-    Podman startedBy(final java.util.function.LongFunction<Optional<java.time.Instant>> table) {
+    Podman startedBy(final java.util.function.LongFunction<Optional<Long>> table) {
         return new Podman(settings.withStarts(table));
     }
 

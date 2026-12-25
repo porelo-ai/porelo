@@ -9,7 +9,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
-import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -121,21 +120,12 @@ final class ClaimFile {
         }
 
         /**
-         * Says whether the holding process still runs, the same process that took the claim.
+         * Says whether the holding process may still run, the same process that took the claim.
          *
-         * @return Whether it does.
+         * @return Whether it may; {@code false} only when it is known to be gone.
          */
         boolean live() {
-            if (pid == 0) return false;
-            return ProcessHandle.of(pid)
-                    .filter(ProcessHandle::isAlive)
-                    .map(
-                            process ->
-                                    process.info()
-                                            .startInstant()
-                                            .map(time -> time.toString().equals(started))
-                                            .orElse(true))
-                    .orElse(false);
+            return new org.fuin.porelo.core.process.ProcessStarts().holds(pid, started);
         }
     }
 
@@ -303,10 +293,10 @@ final class ClaimFile {
                                                         .TASK_NAME_PATTERN))
                 || result.attempt().isBlank()
                 || result.pid() < 0
+                || result.pid() > 0 && result.started().isBlank()
                 || result.stage() == Stage.CREATED && result.id().isEmpty()
                 || !result.id().isEmpty() && !result.id().matches("[0-9a-f]{12,64}"))
             throw new IOException("Contradictory task claim: " + container);
-        if (result.pid() > 0) Instant.parse(result.started());
         return result;
     }
 

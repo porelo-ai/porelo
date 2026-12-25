@@ -92,7 +92,9 @@ class ShieldWatchEnforcementTest {
         final org.fuin.porelo.runtime.recording.RecordingRuntime.Task task =
                 runtime.state().tasks.get(CONTAINER);
         task.pid = ProcessHandle.current().pid();
-        task.started = ProcessHandle.current().info().startInstant().orElseThrow();
+        task.started =
+                org.fuin.porelo.wire.ProcessStart.ticks(ProcessHandle.current().pid())
+                        .orElseThrow();
         enforcement.runs =
                 mark ->
                         runtime.containers().ask(mark)
@@ -121,7 +123,7 @@ class ShieldWatchEnforcementTest {
                 "--pid",
                 Long.toString(task.pid),
                 "--pid-started",
-                task.started.toString(),
+                Long.toString(task.started),
                 "--container",
                 CONTAINER,
                 "--socket",
@@ -175,7 +177,9 @@ class ShieldWatchEnforcementTest {
                 "--pid",
                 Long.toString(ProcessHandle.current().pid()),
                 "--pid-started",
-                ProcessHandle.current().info().startInstant().orElseThrow().toString(),
+                org.fuin.porelo.wire.ProcessStart.ticks(ProcessHandle.current().pid())
+                        .orElseThrow()
+                        .toString(),
                 "--container",
                 CONTAINER,
                 "--socket",
@@ -377,9 +381,8 @@ class ShieldWatchEnforcementTest {
                                 "--pid",
                                 String.valueOf(ProcessHandle.current().pid()),
                                 "--pid-started",
-                                ProcessHandle.current()
-                                        .info()
-                                        .startInstant()
+                                org.fuin.porelo.wire.ProcessStart.ticks(
+                                                ProcessHandle.current().pid())
                                         .orElseThrow()
                                         .toString(),
                                 "--events",

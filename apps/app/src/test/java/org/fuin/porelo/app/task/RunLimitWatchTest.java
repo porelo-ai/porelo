@@ -24,7 +24,7 @@ class RunLimitWatchTest {
 
     private static final Instant START = Instant.parse("2026-11-14T09:00:00Z");
 
-    private static final RunLimit.Waiter GONE = new RunLimit.Waiter(4242, "2026-11-14T08:59:00Z");
+    private static final RunLimit.Waiter GONE = new RunLimit.Waiter(4242, 1L);
 
     @TempDir Path dir;
 
@@ -224,18 +224,6 @@ class RunLimitWatchTest {
     }
 
     @Test
-    void aRunLetGoIsDueAlsoOnceTheClockWasSet() throws Exception {
-        final RunLimit.Waiter current = RunLimit.Waiter.current();
-        RunLimit.started(
-                state(),
-                1,
-                START,
-                new RunLimit.Waiter(current.pid(), "2026-01-01T00:00:00Z", current.ticks()));
-
-        assertThat(RunLimit.due(state(), START.plusSeconds(61), waiter -> true)).isEqualTo(1);
-    }
-
-    @Test
     void closingTheRunOfARemovedTaskMakesNoStateAgain() throws Exception {
         // Made again, a removed task's state refused every later start of its name.
         RunLimit.started(state(), 1, START, GONE);
@@ -255,14 +243,8 @@ class RunLimitWatchTest {
         final RunLimit.Waiter self = RunLimit.Waiter.current();
 
         assertThat(self.alive()).as("this process").isTrue();
-        assertThat(new RunLimit.Waiter(self.pid(), "1970-01-01T00:00:00Z", self.ticks()).alive())
-                .as("read after the clock was set")
-                .isTrue();
-        assertThat(new RunLimit.Waiter(self.pid(), self.started(), 1L).alive())
+        assertThat(new RunLimit.Waiter(self.pid(), 1L).alive())
                 .as("its pid, started at another tick")
-                .isFalse();
-        assertThat(new RunLimit.Waiter(self.pid(), "1970-01-01T00:00:00Z").alive())
-                .as("its pid, started at another time")
                 .isFalse();
     }
 

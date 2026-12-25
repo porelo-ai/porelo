@@ -29,9 +29,7 @@ class CredentialWiringTest {
             throws Exception {
         final var processes =
                 new TaskProcessFixture(
-                        new org.fuin.porelo.runtime.container.TaskPid(
-                                4242, java.time.Instant.EPOCH),
-                        () -> false);
+                        new org.fuin.porelo.runtime.container.TaskPid(4242, 1L), () -> false);
         final var runner =
                 new org.fuin.porelo.testing.FakeCommandRunner()
                         .answering("{{.State.Pid}}", "4242 a1b2c3d4e5f6");
@@ -468,9 +466,7 @@ class CredentialWiringTest {
         final PoreloPaths paths = new PoreloPaths(xdg, dir.resolve("bin"));
         final TaskProcessFixture processes =
                 new TaskProcessFixture(
-                        new org.fuin.porelo.runtime.container.TaskPid(
-                                4242, java.time.Instant.EPOCH),
-                        holding);
+                        new org.fuin.porelo.runtime.container.TaskPid(4242, 1L), holding);
         final PoreloContext context =
                 processes.on(
                         new PoreloContext(runner, paths, arguments -> 0)

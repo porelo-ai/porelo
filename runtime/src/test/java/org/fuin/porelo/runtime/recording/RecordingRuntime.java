@@ -150,7 +150,7 @@ public final class RecordingRuntime implements ContainerRuntime {
         public long pid = 4242;
 
         /** When its init process started; a restarted container has another. */
-        public java.time.Instant started = java.time.Instant.parse("2026-01-01T00:00:00Z");
+        public long started = 100;
 
         /** Since when a listing says it is as it is, ISO-8601, or "" when it does not say. */
         public String since = "";

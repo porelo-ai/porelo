@@ -135,7 +135,7 @@ class TaskRunLimitTest {
         final Path state = Files.createDirectories(context.paths().tasks().containerState(TASK));
         org.fuin.porelo.wire.Sidecar.recordId(state, ID);
         final java.time.Instant start = java.time.Instant.parse("2026-11-14T09:00:00Z");
-        RunLimit.started(state, 1, start, new RunLimit.Waiter(4242, "2026-11-14T08:59:00Z"));
+        RunLimit.started(state, 1, start, new RunLimit.Waiter(4242, 1L));
 
         new TaskControl(context).resume(TASK);
 

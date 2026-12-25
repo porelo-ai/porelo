@@ -135,10 +135,9 @@ class VaultSocketInTaskTest {
         }
     }
 
-    /** The start instant of the container's process, as a task's start passes it. */
+    /** The start of the container's process, as a task's start passes it. */
     private static String started(final String pid) {
-        return ProcessHandle.of(Long.parseLong(pid))
-                .flatMap(handle -> handle.info().startInstant())
+        return org.fuin.porelo.wire.ProcessStart.ticks(Long.parseLong(pid))
                 .orElseThrow(
                         () -> new AssertionError("the container's process " + pid + " is gone"))
                 .toString();

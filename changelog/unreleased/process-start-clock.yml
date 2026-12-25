@@ -1,0 +1,2 @@
+title: "Setting the machine's clock no longer makes a task's start fail because its helpers were not recognized, nor makes a running task's records count as another program's"
+type: fixed

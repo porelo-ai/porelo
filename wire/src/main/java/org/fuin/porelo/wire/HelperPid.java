@@ -21,7 +21,8 @@ import java.util.Set;
  *
  * <p>So the file records the id <em>and</em> the process's start time, and nothing is signalled
  * until both agree with the process that holds the id now. Start time is what makes the pair
- * unique: the kernel will reuse an id, but not at the same instant.
+ * unique: the kernel will reuse an id, but not at the same instant. It is the kernel's own count,
+ * {@link ProcessStart}, which setting the clock leaves alone.
  *
  * <p><strong>A file that cannot be verified is not signalled.</strong> One written by an older
  * build carries no start time, so there is nothing to compare - and the safe answer to "is this
@@ -58,11 +59,7 @@ public final class HelperPid {
      * @throws IOException If it cannot be written.
      */
     public static void record(Path file, ProcessHandle process) throws IOException {
-        final String started =
-                process.info()
-                        .startInstant()
-                        .map(instant -> String.valueOf(instant.toEpochMilli()))
-                        .orElse("");
+        final String started = ProcessStart.ticks(process.pid()).map(String::valueOf).orElse("");
         Files.writeString(file, process.pid() + " " + started, StandardCharsets.UTF_8);
         try {
             Files.setPosixFilePermissions(
@@ -342,9 +339,8 @@ public final class HelperPid {
         return ProcessHandle.of(pid)
                 .filter(
                         handle ->
-                                handle.info()
-                                        .startInstant()
-                                        .map(instant -> instant.toEpochMilli() == started)
+                                ProcessStart.ticks(pid)
+                                        .map(ticks -> ticks == started)
                                         .orElse(false));
     }
 }

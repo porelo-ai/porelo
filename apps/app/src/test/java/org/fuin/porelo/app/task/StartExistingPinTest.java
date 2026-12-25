@@ -620,8 +620,7 @@ class StartExistingPinTest {
                 state,
                 30,
                 java.time.Instant.now().minusSeconds(60),
-                new org.fuin.porelo.app.model.RunLimit.Waiter(
-                        Integer.MAX_VALUE, "2026-11-14T08:59:00Z"),
+                new org.fuin.porelo.app.model.RunLimit.Waiter(Integer.MAX_VALUE, 1L),
                 new org.fuin.porelo.app.model.RunLimit.Run("aaaa", MachineBoot.current(), true));
 
         final LaunchExisting existing = start(context, request(dir), false);

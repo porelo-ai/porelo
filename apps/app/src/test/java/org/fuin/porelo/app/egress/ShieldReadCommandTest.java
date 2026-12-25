@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.ByteArrayInputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
-import java.time.Instant;
 import org.fuin.porelo.shield.JoinGate;
 import org.junit.jupiter.api.Test;
 import picocli.CommandLine;
@@ -26,13 +25,7 @@ class ShieldReadCommandTest {
                 new CommandLine(new ShieldReadCommand(new ByteArrayInputStream(new byte[0])))
                         .setOut(new PrintWriter(out, true))
                         .setErr(new PrintWriter(err, true))
-                        .execute(
-                                "--group",
-                                "4321",
-                                "--pid",
-                                "42",
-                                "--pid-started",
-                                Instant.EPOCH.toString());
+                        .execute("--group", "4321", "--pid", "42", "--pid-started", "1");
 
         assertThat(code).isEqualTo(JoinGate.REFUSED);
         assertThat(err.toString())

@@ -4073,10 +4073,7 @@ public class TaskRunCommandTest {
                 java.time.Instant.now().minusSeconds(60),
                 new RunLimit.Waiter(
                         parent.pid(),
-                        parent.info()
-                                .startInstant()
-                                .map(java.time.Instant::toString)
-                                .orElse(null)));
+                        org.fuin.porelo.wire.ProcessStart.ticks(parent.pid()).orElse(null)));
 
         assertRefusedAsRunning(context, dir, "ended\n");
     }
@@ -4354,8 +4351,7 @@ public class TaskRunCommandTest {
     }
 
     /** A waiter that is gone: no process has this pid. */
-    private static final RunLimit.Waiter GONE_WAITER =
-            new RunLimit.Waiter(Integer.MAX_VALUE, "2026-11-14T08:59:00Z");
+    private static final RunLimit.Waiter GONE_WAITER = new RunLimit.Waiter(Integer.MAX_VALUE, 1L);
 
     /** Starts the up task with a prompt and finds it refused as running, with nothing run. */
     private void assertRefusedAsRunning(PoreloContext context, Path dir, String log)

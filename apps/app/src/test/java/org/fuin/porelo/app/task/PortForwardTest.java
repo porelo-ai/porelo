@@ -171,7 +171,7 @@ class PortForwardTest {
     @Test
     void namesTheHostsHalfByItsIdAndStartTime() {
         assertThat(PortForward.identity(ProcessHandle.current()))
-                .matches("pid=" + ProcessHandle.current().pid() + " started=\\d+");
+                .matches("pid=" + ProcessHandle.current().pid() + " started=[0-9a-f-]{36}/\\d+");
     }
 
     @Test

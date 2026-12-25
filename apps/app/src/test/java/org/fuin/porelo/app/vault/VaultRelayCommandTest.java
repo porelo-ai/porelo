@@ -7,7 +7,6 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Path;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.app.TaskProcessFixture;
@@ -97,7 +96,7 @@ class VaultRelayCommandTest {
                                 "--at",
                                 "/run/porelo/relay.sock",
                                 "--pid-started",
-                                Instant.EPOCH.plusNanos(123456789).toString(),
+                                "123456789",
                                 "--socket",
                                 dir.resolve("broker.sock").toString(),
                                 "--pid-file",
@@ -193,7 +192,7 @@ class VaultRelayCommandTest {
             port = probe.getLocalPort();
         }
         final List<Path> opened = new ArrayList<>();
-        final TaskPid process = new TaskPid(42, Instant.EPOCH.plusNanos(123456789));
+        final TaskPid process = new TaskPid(42, 123456789L);
         final TaskProcessFixture processes = new TaskProcessFixture(process, () -> true);
         // Its starter found the run ended once it joined: the input ends at the gate.
         final VaultRelayCommand command =
@@ -281,7 +280,7 @@ class VaultRelayCommandTest {
 
     private VaultRelayCommand relay(
             final java.util.function.BooleanSupplier holding, final List<Path> opened) {
-        final TaskPid process = new TaskPid(42, Instant.EPOCH.plusNanos(123456789));
+        final TaskPid process = new TaskPid(42, 123456789L);
         final TaskProcessFixture processes = new TaskProcessFixture(process, holding);
         final VaultRelayCommand command = new VaultRelayCommand();
         command.setContext(

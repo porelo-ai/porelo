@@ -21,6 +21,7 @@ import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.core.process.ProcessStarts;
 import org.fuin.porelo.runtime.ContainerSummary;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
@@ -169,7 +170,7 @@ public final class CallerKeyClaims {
                             fresh.put("startedAt", Instant.now().toString());
                             fresh.put("made", Boolean.FALSE);
                             fresh.put("pid", Long.toString(ProcessHandle.current().pid()));
-                            fresh.put("processStart", processStart(ProcessHandle.current()));
+                            fresh.put("processStart", new ProcessStarts().own());
                             write(file, fresh);
                             return new Held(project, key, container);
                         });
@@ -201,20 +202,7 @@ public final class CallerKeyClaims {
         } catch (NumberFormatException unreadable) {
             return false;
         }
-        if (pid == 0) {
-            return false;
-        }
-        return ProcessHandle.of(pid)
-                .filter(ProcessHandle::isAlive)
-                .map(
-                        process ->
-                                String.valueOf(found.get("processStart"))
-                                        .equals(processStart(process)))
-                .orElse(false);
-    }
-
-    private static String processStart(final ProcessHandle process) {
-        return process.info().startInstant().map(Instant::toString).orElse("");
+        return new ProcessStarts().holds(pid, String.valueOf(found.get("processStart")));
     }
 
     private boolean ended(final Map<String, Object> found, final String task) {

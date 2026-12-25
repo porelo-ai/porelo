@@ -197,8 +197,7 @@ class MemoryEndToldTest {
         mode(TaskMode.UNATTENDED);
         runner.answering("systemctl is-system-running", "running\n");
         final RunLimit.Run run = new RunLimit.Run("aaaa", MachineBoot.current(), true);
-        RunLimit.started(
-                state(), 30, Instant.now(), new RunLimit.Waiter(4242, "2026-11-14T08:59:00Z"), run);
+        RunLimit.started(state(), 30, Instant.now(), new RunLimit.Waiter(4242, 1L), run);
         MemoryEnding.of(context).begins(TASK, run.id());
         counts.task(1, 1);
         Files.writeString(RunLimit.exitFile(state(), run.id()), "137\n");
