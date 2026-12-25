@@ -602,6 +602,9 @@ What such a task gives up or does differently:
   under gVisor all of the task's memory belongs to one program, the kernel, and with it the task ends. Its processor
   and process limits hold as for any other task.
 - **`porelo task port` does not reach it**, and refuses: gVisor keeps the task's loopback to itself.
+- **`podman cp` reaches no file of it while it runs**: podman looks for them where only the host's kernel would have
+  them. `podman exec -i` with a file on its standard input or output does, and a stopped task's files are copied as any
+  other's.
 - **Many small files are slower to write**: 2,000 of them took about 2.5 times as long as in a standard task, measured
   once.
 - **The project's image is still built on the host's kernel**; only the task runs under gVisor.

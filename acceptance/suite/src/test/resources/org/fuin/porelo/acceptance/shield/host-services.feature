@@ -25,7 +25,8 @@ Feature: A declared name reaches a service on this host on TCP 443
         When a task called "service" is started in "host-service-<class>" for the "stub" agent and left running
         And a script runs about the task:
             """
-            podman cp /var/tmp/porelo-host-services/ca.pem {task}:/tmp/host-services-ca.pem
+            # Not 'podman cp', which reaches no file of a running gVisor container.
+            podman exec -i --user agent {task} tee /tmp/host-services-ca.pem < /var/tmp/porelo-host-services/ca.pem > /dev/null
             """
         Then it exits zero
         When the task's container runs:
