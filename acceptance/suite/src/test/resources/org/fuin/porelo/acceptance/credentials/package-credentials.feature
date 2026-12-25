@@ -14,6 +14,7 @@ Feature: A package repository's credential is a record at its address and path
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
         And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
 
+    @first-start-answers
     Scenario: one credential without a path answers both repositories below a manager, and the manager sees its login
         # Cleared first: a run that failed half-way leaves a manager and an authority behind.
         Given a script runs:
@@ -185,6 +186,7 @@ Feature: A package repository's credential is a record at its address and path
             """
         Then it exits zero
 
+    @first-start-answers
     Scenario: the draft offers the credentials the stub ecosystem's settings hold, one confirmation each
         Given a script runs:
             """
