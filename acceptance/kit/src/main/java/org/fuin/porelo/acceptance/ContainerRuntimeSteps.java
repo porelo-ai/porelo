@@ -12,7 +12,7 @@ import org.fuin.porelo.machines.Ssh;
 
 /**
  * Steps for a scenario that holds with whatever program podman runs the account's containers: the
- * one of the machine, or gVisor's {@code runsc}, which the run fetches; and the start of a task
+ * one of the machine, or gVisor's {@code runsc}, installed on the machine; and the start of a task
  * without an agent, the kind whose scenarios run with both.
  *
  * <p><strong>Podman's own setting, never Porelo's.</strong> Porelo has no option for the program
@@ -21,26 +21,11 @@ import org.fuin.porelo.machines.Ssh;
  * removed, which podman does with the program they were made with; an account's own {@code
  * containers.conf} is never touched. A machine that is given back with the file left in place is
  * what the next scenario's step takes out first.
- *
- * <p><strong>One pinned build.</strong> The account takes gVisor's own package, checks its digest
- * before anything is unpacked, and keeps the programs in a directory named by their release.
  */
 public final class ContainerRuntimeSteps {
 
     /** After the tasks are removed, whose hooks have the usual order. */
     static final int ORDER = 150;
-
-    /** The gVisor release the run fetches, moved together with its digest. */
-    static final String RELEASE = "20261224.0";
-
-    /** The sha256 of that release's package for x86-64. */
-    static final String SHA256 = "41d82f93ba4b38e21a9d51991da115dec60c6bfe7399f3a64fc26b231537428f";
-
-    /** Where that release's package lies. */
-    static final String URL =
-            "https://storage.googleapis.com/gvisor/releases/pool/"
-                    + RELEASE
-                    + "/binary-amd64/runsc.deb";
 
     /** Sets {@code conf} to the scenario's own file among the account's podman settings. */
     private static final String CONF =
@@ -82,7 +67,8 @@ public final class ContainerRuntimeSteps {
         final String command =
                 switch (program) {
                     case "crun" -> RESTORE;
-                    case "runsc" -> install(URL, SHA256) + " && " + configure();
+                    case "runsc" ->
+                            "test -x /usr/lib/porelo-gvisor/current/runsc && " + configure();
                     default ->
                             throw new IllegalArgumentException(
                                     "No program this suite runs containers with: " + program);
@@ -168,61 +154,16 @@ public final class ContainerRuntimeSteps {
     }
 
     /**
-     * Builds the script that puts gVisor's programs into the account, where they are not yet.
-     *
-     * <p>Unpacked by Python, which every test machine has, since only one of the two systems has a
-     * tool for this kind of package. The programs lie in one directory, as {@code runsc} looks for
-     * its others beside itself, and the directory gets its name only once it is whole.
-     *
-     * @param url The package's address.
-     * @param sha256 Its digest.
-     * @return The script, which leaves {@code dir} set to the directory.
-     */
-    static String install(String url, String sha256) {
-        return """
-                fail() { printf 'runsc: %s\\n' "$1" >&2; exit 1; }
-                umask 077
-                base="${XDG_DATA_HOME:-$HOME/.local/share}/porelo-acceptance"
-                dir="$base/runsc-RELEASE"
-                if [ ! -x "$dir/runsc" ]; then
-                  mkdir -p "$base" && work=$(mktemp -d "$base/.runsc.XXXXXX") || fail 'no work directory'
-                  trap 'rm -rf -- "$work"' EXIT
-                  curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --speed-limit 1024 --speed-time 60 \
-                      --max-time 600 --retry 4 --retry-max-time 900 --retry-connrefused -o "$work/package" URL \
-                      || fail 'the download failed'
-                  [ "$(sha256sum "$work/package" | cut -d' ' -f1)" = SHA256 ] \
-                      || fail 'the package differs from the pinned one; nothing was unpacked'
-                  python3 -I - "$work/package" "$work" <<'PYTHON' || fail 'the package could not be unpacked'
-                import io, sys, tarfile
-                data = open(sys.argv[1], "rb").read()
-                assert data[:8] == b"!<arch>\\n", "not a package"
-                at, found = 8, None
-                while at + 60 <= len(data):
-                    name, size = data[at:at + 16].decode().strip().rstrip("/"), int(data[at + 48:at + 58])
-                    if name.startswith("data.tar"):
-                        found = data[at + 60:at + 60 + size]
-                    at += 60 + size + size % 2
-                with tarfile.open(fileobj=io.BytesIO(found)) as archive:
-                    archive.extractall(sys.argv[2] + "/root", filter="data")
-                PYTHON
-                  [ -x "$work/root/usr/bin/runsc" ] || fail 'the package holds no runsc'
-                  mv -T -- "$work/root/usr/bin" "$dir" || fail "cannot place $dir"
-                fi"""
-                .replace("RELEASE", RELEASE)
-                .replace("URL", Shell.quote(url))
-                .replace("SHA256", Shell.quote(sha256));
-    }
-
-    /**
      * Builds the script that has podman use the installed programs.
      *
      * <p>Rootless, {@code runsc} may not make control groups, so it is told to leave them alone;
      * and SELinux knows no label its processes may run under, so where it is on, they get none.
      *
-     * @return The script, for after {@link #install}.
+     * @return The script naming the machine’s installed runtime.
      */
     static String configure() {
-        return CONF
+        return "dir=/usr/lib/porelo-gvisor/current; "
+                + CONF
                 + """
                 mkdir -p "${conf%/*}" && {
                   if [ -e /sys/fs/selinux/enforce ]; then printf '[containers]\\nlabel = false\\n'; fi

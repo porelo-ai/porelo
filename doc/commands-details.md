@@ -2921,7 +2921,7 @@ porelo installation [--json]
 ```
 
 Prints the installation's kind, then one line per feature in the installation's order, `matrix`, `forge`, `kvm`,
-`vm-pool`, `filter`, each with its state, and under an installed feature one line per program that
+`vm-pool`, `filter`, `gvisor`, each with its state, and under an installed feature one line per program that
 [holds it](feature-locks.md). It reads them as the daemon's `Installation` answers them, and needs neither the daemon nor
 an open vault.
 
@@ -2932,7 +2932,7 @@ an open vault.
   are not read in its place.
 - **Without an entry the installation's records under `/etc/porelo-host` are read**, each only when it and every
   directory above it are root's and nobody else may write them. What stood before Porelo and what is missing is then
-  not known and not shown.
+  not known and not shown. `gvisor` has no such record: its state is read from its own files.
 
 - **The kind** is `installation` in `/etc/porelo-host/host.yml`, `local` or `host`; with no such file it is `minimal`.
 - **A feature's state** is `installed`, `absent`, `installing` or `removing` while a run holds the installation lock,
@@ -3147,7 +3147,8 @@ named, both left as they are. A file that is no work record is named and not cop
 
 ## feature
 
-A feature is a part of the installation that can be taken out alone: `matrix`, `forge`, `kvm`, `vm-pool`, `filter`.
+A feature is a part of the installation that can be taken out alone: `matrix`, `forge`, `kvm`, `vm-pool`, `filter`,
+`gvisor`.
 It is installed while its lock file `/run/porelo-features/<feature>.lock` exists; [feature locks](feature-locks.md)
 defines the lock, the record and the removal for every program.
 

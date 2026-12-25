@@ -11,6 +11,21 @@ class SetupScriptTest {
     private final Reports out = new Reports();
 
     @Test
+    void gvisorMustMatchTheTreesScriptInEitherPackage() {
+        final String installed = "/usr/share/porelo/setup/porelo-gvisor.sh";
+        final String tree = "dist/dist-setup/porelo-gvisor.sh";
+        Main.sameScript("the deb", SOURCE, SOURCE, out.report, installed, tree);
+        assertThat(out.report.failures()).isZero();
+        Main.sameScript("the rpm", "old script", SOURCE, out.report, installed, tree);
+        Main.sameScript("the deb", null, SOURCE, out.report, installed, tree);
+        assertThat(out.report.failures()).isEqualTo(2);
+        assertThat(out.text())
+                .contains(
+                        "the rpm's " + installed + " is not " + tree,
+                        "the deb holds no " + installed);
+    }
+
+    @Test
     void passesAPackageHoldingTheTreesScript() {
         Main.sameScript("the deb", SOURCE, SOURCE, out.report);
 

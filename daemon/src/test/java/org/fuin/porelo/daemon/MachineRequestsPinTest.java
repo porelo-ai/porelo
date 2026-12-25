@@ -197,7 +197,8 @@ class MachineRequestsPinTest {
                                                                     ((Map<?, ?>) feature)
                                                                             .get("name"))
                                                     .toList())
-                            .containsExactly("matrix", "forge", "kvm", "vm-pool", "filter");
+                            .containsExactly(
+                                    "matrix", "forge", "kvm", "vm-pool", "filter", "gvisor");
                 });
     }
 

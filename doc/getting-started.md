@@ -74,6 +74,22 @@ The package installs the window.
 On Windows, choose the ZIP or MSIX in [the window's chapter](https://porelo-ai.github.io/frontend/#windows), which also explains how to check it.
 For a local build, see [building](build.md); build the agent separately from its own repository.
 
+### Optional gVisor runtime
+
+To run containers with [gVisor](https://gvisor.dev/), install the release Porelo names:
+
+```
+sudo /usr/share/porelo/setup/porelo-gvisor.sh install
+```
+
+The runtime is optional, and served on Ubuntu, Debian and Fedora. The machine preparation script accepts `--with-gvisor` when it is wanted.
+Running `install` again raises it to the named release; package upgrades leave it in place.
+`status` works without root, and `status --json` reports the installed, named and oldest accepted releases.
+An older accepted release remains usable; a release older than the accepted minimum is partial.
+Run `sudo /usr/share/porelo/setup/porelo-gvisor.sh remove` before removing Porelo's package if
+it should be removed too. Removal refuses while it is used. Stopped tasks keep their files;
+installing the runtime again lets them start. The `zstd` package stays for other programs.
+
 ## 2. Set up your account
 
 You want Porelo ready for your user account.

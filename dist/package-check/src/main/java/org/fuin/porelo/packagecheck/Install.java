@@ -212,6 +212,9 @@ record Install(
             porelo agents --verbose 2>/dev/null | grep -q "found by: /usr/libexec/porelo/adapters/stub/adapter" && echo ADAPTER-FOUND
             echo "STEP: checking no old agent directory is filled"
             ls /usr/libexec/porelo/agents/* /usr/share/porelo/agents.d/* >/dev/null 2>&1 || echo NO-OLD-DIRECTORY
+            echo "STEP: checking the packaged gVisor script"
+            [ "$(stat -c '%u:%g:%a' /usr/share/porelo/setup/porelo-gvisor.sh)" = '0:0:755' ] \
+                && echo GVISOR-SCRIPT-PACKAGED
             echo "STEP: running the packaged setup script"
             /usr/share/porelo/setup/porelo-setup.sh --show --user x 2>&1 \
                 | grep -q "as the installed porelo $(porelo --version 2>/dev/null | cut -d' ' -f2)" \
@@ -251,6 +254,9 @@ record Install(
         markers.put(
                 "SETUP-SCRIPT-RUNS",
                 "the packaged setup script runs and takes the channel of the porelo installed");
+        markers.put(
+                "GVISOR-SCRIPT-PACKAGED",
+                "the gVisor script is root:root and executable with mode 0755");
         return Collections.unmodifiableMap(markers);
     }
 

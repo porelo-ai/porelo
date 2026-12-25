@@ -231,6 +231,13 @@ exit 0
                                     <group>root</group>
                                 </entry>
                                 <entry>
+                                    <name>${setup.install.dir}/porelo-gvisor.sh</name>
+                                    <file>${project.basedir}/../dist-setup/porelo-gvisor.sh</file>
+                                    <mode>0755</mode>
+                                    <user>root</user>
+                                    <group>root</group>
+                                </entry>
+                                <entry>
                                     <name>${sbom.install.dir}/porelo.cdx.json</name>
                                     <file>${project.basedir}/../../target/porelo.cdx.json</file>
                                     <mode>0644</mode>

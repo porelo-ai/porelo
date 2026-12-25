@@ -358,6 +358,31 @@ class SetupScriptChannelTest {
                 .contains("--without takes the feature 'filter', not 'forge'");
     }
 
+    @Test
+    void gvisorIsInstalledOnlyWhenAskedFor() throws Exception {
+        show = false;
+        final Path machine = Files.createDirectories(dir.resolve("machine"));
+        standIn(
+                machine.resolve("porelo-gvisor.sh"),
+                "printf '{\"v\":1,\"changed\":true,\"release\":\"20261224.0\"}\\n'\n");
+        assertThat(prepared("ubuntu", true, false)).doesNotContain("gVisor");
+        assertThat(prepared("ubuntu", true, false, "--with-gvisor")).contains("changed: gvisor");
+
+        standIn(machine.resolve("porelo-gvisor.sh"), "echo no lock >&2\nexit 75\n");
+        expectedExit = 5;
+        assertThat(prepared("ubuntu", true, false, "--with-gvisor")).contains("no lock");
+        expectedExit = 3;
+        assertThat(prepared("rhel", true, false, "--with-gvisor"))
+                .contains("gVisor is not served")
+                .doesNotContain("== ");
+
+        expectedExit = 0;
+        show = true;
+        standIn(machine.resolve("porelo-gvisor.sh"), "echo \"shown: $*\"\n");
+        assertThat(prepared("ubuntu", true, false, "--with-gvisor"))
+                .contains("shown: install --show");
+    }
+
     private String status = "ii ";
 
     private int dnfExit;
@@ -426,6 +451,10 @@ class SetupScriptChannelTest {
                         .replace("/usr/share/keyrings/porelo.gpg", keyring.toString())
                         .replace("/etc/apt/sources.list.d/porelo.list", list.toString())
                         .replace("/etc/yum.repos.d/porelo.repo", repo.toString())
+                        // A build machine may have the package, whose script is the real one.
+                        .replace(
+                                "GVISOR_SCRIPT=/usr/share/porelo/setup/porelo-gvisor.sh",
+                                "GVISOR_SCRIPT=" + root.resolve("absent-porelo-gvisor.sh"))
                         .replace("/etc/subuid", subuid.toString())
                         .replace("/etc/subgid", subgid.toString())
                         .replace("/var/spool/porelo", root.resolve("spool").toString()));

@@ -96,6 +96,9 @@ public final class Leg {
                 + (runNumber == null ? "" : " " + runNumber);
     }
 
+    /** The root runtime entry taken from the tree under test. */
+    static final String GVISOR_SCRIPT = "dist/dist-setup/porelo-gvisor.sh";
+
     /** The tree's own build for a rented machine, from its root. */
     static final String BUILD_SCRIPT = "ci/leg-build.sh";
 
@@ -252,6 +255,18 @@ public final class Leg {
                                 + " && tar -x -C "
                                 + REPO
                                 + " -f /tmp/tree.tar && rm -f /tmp/tree.tar");
+
+                step("installing this tree's pinned gVisor runtime");
+                run(
+                        lease.ssh(),
+                        "cd "
+                                + REPO
+                                + " && sh "
+                                + GVISOR_SCRIPT
+                                + " install"
+                                + " && sh "
+                                + GVISOR_SCRIPT
+                                + " status");
 
                 // The image carries the module of the tree it was built from, so a leg would test
                 // that one rather than its own: the fix letting sshd reach the daemon's socket

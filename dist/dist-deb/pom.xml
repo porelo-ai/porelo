@@ -294,6 +294,17 @@
                                                 <group>root</group>
                                             </mapper>
                                         </data>
+                                        <data>
+                                            <src>${project.basedir}/../dist-setup/porelo-gvisor.sh</src>
+                                            <type>file</type>
+                                            <mapper>
+                                                <type>perm</type>
+                                                <prefix>${setup.install.dir}</prefix>
+                                                <filemode>755</filemode>
+                                                <user>root</user>
+                                                <group>root</group>
+                                            </mapper>
+                                        </data>
                                         <!-- The bill of what this package carries. Payload, not
                                              documentation: under /usr/share/doc it would be
                                              excluded from the deb side of the parity check and

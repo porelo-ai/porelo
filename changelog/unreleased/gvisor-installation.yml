@@ -1,0 +1,2 @@
+title: Install and raise the optional pinned gVisor runtime with the packaged root script or machine preparation’s --with-gvisor option; report its installation as the last machine feature and refuse removal while it is used
+type: added

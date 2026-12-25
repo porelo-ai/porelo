@@ -26,12 +26,14 @@ class ForgeAdapterBoundTest {
     @Test
     void theDebianPackageBreaksBothAdaptersUpToTheBound() throws IOException {
         assertThat(read("dist/dist-deb/src/deb/control/control").lines())
-                .contains(
-                        "Breaks: porelo-adapter-forgejo (<= [["
-                                + BOUND
-                                + "]]), porelo-adapter-github (<= [["
-                                + BOUND
-                                + "]])");
+                .filteredOn(line -> line.startsWith("Breaks: "))
+                .singleElement()
+                .satisfies(
+                        line ->
+                                assertThat(line.substring("Breaks: ".length()).split(", "))
+                                        .contains(
+                                                "porelo-adapter-forgejo (<= [[" + BOUND + "]])",
+                                                "porelo-adapter-github (<= [[" + BOUND + "]])"));
     }
 
     @Test

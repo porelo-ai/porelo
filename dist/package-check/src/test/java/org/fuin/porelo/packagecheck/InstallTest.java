@@ -37,6 +37,7 @@ class InstallTest {
             STEP: checking the installed agent filenames
             NO-OLD-DIRECTORY
             STEP: running the packaged setup script
+            GVISOR-SCRIPT-PACKAGED
             SETUP-SCRIPT-RUNS
             HOST-VERSION
             HOST-NO-RUNTIME-OPTIONS
@@ -1000,7 +1001,8 @@ class InstallTest {
                     .as("the setup script must identify the installed channel")
                     .contains("/usr/share/porelo/setup/porelo-setup.sh --show")
                     .contains("as the installed porelo $(porelo --version")
-                    .contains("echo SETUP-SCRIPT-RUNS");
+                    .contains("echo SETUP-SCRIPT-RUNS")
+                    .contains("porelo-gvisor.sh)", "0:0:755", "echo GVISOR-SCRIPT-PACKAGED");
         }
     }
 

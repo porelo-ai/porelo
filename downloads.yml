@@ -81,11 +81,14 @@ hosts:
     kind: package
     mechanism: none
     reason: Porelo's own packages have this one source and no second copy, by decision.
-  # gVisor, which the acceptance kit runs some scenarios' containers with; the kit holds release and digest.
+  # The optional runtime, installed from the script's single pin.
   - host: storage.googleapis.com
-    kind: package
-    mechanism: none
-    reason: Its maker keeps each release at this one address, and the digest is checked before anything is unpacked.
+    kind: file
+    mechanism: pinned_fetch
+    pins:
+      - file: dist/dist-setup/porelo-gvisor.sh
+        url: ARCHIVE_URL
+        sha256: ARCHIVE_SHA256
   # The Publish job's uploads and its reads of the index.
   - host: fuinorg.jfrog.io
     kind: api

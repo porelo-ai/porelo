@@ -636,7 +636,7 @@ Use `--json` for a program, or `--color=always|never` to choose terminal colors.
 
 You want to know what this machine carries of Porelo.
 Run `porelo installation`. It names the installation, `minimal`, `local` or `host`, then each feature (`matrix`,
-`forge`, `kvm`, `vm-pool`, `filter`) with its state and every program that holds it.
+`forge`, `kvm`, `vm-pool`, `filter`, `gvisor`) with its state and every program that holds it.
 
 Use `--json` for a program.
 

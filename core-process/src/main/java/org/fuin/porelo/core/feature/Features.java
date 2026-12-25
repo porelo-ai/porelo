@@ -22,7 +22,8 @@ public final class Features {
     public static final String GVISOR = "gvisor";
 
     /** The features the installation knows, in the order it installs them. */
-    public static final List<String> KNOWN = List.of("matrix", FORGE, "kvm", "vm-pool", FILTER);
+    public static final List<String> KNOWN =
+            List.of("matrix", FORGE, "kvm", "vm-pool", FILTER, GVISOR);
 
     /** The exit of a removal or a hold refused while the feature is held or being taken out. */
     public static final int HELD = 75;

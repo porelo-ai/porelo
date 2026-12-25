@@ -127,6 +127,7 @@ class LegTreePathsTest {
         // porelo-buildtools' snapshot runs these from a checkout of this tree; a released tool
         // cannot follow a move.
         assertThat(ROOT.resolve(Leg.BUILD_SCRIPT)).isRegularFile();
+        assertThat(ROOT.resolve(Leg.GVISOR_SCRIPT)).isRegularFile();
         assertThat(ROOT.resolve("selinux/install-selinux-policy.sh")).isRegularFile();
         assertThat(ROOT.resolve("apparmor/install-apparmor-profile.sh")).isRegularFile();
         assertThat(ROOT.resolve("systemd/porelod.service")).isRegularFile();

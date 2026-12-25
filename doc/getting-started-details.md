@@ -105,6 +105,14 @@ runtime, so a new agent needs no new release of Porelo.
 
 ### Fedora and RHEL 10
 
+On Fedora the optional [gVisor](https://gvisor.dev/) runtime uses the same pinned archive as Debian and Ubuntu; on
+RHEL the script refuses with exit 3:
+
+    sudo /usr/share/porelo/setup/porelo-gvisor.sh install
+
+No package source or key is added. Only a missing `zstd` is installed from the system's sources.
+The runtime stays when Porelo's package is removed; run the script's `remove` action first to remove it.
+
 - **What Porelo recommends comes along**, as with `apt`: the message filter and the same five ecosystem adapters,
   which are in the snapshots repository only. `porelo-host-collection` is not among them, since it is built as no rpm.
   `--setopt=install_weak_deps=False` leaves them out.

@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.fuin.porelo.app.base.GvisorInstallation;
 import org.fuin.porelo.core.feature.FeatureHolder;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
@@ -81,7 +82,16 @@ class MachineInstallationTest {
                 feature -> Optional.ofNullable(holders.get(feature)),
                 file -> lockHeld,
                 directory.resolve("installation.lock"),
-                entry);
+                entry,
+                gvisorReader());
+    }
+
+    private GvisorInstallation gvisorReader() {
+        return new GvisorInstallation(
+                directory.resolve("gvisor"),
+                directory.resolve("gvisor.conf"),
+                directory.resolve("gvisor.lock"),
+                attributes);
     }
 
     private static CommandResult answer(Command command, int code, String out, String err) {
@@ -101,13 +111,52 @@ class MachineInstallationTest {
     }
 
     @Test
+    void gvisorFallbackUsesItsFilesAndNeverItsFeatureRecord() throws IOException {
+        Files.createDirectory(directory.resolve("gvisor"));
+        record("gvisor", "{\"feature\":\"gvisor\",\"state\":\"installed\"}");
+        final MachineInstallation.Feature found = feature("gvisor");
+        assertThat(found.state()).isEqualTo("partial");
+        assertThat(found.before()).isFalse();
+        assertThat(found.missing()).contains("current release link", "feature records directory");
+    }
+
+    @Test
+    void unknownGvisorKeyIsUnread() throws IOException {
+        entryAnswers(
+                features(
+                        "gvisor",
+                        "{\"feature\":\"gvisor\",\"state\":\"absent\",\"before\":false,\"missing\":[],\"unexpected\":true}"));
+        everyFeatureIsUnread("unknown keys");
+    }
+
+    @Test
+    void unknownGvisorStateIsUnread() throws IOException {
+        entryAnswers(
+                features(
+                        "gvisor",
+                        "{\"feature\":\"gvisor\",\"state\":\"unknown\",\"before\":false,\"missing\":[]}"));
+        everyFeatureIsUnread("gvisor");
+    }
+
+    @Test
+    void fiveFeaturesAreRefused() throws IOException {
+        final String six = features("", "");
+        final String five =
+                six.replace(
+                        ",{\"feature\":\"gvisor\",\"state\":\"absent\",\"before\":false,\"missing\":[]}",
+                        "");
+        entryAnswers(five);
+        everyFeatureIsUnread("5 features");
+    }
+
+    @Test
     void noRecordIsTheMinimalInstallationWithEveryFeatureAbsent() {
         final MachineInstallation.Answer answer = reader().read();
         assertThat(answer.kind()).isEqualTo("minimal");
         assertThat(answer.features())
                 .extracting(MachineInstallation.Feature::name)
                 .as("the installation's order")
-                .containsExactly("matrix", "forge", "kvm", "vm-pool", "filter");
+                .containsExactly("matrix", "forge", "kvm", "vm-pool", "filter", "gvisor");
         assertThat(answer.features())
                 .extracting(MachineInstallation.Feature::state)
                 .containsOnly("absent");
@@ -151,7 +200,7 @@ class MachineInstallationTest {
     private void everyFeatureIsUnread(String why) {
         assertThat(reader().read().features())
                 .as("never absent and never the records instead")
-                .hasSize(5)
+                .hasSize(6)
                 .allSatisfy(
                         found -> {
                             assertThat(found.state()).isEqualTo("unread");
@@ -277,11 +326,12 @@ class MachineInstallationTest {
                         feature -> Optional.empty(),
                         file -> false,
                         directory.resolve("installation.lock"),
-                        entry);
+                        entry,
+                        gvisorReader());
         assertThat(reader.read().features())
                 .extracting(MachineInstallation.Feature::reason)
                 .as("an entry that may be there is never taken for none")
-                .hasSize(5)
+                .hasSize(6)
                 .containsOnly(entry + " cannot be read: permission denied");
     }
 
@@ -532,7 +582,8 @@ class MachineInstallationTest {
                         },
                         file -> false,
                         directory.resolve("installation.lock"),
-                        entry);
+                        entry,
+                        gvisorReader());
         final MachineInstallation.Feature kvm = reader.read().features().get(2);
         assertThat(kvm.state()).isEqualTo("unread");
         assertThat(kvm.reason()).contains("holders").contains("/proc/locks");
@@ -606,7 +657,8 @@ class MachineInstallationTest {
                             throw new IOException("/proc/locks is not there");
                         },
                         directory.resolve("installation.lock"),
-                        entry);
+                        entry,
+                        gvisorReader());
         assertThat(reader.read().features().get(1).state()).isEqualTo("unread");
     }
 
@@ -706,7 +758,8 @@ class MachineInstallationTest {
                         feature -> Optional.of(List.of()),
                         file -> asks.incrementAndGet() == 1,
                         directory.resolve("installation.lock"),
-                        entry);
+                        entry,
+                        gvisorReader());
         assertThat(reader.read().features().get(1).state()).isEqualTo("installed");
         assertThat(asks)
                 .as("held, then free: the records are read again between two free reads")
@@ -746,6 +799,6 @@ class MachineInstallationTest {
         record("forge", "{\"feature\":\"forge\",\"state\":\"installed\"}\n");
         final Map<String, Object> json = reader().read().json();
         assertThat(json).containsOnlyKeys("kind", "features").containsEntry("kind", "local");
-        assertThat((List<?>) json.get("features")).hasSize(5);
+        assertThat((List<?>) json.get("features")).hasSize(6);
     }
 }

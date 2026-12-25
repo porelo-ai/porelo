@@ -26,6 +26,12 @@ class FeatureLocksTest {
     }
 
     @Test
+    void knownFeaturesEndWithGvisor() {
+        assertThat(Features.KNOWN)
+                .containsExactly("matrix", "forge", "kvm", "vm-pool", "filter", "gvisor");
+    }
+
+    @Test
     void aHoldWritesItsRecordAndIsShownWithIt() throws Exception {
         final var outcome = locks.hold("forge", "porelod", "lends a forge token to one task");
 
@@ -125,8 +131,9 @@ class FeatureLocksTest {
     void installedListsTheKnownFeaturesInTheirOrder() throws Exception {
         Files.createFile(directory.resolve("matrix.lock"));
         Files.createFile(directory.resolve("filter.lock"));
+        Files.createFile(directory.resolve("gvisor.lock"));
         Files.createFile(directory.resolve("Bad.lock"));
-        assertThat(locks.installed()).containsExactly("matrix", "forge", "filter");
+        assertThat(locks.installed()).containsExactly("matrix", "forge", "filter", "gvisor");
     }
 
     @Test

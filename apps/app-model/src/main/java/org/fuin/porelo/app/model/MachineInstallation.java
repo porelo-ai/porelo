@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.fuin.porelo.app.base.GvisorInstallation;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.contracts.base.Json;
@@ -65,9 +66,9 @@ public final class MachineInstallation {
     /** The system's description of itself, which says which package database it keeps. */
     static final Path OS_RELEASE = Path.of("/etc/os-release");
 
-    /** The features in the installation's order; every one but the filter has a record file. */
+    /** The features in the installation's order; the filter and gVisor have no record file. */
     public static final List<String> FEATURE_ORDER =
-            List.of("matrix", "forge", "kvm", "vm-pool", "filter");
+            List.of("matrix", "forge", "kvm", "vm-pool", "filter", "gvisor");
 
     private static final String FILTER = "filter";
 
@@ -176,7 +177,7 @@ public final class MachineInstallation {
      * The installation's kind and its features.
      *
      * @param kind {@code minimal}, {@code local} or {@code host}.
-     * @param features The five features, in {@link #FEATURE_ORDER}.
+     * @param features The six features, in {@link #FEATURE_ORDER}.
      */
     public record Answer(String kind, List<Feature> features) {
 
@@ -227,6 +228,7 @@ public final class MachineInstallation {
     private final LockReader locks;
     private final Path installationLock;
     private final Path entry;
+    private final GvisorInstallation gvisorReader;
 
     /**
      * Reads this machine's installation, each record and its directories checked to be root's.
@@ -258,6 +260,31 @@ public final class MachineInstallation {
             final LockReader locks,
             final Path installationLock,
             final Path entry) {
+        this(
+                hostDirectory,
+                attributes,
+                runner,
+                limit,
+                osRelease,
+                holders,
+                locks,
+                installationLock,
+                entry,
+                GvisorInstallation.here());
+    }
+
+    MachineInstallation(
+            final Path hostDirectory,
+            final RootOwnedFile.Attributes attributes,
+            final CommandRunner runner,
+            final Duration limit,
+            final Path osRelease,
+            final Holders holders,
+            final LockReader locks,
+            final Path installationLock,
+            final Path entry,
+            final GvisorInstallation gvisorReader) {
+        this.gvisorReader = gvisorReader;
         this.hostDirectory = hostDirectory;
         this.attributes = attributes;
         this.runner = runner;
@@ -390,13 +417,17 @@ public final class MachineInstallation {
         if (!(said instanceof Map<?, ?> map) || !name.equals(map.get("feature"))) {
             throw new NotUnderstood("no feature " + name + " in its place");
         }
+        if (!Set.of("feature", "state", "before", "missing", "stopped", "msg")
+                .containsAll(map.keySet())) {
+            throw new NotUnderstood(name + " contains unknown keys");
+        }
         if (!(map.get("state") instanceof String state) || !ENTRY_STATES.contains(state)) {
             throw new NotUnderstood(name + " in the state " + map.get("state"));
         }
         if (!(map.get("before") instanceof Boolean before)) {
             throw new NotUnderstood(name + " without saying whether it stood before");
         }
-        if (before && (state.equals("absent") || FILTER.equals(name))) {
+        if (before && (state.equals("absent") || FILTER.equals(name) || "gvisor".equals(name))) {
             throw new NotUnderstood(name + ", " + state + ", said to have stood before");
         }
         final boolean partial = state.equals("partial");
@@ -428,7 +459,12 @@ public final class MachineInstallation {
     private List<Feature> features(final Running running) {
         final List<Feature> features = new ArrayList<>();
         for (final String name : FEATURE_ORDER) {
-            final Feature found = FILTER.equals(name) ? filter() : recorded(name, running);
+            final Feature found =
+                    switch (name) {
+                        case FILTER -> filter();
+                        case "gvisor" -> gvisor();
+                        default -> recorded(name, running);
+                    };
             features.add(found.state().equals("installed") ? withHolders(found) : found);
         }
         return features;
@@ -553,6 +589,18 @@ public final class MachineInstallation {
         return running.held()
                 ? state(name, recorded)
                 : new Feature(name, "partial", recorded, null, false, List.of(), List.of());
+    }
+
+    private Feature gvisor() {
+        final GvisorInstallation.Found found = gvisorReader.read();
+        return new Feature(
+                "gvisor",
+                found.state().name().toLowerCase(java.util.Locale.ROOT),
+                null,
+                found.reason(),
+                false,
+                found.missing(),
+                List.of());
     }
 
     private Feature filter() {

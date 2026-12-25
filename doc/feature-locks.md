@@ -1,14 +1,14 @@
 # Feature locks
 
 A feature is a part of a machine's installation that can be taken out alone: the Matrix homeserver, a forge, KVM, the
-VM pool, the message filter. A program that needs a feature holds it, and a removal of that feature is refused while
+VM pool, the message filter, gVisor. A program that needs a feature holds it, and a removal of that feature is refused while
 anybody holds it, naming every holder and why. The model is systemd's inhibitor locks, which hold off a shutdown. This
 technical contract is for the installation, which takes features out, and for every program that holds one.
 
 ## The parts
 
 - **A feature exists exactly while its lock file exists.** Its name matches `[a-z][a-z0-9-]{0,31}`. The installation
-  knows `matrix` (the homeserver with its gate), `forge`, `kvm`, `vm-pool` and `filter` (the message filter). A
+  knows `matrix` (the homeserver with its gate), `forge`, `kvm`, `vm-pool`, `filter` (the message filter) and `gvisor` (the container runtime). A
   holder never makes a feature; it only holds one.
 - **A holder holds a shared `flock(2)` on the lock file** for as long as it needs the feature, and writes a record
   beside it that says who holds it and why.
@@ -34,7 +34,7 @@ porelo's package ships the directory's line:
     d /run/porelo-features 0755 root root -
 
 Each feature's `tmpfiles.d` file holds its two lines. The installation writes
-`/etc/tmpfiles.d/porelo-feature-<feature>.conf` for what it sets up (`matrix`, `forge`, `kvm`, `vm-pool`); the
+`/etc/tmpfiles.d/porelo-feature-<feature>.conf` for what it sets up (`matrix`, `forge`, `kvm`, `vm-pool`, `gvisor`); the
 filter's package ships `/usr/lib/tmpfiles.d/porelo-feature-filter.conf`:
 
     f /run/porelo-features/<feature>.lock 0644 root root -
@@ -282,3 +282,21 @@ lock is not kept past that check: with porelo gone, nothing of porelo's starts a
 
 The window reads the same object as `porelo feature holders --json` through porelo's daemon, never by reading the
 files itself.
+
+## The gVisor runtime
+
+`sudo /usr/share/porelo/setup/porelo-gvisor.sh install` installs the runtime and writes its lock
+configuration, including the shared features directory line when Porelo is not installed yet.
+The script creates the lock immediately with `systemd-tmpfiles --create`.
+`remove` takes `gvisor` exclusively and also checks for processes running from the installation.
+Either kind of use refuses removal with exit 75; a failed check exits 69. A refusal after taking
+its lock gives it back. Stopped tasks keep their files and can start after installation again.
+The feature has no record under `features/`; its files determine its state and `before` is false.
+
+A partial installation whose runtime folder remains but whose lock is missing cannot be removed: absence of the lock proves nothing
+about use. Removal exits 69 and tells the administrator to run `install` first, then `remove`.
+
+The runtime folder is renamed within its filesystem to commit removal. Lock metadata is deleted
+only after that rename; it is never moved across filesystems. An interrupted removal can be finished
+by running `remove` again. Once committed, even a failed cleanup reports `changed: true` and names
+what remains to be deleted.

@@ -208,6 +208,22 @@ public final class Main {
         final String source = read(root.resolve(SETUP_SOURCE));
         sameScript("the deb", debFile(deb, SETUP_SCRIPT), source, report);
         sameScript("the rpm", rpmFile(rpm, SETUP_SCRIPT), source, report);
+        final String gvisor = "/usr/share/porelo/setup/porelo-gvisor.sh";
+        final String gvisorSource = "dist/dist-setup/porelo-gvisor.sh";
+        sameScript(
+                "the deb",
+                debFile(deb, gvisor),
+                read(root.resolve(gvisorSource)),
+                report,
+                gvisor,
+                gvisorSource);
+        sameScript(
+                "the rpm",
+                rpmFile(rpm, gvisor),
+                read(root.resolve(gvisorSource)),
+                report,
+                gvisor,
+                gvisorSource);
 
         report.section("the AppArmor profiles");
         final Map<String, String> profiles = new LinkedHashMap<>();
@@ -313,12 +329,22 @@ public final class Main {
     }
 
     static void sameScript(String label, @Nullable String packaged, String source, Report report) {
+        sameScript(label, packaged, source, report, SETUP_SCRIPT, SETUP_SOURCE);
+    }
+
+    static void sameScript(
+            String label,
+            @Nullable String packaged,
+            String source,
+            Report report,
+            String installed,
+            String tree) {
         report.check(
                 source.equals(packaged),
-                label + " holds " + SETUP_SCRIPT + " as " + SETUP_SOURCE + " is",
+                label + " holds " + installed + " as " + tree + " is",
                 packaged == null
-                        ? label + " holds no " + SETUP_SCRIPT
-                        : label + "'s " + SETUP_SCRIPT + " is not " + SETUP_SOURCE);
+                        ? label + " holds no " + installed
+                        : label + "'s " + installed + " is not " + tree);
     }
 
     private static String read(Path file) {

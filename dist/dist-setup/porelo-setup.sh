@@ -11,6 +11,7 @@
 #   --user <name>       The account tasks run as. Default: agents
 #   --distribution <d>  Which published distribution to install from. Default: the one the
 #                       installed Porelo came from, snapshots for a snapshot, else releases
+#   --with-gvisor       Also install the pinned gVisor runtime
 #   --with <package>    Also install this package. May be given several times.
 #   --without filter    Leaves out the feature 'filter', the message filter, which every installation
 #                       has unless this is given. Unsafe: without it nothing a task sends is
@@ -53,6 +54,7 @@ LIST=no
 JSON=no
 BETWEEN=
 WITH=
+WITH_GVISOR=no
 FILTER_WANTED=yes
 UNSAFE_CONFIRMED=no
 OS_RELEASE=/etc/os-release
@@ -67,6 +69,10 @@ while [ $# -gt 0 ]; do
     --distribution)
         DISTRIBUTION="${2:?--distribution needs a name}"
         shift 2
+        ;;
+    --with-gvisor)
+        WITH_GVISOR=yes
+        shift
         ;;
     --with)
         WITH="$WITH ${2:?--with needs a package name}"
@@ -241,6 +247,17 @@ if [ "$FAMILY" = none ]; then
     echo "porelo-setup: this is '${PRETTY_NAME:-$ID}', which Porelo does not know how to prepare." >&2
     echo "Prepare it by hand from doc/getting-started.md or -fedora.md, or ask for it to be added." >&2
     exit 3
+fi
+
+# Before anything is changed: the runtime's own script refuses every other system.
+if [ "$WITH_GVISOR" = yes ]; then
+    case "$ID" in
+    ubuntu | debian | fedora) ;;
+    *)
+        echo "porelo-setup: gVisor is not served on '${PRETTY_NAME:-$ID}'; run this without --with-gvisor" >&2
+        exit 3
+        ;;
+    esac
 fi
 
 # The channel the installed Porelo came from, unless one was asked for. The script ships inside the
@@ -598,6 +615,34 @@ if [ -n "$WITH" ]; then
     say "what you asked for"
     # shellcheck disable=SC2086
     ensure with $WITH
+fi
+
+if [ "$WITH_GVISOR" = yes ]; then
+    say "gVisor"
+    # The package brings it; this script may have been fetched on its own.
+    GVISOR_SCRIPT=/usr/share/porelo/setup/porelo-gvisor.sh
+    [ -f "$GVISOR_SCRIPT" ] || GVISOR_SCRIPT="$(dirname "$0")/porelo-gvisor.sh"
+    if [ "$SHOW" = yes ]; then
+        if [ -f "$GVISOR_SCRIPT" ]; then
+            sh "$GVISOR_SCRIPT" install --show || exit 5
+        else
+            note "porelo brings the script; once it is installed, 'sh $GVISOR_SCRIPT install --show' prints its commands"
+        fi
+        changed gvisor
+    else
+        GVISOR_ANSWER=$(sh "$GVISOR_SCRIPT" install --json) || {
+            echo "porelo-setup: gVisor could not be installed; what is wrong stands above" >&2
+            exit 5
+        }
+        case "$GVISOR_ANSWER" in
+        '{"v":1,"changed":true,'*) changed gvisor ;;
+        '{"v":1,"changed":false,'*) note "gVisor already there" ;;
+        *)
+            echo "porelo-setup: gVisor returned an unreadable answer" >&2
+            exit 5
+            ;;
+        esac
+    fi
 fi
 
 # ---------------------------------------------------------------- the account tasks run as
