@@ -40,6 +40,22 @@ class DoctorCommandTest {
 
     private final StringWriter out = new StringWriter();
 
+    /** Released once the line that ends the quick findings has reached the output. */
+    private final CountDownLatch proving = new CountDownLatch(1);
+
+    /** The output, saying when that line has reached it. */
+    private final java.io.Writer seen =
+            new java.io.FilterWriter(out) {
+                @Override
+                public void write(final char[] text, final int from, final int length)
+                        throws IOException {
+                    super.write(text, from, length);
+                    if (DoctorCommandTest.this.out.toString().contains("proving:")) {
+                        proving.countDown();
+                    }
+                }
+            };
+
     /**
      * An agent name that is not a real one - no name of a real agent may appear outside agents/.
      */
@@ -86,7 +102,8 @@ class DoctorCommandTest {
         final DoctorCommand doctor =
                 new DoctorCommand() {
                     @Override
-                    void quick(final Consumer<Probe> finished) {
+                    void quick(final Consumer<Probe> finished, final Runnable listed) {
+                        listed.run();
                         quick.forEach(finished);
                     }
 
@@ -99,7 +116,7 @@ class DoctorCommandTest {
                 context(dir, dir.resolve("bin"), dir.resolve("libexec"), dir.resolve("agents")));
         final CommandLine command = new CommandLine(doctor);
         // A pipe can buffer output: only an explicit flush makes the progress visible.
-        command.setOut(new PrintWriter(new BufferedWriter(out)));
+        command.setOut(new PrintWriter(new BufferedWriter(seen)));
         command.setErr(new PrintWriter(new StringWriter()));
         return command;
     }
@@ -192,6 +209,7 @@ class DoctorCommandTest {
             final var result = executing.submit(() -> command.execute("--color=never"));
             try {
                 assertThat(started.await(5, TimeUnit.SECONDS)).as("the proof started").isTrue();
+                assertThat(proving.await(5, TimeUnit.SECONDS)).as("the line came").isTrue();
                 assertThat(out.toString())
                         .containsSubsequence(
                                 "podman              installed",

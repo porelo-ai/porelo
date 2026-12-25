@@ -16,6 +16,7 @@ import java.util.concurrent.Future;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.GitCredentialNames;
 import org.fuin.porelo.app.model.ForgeServices;
@@ -674,11 +675,9 @@ public final class SourceChecks {
         return checks;
     }
 
-    private Check answered(final Asked asked, final Source given) {
-        Source source = given;
-        Confirmed confirmed =
+    private Check answered(final Asked asked, final Source source) {
+        final Confirmed confirmed =
                 java.util.Objects.requireNonNull(source.confirmed(), "only confirmed are asked");
-        final boolean fresh = source.found().split().isEmpty();
         final String address = confirmed.address();
         final Set<String> names = new HashSet<>();
         if (confirmed.branch() != null) {
@@ -687,8 +686,38 @@ public final class SourceChecks {
         if (asked.branch() != null) {
             names.add(asked.branch());
         }
-        final SourceRemote.Branches branches =
-                parts.remote().branches(address, new ArrayList<>(names));
+        final List<String> named = List.copyOf(names);
+        final String pushed = asked.branch() == null ? "porelo/check" : asked.branch();
+        // Beside each other only for an address the person named for this start: of a subtree's the
+        // history says first whether it is the right one, before the push's credential goes there.
+        if (!fresh(source) || SourceInputs.isLocal(address)) {
+            return answered(
+                    asked,
+                    source,
+                    confirmed,
+                    parts.remote().branches(address, named),
+                    () -> parts.remote().pushOffered(address, pushed));
+        }
+        try (SourceRemote.Opening opening = parts.remote().opening(address, named, pushed)) {
+            return answered(asked, source, confirmed, opening.branches(), opening::pushOffered);
+        }
+    }
+
+    /** Whether it was chosen for this start, so no commit says where it was taken. */
+    private static boolean fresh(final Source source) {
+        return source.found().split().isEmpty();
+    }
+
+    private Check answered(
+            final Asked asked,
+            final Source given,
+            final Confirmed taken,
+            final SourceRemote.Branches branches,
+            final Supplier<SourceRemote.Reply> pushOffered) {
+        Source source = given;
+        Confirmed confirmed = taken;
+        final String address = confirmed.address();
+        final boolean fresh = fresh(source);
         if (!branches.reply().answered()) {
             return unread(source, address, branches.reply());
         }
@@ -700,6 +729,7 @@ public final class SourceChecks {
             confirmed = new Confirmed(address, branches.defaultBranch(), confirmed.build());
             source = new Source(source.found(), confirmed);
             if (!branches.commits().containsKey(confirmed.branch())
+                    && branches.head() == null
                     && parts.remote()
                             .branches(address, List.of(branches.defaultBranch()))
                             .commits()
@@ -740,10 +770,7 @@ public final class SourceChecks {
         if (SourceInputs.isLocal(address)) {
             return unchecked(source);
         }
-        final SourceRemote.Reply push =
-                parts.remote()
-                        .pushOffered(
-                                address, asked.branch() == null ? "porelo/check" : asked.branch());
+        final SourceRemote.Reply push = pushOffered.get();
         if (!push.answered()) {
             final Check refused = unread(source, address, push);
             return refused.outcome() == Outcome.CREDENTIAL_MISSING

@@ -12,12 +12,16 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
+import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.function.UnaryOperator;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.process.RunningTelemetry;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -88,9 +92,15 @@ public final class SourceRemote {
      * @param reply How the question ended.
      * @param commits Each branch's commit, by its name without {@code refs/heads/}.
      * @param defaultBranch The branch its {@code HEAD} names, or {@code null}.
+     * @param head The commit of its {@code HEAD} where branches were asked for by name, so that the
+     *     default one is not listed; {@code null} where all were, since a default branch missing
+     *     among them is none.
      */
     public record Branches(
-            Reply reply, Map<String, String> commits, @Nullable String defaultBranch) {
+            Reply reply,
+            Map<String, String> commits,
+            @Nullable String defaultBranch,
+            @Nullable String head) {
 
         /** Constructor. */
         public Branches {
@@ -140,6 +150,13 @@ public final class SourceRemote {
      * @return What it answered; a name git takes for no branch is left out.
      */
     public Branches branches(final String address, final List<String> branches) {
+        final List<String> asked = listing(address, branches);
+        try (Scratch scratch = new Scratch()) {
+            return read(reach(scratch, address, false, asked), !branches.isEmpty());
+        }
+    }
+
+    private static List<String> listing(final String address, final List<String> branches) {
         final List<String> asked = new ArrayList<>(List.of("ls-remote", "--symref"));
         asked.addAll(List.of("--end-of-options", address, "HEAD"));
         if (branches.isEmpty()) {
@@ -147,27 +164,185 @@ public final class SourceRemote {
         } else {
             branches.forEach(branch -> asked.add(SourceInputs.branch(branch)));
         }
-        try (Scratch scratch = new Scratch()) {
-            final Reply reply = reach(scratch, address, false, asked);
-            final Map<String, String> commits = new TreeMap<>();
-            String named = null;
-            for (final String line : reply.output().lines().toList()) {
-                final int tab = line.indexOf('\t');
-                if (tab < 0) {
-                    continue;
-                }
-                final String value = line.substring(0, tab);
-                final String ref = line.substring(tab + 1);
-                if (ref.equals("HEAD") && value.startsWith("ref: " + HEADS)) {
-                    named = taken(value.substring("ref: ".length()));
-                } else if (value.matches("[0-9a-f]{40}|[0-9a-f]{64}")) {
-                    final String branch = taken(ref);
-                    if (branch != null) {
-                        commits.put(branch, value);
-                    }
+        return asked;
+    }
+
+    private static Branches read(final Reply reply, final boolean byName) {
+        final Map<String, String> commits = new TreeMap<>();
+        String named = null;
+        String head = null;
+        for (final String line : reply.output().lines().toList()) {
+            final int tab = line.indexOf('\t');
+            if (tab < 0) {
+                continue;
+            }
+            final String value = line.substring(0, tab);
+            final String ref = line.substring(tab + 1);
+            if (ref.equals("HEAD") && value.startsWith("ref: " + HEADS)) {
+                named = taken(value.substring("ref: ".length()));
+            } else if (value.matches("[0-9a-f]{40}|[0-9a-f]{64}")) {
+                final String branch = taken(ref);
+                if (branch != null) {
+                    commits.put(branch, value);
+                } else if (byName && ref.equals("HEAD")) {
+                    head = value;
                 }
             }
-            return new Branches(reply, commits, named);
+        }
+        return new Branches(reply, commits, named, head);
+    }
+
+    /**
+     * Asks for branches and, beside it, whether the repository takes a push: for an address the
+     * person named for this very use, since the push's credential goes there before the first
+     * answer is judged.
+     *
+     * <p>What both need is lent on this thread, one after the other, before either git process
+     * runs, so no two lendings meet and nothing ends one half way.
+     *
+     * @param address The address, judged by {@link SourceInputs#address}.
+     * @param branches The branches asked for; none for all of them.
+     * @param pushed A branch that is not there yet.
+     * @return Both questions; closing it ends the one about the push if it still runs.
+     */
+    public Opening opening(final String address, final List<String> branches, final String pushed) {
+        final List<String> asked = listing(address, branches);
+        final Scratch scratch = new Scratch();
+        GitCredentials.Lease reading = null;
+        try {
+            reading = lending.forUrl(address);
+            return new Opening(scratch, reading, address, asked, !branches.isEmpty(), pushed);
+        } catch (final RuntimeException | Error ex) {
+            try (scratch) {
+                if (reading != null) {
+                    reading.close();
+                }
+            }
+            throw ex;
+        }
+    }
+
+    /** The questions about a repository's branches and about a push to it, asked side by side. */
+    public final class Opening implements AutoCloseable {
+
+        private final Scratch scratch;
+
+        private final GitCredentials.Lease reading;
+
+        private final String address;
+
+        private final List<String> asked;
+
+        private final boolean byName;
+
+        private final FutureTask<Reply> push;
+
+        /** Asks about the push; {@code null} where nothing could be lent for it. */
+        private final @Nullable Thread pushing;
+
+        private final GitCredentials.@Nullable Lease lent;
+
+        private Opening(
+                final Scratch scratch,
+                final GitCredentials.Lease reading,
+                final String address,
+                final List<String> asked,
+                final boolean byName,
+                final String pushed) {
+            this.scratch = scratch;
+            this.reading = reading;
+            this.address = address;
+            this.asked = asked;
+            this.byName = byName;
+            GitCredentials.Lease lease = null;
+            RuntimeException refused = null;
+            try {
+                lease = lending.forPush(address);
+            } catch (final RuntimeException ex) {
+                // Said where the push's answer is looked at, never before what comes first.
+                refused = ex;
+            }
+            final GitCredentials.Lease using = lease;
+            final RuntimeException refusal = refused;
+            lent = using;
+            push =
+                    new FutureTask<>(
+                            () -> {
+                                if (using == null) {
+                                    throw Objects.requireNonNull(refusal, "nothing was lent");
+                                }
+                                return SourceRemote.this.pushOffered(address, pushed, using);
+                            });
+            if (using == null) {
+                push.run();
+                pushing = null;
+            } else {
+                pushing = RunningTelemetry.carrying(Thread.ofVirtual().factory()).newThread(push);
+            }
+        }
+
+        /**
+         * Asks for the branches, as {@link SourceRemote#branches} does, and beside it about the
+         * push. Asked once.
+         *
+         * @return What it answered.
+         */
+        public Branches branches() {
+            if (pushing != null) {
+                pushing.start();
+            }
+            return read(reach(scratch, address, reading, asked), byName);
+        }
+
+        /**
+         * Waits for what {@link SourceRemote#pushOffered(String, String)} answers, once {@link
+         * #branches()} asked.
+         *
+         * @return How it ended; what it threw is thrown here as it came.
+         */
+        public Reply pushOffered() {
+            ended();
+            if (push.state() == Future.State.SUCCESS) {
+                return push.resultNow();
+            }
+            final Throwable failure = push.exceptionNow();
+            if (failure instanceof Error error) {
+                throw error;
+            }
+            throw failure instanceof RuntimeException unchecked
+                    ? unchecked
+                    : new IllegalStateException(failure);
+        }
+
+        /** Ends the push's git where it still runs, waits for its thread and returns both loans. */
+        @Override
+        public void close() {
+            if (pushing != null && pushing.isAlive()) {
+                pushing.interrupt();
+                ended();
+            }
+            try (scratch;
+                    reading;
+                    GitCredentials.Lease pushLease = lent) {
+                // Each is closed whatever the one before it does.
+            }
+        }
+
+        /** Waits for the push's thread; an interrupt of this one ends its git and is kept. */
+        private void ended() {
+            boolean interrupted = false;
+            while (pushing != null) {
+                try {
+                    pushing.join();
+                    break;
+                } catch (final InterruptedException ex) {
+                    interrupted = true;
+                    pushing.interrupt();
+                }
+            }
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
@@ -372,6 +547,11 @@ public final class SourceRemote {
      * @return How it ended.
      */
     public Reply pushOffered(final String address, final String branch) {
+        return pushOffered(address, branch, null);
+    }
+
+    private Reply pushOffered(
+            final String address, final String branch, final GitCredentials.@Nullable Lease lent) {
         final String ref = SourceInputs.branch(branch);
         try (Scratch scratch = new Scratch()) {
             final String tree =
@@ -388,10 +568,7 @@ public final class SourceRemote {
                                                                     "porelo@localhost")))
                             .standardOutput()
                             .strip();
-            return reach(
-                    scratch,
-                    address,
-                    true,
+            final List<String> asked =
                     List.of(
                             "push",
                             "--dry-run",
@@ -401,7 +578,10 @@ public final class SourceRemote {
                             "--recurse-submodules=no",
                             "--end-of-options",
                             address,
-                            commit + ":" + ref));
+                            commit + ":" + ref);
+            return lent == null
+                    ? reach(scratch, address, true, asked)
+                    : reach(scratch, address, lent, asked);
         }
     }
 
@@ -413,6 +593,17 @@ public final class SourceRemote {
             final List<String> arguments) {
         try (GitCredentials.Lease lease =
                 push ? lending.forPush(address) : lending.forUrl(address)) {
+            return reach(scratch, address, lease, arguments);
+        }
+    }
+
+    /** Runs it with what is lent already, which its caller closes. */
+    private Reply reach(
+            final Scratch scratch,
+            final String address,
+            final GitCredentials.Lease lease,
+            final List<String> arguments) {
+        try {
             final Map<String, String> environment =
                     new LinkedHashMap<>(bounding.apply(lease.environment()));
             environment.putAll(SourceInputs.environment(address));

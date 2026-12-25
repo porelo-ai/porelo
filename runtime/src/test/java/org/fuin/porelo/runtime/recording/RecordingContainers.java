@@ -165,6 +165,7 @@ public final class RecordingContainers implements TaskContainers {
     @Override
     public @Nullable String forceRemove(final String container) {
         state.ask("forceRemove " + container);
+        meanwhile("forceRemove");
         final String refused = state.refusing.get("forceRemove");
         if (refused != null) {
             return refused;
@@ -218,13 +219,18 @@ public final class RecordingContainers implements TaskContainers {
      * a test said it would.
      */
     private void refuse(final String method) {
-        final Runnable meanwhile = state.during.get(method);
-        if (meanwhile != null) {
-            meanwhile.run();
-        }
+        meanwhile(method);
         final String refused = state.refusing.get(method);
         if (refused != null) {
             throw new ContainerException(refused);
+        }
+    }
+
+    /** Runs what a test said happens while a call is under way. */
+    private void meanwhile(final String method) {
+        final Runnable meanwhile = state.during.get(method);
+        if (meanwhile != null) {
+            meanwhile.run();
         }
     }
 

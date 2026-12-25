@@ -83,8 +83,9 @@ public final class RecordingRuntime implements ContainerRuntime {
         public final Map<String, String> refusing = new LinkedHashMap<>();
 
         /**
-         * What runs while a container call is under way, by method ({@code create}, {@code start}),
-         * before the call takes effect or is refused: what another process does meanwhile.
+         * What runs while a container call is under way, by method ({@code create}, {@code start},
+         * {@code forceRemove}), before the call takes effect or is refused: what another process
+         * does meanwhile.
          */
         public final Map<String, Runnable> during = new LinkedHashMap<>();
 

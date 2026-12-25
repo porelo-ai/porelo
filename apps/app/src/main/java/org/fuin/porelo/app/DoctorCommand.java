@@ -206,12 +206,19 @@ public class DoctorCommand implements Callable<Integer>, PoreloFactory.ContextAw
 
     java.util.List<Probe> reported() {
         final java.util.List<Probe> quick = new java.util.ArrayList<>();
-        quick(quick::add);
-        return MachineReadiness.reported(quick, proof());
+        try (Beside<Probe> proving = proving()) {
+            quick(quick::add, proving::start);
+            return MachineReadiness.reported(quick, proving.found());
+        }
     }
 
-    void quick(final java.util.function.Consumer<Probe> finished) {
-        new MachineReadiness(context).quick(finished);
+    /** The proof beside the other checks, not started yet. */
+    private Beside<Probe> proving() {
+        return new Beside<>("porelo-doctor-proof", this::proof);
+    }
+
+    void quick(final java.util.function.Consumer<Probe> finished, final Runnable listed) {
+        new MachineReadiness(context).quick(finished, listed);
     }
 
     Probe proof() {
@@ -263,17 +270,20 @@ public class DoctorCommand implements Callable<Integer>, PoreloFactory.ContextAw
 
         out.println();
         final java.util.List<Probe> probes = new java.util.ArrayList<>();
-        quick(
-                probe -> {
-                    probes.add(probe);
-                    printProbe(out, probe);
-                    out.flush();
-                });
-        out.printf("%-19s proving: starting a throwaway task%n", NetworkBlockProof.NAME);
-        out.flush();
-        final Probe proof = proof();
-        printProbe(out, proof);
-        probes.add(proof);
+        try (Beside<Probe> proving = proving()) {
+            quick(
+                    probe -> {
+                        probes.add(probe);
+                        printProbe(out, probe);
+                        out.flush();
+                    },
+                    proving::start);
+            out.printf("%-19s proving: starting a throwaway task%n", NetworkBlockProof.NAME);
+            out.flush();
+            final Probe proof = proving.found();
+            printProbe(out, proof);
+            probes.add(proof);
+        }
 
         out.println();
         // The daemon holds the vault's secrets; this process holds none, and nothing hardens it.
@@ -377,6 +387,8 @@ public class DoctorCommand implements Callable<Integer>, PoreloFactory.ContextAw
         final XdgPaths paths = context.paths().xdg();
         final java.util.Map<String, Object> report = new java.util.LinkedHashMap<>();
         report.put("version", PoreloVersion.version());
+        // Before the checks, as the text says it: a line this run logs is not an earlier failure.
+        final boolean failures = java.nio.file.Files.isRegularFile(context.paths().failureLog());
         final java.util.List<Probe> probes = reported();
         report.put(
                 "findings",
@@ -393,7 +405,7 @@ public class DoctorCommand implements Callable<Integer>, PoreloFactory.ContextAw
                                 })
                         .toList());
         final java.util.List<Object> notes = new java.util.ArrayList<>();
-        if (java.nio.file.Files.isRegularFile(context.paths().failureLog())) {
+        if (failures) {
             notes.add(
                     java.util.Map.of(
                             "kind",

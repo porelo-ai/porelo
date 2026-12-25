@@ -1446,10 +1446,42 @@ public final class MachineReadiness {
     /**
      * Reads the findings that do not start a throwaway task, handing each on when it is known.
      *
+     * <p>The container runtime is asked each question once: what it answered is remembered for this
+     * call alone. Its containers and images are listed before {@code listed} runs, so no check
+     * lists while a throwaway task comes or goes.
+     *
      * @param finished Receives each completed probe before the next check starts.
+     * @param listed Runs once nothing is listed any more, after the container runtime's own
+     *     finding.
      */
-    void quick(final java.util.function.Consumer<Probe> finished) {
-        machine(finished);
+    void quick(final java.util.function.Consumer<Probe> finished, final Runnable listed) {
+        final MachineReadiness once = askingOnce();
+        finished.accept(once.podmanVersion());
+        once.list();
+        // A memory of its own, so that all it is told was asked under the lock a prune takes: an
+        // older listing can lack a task just started, whose state then reads as left over.
+        final Probe leftovers = askingOnce().leftovers();
+        listed.run();
+        once.beside(finished, leftovers);
+    }
+
+    private MachineReadiness askingOnce() {
+        return new MachineReadiness(
+                context.withRuntimes(new org.fuin.porelo.runtime.AskedOnce(context.runtimes())));
+    }
+
+    /** Asks for what more than one check lists, whose answers are then remembered. */
+    private void list() {
+        try {
+            context.containers().poreloTasks();
+            context.images().ifPresent(org.fuin.porelo.runtime.container.TaskImages::list);
+        } catch (final RuntimeException ex) {
+            // Asked again by the check that needs it, which says why it has no answer.
+        }
+    }
+
+    private void beside(final java.util.function.Consumer<Probe> finished, final Probe leftovers) {
+        machine(finished, () -> leftovers);
         finished.accept(privateFiles(new LooseFiles(context.paths().xdg())));
         finished.accept(
                 forges(
@@ -1669,6 +1701,13 @@ public final class MachineReadiness {
 
     private void machine(final java.util.function.Consumer<Probe> finished) {
         finished.accept(podmanVersion());
+        machine(finished, this::leftovers);
+    }
+
+    /** Reads the machine's findings after the container runtime's own. */
+    private void machine(
+            final java.util.function.Consumer<Probe> finished,
+            final java.util.function.Supplier<Probe> leftovers) {
         finished.accept(hookRegistration());
         finished.accept(rootlessNetwork());
         finished.accept(pasta(() -> org.fuin.porelo.wire.SystemProgram.find(PastaFloor.NAME)));
@@ -1681,7 +1720,7 @@ public final class MachineReadiness {
         finished.accept(messages(context, MachineReadiness::answersAt));
         finished.accept(messageFilter());
         finished.accept(projects());
-        finished.accept(leftovers());
+        finished.accept(leftovers.get());
         finished.accept(unrecognizedState(context.paths()));
         required(org.fuin.porelo.shield.EgressEnforcement.Requirement.Need.CHANGE, finished);
         finished.accept(keyring());

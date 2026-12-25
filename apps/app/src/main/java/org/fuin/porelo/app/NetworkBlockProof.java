@@ -245,11 +245,16 @@ final class NetworkBlockProof {
         } catch (IllegalStateException ending) {
             // The hook runs already, and removes it; this removal then finds nothing to do.
         }
-        final Left left = throwaway.remove(runtime);
-        if (left == null) {
+        // Whole: doctor hands the proof an interrupt at any moment, and one in the middle of the
+        // removal would leave the throwaway task behind.
+        final Optional<Left> left =
+                Beside.whole(
+                        "porelo-doctor-removal",
+                        () -> Optional.ofNullable(throwaway.remove(runtime)));
+        if (left.isEmpty()) {
             return found;
         }
-        return Probe.degraded(NAME, found.detail() + "; " + left.what(), left.action());
+        return Probe.degraded(NAME, found.detail() + "; " + left.get().what(), left.get().action());
     }
 
     /**
@@ -331,15 +336,17 @@ final class NetworkBlockProof {
                                 SecurityClass.GUARDED, List.of(), List.of(), List.of()),
                         gate.port());
         final Path sidecar = prepare(throwaway.state(), host, gate.port(), ports);
+        final ContainerDescription description =
+                new ContainerDescription(throwaway.container(), image)
+                        .command("sleep", "infinity")
+                        // A task's own, as one with no limits of its project's.
+                        .limits(Limits.defaults())
+                        .resolver(ContainerDescription.TASK_LOOPBACK)
+                        .annotation(Sidecar.ANNOTATION, sidecar.toString());
+        // Whole: only a container whose id is known is removed again.
         final String id =
-                runtime.containers()
-                        .create(
-                                new ContainerDescription(throwaway.container(), image)
-                                        .command("sleep", "infinity")
-                                        // A task's own, as one with no limits of its project's.
-                                        .limits(Limits.defaults())
-                                        .resolver(ContainerDescription.TASK_LOOPBACK)
-                                        .annotation(Sidecar.ANNOTATION, sidecar.toString()));
+                Beside.whole(
+                        "porelo-doctor-create", () -> runtime.containers().create(description));
         throwaway.created(id);
         // The hooks load the ruleset only into the container whose id is recorded.
         Sidecar.recordId(throwaway.state(), id);

@@ -1,11 +1,11 @@
 package org.fuin.porelo.testing;
 
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
@@ -21,7 +21,8 @@ public class FakeCommandRunner implements CommandRunner {
 
     private final Map<String, CommandResult> answers = new LinkedHashMap<>();
 
-    private final List<Command> invocations = new ArrayList<>();
+    /** Asked from several threads at once by what runs its commands side by side. */
+    private final List<Command> invocations = new CopyOnWriteArrayList<>();
 
     private final java.util.Set<String> missing = new HashSet<>();
 

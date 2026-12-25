@@ -10,7 +10,13 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 import org.fuin.porelo.app.model.MissingCredential;
 import org.fuin.porelo.app.model.NeedCredentials;
@@ -18,7 +24,9 @@ import org.fuin.porelo.app.model.RepositoryAddress;
 import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialNeed;
+import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
@@ -54,6 +62,14 @@ class SourceChecksTest {
     private boolean covered = true;
 
     private boolean credentialMissing;
+
+    /** What happens before a command runs, by its line. */
+    private Consumer<String> running = line -> {};
+
+    /** What git prints for the branches asked for, or {@code null} for what the repository says. */
+    private String listing;
+
+    private GitCredentials lending = url -> GitCredentials.Lease.EMPTY;
 
     private Path one;
 
@@ -320,6 +336,345 @@ class SourceChecksTest {
         assertThat(at(one).toString()).doesNotContain(one.toString());
     }
 
+    private static final String COMMIT = "a".repeat(40);
+
+    private SourceChecks.Check chosen(final String branch, final String task) {
+        return only(checks().chosen(List.of(new SourceChecks.Chosen("lib", FORGE, branch)), task));
+    }
+
+    private long times(final String question) {
+        return asked.stream().filter(line -> line.contains(" " + question + " ")).count();
+    }
+
+    @Test
+    void theFirstAnswerGivesTheDefaultBranchAndItsCommit() {
+        final SourceChecks.Check check = chosen(null, TASK);
+
+        assertThat(check.outcome()).isEqualTo(SourceChecks.Outcome.READY);
+        assertThat(check.branch()).isEqualTo("main");
+        assertThat(times("ls-remote")).as("questions for branches").isEqualTo(1);
+    }
+
+    @Test
+    void aDefaultBranchWithoutACommitIsAskedForAndRefused() {
+        for (final String said :
+                List.of(
+                        "ref: refs/heads/main\tHEAD\n",
+                        "ref: refs/heads/main\tHEAD\nno-commit\tHEAD\n")) {
+            asked.clear();
+            listing = said;
+
+            final SourceChecks.Check check = chosen(null, TASK);
+
+            assertThat(check.outcome()).isEqualTo(SourceChecks.Outcome.UNKNOWN_BRANCH);
+            assertThat(check.detail()).isEqualTo("it has no commit on its default branch yet");
+            assertThat(times("ls-remote")).isEqualTo(2);
+        }
+    }
+
+    @Test
+    void aDefaultBranchMissingAmongAllThatWereListedIsRefusedWhateverTheHeadSays() {
+        listing =
+                "ref: refs/heads/main\tHEAD\n"
+                        + COMMIT
+                        + "\tHEAD\n"
+                        + COMMIT
+                        + "\trefs/heads/other\n";
+        running =
+                line -> {
+                    if (line.contains(" ls-remote ") && line.endsWith(" refs/heads/main")) {
+                        listing = "ref: refs/heads/main\tHEAD\n" + COMMIT + "\tHEAD\n";
+                    }
+                };
+
+        final SourceChecks.Check check = chosen(null, null);
+
+        assertThat(check.outcome()).isEqualTo(SourceChecks.Outcome.UNKNOWN_BRANCH);
+        assertThat(check.detail()).isEqualTo("it has no commit on its default branch yet");
+    }
+
+    @Test
+    void aDetachedHeadNamesNoDefaultBranch() {
+        listing = COMMIT + "\tHEAD\n";
+
+        final SourceChecks.Check check = chosen(null, TASK);
+
+        assertThat(check.outcome()).isEqualTo(SourceChecks.Outcome.UNKNOWN_BRANCH);
+        assertThat(check.detail()).isEqualTo("its address names no default branch: choose one");
+    }
+
+    private static void await(final CountDownLatch latch) {
+        try {
+            if (!latch.await(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("what the test waits for did not come");
+            }
+        } catch (final InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw CommandException.cancelled(Command.of("git"), "");
+        }
+    }
+
+    @Test
+    void thePushIsAskedBesideTheFirstQuestion() {
+        final CountDownLatch both = new CountDownLatch(2);
+        running =
+                line -> {
+                    if (line.contains(" ls-remote ") || line.contains(" push ")) {
+                        both.countDown();
+                        await(both);
+                    }
+                };
+
+        final SourceChecks.Check check = chosen("main", TASK);
+
+        assertThat(check.outcome()).as(check.detail()).isEqualTo(SourceChecks.Outcome.READY);
+        assertThat(check.pushChecked()).isTrue();
+    }
+
+    /** Lends as the vault would, noting who takes a loan and when each comes back. */
+    private final class Lending implements GitCredentials {
+
+        private final List<String> events = new CopyOnWriteArrayList<>();
+
+        private final Set<Thread> takers = ConcurrentHashMap.newKeySet();
+
+        private RuntimeException refusingPush;
+
+        @Override
+        public Lease forUrl(final String url) {
+            return lend("read");
+        }
+
+        @Override
+        public Lease forPush(final String url) {
+            if (refusingPush != null) {
+                events.add("push refused");
+                throw refusingPush;
+            }
+            return lend("push");
+        }
+
+        private Lease lend(final String what) {
+            takers.add(Thread.currentThread());
+            events.add(what + " lent");
+            return new Lease() {
+                @Override
+                public Map<String, String> environment() {
+                    return Map.of();
+                }
+
+                @Override
+                public List<String> arguments() {
+                    return List.of();
+                }
+
+                @Override
+                public void close() {
+                    events.add(what + " returned");
+                }
+            };
+        }
+    }
+
+    /** Holds the push's git until it is ended, and notes that in the loans' events. */
+    private AtomicReference<Thread> heldPush(final Lending loans, final Runnable first) {
+        final CountDownLatch pushing = new CountDownLatch(1);
+        final AtomicReference<Thread> pusher = new AtomicReference<>();
+        running =
+                line -> {
+                    if (line.contains(" push ")) {
+                        pusher.set(Thread.currentThread());
+                        pushing.countDown();
+                        try {
+                            await(new CountDownLatch(1));
+                        } finally {
+                            loans.events.add("push ended");
+                        }
+                    } else if (line.contains(" ls-remote ")) {
+                        await(pushing);
+                        first.run();
+                    }
+                };
+        lending = loans;
+        return pusher;
+    }
+
+    @Test
+    void aTakenBranchEndsThePushAndItsThreadBeforeTheLoansGoBack() {
+        git(one, "branch", TASK);
+        final Lending loans = new Lending();
+        final AtomicReference<Thread> pusher = heldPush(loans, () -> {});
+
+        assertThat(chosen("main", TASK).outcome()).isEqualTo(SourceChecks.Outcome.BRANCH_TAKEN);
+
+        assertThat(pusher.get().isAlive()).as("the push's thread").isFalse();
+        assertThat(loans.events)
+                .containsExactly(
+                        "read lent", "push lent", "push ended", "push returned", "read returned");
+    }
+
+    @Test
+    void aFirstQuestionThatThrowsEndsThePushToo() {
+        final Lending loans = new Lending();
+        final AtomicReference<Thread> pusher =
+                heldPush(
+                        loans,
+                        () -> {
+                            throw new CommandException(
+                                    Command.of("git"), new java.io.IOException("no git"));
+                        });
+
+        final SourceChecks.Check check = chosen("main", TASK);
+
+        assertThat(check.outcome()).isEqualTo(SourceChecks.Outcome.UNREADABLE);
+        assertThat(check.detail()).isEqualTo("it could not be asked (CommandException)");
+        assertThat(pusher.get().isAlive()).as("the push's thread").isFalse();
+        assertThat(loans.events).endsWith("push ended", "push returned", "read returned");
+    }
+
+    @Test
+    void bothLoansAreTakenInTurnOnOneThreadBeforeEitherQuestion() {
+        final Lending loans = new Lending();
+        lending = loans;
+        running =
+                line -> {
+                    if (line.contains(" ls-remote ") || line.contains(" push ")) {
+                        loans.events.add("asked");
+                    }
+                };
+
+        assertThat(chosen("main", TASK).outcome()).isEqualTo(SourceChecks.Outcome.READY);
+
+        assertThat(loans.events)
+                .containsExactly(
+                        "read lent",
+                        "push lent",
+                        "asked",
+                        "asked",
+                        "push returned",
+                        "read returned");
+        assertThat(loans.takers).hasSize(1);
+    }
+
+    @Test
+    void anAddressThatCannotBeReadIsRefusedForThatWhateverThePushSays() {
+        running =
+                line -> {
+                    if (line.contains(" ls-remote ")) {
+                        throw CommandException.timedOut(
+                                Command.of("git"), Duration.ofSeconds(30), "");
+                    }
+                };
+        assertThat(chosen("main", TASK).detail())
+                .as("the push would be taken")
+                .isEqualTo("its address did not answer in time");
+
+        final Lending loans = new Lending();
+        lending = loans;
+        for (final RuntimeException refusal :
+                List.of(
+                        new CredentialRefusal("CREDENTIAL_ENDED", "ended"),
+                        CommandException.timedOut(Command.of("git"), Duration.ofSeconds(30), ""))) {
+            loans.refusingPush = refusal;
+            credentialMissing = true;
+            final SourceChecks.Check check = chosen("main", TASK);
+            assertThat(check.outcome()).isEqualTo(SourceChecks.Outcome.UNREADABLE);
+            assertThat(check.detail()).isEqualTo("its address did not answer in time");
+        }
+        assertThat(loans.events).contains("push refused");
+    }
+
+    @Test
+    void aBranchTakenIsSaidBeforeALoanThatWasRefused() {
+        git(one, "branch", TASK);
+        final Lending loans = new Lending();
+        loans.refusingPush = new CredentialRefusal("CREDENTIAL_ENDED", "ended");
+        lending = loans;
+        credentialMissing = true;
+
+        assertThat(chosen("main", TASK).outcome()).isEqualTo(SourceChecks.Outcome.BRANCH_TAKEN);
+    }
+
+    @Test
+    void aLoanRefusedForThePushIsSaidAsItCame() {
+        final Lending loans = new Lending();
+        lending = loans;
+        loans.refusingPush = new CredentialRefusal("CREDENTIAL_ENDED", "ended");
+        credentialMissing = true;
+        assertThat(chosen("main", TASK).outcome())
+                .isEqualTo(SourceChecks.Outcome.CREDENTIAL_MISSING);
+
+        loans.refusingPush =
+                new CommandException(Command.of("git"), new java.io.IOException("no git"));
+        assertThat(chosen("main", TASK).detail())
+                .isEqualTo("it could not be asked (CommandException)");
+        assertThat(loans.events).endsWith("read lent", "push refused", "read returned");
+    }
+
+    @Test
+    void aPushThatFailsBesideAReadableAddressIsSaidAsBefore() {
+        refusedPush = "marker-said: 403";
+        cause = UpstreamProbe.Cause.KEY_REFUSED;
+        assertThat(chosen("main", TASK).outcome()).isEqualTo(SourceChecks.Outcome.PUSH_REFUSED);
+
+        running =
+                line -> {
+                    if (line.contains(" push ")) {
+                        throw CommandException.timedOut(
+                                Command.of("git"), Duration.ofSeconds(30), "");
+                    }
+                };
+        assertThat(chosen("main", TASK).detail()).isEqualTo("its address did not answer in time");
+    }
+
+    @Test
+    void aSubtreesPushIsLentAndAskedOnlyOnceItsHistoryIsFound() {
+        final Lending loans = new Lending();
+        lending = loans;
+        confirmed.put("lib", new SourceChecks.Confirmed(FORGE, "main"));
+        running =
+                line -> {
+                    if (line.contains(" push ")) {
+                        loans.events.add("pushed");
+                    } else if (line.contains(" ls-remote ") || line.contains(" fetch ")) {
+                        loans.events.add("read");
+                    }
+                };
+
+        assertThat(only(check(reading(found("lib", split)))).outcome())
+                .isEqualTo(SourceChecks.Outcome.READY);
+        assertThat(loans.events.stream().filter("read"::equals).count())
+                .as("its branches, then its history")
+                .isGreaterThanOrEqualTo(2);
+        assertThat(loans.events.indexOf("push lent"))
+                .as("the push's credential is taken after all that is read")
+                .isGreaterThan(loans.events.lastIndexOf("read"));
+        assertThat(loans.events).endsWith("push lent", "pushed", "push returned");
+
+        loans.events.clear();
+        assertThat(only(check(reading(found("lib", COMMIT)))).outcome())
+                .isEqualTo(SourceChecks.Outcome.ADDRESS_UNKNOWN);
+        assertThat(loans.events).as("the wrong address").doesNotContain("push lent", "pushed");
+    }
+
+    @Test
+    void aRepositoryChosenOnThisMachineIsNeverAskedForAPush() {
+        final Lending loans = new Lending();
+        lending = loans;
+
+        final SourceChecks.Check check =
+                only(
+                        checks().chosen(
+                                        List.of(
+                                                new SourceChecks.Chosen(
+                                                        "lib", one.toString(), "main")),
+                                        TASK));
+
+        assertThat(check.outcome()).isEqualTo(SourceChecks.Outcome.READY);
+        assertThat(times("push")).isZero();
+        assertThat(loans.events).doesNotContain("push lent");
+    }
+
     private List<SourceChecks.Check> check(final SubtreeHistory.Reading reading) {
         return checks().of(new SourceChecks.Asked(reading, null, List.of(), TASK));
     }
@@ -329,6 +684,10 @@ class SourceChecksTest {
                 command -> {
                     final String line = String.join(" ", command.arguments());
                     asked.add(line);
+                    running.accept(line);
+                    if (listing != null && line.contains(" ls-remote ")) {
+                        return new CommandResult(command, 0, listing, "", false);
+                    }
                     if (line.contains(" push ") && !refusedPush.isEmpty()) {
                         return new CommandResult(command, 128, "", refusedPush, false);
                     }
@@ -349,10 +708,7 @@ class SourceChecksTest {
         return new SourceChecks(
                 new SourceChecks.Parts(
                         new SourceRemote(
-                                runner,
-                                url -> GitCredentials.Lease.EMPTY,
-                                UnaryOperator.identity(),
-                                Duration.ofSeconds(30)),
+                                runner, lending, UnaryOperator.identity(), Duration.ofSeconds(30)),
                         confirmed::get,
                         (address, said) -> new UpstreamProbe.Answer(cause, "our words", ""),
                         address -> covered,
