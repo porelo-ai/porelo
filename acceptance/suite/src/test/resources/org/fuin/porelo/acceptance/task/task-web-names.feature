@@ -76,7 +76,8 @@ Feature: A task reaches the web by the names it declared, through a resolver and
         And a script runs about the task:
             """
             in_task() { podman exec --user agent {task} "$@"; }
-            in_task curl -s -o /dev/null --max-time 20 https://salsa.debian.org/ && echo "the declared name is reached"
+            # Open once TLS with the host stands: how long its page takes is the host's own matter.
+            in_task curl -s -o /dev/null --max-time 20 -w '%{time_appconnect}' https://salsa.debian.org/ | grep -q '[1-9]' && echo "the declared name is reached"
             timeout 25 porelo shield subscribe --socket {state}/clearance.sock --count 1 > "$HOME/asked.txt" 2>&1 & asking=$!
             sleep 2
             # At the address the task was told, which is its proxy's.
@@ -85,7 +86,7 @@ Feature: A task reaches the web by the names it declared, through a resolver and
                 && echo "a second name at its address is open" || echo "a second name at its address is closed"
             # And at the address the name really has, which this host is asked for.
             real=$(getent ahostsv4 salsa.debian.org | awk '{ print $1; exit }')
-            in_task curl -sk -o /dev/null --max-time 5 --resolve "salsa.debian.org:443:$real" https://salsa.debian.org/ \
+            in_task curl -sk -o /dev/null --max-time 5 --resolve "salsa.debian.org:443:$real" -w '%{time_appconnect}' https://salsa.debian.org/ | grep -q '[1-9]' \
                 && echo "its real address is open" || echo "its real address is closed"
             wait "$asking"
             grep -E ' tls undeclared\.example refused: ' {state}/proxy.log | head -n 1 | sed 's/^[^ ]* /logged: /'
@@ -182,7 +183,7 @@ Feature: A task reaches the web by the names it declared, through a resolver and
             }
             porelo task stop porelo-webpair_one >/dev/null 2>&1
             left "stopped" "$one" "$ports_one"
-            podman exec --user agent {task} curl -s -o /dev/null --max-time 20 https://salsa.debian.org/ && echo "the other task still reaches its host"
+            podman exec --user agent {task} curl -s -o /dev/null --max-time 20 -w '%{time_appconnect}' https://salsa.debian.org/ | grep -q '[1-9]' && echo "the other task still reaches its host"
             porelo task remove {task} --force >/dev/null 2>&1
             left "removed" "$two" "$ports_two"
             """
@@ -205,7 +206,8 @@ Feature: A task reaches the web by the names it declared, through a resolver and
         When a task called "ended" is started in "webended" for the "stub" agent and left running
         And a script runs about the task:
             """
-            reach() { podman exec --user agent {task} curl -sk -o /dev/null --max-time 10 "$@" https://salsa.debian.org/ && echo "$said: open" || echo "$said: closed"; }
+            # Open once TLS with the host stands: how long its page takes is the host's own matter.
+            reach() { podman exec --user agent {task} curl -sk -o /dev/null --max-time 10 -w '%{time_appconnect}' "$@" https://salsa.debian.org/ | grep -q '[1-9]' && echo "$said: open" || echo "$said: closed"; }
             said=before; reach
             real=$(getent ahostsv4 salsa.debian.org | awk '{ print $1; exit }')
             kill "$(cut -d' ' -f1 {state}/egress.pid)"; sleep 2
@@ -270,7 +272,7 @@ Feature: A task reaches the web by the names it declared, through a resolver and
             other "all run"
             kill "$(cut -d' ' -f1 {state}/egress.pid)" "$(cut -d' ' -f1 {state}/gate.pid)"; sleep 2
             other "helpers ended"
-            podman exec --user agent {task} curl -sk -o /dev/null --max-time 10 https://salsa.debian.org/ && echo "ended: open" || echo "ended: closed"
+            podman exec --user agent {task} curl -sk -o /dev/null --max-time 10 -w '%{time_appconnect}' https://salsa.debian.org/ | grep -q '[1-9]' && echo "ended: open" || echo "ended: closed"
             held=$(cut -d' ' -f1 {state}/ports.pid)
             kill "$held"; sleep 2
             other "its holder ended too"
@@ -282,7 +284,7 @@ Feature: A task reaches the web by the names it declared, through a resolver and
             [ "$now" != "$held" ] && kill -0 "$now" 2>/dev/null && echo "the ports have a holder again"
             porelo task stop {task} >/dev/null 2>&1
             porelo task start {task} --detach --json >/dev/null 2>&1; echo "resumed: $?"
-            podman exec --user agent {task} curl -sk -o /dev/null --max-time 20 https://salsa.debian.org/ && echo "resumed: open"
+            podman exec --user agent {task} curl -sk -o /dev/null --max-time 20 -w '%{time_appconnect}' https://salsa.debian.org/ | grep -q '[1-9]' && echo "resumed: open"
             podman exec --user agent --workdir /workspace {task} git ls-remote origin >/dev/null 2>&1 && echo "resumed: its gate answers"
             rm -f "$HOME/take.py"
             """

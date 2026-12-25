@@ -51,7 +51,8 @@ Feature: What leaves a task's network interface is stopped, whatever program run
             reach "after Allow"
             kill "$asking" 2>/dev/null; rm -f "$HOME/asked.txt" "$HOME/answer.py"
             in_task() { podman exec --user agent {task} "$@"; }
-            in_task curl -s -o /dev/null --max-time 20 https://salsa.debian.org/ && echo "a declared name: open" || echo "a declared name: closed"
+            # Open once TLS with the host stands: how long its page takes is the host's own matter.
+            in_task curl -s -o /dev/null --max-time 20 -w '%{time_appconnect}' https://salsa.debian.org/ | grep -q '[1-9]' && echo "a declared name: open" || echo "a declared name: closed"
             in_task getent hosts example.org > /dev/null && echo "an undeclared name resolves" || echo "an undeclared name does not resolve"
             in_task curl -sk -o /dev/null --max-time 10 --resolve example.org:443:127.0.0.2 https://example.org/ \
                 && echo "an undeclared name: open" || echo "an undeclared name: closed"
