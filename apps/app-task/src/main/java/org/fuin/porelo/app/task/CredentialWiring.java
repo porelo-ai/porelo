@@ -1155,7 +1155,7 @@ public final class CredentialWiring {
     /**
      * Waits until something listens on a port of this host's loopback; its holder never does. Read
      * from the kernel's table: a connection made only to ask is gone before the broker looks up its
-     * account, which it then logs as another account's.
+     * account, and would be logged as one refused.
      */
     private static boolean listens(
             final int port, final long deadline, final org.fuin.porelo.wire.LimitFactors limits) {

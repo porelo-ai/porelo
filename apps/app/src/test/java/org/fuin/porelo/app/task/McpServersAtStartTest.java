@@ -100,7 +100,7 @@ class McpServersAtStartTest {
                                 TaskWiring.brokerUrl(broker.getLocalPort()),
                                 "porelo_more"));
         // A connection made only to ask whether the broker listens is gone before its account is
-        // looked up, and stood in each task's log as one of another account.
+        // looked up, and would stand in each task's log as one refused.
         broker.setSoTimeout(200);
         assertThatThrownBy(broker::accept)
                 .as("the start asks the kernel, not the broker")

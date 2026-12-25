@@ -83,7 +83,8 @@ public final class SameAccount implements PortRelay.Admission {
     }
 
     /**
-     * Has each refused connection said in one line.
+     * Has each refused connection said in one line. One whose account cannot be told, as of a
+     * connection closed again at once, is not said to be another account's.
      *
      * @param line Takes the line, which holds the peer's uid and nothing it sent.
      * @return What a check tells of its refusals.
@@ -91,7 +92,11 @@ public final class SameAccount implements PortRelay.Admission {
     public static Consumer<String> saying(Consumer<String> line) {
         return uid -> {
             // Tables that cannot be read refuse each connection too, which is said of each.
-            if (!UNREAD.equals(uid)) {
+            if (UNKNOWN.equals(uid)) {
+                line.accept(
+                        "porelo: refused a connection whose account cannot be told, as of one"
+                                + " closed again at once");
+            } else if (!UNREAD.equals(uid)) {
                 line.accept("porelo: refused a connection of another account, uid " + uid);
             }
         };

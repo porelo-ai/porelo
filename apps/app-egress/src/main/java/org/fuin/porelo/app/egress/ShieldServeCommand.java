@@ -212,8 +212,12 @@ public class ShieldServeCommand implements Callable<Integer>, PoreloFactory.Cont
                                             uid ->
                                                     refused(
                                                             connections,
-                                                            "another account connected, uid "
-                                                                    + uid)));
+                                                            SameAccount.UNKNOWN.equals(uid)
+                                                                    ? "the account that connected"
+                                                                            + " cannot be told"
+                                                                    : "another account connected,"
+                                                                            + " uid "
+                                                                            + uid)));
             final SameAccount asking =
                     SameAccount.ofThisProcess(
                             connecting,

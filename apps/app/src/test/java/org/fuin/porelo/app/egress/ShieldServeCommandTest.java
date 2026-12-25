@@ -282,6 +282,15 @@ class ShieldServeCommandTest {
     }
 
     @Test
+    void aConnectionWhoseAccountCannotBeToldIsNotSaidToBeAnothers() throws Exception {
+        // As the socket tables read once the far end is closed again.
+        owners = (peer, local) -> List.of();
+        start("--allow", HERE);
+
+        assertThat(line(HERE)).endsWith(" - - refused: the account that connected cannot be told");
+    }
+
+    @Test
     void aConnectionThatWaitsTooLongForItsCheckIsSaid() throws Exception {
         context = context.withLimits(org.fuin.porelo.wire.LimitFactors.parse("machines=0.1"));
         final CountDownLatch over = new CountDownLatch(1);

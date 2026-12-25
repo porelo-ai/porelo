@@ -341,7 +341,8 @@ final class PortForward {
     }
 
     /**
-     * Returns the journal line of a connection refused because another account opened it.
+     * Returns the journal line of a connection refused because another account opened it, or one no
+     * account can be told for.
      *
      * @param at When.
      * @param container The task.

@@ -780,10 +780,10 @@ so installing a transport trusts it as a program of that account. These limits a
 ## Who may stand in for Porelo's sockets
 
 A task reaches its credential broker and its package repository broker at ports of this host's loopback, held for the
-task like its gate's. Each broker looks up the account each connection comes from and closes one of another account,
-or of one it cannot tell, before it reads a byte; `vault.log` and `repository.log` name the uid, or `unknown`, and
-nothing that was sent. The git gate does the same at its port, and the server behind it answers another account
-nothing. No socket of the host is mounted into or bound inside a task. What remains:
+task like its gate's. Each broker looks up the account each connection comes from and closes one of another account, or
+of one it cannot tell, before it reads a byte; `vault.log` and `repository.log` name the uid, or say that no account can
+be told, and nothing that was sent. The git gate does the same at its port, and the server behind it answers another
+account nothing. No socket of the host is mounted into or bound inside a task. What remains:
 
 - **A program of the same account** can connect, as the browser can, and gets nothing without the task's token. It can
   also listen on the same port beside a broker and be given some of the task's requests, prompts among them: Linux

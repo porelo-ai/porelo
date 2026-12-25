@@ -50,11 +50,11 @@ class VaultProxyPortTest {
 
     /** What the socket tables say of a connection that is not to be served. */
     enum Found {
-        ANOTHER_ACCOUNT("4711"),
-        NOT_TOLD("unknown"),
-        NONE("unknown"),
-        TWO("unknown"),
-        UNREADABLE("unknown");
+        ANOTHER_ACCOUNT("of another account, uid 4711"),
+        NOT_TOLD("whose account cannot be told, as of one closed again at once"),
+        NONE("whose account cannot be told, as of one closed again at once"),
+        TWO("whose account cannot be told, as of one closed again at once"),
+        UNREADABLE("whose account cannot be told, as of one closed again at once");
 
         private final String said;
 
@@ -135,8 +135,7 @@ class VaultProxyPortTest {
         assertThat(answer(other, TOKEN)).as("what it is answered").isEmpty();
         assertThat(refused)
                 .as("what is said of it")
-                .containsExactly(
-                        "porelo: refused a connection of another account, uid " + what.said);
+                .containsExactly("porelo: refused a connection " + what.said);
         assertThat(presented).as("tokens read").isEmpty();
         assertThat(log).as("requests logged").isEmpty();
         assertThat(upstreamAsked).isEmpty();
